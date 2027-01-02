@@ -34,7 +34,10 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 | `scope`                      | Sim                          | `global` ou `workspace`.                                                                                                                                                                                            |
 | `workspace` / `workspace_id` | Apenas gatilhos do workspace | O TOML usa `workspace`. Os payloads da API e os gatilhos armazenados usam `workspace_id`.                                                                                                                           |
 | `target_kind`                | Não                          | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                           |
-| `event`                      | Sim                          | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`.                                                                                                       |
+| `event`                      | Sem template                 | Nome do evento. Um template fornece `source.changed`.                                                                                                                                                               |
+| `template_id`                | Não                          | Identifica o leitor do gatilho.                                                                                                                                                                                     |
+| `template_config`            | Com template                 | Configuração da fonte e intervalo opcional.                                                                                                                                                                         |
+| `filter_rules`               | Não                          | Regras adicionais para os campos do evento.                                                                                                                                                                         |
 | `agent` / `agent_name`       | Destinos de agente           | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
 | `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Obrigatório para `agent` e opcional para `agent_instance`. Deixe em branco para destinos de Loop.                                             |
 | `loop_target`                | Destinos de Loop             | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento.                                                                      |
@@ -115,6 +118,7 @@ O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite
 | `session.created`            | Observador do ciclo de vida da sessão | Iniciar um agente auxiliar quando uma sessão do workspace começar.               |
 | `session.stopped`            | Observador do ciclo de vida da sessão | Resumir o trabalho, reunir falhas ou agendar uma revisão posterior.              |
 | `hook.<hook_name>.completed` | Runtime de hooks                      | Continuar o trabalho após o término de um hook específico.                       |
+| `source.changed`             | Leitor do template                    | Enviar uma mudança ao gatilho responsável pelo leitor.                           |
 | `webhook`                    | Entrada de webhooks HTTP assinados    | Reagir a eventos de CI, deploy, incidentes ou repositórios de sistemas externos. |
 | `ext.*`                      | API de gatilhos de extensões          | Permitir que uma extensão publique sua própria família de eventos de automação.  |
 
@@ -132,7 +136,7 @@ O gatilho só dispara quando todas estas condições se aplicam.
 - O evento do gatilho coincide com o evento de ativação.
 - O escopo do gatilho coincide com o escopo da ativação.
 - Para gatilhos de workspace, o ID do workspace é o mesmo.
-- Todas as entradas do filtro correspondem exatamente.
+- Todas as entradas de `filter` correspondem exatamente e todas as regras de `filter_rules` passam.
 
 Os filtros aceitam os caminhos a seguir.
 
@@ -149,6 +153,52 @@ Os valores dos filtros precisam ser strings não vazias.
 ```toml
 filter = { "data.stop_reason" = "error", "data.agent_name" = "codex" }
 ```
+
+## Templates de gatilho
+
+Execute `compozy automation triggers templates -o json` para ver os campos, os operadores e um exemplo de cada template.
+O template fornece `source.changed`. Omita `--event`. Só o gatilho responsável pelo leitor recebe os eventos dele.
+A primeira leitura com sucesso estabelece a referência.
+
+```bash
+compozy automation triggers create --name crash-reports --scope workspace --workspace site \
+  --agent triage --prompt "Revise esta issue." --template github.issue_opened \
+  --template-config '{"repo":"owner/repo"}' --filter-rule 'title contains crash' --enabled
+```
+
+Substitua `owner/repo` pelo seu repositório. Por padrão, a extensão do GitHub procura novas issues a cada cinco minutos.
+Se você remover a extensão, o CompozyOS desativa o gatilho.
+Use `file.changed` com `{"path":"README.md"}` para verificar um arquivo do projeto a cada minuto.
+Defina `every` em `template_config` para mudar o intervalo. O daemon aplica o mínimo de `automation.prechecks.min_interval`.
+
+### Declare um template em uma extensão
+
+Registre um leitor de check-in. Inclua o tipo local em `resources.precheck_kinds` no manifesto da extensão.
+Adicione uma entrada em `resources.trigger_templates` com `id`, `kind`, `fields`, `operators` e `sample`.
+A amostra deve conter cada campo do filtro. Use um objeto de até 4096 bytes.
+Use `<extensão>/<kind>` para um job e `<extensão>/<id>` para um gatilho.
+Essas declarações não concedem permissões. Um template inválido gera um diagnóstico. Os outros templates continuam disponíveis.
+
+## Regras de filtro e eventos descartados
+
+Repita `--filter-rule 'campo operador valor'` para cada condição. Separe os valores de `in` com vírgulas.
+HTTP, UDS e ferramentas nativas aceitam `filter_rules`, por exemplo `[{"field":"title","op":"contains","value":["crash"]}]`.
+Os operadores `equals`, `not_equals`, `contains`, `not_contains`, `starts_with` e `in` ignoram diferenças entre maiúsculas e minúsculas.
+Use `gt` e `lt` com números ou datas. Um campo ausente falha em todas as regras, exceto `exists false`.
+Todas as regras precisam passar. O mapa `filter` continua a exigir correspondência exata.
+Omita as regras na atualização para preservá-las. Use `--clear-filter-rules` ou envie `"filter_rules": []` para removê-las.
+
+Se o evento e o escopo corresponderem, uma falha de regra gera um evento descartado.
+O CompozyOS mantém até 50 eventos por job ou gatilho por sete dias. Substitua os IDs pelos seus.
+
+```bash
+compozy automation triggers discarded list trg_12
+compozy automation jobs discarded list job_31
+compozy automation discarded run dsc_31
+```
+
+Só o operador pode executar um evento descartado. O comando usa o evento salvo com os dados sensíveis ocultos.
+Ele preserva a posição da fonte sem repetir a leitura. Uma segunda solicitação retorna a mesma execução.
 
 ## Templates de prompt
 
@@ -244,7 +294,7 @@ A resposta vem no formato a seguir.
 
 ## Execução condicional
 
-Os filtros tratam condições de correspondência exata. Para políticas mais complexas, use hooks do ciclo de vida das execuções de automação.
+Use hooks do ciclo de vida para políticas que exigem mais do que comparações de campos.
 
 - Hooks anteriores ao disparo de jobs ou gatilhos podem reescrever o prompt.
 - Hooks anteriores ao disparo podem cancelar a execução. Nesse caso, ela recebe o registro `canceled`.

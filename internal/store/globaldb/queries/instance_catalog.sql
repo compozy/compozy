@@ -10,7 +10,7 @@ WITH RECURSIVE authorized AS (
  SELECT parent.instance_id, s.id, parent.profile_id FROM lineage parent
  JOIN sessions s ON s.parent_session_id = parent.session_id AND s.profile_id = parent.profile_id
 )
-SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
+SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.moved_to_computer_id, i.moved_to_computer_name,
  CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
@@ -36,13 +36,15 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(sqlc.arg(pace_time) AS INTEGER)
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
@@ -65,13 +67,15 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(sqlc.arg(pace_time) AS INTEGER)
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)

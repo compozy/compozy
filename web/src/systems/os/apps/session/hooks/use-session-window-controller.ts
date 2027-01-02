@@ -11,6 +11,7 @@ import {
 
 import { useProfileReadScope } from "@/systems/profiles";
 import {
+  sessionAgentMovedAway,
   sessionMoveIsSealed,
   useSessionArchivePending,
   useSessionDeletedByOperator,
@@ -138,7 +139,10 @@ function useSessionArchivedWhileOpen(
   const next = seenUnarchived || seenUnarchivedId === instanceKey ? instanceKey : null;
   if (next !== seenUnarchivedId) setSeenUnarchivedId(next);
   // A move archives its sealed source copy: the window keeps it readable and follows the move.
-  const sealedByMove = shown !== undefined && sessionMoveIsSealed(shown.computer_move);
+  // An always-on agent that moved away also leaves its archived main session readable here.
+  const sealedByMove =
+    shown !== undefined &&
+    (sessionMoveIsSealed(shown.computer_move) || sessionAgentMovedAway(shown));
   return (
     !archivePending &&
     next !== null &&

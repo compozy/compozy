@@ -536,11 +536,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libarchive-tools \
+            libxi-dev \
+            libxres-dev \
             libasound2 \
             libgtk-3-0 \
             libnss3 \
             patchelf \
             xdg-utils
+
+      - name: Stage the pinned desktop driver
+        run: bun desktop/scripts/stage-native-apps.ts
 
       - name: Generate the unsigned dry-run builder configuration
         run: |
@@ -867,6 +872,14 @@ jobs:
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     uses: ./.github/workflows/go-integration.yml
+
+  # The existing Mac signing check can run SC-010 before the new workflow reaches main.
+  desktop-input-proof:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_signing_check
+    needs: release-plan
+    uses: ./.github/workflows/desktop-input-proof.yml
+    with:
+      source_ref: ${{ needs.release-plan.outputs.release_commit }}
 
   # Resolve the explicit release identity exactly once.
   release-plan:
@@ -1630,7 +1643,7 @@ jobs:
           build-cache-job: ${{ matrix.platform == 'win' && 'go-terminal-windows' || (matrix.platform == 'mac' && 'go-peer-darwin' || 'go-build') }}
 
       - uses: ./.github/actions/setup-bun
-        if: steps.reuse.outputs.available != 'true'
+        if: matrix.platform == 'mac' || steps.reuse.outputs.available != 'true'
         with:
           install-playwright: "false"
 
@@ -1641,11 +1654,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libarchive-tools \
+            libxi-dev \
+            libxres-dev \
             libasound2 \
             libgtk-3-0 \
             libnss3 \
             patchelf \
             xdg-utils
+
+      - name: Stage the pinned desktop driver
+        if: matrix.platform == 'mac' || steps.reuse.outputs.available != 'true'
+        run: bun desktop/scripts/stage-native-apps.ts
 
       - name: Assert and stage macOS signing material
         if: matrix.platform == 'mac' && steps.reuse.outputs.available != 'true'
@@ -1802,7 +1821,10 @@ jobs:
           $files = @(
             "desktop/.artifacts/builder/CompozyOS-$env:RELEASE_VERSION-win-x64.exe",
             'desktop/.artifacts/builder/win-unpacked/CompozyOS.exe',
-            'desktop/.artifacts/builder/win-unpacked/resources/runtime/compozy.exe'
+            'desktop/.artifacts/builder/win-unpacked/resources/runtime/compozy.exe',
+            'desktop/.artifacts/builder/win-unpacked/resources/native-apps/input-detector.exe',
+            'desktop/.artifacts/builder/win-unpacked/resources/native-apps/cua-driver.exe',
+            'desktop/.artifacts/builder/win-unpacked/resources/native-apps/cua-driver-uia.exe'
           )
           $nameType = [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName
           foreach ($file in $files) {
@@ -1861,6 +1883,7 @@ jobs:
           trap 'rm -rf "${unpacked}"' EXIT
           ditto -x -k "${ARTIFACT_DIR}/CompozyOS-${RELEASE_VERSION}-mac-${{ matrix.arch }}.zip" "${unpacked}"
           bash desktop/scripts/verify-mac-bridge.sh "${unpacked}/CompozyOS.app"
+          bash desktop/scripts/verify-mac-driver.sh "${unpacked}/CompozyOS.app"
 
       - name: Upload exact desktop artifacts
         if: ${{ !inputs.windows_signing_check && !inputs.macos_signing_check }}

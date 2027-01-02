@@ -264,15 +264,16 @@ A consulta da instância pode retornar `next_wake` com `kind`, `description` e u
 
 Quando a sessão principal de uma instância sempre ativa usa `session_create`, a sessão filha ativa a principal ao parar ou falhar. Também a ativa ao concluir um turno sem prompt ativo ou entrada na fila. A entrega usa diretamente o ciclo de vida da sessão. Um resumo inalterado do Heartbeat ou uma proposta de triagem pendente não atrasa a entrega. Se a sessão principal estiver em um turno, a ativação aguardará na fila. Em falhas temporárias, o agendador tenta a entrega novamente a cada 15 segundos. Após uma reinicialização, a recuperação reutiliza a mesma revisão da sessão filha sem consumir outro turno. Se um monitor de sessão ou de resposta já cobrir a conclusão, ele fará a ativação. Cancelar o monitor depois disso não repete a ativação automática. Sessões filhas arquivadas ou interrompidas explicitamente não geram essa ativação. Criadores comuns e sessões filhas sob governança com `notify_creator: false` mantêm o comportamento atual. As pausas da instância continuam a reter entradas autônomas. O acompanhamento começa quando a sessão principal cria a filha. Adotar uma conversa ou atualizar o sistema não repete resultados antigos. Limpar ou retroceder a conversa da sessão filha não conclui a tarefa. Após uma rotação, as entregas pendentes passam para a sessão principal atual. Elas aguardam enquanto essa sessão estiver parada ou em Mais tarde. Se uma sessão filha interrompida não puder retomar o trabalho após a reinicialização, ela informará à principal que parou.
 
-O daemon envia às sessões principais sempre ativas e às descendentes orientações sobre autorização, limites de acompanhamento, monitores, tratamento de recusas, delegação e contexto persistente. A identidade da sessão e sua hierarquia determinam essas orientações. O nome do agente e a função de orquestrador não interferem. Apenas a sessão principal recebe a instrução de iniciar Goals em outra sessão. A orientação, por si só, não impõe a recusa de Goals.
+O daemon envia às sessões principais sempre ativas e às descendentes orientações sobre autorização, limites de acompanhamento, monitores, tratamento de recusas, delegação e contexto persistente. A identidade da sessão e sua hierarquia determinam essas orientações. O nome do agente e a função de orquestrador não interferem. A sessão principal pode iniciar uma [meta vinculada](/docs/loops/goals). Uma verificação não pode iniciar uma meta.
 
 Depois que o provedor conclui uma compactação, o primeiro prompt inclui um aviso breve e todas as seções de contexto da situação. Os prompts seguintes voltam a reutilizar as seções inalteradas. Isso vale para todas as sessões, sem solicitar compactação nem repetir entradas.
 
 Quando o uso conhecido do contexto atinge `agents.always_on.rotation_threshold`, a sessão principal sempre ativa recebe um único lembrete no próximo prompt. Ele pede que a sessão registre os fatos relevantes para uso futuro e o próximo passo. Quando o uso cai, o sistema rearma o lembrete e restaura as seções completas de contexto. Se o uso for desconhecido, o sistema não envia o lembrete. Esse mecanismo não inicia turnos.
 
-Na sessão principal atual de uma instância sempre ativa, as operações `set` e `replace` de Goal retornam `goal_on_instance_main`. Inicie o Goal em outra sessão. Os Goals existentes mantêm o status e os controles de ciclo de vida. Enquanto estiver ativo, um Goal também impede a rotação da sessão principal.
+A meta vinculada e suas sessões filhas não atrasam a troca da sessão principal. O trabalho consome o orçamento do agente.
+A sessão principal atual recebe um único relatório quando a meta termina. Arquivar o agente interrompe a meta vinculada.
 
-Por motivos de contexto, a sessão principal só muda quando o provedor recusa uma solicitação por esgotamento do contexto. O percentual de uso, por si só, gera apenas um lembrete. O sistema mantém o ID da sessão esgotada até concluir a rotação. A rotação preserva as instruções da tarefa e as regras de dependência. Se precisar adiá-la, o sistema lista as dependências que impedem a troca e tenta novamente nos ciclos seguintes de reconciliação. Monitores ativos, entradas na fila e Goals ativos podem bloquear a troca até que o operador resolva essas pendências.
+Por motivos de contexto, a sessão principal só muda quando o provedor recusa uma solicitação por esgotamento do contexto. O percentual de uso, por si só, gera apenas um lembrete. O sistema mantém o ID da sessão esgotada até concluir a rotação. A rotação preserva as instruções da tarefa e as regras de dependência. Se precisar adiá-la, o sistema lista as dependências que impedem a troca e tenta novamente nos ciclos seguintes de reconciliação. Monitores ativos, entradas na fila e uma meta que já rodava diretamente na sessão principal podem adiar a troca.
 
 ## Arquive e restaure uma instância
 
@@ -490,6 +491,23 @@ O comando aguarda até que `state` atinja `finished`. Com `--no-wait`, retorna u
 
 O daemon compara cada argumento esperado com a entrada completa da ferramenta antes de encurtar o texto de auditoria. Se faltar uma leitura, a conversa estiver errada, a ferramenta falhar ou a página estiver incompleta, o resultado será `incomplete_read`. Consulte `unsatisfied_reads` e o campo `error_code` da chamada antes de concluir que nada mudou. Os relatórios contam erros de execução em `tool_calls.errors` e recusas em `tool_calls.denied`.
 
+### Quando uma leitura falha
+
+Sem `required_reads`, cada heartbeat verifica todas as leituras permitidas pelo gateway, inclusive em prévias e verificações agendadas.
+Só uma chamada posterior bem-sucedida à mesma ferramenta com a mesma entrada após os hooks resolve a falha.
+Se você especificar `required_reads`, somente essas regras determinam se a verificação está completa.
+
+Use `compozy agent instance occurrence <occurrence-id>` para identificar a ferramenta e o número da chamada.
+Quando `observed` é `true`, `read_id` identifica a ferramenta. Compare `call_seq` com `tool_calls[].seq`.
+`call_incomplete` indica tempo esgotado, cancelamento, chamada em andamento ou resultado desconhecido.
+O relatório identifica as ferramentas e omite o digest da entrada.
+
+Uma leitura sem sucesso mantém `read_status` em `incomplete_read`. O agente continua ativo.
+Sem proposta, a verificação falha e o evento fica aberto para outra tentativa.
+Um evento agendado permite até três tentativas. Uma possível escrita impede novas tentativas.
+As mesmas falhas no mesmo job geram um único relatório. Uma nova proposta permanece visível e conclui o evento.
+Um heartbeat sem leituras ainda pode terminar em silêncio.
+
 Se a última verificação falhou com `triage_unsupported` ou `triage_config_unavailable`, consulte `triage_remediation` na instância. Esse campo mostra o código original, o provedor atual e os provedores sugeridos. Esses erros não aumentam a contagem de falhas consecutivas.
 
 ## Como uma verificação escolhe o modelo
@@ -515,7 +533,10 @@ Evidências inválidas não permitem seleção automática nem consomem a cota.
 Até a v0.10.0, o daemon aceita respostas antigas sem `kind`, `fact` e `next_step` e registra um aviso.
 Ele usa a primeira frase de `body` como fato. Uma ação reconhecida implica `act`. As demais respostas exigem verificação.
 
-[Verificações agendadas](/docs/automation/schedules) em modo `check` podem usar `allow_writes` e ações com `auto_accept` após aprovação.
+[Verificações agendadas](/docs/automation/schedules) sem `action_id` mantêm as gravações aprovadas e as ações com `auto_accept` no modo `check`.
+Com `action_id`, a triagem só lê e pode propor apenas a ação vinculada.
+Antes de cada turno automático, o daemon verifica a aprovação, a ação, o agente, o agendamento e os limites.
+Uma recusa cancela o item da fila e gera um relatório. Cada item mantém sua posição no limite de 24 horas.
 O modo `report_always` e `--read-preview` só permitem leituras e nunca selecionam propostas automaticamente.
 [Eventos e webhooks](/docs/automation/events) podem solicitar verificações. Eles não podem iniciar um turno agendado `act`.
 

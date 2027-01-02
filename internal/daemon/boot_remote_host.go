@@ -92,6 +92,7 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 	if manager, ok := state.sessions.(*session.Manager); ok {
 		retireMoveKey = manager.RetireSessionMoveKey
 	}
+	workers.moveReconnect = make(chan struct{}, 1)
 	host, err := remotehost.NewHost(
 		ctx,
 		storage,
@@ -99,6 +100,12 @@ func (d *Daemon) bootRemoteHost(ctx context.Context, state *bootState, cleanup *
 		workers.account,
 		state.cfg.Remote,
 		remotehost.HostOptions{
+			OnConnected: func() {
+				select {
+				case workers.moveReconnect <- struct{}{}:
+				default:
+				}
+			},
 			AccountComputer: func(ctx context.Context, id remoteproto.ComputerID) (remoteproto.AccountComputer, error) {
 				registry := state.runtimeWorkers.computers
 				if registry == nil {

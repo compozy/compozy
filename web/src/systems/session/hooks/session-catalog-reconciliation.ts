@@ -72,10 +72,32 @@ async function refreshSessionDetail(
   const state = resolvedSessionState(queryClient, payload);
   if (state === undefined || isLiveSessionState(state)) return;
   const transcriptKey = sessionKeys.transcript(payload.workspace_id, payload.session_id);
-  await queryClient.invalidateQueries({
-    predicate: ({ queryKey }) =>
-      queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey),
-  });
+  const isTranscript = ({ queryKey }: Query) =>
+    queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey);
+  await olderPagesSettled(queryClient, isTranscript);
+  if (!isOpen()) return;
+  await queryClient.invalidateQueries({ predicate: isTranscript });
+}
+
+/**
+ * Waits for the older pages that a reader loads now. A reread cancels such a load, and the jump of
+ * Find that waits for the page then stops at the end of the conversation.
+ */
+async function olderPagesSettled(
+  queryClient: QueryClient,
+  isTranscript: (query: Query) => boolean
+): Promise<void> {
+  for (;;) {
+    const loads = queryClient
+      .getQueryCache()
+      .findAll({
+        fetchStatus: "fetching",
+        predicate: query => isTranscript(query) && query.state.fetchMeta?.fetchMore !== undefined,
+      })
+      .flatMap(query => (query.promise ? [query.promise] : []));
+    if (loads.length === 0) return;
+    await Promise.allSettled(loads);
+  }
 }
 
 /** Let a session read finish, then reconcile any wake that arrived during it. */

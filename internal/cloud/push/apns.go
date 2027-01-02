@@ -169,6 +169,11 @@ func (a *APNs) Send(ctx context.Context, message Message) Result {
 	if message.GroupKey != "" && len(message.GroupKey) <= maxCollapseID && !message.Background() {
 		request.Header.Set("apns-collapse-id", message.GroupKey)
 	}
+	if message.BeginDispatch != nil {
+		if err := message.BeginDispatch(ctx); err != nil {
+			return Result{DispatchError: err}
+		}
+	}
 	response, err := a.config.Client.Do(request)
 	if err != nil {
 		return Result{Retry: true, Code: "network"}

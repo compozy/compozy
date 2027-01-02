@@ -311,6 +311,30 @@ func TestClientRequests(t *testing.T) {
 }
 
 func TestClientGeneratedOperations(t *testing.T) {
+	t.Run("Should send the signed agent payload as exact bytes with the peer version", func(t *testing.T) {
+		t.Parallel()
+		payload := []byte{0, 1, 0xff, 0x80}
+		const protocol = "agent_instance_move/1"
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/api/agent-instance-moves/peer/im_1/payload" {
+				t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("X-Compozy-Agent-Move-Protocol") != protocol ||
+				r.Header.Get("Content-Type") != "application/octet-stream" {
+				t.Error("the peer requires the protocol version and binary content type")
+			}
+			body, err := io.ReadAll(r.Body)
+			if err != nil || !bytes.Equal(body, payload) {
+				t.Error("the upload changed the signed bytes", err)
+			}
+			writeResponse(t, w, `{"phase":"prepared"}`)
+		})
+		params := PayloadPeerAgentInstanceMoveParams{ID: "im_1", XCompozyAgentMoveProtocol: protocol}
+		result, err := c.PayloadPeerAgentInstanceMove(t.Context(), params, payload)
+		if err != nil || result.Phase != "prepared" {
+			t.Fatal("missing receipt", err)
+		}
+	})
 	t.Run("Should encode the activity revision as a JSON string when closing a terminal", func(t *testing.T) {
 		t.Parallel()
 		activity := TerminalActivityPayload{Revision: "shell.2"}

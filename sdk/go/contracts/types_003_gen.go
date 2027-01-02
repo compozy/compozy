@@ -4,6 +4,13 @@ package contracts
 
 import "time"
 
+// AgentSoulValidateParams validates a proposed SOUL.md body or the current file.
+type AgentSoulValidateParams struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Body        string `json:"body,omitempty"`
+}
+
 // AgentSoulValidateRequest validates a proposed SOUL.md body or the current file.
 type AgentSoulValidateRequest struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -95,6 +102,7 @@ type AgentUse struct {
 }
 
 type AnnotatedSessionSummary struct {
+	InstanceTeam          *AgentInstanceTeam       `json:"instance_team,omitempty"`
 	Turn                  *ExtensionSessionTurn    `json:"turn,omitempty"`
 	StoppedBy             string                   `json:"stopped_by,omitempty"`
 	StopSeq               int64                    `json:"stop_seq"`
@@ -238,8 +246,10 @@ type AutomationFirePatch struct {
 
 // AutomationJobCreateParams is the shared automation job create payload.
 type AutomationJobCreateParams struct {
+	Precheck            *Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	ActionID            string             `json:"action_id,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
 	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
@@ -256,15 +266,4 @@ type AutomationJobCreateParams struct {
 	Retry               *RetryConfig       `json:"retry,omitempty"`
 	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
 	FailureLimit        *int               `json:"failure_limit,omitempty"`
-}
-
-// AutomationJobPostFirePayload is delivered after a job fire hands off to a session.
-type AutomationJobPostFirePayload struct {
-	ProfileID   string `json:"profile_id,omitempty"`
-	JobID       string `json:"job_id"`
-	JobName     string `json:"job_name,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id,omitempty"`
-	SessionID   string `json:"session_id,omitempty"`
 }

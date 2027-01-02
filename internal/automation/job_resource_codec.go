@@ -20,7 +20,9 @@ type jobResourceCodec struct {
 }
 
 func (c jobResourceCodec) Encode(job Job) ([]byte, error) {
-	return c.KindCodec.Encode(&storedJob{Job: job, AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON})
+	return c.KindCodec.Encode(&storedJob{
+		Job: job, AuthorInstance: job.AuthorInstanceID(), Words: job.AuthorWordsJSON(),
+	})
 }
 
 func (c jobResourceCodec) DecodeAndValidate(
@@ -40,6 +42,9 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 	if record == nil {
 		record = &storedJob{}
 	}
+	if record.ActionID != "" && (record.Source == JobSourceConfig || record.Source == JobSourcePackage) {
+		record.ActionLinkedBy = string(record.Source)
+	}
 	if record.DeliveryMode == DeliveryModeAct {
 		switch record.Source {
 		case JobSourcePackage, JobSourceConfig:
@@ -50,8 +55,7 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 			}
 		}
 	}
-	record.AuthorInstanceID = record.AuthorInstance
-	record.AuthorWordsJSON = record.Words
+	record.SetAuthorEvidence(record.AuthorInstance, record.Words)
 	job, err := validateJobResourceSpec(ctx, scope, record.Job)
 	return &storedJob{Job: job, AuthorInstance: record.AuthorInstance, Words: record.Words}, err
 }
@@ -64,6 +68,12 @@ func ValidatePublicResource(kind resources.ResourceKind, raw []byte) error {
 	var input storedJob
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return fmt.Errorf("%w: invalid job: %w", resources.ErrValidation, err)
+	}
+	if NeedsPrecheckApproval(input.Precheck) {
+		return fmt.Errorf("%w: use automation jobs to approve the precheck", resources.ErrValidation)
+	}
+	if input.ActionLinkedBy != "" {
+		return fmt.Errorf("%w: action_linked_by is read-only", resources.ErrValidation)
 	}
 	if input.DeliveryMode == DeliveryModeAct || input.AuthoredBy != "" || input.AuthorLevel != "" ||
 		input.Words != "" ||

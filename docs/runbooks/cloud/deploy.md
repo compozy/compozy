@@ -21,9 +21,52 @@ Each `X-Compozy-Cloud-Revision` must include commit `4178b45a83` in its history.
 If the check fails, inspect both replicas and the deployment history before you retry the release.
 When another relay change requires a newer Cloud revision, update the required commit in the script with the fallback removal.
 
+## Agent notices on phones
+
+Apply migration `00020` and deploy all Cloud replicas before clients send `prefs.notices` or the `notice` kind.
+An older replica rejects the registration. It also deletes notice receipts after 24 hours.
+
+For rollback, stop new notices and keep a compatible relay until the last receipt expires after 30 days.
+Keep the schema while any registration has notices enabled. The downgrade refuses these preferences and all remaining notice rows.
+
+## Agent ownership after a move
+
+Apply migration `00021` and deploy all replicas before any daemon starts an agent move.
+The table keeps ownership decisions and token digests. It contains no agent content.
+The daemon requires signed preflight before it pauses the source.
+It reports `move_unsupported_version` if Cloud lacks the route.
+
+After a canceled first move, Cloud permits a new source only when the previous source has left the account.
+The new source must sign the request in the same account. The previous target cannot become the source.
+A new link cannot replace a confirmed owner. Keep the release records.
+
+For rollback, stop new moves. Keep a compatible replica set available for decisions, activation and recovery.
+Downgrade the schema only if `agent_owner_generations` is empty. A released reservation still protects its generation number.
+Never delete decisions to permit a downgrade.
+
 ## Release order for the mobile gate
 
 Deploy the cloud to production before you publish the first CompozyOS release that contains the mobile gate (`mobile_gate.v1`). A computer with the gate treats a device without a `kind` as a phone, and an older cloud sends no `kind`, so the opposite order locks out desktop devices.
+
+## Move the app links
+
+The edge Worker serves the link files of the phone app on `app.compozy.com` ([source](../../../infra/app-links/README.md)). Before this change, a Vercel project served the same files. The first production deploy with the route replaces the DNS record of `app.compozy.com` without a question, because Wrangler accepts the change when it has no terminal.
+
+1. Before the deploy, write down the present DNS record of `app.compozy.com`. Keep the Vercel project.
+2. Make sure that the deploy token can edit the DNS records of the `compozy.com` zone.
+3. Deploy production with the usual steps.
+4. Compare each file with the repository. Each command must print nothing.
+
+   ```sh
+   for file in apple-app-site-association assetlinks.json; do
+     curl -fsS "https://app.compozy.com/.well-known/$file" | cmp - "infra/app-links/.well-known/$file"
+   done
+   ```
+
+5. Sign in on a real iPhone and a real Android phone. The browser must return to the app.
+6. Remove the domain from the Vercel project only after these checks pass.
+
+To go back to Vercel, remove the `app.compozy.com` route from `wrangler.toml`, deploy, and add the earlier DNS record again. A rollback to a release without the route also removes the record. Add the earlier record again immediately after that rollback, or sign-in on phones stops.
 
 ## Runtime bindings
 

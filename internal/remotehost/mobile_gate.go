@@ -26,6 +26,7 @@ const (
 
 // Request fields and query parameters that more than one route names.
 const (
+	fieldLimit            = "limit"
 	fieldText             = "text"
 	fieldMessageID        = "message_id"
 	fieldIdempotencyKey   = "idempotency_key"
@@ -62,6 +63,7 @@ var MobileOperations = slices.Concat(
 )
 
 var mobileSessionOperations = []MobileOperation{
+	{Method: http.MethodGet, Route: "/api/agent-instances/:id/day-cards", Query: []string{fieldLimit, "all_profiles"}},
 	// A phone can change only reminder delivery on its paired computer.
 	{Method: http.MethodGet, Route: "/api/settings/always-on", Query: []string{}},
 	{Method: http.MethodPatch, Route: "/api/settings/always-on", Fields: []string{fieldExpectedRevision, "config"},
@@ -79,7 +81,7 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/status"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/transcript"},
-	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{"limit", "cursor"}},
+	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{fieldLimit, "cursor"}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/stream"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/history"},
 	// Needs you.
@@ -112,6 +114,7 @@ var mobileSessionOperations = []MobileOperation{
 	}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/prompt/cancel", Fields: []string{}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/stop", Fields: []string{fieldProcesses, "wait"}},
+	{Method: http.MethodPost, Route: mobileSessionPath + "/notices/seen", Fields: []string{"notice_id"}},
 	{Method: http.MethodPost, Route: mobileSessionPath + "/mark-seen", Fields: []string{"acknowledge_blockers"}},
 	{Method: http.MethodPost, Route: "/api/sessions/mark-seen", Fields: []string{
 		"session_ids", "root_session_id", "workspace_id", "all_workspaces", "acknowledge_blockers", "dry_run",

@@ -14,6 +14,7 @@ func defaultSessionConfig() SessionConfig {
 	return SessionConfig{
 		ComponentCatalog: true,
 		Restart:          DefaultSessionRestartConfig(),
+		ProviderFallback: SessionProviderFallbackConfig{OnLimit: true, MinWait: 15 * time.Minute},
 		AuthRecovery:     DefaultSessionAuthRecoveryConfig(),
 		Stop:             DefaultSessionStopConfig(),
 		Limits:           SessionLimitsConfig{},
@@ -42,6 +43,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		HTTP:             HTTPConfig{Host: "localhost", Port: 2123},
 		App:              defaultAppConfig(),
 		WindowManager:    DefaultWindowManagerConfig(),
+		NativeApps:       NativeAppsConfig{OperatorQuiet: 3 * time.Second, ActionTimeout: 30 * time.Second},
 		Browser:          DefaultBrowserConfig(),
 		Terminal:         DefaultTerminalConfig(),
 		CmdPalette:       DefaultCmdPaletteConfig(),
@@ -88,6 +90,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 		Tools:      DefaultToolsConfig(),
 		Automation: AutomationConfig{
 			Enabled:           true,
+			Prechecks:         DefaultAutomationPrechecks(),
 			MaxConcurrentJobs: automationpkg.DefaultMaxConcurrentJobs,
 			DefaultFireLimit:  automationpkg.DefaultFireLimitConfig(),
 			Suggestions: AutomationSuggestionsConfig{

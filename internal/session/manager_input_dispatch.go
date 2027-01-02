@@ -275,6 +275,7 @@ func (m *Manager) newQueuedInputPromptRequest(
 		turnSource:             TurnSourceUser,
 		meta:                   acp.PromptMeta{TurnSource: string(TurnSourceUser)},
 		runtime:                runtimeSelectionFromStore(entry.runtime),
+		runtimeSnapshot:        true,
 		skillInvocations:       append([]commandpkg.Invocation(nil), entry.skillInvocations...),
 		mentions:               cloneMentions(entry.mentions),
 		browserAnnotationsJSON: entry.browserAnnotationsJSON,
@@ -331,6 +332,9 @@ func (m *Manager) handleQueuedInputDispatchError(
 	// Batched entries never started: they return to the queue whatever failed, and a follower that
 	// fails on its own is retried as the next head and settled there.
 	m.releaseQueuedInputBatch(session, target, entry.batch)
+	if m.handleAutoPickError(session, target, &entry, cause) {
+		return
+	}
 	if m.deferActInput(session, target, &entry, cause) {
 		return
 	}
@@ -412,8 +416,7 @@ func (m *Manager) acceptQueuedInputEntry(
 
 func (m *Manager) emitQueuedInputAccepted(session *Session, entry queuedInput, turnID string) {
 	if entry.quotaWait != nil {
-		// The first output can arrive before the sent receipt, and its refresh still reads a pending wait.
-		m.refreshQuotaWaitSession(m.fallbackLifecycleContext(), session)
+		m.refreshQuotaReplay(session)
 	}
 	if entry.syntheticPrompt != nil &&
 		(strings.HasPrefix(entry.messageID, "approval:") || strings.HasPrefix(entry.messageID, store.OperationWakePrefix)) {

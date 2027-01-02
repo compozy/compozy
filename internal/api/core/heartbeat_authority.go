@@ -45,7 +45,7 @@ func (h *BaseHandlers) authorityPayload(
 		Digest:        digest,
 		Status:        "none",
 		CheckIns:      policy.Frontmatter.CheckIns,
-		Actions:       policy.Frontmatter.Actions,
+		Actions:       contract.HeartbeatActionsPayload(policy.Frontmatter.Actions),
 	}
 	if digest == "" {
 		return result, nil

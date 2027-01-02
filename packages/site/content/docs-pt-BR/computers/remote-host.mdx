@@ -245,6 +245,17 @@ Para um pedido do 1Password, o computador envia o alerta imediatamente, mesmo co
 A cada envio, só os celulares com acesso ao computador e uma chave de aprovação ativa recebem o alerta.
 Quando o pedido termina, o computador retira o alerta em silêncio dos celulares vinculados com chave de aprovação, inclusive com chave revogada.
 
+### Avisos dos agentes
+
+O perfil padrão envia avisos quando `remote.push.notices` vale `true`. Ative **Avisos dos agentes** em cada celular.
+Versões antigas do app não recebem esses avisos. Se você silenciar o computador no celular, ele não recebe alertas desse computador.
+Avisos acima do [limite diário](/docs/agents/always-on) e avisos de um projeto silenciado não geram alerta.
+
+Perguntas e aprovações têm prioridade. Durante o horário de silêncio, só os avisos de falha de acesso ou prazo chegam.
+Abra um aviso para ver a sessão. Uma nova revisão do cartão do dia substitui o alerta anterior.
+O computador cancela o alerta pendente quando você interage com a janela em foco enquanto o aviso está visível.
+Após 23 horas, cada celular recebe um resumo por sessão com os avisos que faltam.
+
 ### Lembretes de pedidos abertos
 
 O computador agenda até dois lembretes por aprovação, pergunta sem bloqueio ou pedido de senha.
@@ -252,13 +263,14 @@ Os dois intervalos começam quando o pedido abre. Use valores positivos em ordem
 
 ```toml
 [remote.push]
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 ```
 
 O exemplo mostra os padrões. Use `reminder_delays = []` para manter apenas o primeiro alerta.
 Use `quiet_hours = ""` para permitir lembretes a qualquer hora. O computador usa o horário local.
-O horário de silêncio adia apenas os lembretes.
+O horário de silêncio adia lembretes e avisos de rotina dos agentes.
 
 O computador pode agrupar lembretes com até cinco minutos de diferença.
 Uma resposta, um adiamento, a expiração ou a exclusão do pedido cancela os lembretes pendentes.

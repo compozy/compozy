@@ -4,6 +4,46 @@ package contracts
 
 import "time"
 
+// HeartbeatWakeResult classifies the outcome of an advisory Heartbeat wake attempt.
+type HeartbeatWakeResult string
+
+// HeartbeatWakeSource classifies who requested an advisory Heartbeat wake.
+type HeartbeatWakeSource string
+
+// HeartbeatWakeStatePayload is the per-session cooldown/coalescing summary.
+type HeartbeatWakeStatePayload struct {
+	WorkspaceID      string              `json:"workspace_id,omitempty"`
+	AgentName        string              `json:"agent_name,omitempty"`
+	SessionID        string              `json:"session_id"`
+	PolicySnapshotID string              `json:"policy_snapshot_id,omitempty"`
+	LastWakeAt       *time.Time          `json:"last_wake_at,omitempty"`
+	NextAllowedAt    *time.Time          `json:"next_allowed_at,omitempty"`
+	CoalescedCount   int                 `json:"coalesced_count"`
+	LastResult       HeartbeatWakeResult `json:"last_result"`
+	LastReason       HeartbeatWakeReason `json:"last_reason,omitempty"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+}
+
+// HookDecl is the declarative record supplied by config, agent definitions, or skills.
+type HookDecl struct {
+	Name         string            `json:"name"`
+	ProfileID    string            `json:"profile_id,omitempty"`
+	Event        HookEvent         `json:"event"`
+	Mode         HookMode          `json:"mode,omitempty"`
+	Matcher      HookMatcher       `json:"matcher"`
+	ExecutorKind HookExecutorKind  `json:"executor_kind,omitempty"`
+	Command      string            `json:"command,omitempty"`
+	Args         []string          `json:"args,omitempty"`
+	Env          map[string]string `json:"env,omitempty"`
+	SecretEnv    map[string]string `json:"secret_env,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	Timeout      time.Duration     `json:"timeout,omitempty"`
+	Enabled      *bool             `json:"enabled,omitempty"`
+	Priority     int32             `json:"priority,omitempty"`
+	Source       HookSource        `json:"source"`
+	Required     bool              `json:"required,omitempty"`
+}
+
 // HookEventFamily groups hook events into the documented taxonomy families.
 type HookEventFamily string
 
@@ -164,63 +204,3 @@ type InputMentionMetadata struct {
 	Start  int              `json:"start"`
 	End    int              `json:"end"`
 }
-
-// InputPreSubmitPatch mutates or denies the submitted input.
-type InputPreSubmitPatch struct {
-	Deny          bool           `json:"deny,omitempty"`
-	DenyReason    string         `json:"deny_reason,omitempty"`
-	Message       *string        `json:"message,omitempty"`
-	ContextBlocks []ContextBlock `json:"context_blocks,omitempty"`
-}
-
-// InputPreSubmitPayload is delivered before prompt submission.
-type InputPreSubmitPayload struct {
-	Event           HookEvent                 `json:"event"`
-	Timestamp       time.Time                 `json:"timestamp"`
-	LineageKind     string                    `json:"lineage_kind,omitempty"`
-	ParentSessionID string                    `json:"parent_session_id,omitempty"`
-	ProfileID       string                    `json:"profile_id,omitempty"`
-	SessionID       string                    `json:"session_id,omitempty"`
-	SessionName     string                    `json:"session_name,omitempty"`
-	SessionType     string                    `json:"session_type,omitempty"`
-	AgentName       string                    `json:"agent_name,omitempty"`
-	WorkspaceID     string                    `json:"workspace_id,omitempty"`
-	Workspace       string                    `json:"workspace,omitempty"`
-	WorktreeID      string                    `json:"worktree_id,omitempty"`
-	ACPSessionID    string                    `json:"acp_session_id,omitempty"`
-	State           string                    `json:"state,omitempty"`
-	SoulSnapshotID  string                    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string                    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time                 `json:"created_at"`
-	UpdatedAt       time.Time                 `json:"updated_at"`
-	TurnID          string                    `json:"turn_id,omitempty"`
-	InputClass      string                    `json:"input_class,omitempty"`
-	Message         string                    `json:"message,omitempty"`
-	ContextBlocks   []ContextBlock            `json:"context_blocks,omitempty"`
-	Attachments     []InputAttachmentMetadata `json:"attachments,omitempty"`
-	Mentions        []InputMentionMetadata    `json:"mentions,omitempty"`
-}
-
-/*
-InteractionResolver names the agent that decided an interaction, with the names of that moment.
-It never holds a device ID. It contains only Hidden when the viewer cannot read the agent.
-*/
-type InteractionResolver struct {
-	Kind         string `json:"kind,omitempty"`
-	Hidden       bool   `json:"hidden,omitempty"`
-	AgentName    string `json:"agent_name,omitempty"`
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	SessionTitle string `json:"session_title,omitempty"`
-}
-
-// IssueSeverity classifies one extension-package validation issue.
-type IssueSeverity string
-
-const (
-	IssueSeverityError   IssueSeverity = "error"
-	IssueSeverityWarning IssueSeverity = "warning"
-	IssueSeverityWarn    IssueSeverity = "warn"
-	IssueSeverityInfo    IssueSeverity = "info"
-)

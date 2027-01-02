@@ -11,11 +11,13 @@ import (
 
 const getNextDispatchableSessionInput = `-- name: GetNextDispatchableSessionInput :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = ?1
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -24,9 +26,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_hold AS (
-  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
+  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id AND i.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
     AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1
@@ -188,11 +190,13 @@ func (q *Queries) GetNextDispatchableSessionInput(ctx context.Context, arg GetNe
 
 const listDispatchableSessionInputs = `-- name: ListDispatchableSessionInputs :many
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = ?1
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -201,9 +205,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_hold AS (
-  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
+  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id AND i.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
     AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1
@@ -374,11 +378,13 @@ func (q *Queries) ListDispatchableSessionInputs(ctx context.Context, arg ListDis
 
 const peekNextSessionInput = `-- name: PeekNextSessionInput :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = ?1
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -387,9 +393,9 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_hold AS (
-  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id
+  SELECT 1 FROM budget_owner owner JOIN agent_instances i ON i.id = owner.instance_id AND i.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = i.id
   WHERE i.archived_at IS NULL
     AND ((i.state = 'paused' AND i.pause_reason IN ('daily_budget', 'daily_budget_recovery')) OR guard.latched = 1

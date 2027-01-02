@@ -44,6 +44,7 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrProposalKind.String("source/inbox"),
 		telemetry.AttrProposalResult.String("picked"),
 		telemetry.AttrCaseTransition.String("turn_end"),
+		telemetry.AttrMovePhase.String("confirm"),
 		telemetry.AttrBackgroundRole.String("action_review"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
@@ -228,12 +229,20 @@ var catalogInstruments = []struct {
 		kind: typeHistogram, unit: "s", want: []attribute.Key{attrDBOperation},
 	},
 	{
+		name: "Should keep only the verdict of a follow-up answer", instrument: telemetry.MetricFollowUpAnswers,
+		kind: typeCounter, unit: "{answer}", want: []attribute.Key{attrOutcome},
+	},
+	{
 		name: "Should omit action details from review duration", instrument: telemetry.MetricActionReview,
 		kind: typeHistogram, unit: "s",
 	},
 	{
 		name: "Should omit action details from review failures", instrument: telemetry.MetricActionReviewFailures,
 		kind: typeCounter, unit: "{failure}",
+	},
+	{
+		name: "Should keep only the agent move phase", instrument: telemetry.MetricMovePhases,
+		kind: typeCounter, unit: "{phase}", want: []attribute.Key{telemetry.AttrMovePhase},
 	},
 	{
 		name: "Should keep only the background role", instrument: telemetry.MetricBackgroundUsage,

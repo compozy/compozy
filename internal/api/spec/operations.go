@@ -9,6 +9,7 @@ import (
 func Operations() []OperationSpec {
 	ops := cloneOperationSpecs(operationRegistry())
 	ops = append(ops, agentInstanceOperations()...)
+	ops = append(ops, agentMovePeerOperations()...)
 	ops = append(ops, appTokenOperations()...)
 	ops = append(ops, openAPIDocumentOperation())
 	ops = append(ops, runtimeStatusOperations()...)
@@ -39,6 +40,7 @@ func Operations() []OperationSpec {
 	ops = append(ops, providerOperations()...)
 	ops = append(ops, providerAdapterOperations()...)
 	ops = append(ops, windowManagerOperations()...)
+	ops = append(ops, nativeAppOperations()...)
 	ops = append(ops, browserOperations()...)
 	ops = append(ops, credentialOperations()...)
 	ops = append(ops, terminalOperations()...)

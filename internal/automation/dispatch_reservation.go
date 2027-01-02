@@ -52,6 +52,11 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	if err := d.checkLocalExecution(); err != nil {
 		return d.handleLocalExecutionError(ctx, req, err)
 	}
+	if attempt == 1 && req.Kind == DispatchKindSchedule && req.reading != nil {
+		if run, err := d.checkScheduled(ctx, &req); run != nil || err != nil {
+			return run, err
+		}
+	}
 	if !d.tryAcquire() {
 		return nil, fmt.Errorf(
 			"%w: active=%d limit=%d",
@@ -76,6 +81,22 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	scheduledRun, err := d.reserveRun(ctx, req, attempt)
 	if err != nil {
 		return scheduledRun, err
+	}
+	return d.dispatchReservedRun(ctx, req, scheduledRun, attempt)
+}
+
+func (d *Dispatcher) dispatchReservedRun(
+	ctx context.Context,
+	req DispatchRequest,
+	scheduledRun *Run,
+	attempt int,
+) (*Run, error) {
+	if attempt > 1 && req.hasScheduledPrecheck() {
+		continuation, err := d.checks.RetryContinuation(ctx, req.Job.ID, scheduledRun.ID, req.reading.Generation)
+		if err != nil {
+			return d.finishRun(ctx, scheduledRun, RunFailed, err)
+		}
+		req.reading.Continuation = continuation
 	}
 	if req.onEventAdmitted != nil {
 		req.onEventAdmitted()
@@ -158,6 +179,10 @@ func (d *Dispatcher) dispatchAgentSession(
 		return d.finishRun(ctx, scheduledRun, RunCancelled, nil)
 	}
 
+	prompt, promptErr = req.sessionMessage(prompt)
+	if promptErr != nil {
+		return d.finishRun(ctx, scheduledRun, RunFailed, promptErr)
+	}
 	createOpts := d.createOpts(req)
 	retry := req.retryConfig()
 	createOpts.DiscardStartFailureWhen = func(err error) bool {
@@ -264,6 +289,13 @@ func (d *Dispatcher) reserveRun(ctx context.Context, req DispatchRequest, attemp
 	}
 	if req.Job != nil {
 		run.JobID = req.Job.ID
+		if req.Job.ActionID != "" {
+			revision, err := d.actionRevision(ctx, req.Job)
+			if err != nil {
+				return nil, err
+			}
+			run.Metadata = map[string]any{actionIDKey: req.Job.ActionID, actionRevisionKey: revision}
+		}
 		if revision := actRevision(*req.Job); revision != "" {
 			run.Metadata = map[string]any{"act_revision": revision}
 		}

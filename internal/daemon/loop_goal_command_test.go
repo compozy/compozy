@@ -87,77 +87,79 @@ func TestSessionGoalDefinitionShouldKeepFreeFormClausesInsideAgentJudgeRubric(t 
 
 func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testing.T) {
 	t.Parallel()
-	t.Run("Should refuse set and replace on a current main while preserving existing controls", func(t *testing.T) {
-		t.Parallel()
-		fixture := newGoalCommandHandlerFixture(t)
-		caller := session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}
-		started, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID, caller,
-			session.GoalCommand{Verb: "set", Objective: "Keep the existing Goal"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		assertGoalCommandOutcome(t, started, session.GoalOutcomeStarted, "")
-		provider := fixture.service.creationStore.(instanceRepositoryProvider)
-		instance, _, err := provider.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
-			ProfileID:         fixture.profileID,
-			WorkspaceID:       fixture.workspaceID,
-			AgentName:         "operator-agent",
-			PermissionCeiling: "{}",
-			CreatedByKind:     "human",
-		}, 10)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := provider.Instances().BindMain(t.Context(), instance.ID, fixture.sessionID); err != nil {
-			t.Fatal(err)
-		}
-		status := fixture.service.sessionStatus.(*goalCommandSessionStatus)
-		status.info.InstanceID = instance.ID
-		ready, err := provider.Instances().RotationPersistenceReady(t.Context(), fixture.sessionID)
-		if err != nil || ready {
-			t.Fatalf("active Goal rotation readiness = %v, %v", ready, err)
-		}
+	t.Run(
+		"Should preserve controls for a Goal that predates adoption without starting another on the main",
+		func(t *testing.T) {
+			t.Parallel()
+			fixture := newGoalCommandHandlerFixture(t)
+			caller := session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}
+			started, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID, caller,
+				session.GoalCommand{Verb: "set", Objective: "Keep the existing Goal"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertGoalCommandOutcome(t, started, session.GoalOutcomeStarted, "")
+			provider := fixture.service.creationStore.(instanceRepositoryProvider)
+			instance, _, err := provider.Instances().AdmitCreate(t.Context(), agentinstance.Instance{
+				ProfileID:         fixture.profileID,
+				WorkspaceID:       fixture.workspaceID,
+				AgentName:         "operator-agent",
+				PermissionCeiling: "{}",
+				CreatedByKind:     "human",
+			}, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.Instances().BindMain(t.Context(), instance.ID, fixture.sessionID); err != nil {
+				t.Fatal(err)
+			}
+			status := fixture.service.sessionStatus.(*goalCommandSessionStatus)
+			status.info.InstanceID = instance.ID
+			ready, err := provider.Instances().RotationPersistenceReady(t.Context(), fixture.sessionID)
+			if err != nil || ready {
+				t.Fatalf("active Goal rotation readiness = %v, %v", ready, err)
+			}
 
-		for _, verb := range []string{"set", "replace"} {
-			decision, err := fixture.service.Handle(
-				t.Context(),
-				fixture.workspaceID,
-				fixture.sessionID,
-				caller,
-				session.GoalCommand{
-					Verb:          verb,
-					Objective:     "Use another session",
-					ExpectedRunID: started.Result.Snapshot.RunID,
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
+			for _, tc := range []struct {
+				verb   string
+				reason session.GoalReasonCode
+			}{
+				{"set", session.GoalReasonReplaceRequired}, {"replace", session.GoalReasonReplaceStale},
+			} {
+				decision, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID, caller,
+					session.GoalCommand{Verb: tc.verb, Objective: "Use another session", ExpectedRunID: "stale"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, tc.reason)
+				if decision.Result.Snapshot == nil || decision.Result.Snapshot.RunID != started.Result.Snapshot.RunID {
+					t.Fatalf("lost the original Goal after %s: %+v", tc.verb, decision.Result)
+				}
 			}
-			assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, session.GoalReasonOnInstanceMain)
-		}
-		for _, tc := range []struct {
-			verb    string
-			outcome session.GoalCommandOutcome
-		}{
-			{"status", session.GoalOutcomeStatus}, {"pause", session.GoalOutcomePaused}, {"stop", session.GoalOutcomeStopped},
-		} {
-			decision, err := fixture.service.Handle(
-				t.Context(),
-				fixture.workspaceID,
-				fixture.sessionID,
-				caller,
-				session.GoalCommand{Verb: tc.verb},
-			)
-			if err != nil {
-				t.Fatal(err)
+			for _, tc := range []struct {
+				verb    string
+				outcome session.GoalCommandOutcome
+			}{
+				{"status", session.GoalOutcomeStatus}, {"pause", session.GoalOutcomePaused}, {"stop", session.GoalOutcomeStopped},
+			} {
+				decision, err := fixture.service.Handle(
+					t.Context(),
+					fixture.workspaceID,
+					fixture.sessionID,
+					caller,
+					session.GoalCommand{Verb: tc.verb},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertGoalCommandOutcome(t, decision, tc.outcome, "")
 			}
-			assertGoalCommandOutcome(t, decision, tc.outcome, "")
-		}
-		ready, err = provider.Instances().RotationPersistenceReady(t.Context(), fixture.sessionID)
-		if err != nil || !ready {
-			t.Fatalf("stopped Goal rotation readiness = %v, %v", ready, err)
-		}
-	})
+			ready, err = provider.Instances().RotationPersistenceReady(t.Context(), fixture.sessionID)
+			if err != nil || !ready {
+				t.Fatalf("stopped Goal rotation readiness = %v, %v", ready, err)
+			}
+		},
+	)
 
 	// Invariant: controls can acknowledge only their selected Run, never a concurrent replacement.
 	// Owner: daemon Goal command composition; canonical lifecycle suite.
@@ -165,12 +167,20 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		verb       string
 		beforeRead int
 		afterRead  int
+		guarded    bool
 	}{
+		{verb: "stop", afterRead: 1, guarded: true},
+		{verb: "pause", beforeRead: 2, guarded: true},
+		{verb: "resume", beforeRead: 2, guarded: true},
 		{verb: "stop", afterRead: 1},
 		{verb: "pause", beforeRead: 2},
 		{verb: "resume", beforeRead: 2},
 	} {
-		t.Run("Should report stale control when Replace races with "+control.verb, func(t *testing.T) {
+		name := "Should report stale control when Replace races with " + control.verb
+		if control.guarded {
+			name += " with an expected run"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fixture := newGoalCommandHandlerFixture(t)
 			caller := session.PromptCaller{Kind: "human", ID: "operator", Source: "http"}
@@ -205,15 +215,22 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 					return nil
 				},
 			}
-			result, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID,
-				caller, session.GoalCommand{Verb: control.verb})
+			cmd := session.GoalCommand{Verb: control.verb}
+			if control.guarded {
+				cmd.ExpectedRunID = originalRunID
+			}
+			result, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID, caller, cmd)
 			if err != nil {
 				t.Fatal(err)
 			}
 			assertGoalCommandOutcome(t, result, session.GoalOutcomeError,
 				session.GoalReasonCode(looppkg.ReasonCodeGoalControlStale))
-			if result.Result.Snapshot != nil {
-				t.Fatalf("stale control must not attach the replacement as its result: %#v", result.Result)
+			if control.guarded {
+				if result.Result.Snapshot == nil || result.Result.Snapshot.RunID != replacementRunID {
+					t.Fatalf("missing replacement in the conflict: %#v", result.Result)
+				}
+			} else if result.Result.Snapshot != nil {
+				t.Fatalf("unexpected replacement in an unconditional control: %#v", result.Result)
 			}
 			if _, err := core.GoalCommandResultPayloadFromSession(result.Result); err != nil {
 				t.Fatalf("invalid public conflict result: %v", err)
@@ -578,6 +595,17 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 		if replaced.Result.ReplacedRunID == nil || *replaced.Result.ReplacedRunID != string(first.ID) ||
 			replaced.Result.Snapshot == nil || replaced.Result.Snapshot.RunID != "run-goal-command-4" {
 			t.Fatalf("replacement result = %#v", replaced.Result)
+		}
+		for _, verb := range []string{"stop", "pause", "resume"} {
+			stale, err := fixture.service.Handle(ctx, fixture.workspaceID, fixture.sessionID, caller,
+				session.GoalCommand{Verb: verb, ExpectedRunID: string(first.ID)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertGoalCommandOutcome(t, stale, session.GoalOutcomeError, goalControlStale)
+			if stale.Result.Snapshot == nil || stale.Result.Snapshot.RunID != replaced.Result.Snapshot.RunID {
+				t.Fatalf("stale %s = %#v", verb, stale.Result)
+			}
 		}
 		if replacedRun := fixture.mustRun(
 			t,

@@ -46,9 +46,11 @@ import { primaryAgentFixture } from "@/systems/agent/testing";
 import {
   AgentInstanceApiError,
   agentsListOptions,
+  invalidateAgentMove,
   type AgentInstancePayload,
 } from "@/systems/agent";
 
+import { AGENT_MOVE_NAME, AGENT_MOVE_PREPARED } from "../../mocks/agent-move-fixtures";
 import { primarySessionFixture } from "../../testing";
 import { sessionRuntimeWithModel } from "../../mocks/fixtures";
 import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
@@ -9369,6 +9371,66 @@ describe("Always-on unified session list (IT-006)", () => {
         expect.objectContaining({ id: "sess-created-main", agent_name: "inbox-watcher" })
       )
     );
+  });
+
+  // US-025 EC-3: the copy has no main session, so the list is its only place on this computer.
+  it("Should show the move of a copy without a main session and restore it here", async () => {
+    const user = userEvent.setup();
+    const held = agentInstanceFixture({
+      id: AGENT_MOVE_PREPARED.instance_id,
+      label: AGENT_MOVE_NAME,
+      agent_name: "assistant",
+      workspace_id: "",
+      scope: "@user",
+      state: "paused",
+      pause_reason: "arriving",
+      move_id: AGENT_MOVE_PREPARED.move_id,
+      main_session_id: "",
+    });
+    mockListAgentInstances.mockResolvedValue([held]);
+    let restorable = false;
+    const restores: string[] = [];
+    const recordPath = `/api/agent-instance-moves/${AGENT_MOVE_PREPARED.move_id}`;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+      if (pathname === recordPath) {
+        return Response.json({ ...AGENT_MOVE_PREPARED, can_restore: restorable });
+      }
+      if (pathname === `${recordPath}/restore-here`) {
+        restores.push(pathname);
+        return Response.json({
+          ...AGENT_MOVE_PREPARED,
+          phase: "completed",
+          can_restore: false,
+          owner_computer_id: AGENT_MOVE_PREPARED.target.computer_id,
+        });
+      }
+      return Response.json({ code: "not_found", error: "Not in this test." }, { status: 404 });
+    });
+
+    const { queryClient } = renderList({
+      sessions: [],
+      view: sessionListViewFixture({ shelf: "active", allProjects: true }),
+    });
+    const row = await screen.findByTestId(`missing-main-recovery-${held.id}`);
+    // The row of the move loads on demand, and a loaded runner can be slow to give it.
+    await waitFor(() => expect(row).toHaveTextContent("Assistant comes from MacBook"), {
+      timeout: 10_000,
+    });
+    expect(within(row).queryByRole("button")).toBeNull();
+
+    // The source left the account, so only the record of the daemon permits the restore.
+    restorable = true;
+    await act(() => invalidateAgentMove(queryClient));
+    await user.click(await within(row).findByRole("button", { name: "Restore here" }));
+    const dialog = await screen.findByTestId("agent-move-restore");
+    expect(dialog.querySelector("time")).toHaveAttribute("datetime", AGENT_MOVE_PREPARED.copy_at);
+    expect(restores).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "Restore here" }));
+
+    await waitFor(() => expect(screen.queryByTestId("agent-move-restore")).toBeNull());
+    expect(restores).toHaveLength(1);
+    expect(mockEnsureAgentInstanceMain).not.toHaveBeenCalled();
   });
 });
 

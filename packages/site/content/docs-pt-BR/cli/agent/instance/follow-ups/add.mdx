@@ -14,13 +14,20 @@ compozy agent instance follow-ups add <agent-or-instance-id> [flags]
 ### Opções
 
 ```
-      --due string         Data ou hora de vencimento
-      --global             Usar o escopo global
-  -h, --help               ajuda para add
-      --kind string        Tipo de acompanhamento (commitment ou reply) (padrão "commitment")
-      --owner string       Responsável (person, agent ou third_party) (padrão "person")
-      --title string       Título do acompanhamento
-      --workspace string   ID, nome ou caminho do workspace
+      --due string              Data ou hora de vencimento
+      --expects string          Resposta esperada (reply, approval ou item) (padrão "reply")
+      --global                  Usar o escopo global
+  -h, --help                    ajuda para add
+      --kind string             Tipo de acompanhamento (commitment ou reply) (padrão "commitment")
+      --owner string            Responsável (person, agent ou third_party) (padrão "person")
+      --person string           Pessoa que envia ou recebe a mensagem
+      --request-id string       Reutilize este ID ao repetir o pedido do mesmo acompanhamento
+      --source-account string   Conta que contém as mensagens
+      --source-ref string       ID da conversa
+      --source-tool string      Ferramenta que lê as mensagens
+      --subject string          Assunto da mensagem ou nome do arquivo esperado
+      --title string            Título do acompanhamento
+      --workspace string        ID, nome ou caminho do workspace
 ```
 
 ### Opções herdadas dos comandos superiores

@@ -25,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/instancemove"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -32,6 +33,91 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+type instanceGoalService struct {
+	core.LoopService
+	list func(string, int, int) ([]session.GoalSnapshot, error)
+}
+
+func (s instanceGoalService) ListInstanceGoals(
+	_ context.Context, id string, limit, offset int,
+) ([]session.GoalSnapshot, error) {
+	return s.list(id, limit, offset)
+}
+
+func TestAgentInstanceGoals(t *testing.T) {
+	t.Run("Should authorize the instance before reading each bounded page of linked Goals", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		instance := f.adopt(t, "coder")
+		f.Engine.GET("/instances/:id/goals", f.Handlers.ListAgentInstanceGoals)
+		path := "/instances/" + instance.ID + "/goals"
+		read := func(url string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			resp := httptest.NewRecorder()
+			f.Engine.ServeHTTP(resp, httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, nil))
+			if resp.Code != status || resp.Body.Len() == 0 {
+				t.Fatalf("GET %s = %d %s", url, resp.Code, resp.Body)
+			}
+			return resp
+		}
+		calls := 0
+		f.Handlers.Loops = instanceGoalService{
+			list: func(id string, limit, offset int) ([]session.GoalSnapshot, error) {
+				calls++
+				if id != instance.ID || limit != 2 {
+					t.Fatalf("Goal query = %q, limit %d", id, limit)
+				}
+				row := session.GoalSnapshot{
+					InstanceID: id, GoalSessionID: "linked", RunID: "run-1", SharedFolder: true,
+					LinkState: "settled", Status: "complete", RunStatus: "done",
+					Context: session.GoalContextSnapshot{State: "unknown"},
+				}
+				switch offset {
+				case 0:
+					return []session.GoalSnapshot{row, {InstanceID: id}}, nil
+				case 1:
+					row.InstanceID = "foreign"
+					return []session.GoalSnapshot{row}, nil
+				default:
+					return nil, nil
+				}
+			},
+		}
+		f.Handlers.WorkspaceAccess = testutil.StubWorkspaceAccessPolicy{}
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+		request.Header.Set(agentidentity.HeaderSessionID, "sess-peer")
+		request.Header.Set(agentidentity.HeaderAgent, "peer")
+		denied := httptest.NewRecorder()
+		f.Engine.ServeHTTP(denied, request)
+		if denied.Code != http.StatusForbidden ||
+			!strings.Contains(denied.Body.String(), agentinstance.ErrForbidden.Error()) {
+			t.Fatalf("denied Goal read = %d %s", denied.Code, denied.Body)
+		}
+		read("/instances/absent/goals", http.StatusNotFound)
+		for _, query := range []string{"?limit=0", "?limit=101", "?offset=-1", "?offset=bad"} {
+			read(path+query, http.StatusUnprocessableEntity)
+		}
+		if calls != 0 {
+			t.Fatal("invalid requests reached the Goal service")
+		}
+		var page contract.AgentInstanceGoalsResponse
+		testutil.DecodeJSONResponse(t, read(path+"?limit=1", http.StatusOK), &page)
+		if len(page.Goals) != 1 || page.Goals[0].GoalSessionID != "linked" || !page.Goals[0].SharedFolder ||
+			page.NextOffset == nil || *page.NextOffset != 1 {
+			t.Fatalf("linked Goals = %#v", page)
+		}
+		resp := read(path+"?limit=1&offset=1", http.StatusForbidden)
+		if strings.Contains(resp.Body.String(), "linked") {
+			t.Fatalf("foreign Goal exposed: %s", resp.Body)
+		}
+		var empty contract.AgentInstanceGoalsResponse
+		testutil.DecodeJSONResponse(t, read(path+"?limit=1&offset=2", http.StatusOK), &empty)
+		if empty.Goals == nil || len(empty.Goals) != 0 || empty.NextOffset != nil || calls != 3 {
+			t.Fatalf("last page = %#v, reads = %d", empty, calls)
+		}
+	})
+}
 
 func TestAgentInstanceReports(t *testing.T) {
 	t.Run("Should limit agent reads to the source and rule of a held item", func(t *testing.T) {
@@ -227,6 +313,28 @@ func TestAgentInstanceReports(t *testing.T) {
 			delivery.Reports[0].OriginSessionID != "origin" ||
 			delivery.Reports[0].DeliveryState != "unchecked" {
 			t.Fatalf("delivery: %d %#v", code, delivery)
+		}
+		if _, err := db.InstanceReports().AppendReport(t.Context(), other.ID, agentinstance.ReportInput{
+			Kind: "activity", SourceKey: "turn:delivery:origin:t2",
+			Payload: []byte(`{"reason":"delivery_check","detail":"Delivery state: blocked.","delivery_state":"blocked",
+ "gap":"Missing test","next_action":"Run TestBilling","evidence":[{"tool":"edit","status":"ok"}]}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		code, delivery = read("/instances/" + other.ID + "/reports")
+		if code != 200 || len(delivery.Reports) != 2 {
+			t.Fatalf("delivery: %d %#v", code, delivery)
+		}
+		blocked := &delivery.Reports[0]
+		if blocked.DeliveryState != "blocked" {
+			blocked = &delivery.Reports[1]
+		}
+		if blocked.DeliveryState != "blocked" || blocked.Gap != "Missing test" ||
+			blocked.NextAction != "Run TestBilling" ||
+			len(blocked.Evidence) != 1 ||
+			blocked.Evidence[0].Tool != "edit" ||
+			blocked.Evidence[0].Status != "ok" {
+			t.Fatalf("blocked delivery = %+v", blocked)
 		}
 		status, filtered := read("/instances/" + first.ID + "/reports?state=delivered")
 		if status != 200 || len(filtered.Reports) != 0 {
@@ -907,7 +1015,8 @@ func TestAgentInstanceDailyBudgetSettings(t *testing.T) {
 			if err != nil || len(page.Instances) != 2 {
 				t.Fatalf("instance page=%+v err=%v", page, err)
 			}
-			for _, item := range page.Instances {
+			for i := range page.Instances {
+				item := &page.Instances[i]
 				if item.ID == peer.ID && item.DailyBudget != nil {
 					t.Fatalf("peer unexpectedly acquired a budget: %+v", item)
 				}
@@ -1148,7 +1257,7 @@ func (m *idleMainManager) MarkAttentionSeenWithOptions(
 }
 
 func TestAgentInstanceAway(t *testing.T) {
-	t.Run("Should preserve indices and group unseen held work across a visit", func(t *testing.T) {
+	t.Run("Should exempt deadlines and access failures during a hold [UT-010]", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		now := time.Date(2026, 11, 12, 15, 0, 0, 0, time.UTC)
@@ -1192,23 +1301,23 @@ func TestAgentInstanceAway(t *testing.T) {
 		now = now.Add(time.Minute)
 		mixed := appendReport("mixed", `{"proposals":[
 		{"title":"B","body":"B","kind":"source/mail"},
-		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]}]}`)
-		if muted, err := api.SuppressProposalNotification(ctx, first); err != nil || !muted {
-			t.Fatalf("held notification %t %v", muted, err)
-		}
-		if muted, err := api.SuppressProposalNotification(ctx, mixed); err != nil || muted {
-			t.Fatalf("deadline notification %t %v", muted, err)
-		}
-		for _, kind := range []string{"failure", "approval_expired"} {
-			if muted, err := api.SuppressProposalNotification(ctx, agentinstance.Report{
-				Kind: kind,
-			}); err != nil || muted {
-				t.Fatalf("%s notification %t %v", kind, muted, err)
+		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]},
+		{"title":"Login","body":"Login","kind":"source/mail","item_keys":["source:mail:failing:login_expired"]}]}`)
+		for _, tc := range []struct {
+			report   agentinstance.Report
+			decision string
+		}{
+			{first, agentinstance.NoticeHeldKind}, {mixed, agentinstance.NoticeSent},
+		} {
+			notice, err := repo.Notice(ctx, instance.ID, "report:"+tc.report.ID)
+			if err != nil || notice.Decision != tc.decision || notice.Counted {
+				t.Fatalf("notice %+v: %v", notice, err)
 			}
 		}
 		away, err := api.Away(ctx, instance.ID)
 		if err != nil || len(away.Reports) != 1 || away.Reports[0].ID != mixed.ID ||
-			len(away.Reports[0].Proposals) != 2 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			len(away.Reports[0].Proposals) != 3 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			away.Reports[0].Proposals[2].HeldUntil != nil ||
 			away.Reports[0].Proposals[1].HeldUntil != nil {
 			t.Fatalf("mixed report lost original proposal indices: %+v %v", away, err)
 		}
@@ -1228,7 +1337,9 @@ func TestAgentInstanceAway(t *testing.T) {
 			t.Fatalf("released reports %+v %v", away, err)
 		}
 		key := away.Reports[0].Proposals[0].GroupKey
-		if key == "" || away.Reports[1].Proposals[0].GroupKey != key || away.Reports[1].Proposals[1].GroupKey != "" {
+		if key == "" || away.Reports[1].Proposals[0].GroupKey != key ||
+			away.Reports[1].Proposals[1].GroupKey != "" ||
+			away.Reports[1].Proposals[2].GroupKey != "" {
 			t.Fatalf("released group = %+v", away.Reports)
 		}
 	})
@@ -2273,7 +2384,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 		fixture.Engine.GET("/instances", fixture.Handlers.ListAgentInstances)
 		fixture.Engine.GET("/instances/:id", fixture.Handlers.GetAgentInstance)
 		fixture.Engine.PATCH("/instances/:id", fixture.Handlers.UpdateAgentInstance)
-		assertPayload := func(payload contract.AgentInstancePayload, enabled bool) {
+		assertPayload := func(payload *contract.AgentInstancePayload, enabled bool) {
 			t.Helper()
 			if payload.ID != instance.ID || payload.ChecksEnabled != enabled || payload.LastWakeAt != last ||
 				payload.NextWakeAt != next ||
@@ -2292,7 +2403,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 		if len(list.Instances) != 1 || list.ActiveCount != 2 || list.MaxActiveInstances != 7 {
 			t.Fatalf("filtered capacity: %+v", list)
 		}
-		assertPayload(list.Instances[0], true)
+		assertPayload(&list.Instances[0], true)
 		for _, method := range []string{"GET", "PATCH", "GET"} {
 			response := httptest.NewRecorder()
 			fixture.Engine.ServeHTTP(
@@ -2313,7 +2424,7 @@ func TestAgentInstanceCheckProjection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertPayload(body.Instance, current.ChecksEnabled)
+			assertPayload(&body.Instance, current.ChecksEnabled)
 		}
 		current, err := repo.Get(t.Context(), instance.ID)
 		if err != nil {
@@ -3556,7 +3667,8 @@ func TestAgentInstanceAllProfilesReads(t *testing.T) {
 		var body contract.AgentInstanceListResponse
 		decodeJSON(t, response.Body.Bytes(), &body)
 		owners := map[string]string{}
-		for _, instance := range body.Instances {
+		for i := range body.Instances {
+			instance := &body.Instances[i]
 			owners[instance.AgentName] = instance.ProfileName
 		}
 		// The cap applies per profile, so the aggregate counts every owner's active slots.
@@ -3926,5 +4038,71 @@ func TestAgentInstanceShellWithoutSession(t *testing.T) {
 		if response.Code == http.StatusOK || !strings.Contains(response.Body.String(), "identity_required") {
 			t.Fatalf("partial credentials = %d %s", response.Code, response.Body.String())
 		}
+	})
+}
+
+func TestAgentInstanceMoveAccess(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restrict move decisions and hide the journal secrets [IT-017]", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		a := f.adopt(t, "coder")
+		repo := f.db.Instances()
+		moves := instancemove.New(t.Context(), instancemove.Options{Store: repo})
+		t.Cleanup(moves.Close)
+		f.Handlers.AgentInstances.Moves = moves
+		f.Handlers.RegisterInstanceMoves(f.Engine.Group("/api"))
+		ctx := t.Context()
+		j := &instancemove.Journal{
+			MoveID:     "im_access",
+			InstanceID: a.ID,
+			Generation: 1,
+			Source: instancemove.Endpoint{
+				ProfileID:   a.ProfileID,
+				WorkspaceID: a.WorkspaceID,
+				ComputerID:  "local",
+			},
+			Target:       instancemove.Endpoint{ComputerID: "target"},
+			Phase:        instancemove.Freeze,
+			Role:         instancemove.Source,
+			Attempt:      1,
+			Timeout:      time.Minute,
+			Token:        "private-decision-reference",
+			Preparation:  "private-preparation",
+			Confirmation: "private-confirmation",
+		}
+		if err := repo.InsertMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/api/agent-instance-moves/im_access"
+		request := func(method, url, header string, want int) {
+			t.Helper()
+			req := httptest.NewRequestWithContext(ctx, method, url, nil)
+			if header != "" {
+				req.Header.Set(header, "sess-peer")
+			}
+			resp := httptest.NewRecorder()
+			f.Engine.ServeHTTP(resp, req)
+			if strings.Contains(resp.Body.String(), "private-") {
+				t.Fatal("the response disclosed a move secret")
+			}
+			if resp.Code != want {
+				t.Fatalf("%s %s returned HTTP %d", method, url, resp.Code)
+			}
+		}
+		request(http.MethodGet, path, "", http.StatusOK)
+		start := "/api/agent-instances/" + a.ID + "/computer-move"
+		for _, url := range []string{path + "/restore-here", path + "/cancel", start} {
+			for _, header := range []string{
+				agentidentity.HeaderShellSession, agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
+			} {
+				request(http.MethodPost, url, header, http.StatusForbidden)
+			}
+		}
+		j.Source.WorkspaceID = "another-project"
+		if err := repo.SaveMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodGet, path, "", http.StatusNotFound)
 	})
 }

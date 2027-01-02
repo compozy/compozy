@@ -9,8 +9,8 @@ import * as m from "@compozy/i18n/messages/automation";
  * rebuilt from the definition and the catalog fixture the create flow previews.
  */
 
-import { getEventDef, type TriggerEnvelope } from "./trigger-catalog";
-import { parseEventSelection } from "./trigger-event-id";
+import { triggerEventDef } from "./automation-trigger-templates";
+import type { TriggerEnvelope } from "./trigger-catalog";
 import { triggerFilterEntries } from "./trigger-filter";
 import { projectAutomationTarget } from "./automation-target";
 import { isRetiredAutomationTarget } from "./automation-sentence";
@@ -242,8 +242,7 @@ export function buildTriggerEnvelopeSample(
   trigger: AutomationTrigger,
   locale = getLocale()
 ): TriggerEnvelopeSample {
-  const selection = parseEventSelection(trigger.event, locale);
-  const def = getEventDef(selection.catalogId, locale);
+  const def = triggerEventDef(trigger, locale);
   const envelope: TriggerEnvelopeSample = {
     kind: trigger.event,
     scope: trigger.scope,

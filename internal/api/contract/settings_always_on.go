@@ -5,6 +5,11 @@ type SettingsInspectionPattern struct {
 }
 
 type SettingsAlwaysOnConfigPayload struct {
+	MoveMaxPayloadBytes   int64                       `json:"move_max_payload_bytes"`
+	MovePhaseTimeout      string                      `json:"move_phase_timeout"`
+	Notices               bool                        `json:"notices"`
+	SwarmEnabled          bool                        `json:"swarm_enabled"`
+	SwarmMaxLiveMembers   int                         `json:"swarm_max_live_members"`
 	InspectionBuiltins    []string                    `json:"inspection_builtins"`
 	PushEnabled           bool                        `json:"push_enabled"`
 	ReminderDelays        []string                    `json:"reminder_delays"`
@@ -13,6 +18,8 @@ type SettingsAlwaysOnConfigPayload struct {
 	MonthlyTokenLimit     int64                       `json:"monthly_token_limit"`
 	DeliveryCheck         bool                        `json:"delivery_check"`
 	RoutineSuggestions    bool                        `json:"routine_suggestions"`
+	MemoryTidy            bool                        `json:"memory_tidy"`
+	NoticesPerDay         int                         `json:"notices_per_day"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -30,12 +37,19 @@ type SettingsAlwaysOnConfigPayload struct {
 }
 
 type SettingsAlwaysOnPatch struct {
+	MoveMaxPayloadBytes   *int64                       `json:"move_max_payload_bytes,omitempty"`
+	MovePhaseTimeout      *string                      `json:"move_phase_timeout,omitempty"`
+	Notices               *bool                        `json:"notices,omitempty"`
+	SwarmEnabled          *bool                        `json:"swarm_enabled,omitempty"`
+	SwarmMaxLiveMembers   *int                         `json:"swarm_max_live_members,omitempty"`
 	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
 	QuietHours            *string                      `json:"quiet_hours,omitempty"`
 	MonthlyUSDLimit       *float64                     `json:"monthly_usd_limit,omitempty"`
 	MonthlyTokenLimit     *int64                       `json:"monthly_token_limit,omitempty"`
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
+	MemoryTidy            *bool                        `json:"memory_tidy,omitempty"`
+	NoticesPerDay         *int                         `json:"notices_per_day,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`

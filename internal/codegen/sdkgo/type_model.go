@@ -29,6 +29,9 @@ type typeGenerator struct {
 
 // Package paths are literals because this package must not import runtime domains.
 const (
+	agentImportPackagePath   = "github.com/compozy/compozy/internal/agentimport"
+	firstTaskPackagePath     = "github.com/compozy/compozy/internal/firsttask"
+	agentMovePackagePath     = "github.com/compozy/compozy/internal/instancemove"
 	casePackagePath          = "github.com/compozy/compozy/internal/cases"
 	providerProxyPackagePath = "github.com/compozy/compozy/internal/providerproxy"
 )
@@ -69,6 +72,16 @@ func (g *typeGenerator) addNamed(named extensioncontract.NamedType) error {
 // fixedTypeName gives domain types their names from the OpenAPI document, so they never take a released name.
 func fixedTypeName(value reflect.Type, name string) string {
 	switch value.PkgPath() {
+	case firstTaskPackagePath:
+		if name == "Option" {
+			return "FirstTaskOption"
+		}
+	case agentImportPackagePath:
+		if name == "PreviewItem" {
+			return "AgentImportItem"
+		}
+	case agentMovePackagePath:
+		return "AgentInstanceMove" + name
 	case casePackagePath:
 		if !strings.HasPrefix(name, "Case") {
 			return "Case" + name

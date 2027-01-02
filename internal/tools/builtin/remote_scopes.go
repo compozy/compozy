@@ -73,6 +73,33 @@ func RemoteToolScope(id string) (remoteproto.Scope, bool) {
 	}
 }
 
+func remoteAgentInstanceTool(id toolspkg.ToolID) bool {
+	switch id {
+	case toolspkg.ToolIDAgentInstanceDecisions,
+		toolspkg.ToolIDAgentInstanceAlwaysAsk,
+		toolspkg.ToolIDAgentInstanceProposalKinds,
+		toolspkg.ToolIDFollowUpList,
+		toolspkg.ToolIDFollowUpAdd,
+		toolspkg.ToolIDFollowUpUpdate,
+		toolspkg.ToolIDAgentInstanceList, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceReports,
+		toolspkg.ToolIDAgentInstanceMovePropose,
+		toolspkg.ToolIDAgentInstanceMoveStatus,
+		toolspkg.ToolIDAgentInstanceDayCards,
+		toolspkg.ToolIDAgentInstanceGoals,
+		toolspkg.ToolIDAgentInstanceCheckIns, toolspkg.ToolIDAgentInstanceQuietCheckIns,
+		toolspkg.ToolIDAgentInstanceCheck, toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceOccurrence,
+		toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain,
+		toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume,
+		toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceUnarchive,
+		toolspkg.ToolIDAgentInstanceSkillAutoApprove, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen,
+		toolspkg.ToolIDAgentInstanceProposalPick, toolspkg.ToolIDAgentInstanceProposalDismiss,
+		toolspkg.ToolIDAgentInstanceProposalSnooze, toolspkg.ToolIDAgentInstanceProposalUnsnooze:
+		return true
+	default:
+		return false
+	}
+}
+
 func remoteSessionTool(id toolspkg.ToolID) bool {
 	switch id {
 	case toolspkg.ToolIDSessionList, toolspkg.ToolIDSessionCreate, toolspkg.ToolIDSessionPrompt,
@@ -103,27 +130,15 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDSessionProcessesList, toolspkg.ToolIDSessionProcessesTerminate, toolspkg.ToolIDSessionHealth,
 		toolspkg.ToolIDSessionRuntimeSet, toolspkg.ToolIDSessionRuntimeClear,
 		toolspkg.ToolIDSessionWorktreeBind, toolspkg.ToolIDSessionWorktreeUnbind,
-		toolspkg.ToolIDAgentInstanceDecisions,
-		toolspkg.ToolIDAgentInstanceAlwaysAsk,
-		toolspkg.ToolIDAgentInstanceProposalKinds,
-		toolspkg.ToolIDFollowUpList,
-		toolspkg.ToolIDFollowUpAdd,
-		toolspkg.ToolIDFollowUpUpdate,
-		toolspkg.ToolIDAgentInstanceList, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceReports,
-		toolspkg.ToolIDAgentInstanceCheckIns, toolspkg.ToolIDAgentInstanceQuietCheckIns,
-		toolspkg.ToolIDAgentInstanceCheck, toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceOccurrence,
-		toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain,
-		toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume,
-		toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceUnarchive,
-		toolspkg.ToolIDAgentInstanceSkillAutoApprove, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen,
-		toolspkg.ToolIDAgentInstanceProposalPick, toolspkg.ToolIDAgentInstanceProposalDismiss,
-		toolspkg.ToolIDAgentInstanceProposalSnooze, toolspkg.ToolIDAgentInstanceProposalUnsnooze,
 		toolspkg.ToolIDWorkspaceList, toolspkg.ToolIDWorkspaceInfo, toolspkg.ToolIDWorkspaceDescribe,
 		toolspkg.ToolIDWorkspaceFolderList, toolspkg.ToolIDWorkspaceFolderCreate, toolspkg.ToolIDWorkspaceFolderRename,
 		toolspkg.ToolIDWorkspaceFolderDelete, toolspkg.ToolIDWorkspaceFolderReorder,
 		toolspkg.ToolIDWorkspaceMove, toolspkg.ToolIDWorkspaceReorder, toolspkg.ToolIDProfileList,
 		toolspkg.ToolIDProfileCurrent, toolspkg.ToolIDProviderModelsList, toolspkg.ToolIDProviderModelsStatus,
 		toolspkg.ToolIDVaultList, toolspkg.ToolIDToolArtifactRead, toolspkg.ToolIDObserveMetrics,
+		toolspkg.ToolIDAutomationDiscardedEvents,
+		toolspkg.ToolIDAutomationPrecheckTest,
+		toolspkg.ToolIDAutomationTriggerTemplates,
 		toolspkg.ToolIDAutomationJobsList, toolspkg.ToolIDAutomationJobsGet, toolspkg.ToolIDAutomationJobsCreate,
 		toolspkg.ToolIDAutomationJobsUpdate, toolspkg.ToolIDAutomationJobsDelete, toolspkg.ToolIDAutomationJobsEnable,
 		toolspkg.ToolIDAutomationJobsDisable, toolspkg.ToolIDAutomationJobsTrigger, toolspkg.ToolIDAutomationJobsHistory,
@@ -146,6 +161,6 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDLoopDelete:
 		return true
 	default:
-		return false
+		return remoteAgentInstanceTool(id)
 	}
 }

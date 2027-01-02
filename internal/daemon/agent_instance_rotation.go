@@ -100,13 +100,13 @@ func (r *instanceMainRotator) Cleanup(ctx context.Context, instance agentinstanc
 	if err != nil {
 		return err
 	}
-	var failures []error
-	for _, id := range ids {
-		if err := r.sessions.Stop(ctx, id); err != nil && !errors.Is(err, session.ErrSessionNotFound) {
-			failures = append(failures, err)
+	return agentinstance.CleanupPredecessors(ctx, ids, func(ctx context.Context, id string) error {
+		err := r.sessions.Stop(ctx, id)
+		if errors.Is(err, session.ErrSessionNotFound) {
+			return nil
 		}
-	}
-	return errors.Join(failures...)
+		return err
+	})
 }
 
 func (r *instanceMainRotator) rotationRetryPending(id string) bool {

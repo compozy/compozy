@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
+import * as moves from "@compozy/i18n/messages/agent_moves";
 
 import type { AgentInstancePauseReason } from "../types";
 import { agentUnattendedSteps, type AgentPauseFacts } from "./agent-instance";
@@ -28,6 +29,12 @@ const PAUSE_PLAIN = (
   get definition_missing() {
     return m.agent_its_setup_was_deleted_so_it_cant_come({}, { locale });
   },
+  get moving() {
+    return moves.agent_moves_panel_moving({}, { locale });
+  },
+  get arriving() {
+    return moves.agent_moves_panel_moving({}, { locale });
+  },
 });
 
 /** The same reason, short enough for a card. */
@@ -51,6 +58,12 @@ const PAUSE_SHORT = (
   },
   get definition_missing() {
     return m.agent_its_setup_was_deleted({}, { locale });
+  },
+  get moving() {
+    return moves.agent_moves_badge_moving({}, { locale });
+  },
+  get arriving() {
+    return moves.agent_moves_badge_moving({}, { locale });
   },
 });
 

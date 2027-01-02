@@ -41,6 +41,11 @@ const automationEnvelope: SettingsAutomationSection = {
     timezone: "UTC",
     max_concurrent_jobs: 4,
     default_fire_limit: { max: 5, window: "1m" },
+    prechecks_enabled: true,
+    prechecks_timeout: "30s",
+    prechecks_max_concurrent: 4,
+    prechecks_min_interval: "1m0s",
+    prechecks_failure_threshold: 3,
   },
   runtime: {
     available: true,
@@ -119,7 +124,35 @@ describe("useSettingsAutomationPage", () => {
     expect(result.current.isDirty).toBe(true);
   });
 
+  it("Should compare the limits of the checks by value, not by the text of a duration", async () => {
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsAutomationPage(), { wrapper });
+
+    await waitFor(() => expect(result.current.draft).toBeTruthy());
+
+    act(() => {
+      result.current.setDraft({ ...automationEnvelope.config, prechecks_min_interval: "60s" });
+    });
+    expect(result.current.isDirty).toBe(false);
+
+    for (const change of [
+      { prechecks_enabled: false },
+      { prechecks_timeout: "60s" },
+      { prechecks_max_concurrent: 5 },
+      { prechecks_min_interval: "300s" },
+      { prechecks_failure_threshold: 4 },
+    ]) {
+      act(() => {
+        result.current.setDraft({ ...automationEnvelope.config, ...change });
+      });
+      expect(result.current.isDirty).toBe(true);
+    }
+  });
+
   it("save persists draft via the mutation and stores the restart-required applied label", async () => {
+    // A time limit that matches no preset of the page stays as the daemon wrote it.
+    const config = { ...automationEnvelope.config, prechecks_timeout: "1m30s" };
+    vi.mocked(getSettingsAutomation).mockResolvedValue({ ...automationEnvelope, config });
     vi.mocked(updateSettingsAutomation).mockResolvedValue({
       section: "automation",
       scope: "user",
@@ -139,14 +172,16 @@ describe("useSettingsAutomationPage", () => {
     await waitFor(() => expect(result.current.draft).toBeTruthy());
 
     act(() => {
-      result.current.setDraft({ ...automationEnvelope.config, timezone: "America/Sao_Paulo" });
+      result.current.setDraft({ ...config, timezone: "America/Sao_Paulo" });
       result.current.handleSave();
     });
 
     await waitFor(() => {
       expect(result.current.lastAppliedLabel).toContain("restart required");
     });
-    expect(updateSettingsAutomation).toHaveBeenCalled();
+    expect(updateSettingsAutomation).toHaveBeenCalledWith({
+      config: { ...config, timezone: "America/Sao_Paulo" },
+    });
   });
 
   it("Should send expected_revision, detect 409 settings_stale, and reapply with latest revision", async () => {

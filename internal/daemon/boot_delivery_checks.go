@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/diagnostics"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -49,13 +50,27 @@ func deliveryReport(check store.DeliveryCheck) (agentinstance.ReportInput, error
 	if check.State == "unchecked" {
 		kind, detail = "delivery_unchecked", "Delivery not checked. The original reply is available."
 	}
-	payload, err := json.Marshal(
-		map[string]string{"reason": "delivery_check", "detail": detail, "delivery_state": check.State,
-			"request_id": check.RequestID, "origin_session_id": check.OriginSessionID, "turn_id": check.CheckedTurnID},
-	)
+	fields := map[string]any{"reason": "delivery_check", "detail": detail, "delivery_state": check.State,
+		"request_id": check.RequestID, "origin_session_id": check.OriginSessionID, "turn_id": check.CheckedTurnID}
+	if check.Gap != "" {
+		fields["gap"] = diagnostics.RedactAndBound(check.Gap, 600)
+	}
+	if check.NextAction != "" {
+		fields["next_action"] = diagnostics.RedactAndBound(check.NextAction, 300)
+	}
+	if check.EvidenceJSON != "" {
+		var evidence []agentinstance.DeliveryEvidenceStep
+		if err := json.Unmarshal([]byte(check.EvidenceJSON), &evidence); err != nil {
+			return agentinstance.ReportInput{}, err
+		}
+		if len(evidence) != 0 {
+			fields["evidence"] = evidence
+		}
+	}
+	payload, err := json.Marshal(fields)
 	return agentinstance.ReportInput{
 		Kind:      kind,
-		SourceKey: "turn:delivery:" + check.OriginSessionID + ":" + check.CheckedTurnID,
+		SourceKey: check.ReportSourceKey(),
 		Payload:   payload,
 	}, err
 }

@@ -2,10 +2,12 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -25,6 +27,15 @@ type checkInDispatch struct {
 	attempted     bool
 	denyReason    string
 	started       time.Time
+}
+
+// checkInInputDigest identifies repeated calls. The tool decides if it accepts input that has no canonical form,
+// such as a repeated key, so the audit compares its exact bytes.
+func checkInInputDigest(input json.RawMessage) string {
+	if digest, err := HeldInputDigest(input); err == nil {
+		return digest
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(input))
 }
 
 func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
@@ -50,6 +61,11 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 			ReasonCheckInAuditUnavailable,
 		)
 	}
+	// The invocation path supplies the hook's final input. Denied calls can contain invalid JSON.
+	var digest string
+	if reason == "" {
+		digest = checkInInputDigest(normalizeCallInput(a.input))
+	}
 	preview := diagnostics.RedactAndBound(string(a.input), 512)
 	decision, err := a.recorder.Begin(
 		ctx,
@@ -60,6 +76,7 @@ func (a *checkInDispatch) begin(ctx context.Context, reason string) error {
 			MCPServer:      a.descriptor.Backend.MCPServer,
 			Access:         AccessOf(a.descriptor),
 			DenyReason:     reason,
+			InputDigest:    digest,
 			ArgsPreview:    preview,
 			MatchedReadIDs: MatchRequiredReads(a.descriptor, a.input, a.policy.RequiredReads),
 		},

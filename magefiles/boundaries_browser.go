@@ -8,7 +8,10 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 		"internal/api/contract", "internal/cli", "internal/tools", "internal/acp", "internal/session",
 	} {
 		forbidden = append(forbidden,
+			directImportBoundary{"internal/agentoutput", target},
+			directImportBoundary{"internal/instancemove", target},
 			directImportBoundary{"internal/terminal", target},
+			directImportBoundary{"internal/nativeapps", target},
 			directImportBoundary{"internal/browser", target},
 		)
 	}
@@ -25,5 +28,17 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 	} {
 		forbidden = append(forbidden, directImportBoundary{"internal/providerproxy/agybridge", target})
 	}
-	return forbidden
+	forbidden = append(forbidden, directImportBoundary{"internal/nativeapps", "internal/store"})
+	for _, target := range []string{
+		"internal/daemon", "internal/session", "internal/api/contract", "internal/api/core",
+		"internal/api/httpapi", "internal/api/udsapi", "internal/cli", "internal/store/globaldb",
+	} {
+		forbidden = append(forbidden, directImportBoundary{"internal/firsttask", target},
+			directImportBoundary{"internal/agentimport", target})
+	}
+	return append(
+		forbidden,
+		directImportBoundary{"internal/agentoutput", "internal/store"},
+		directImportBoundary{"internal/agentoutput", "internal/store/globaldb"},
+	)
 }

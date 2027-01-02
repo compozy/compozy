@@ -7,6 +7,44 @@ import (
 	"time"
 )
 
+// ContextCompactionPatch annotates observed compaction.
+type ContextCompactionPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// ContextCompactionPayload is shared by context compaction hooks.
+type ContextCompactionPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	CompactionID    string    `json:"compaction_id"`
+	Trigger         string    `json:"trigger"`
+	Status          string    `json:"status,omitempty"`
+	Summary         string    `json:"summary,omitempty"`
+	Error           string    `json:"error,omitempty"`
+}
+
+// ContextPostCompactPatch annotates observed compaction.
+type ContextPostCompactPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
 // ContextPostCompactPayload is shared by context compaction hooks.
 type ContextPostCompactPayload struct {
 	Event           HookEvent `json:"event"`
@@ -244,30 +282,4 @@ type DescribeProfileCredential struct {
 type DescribeProfileDefaults struct {
 	Agent    string `json:"agent,omitempty"`
 	Provider string `json:"provider,omitempty"`
-}
-
-// DescribeResourcePath binds one static resource path to every profile or one named profile.
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
-}
-
-// DescribeResources declares source-relative static resource paths copied into a generation.
-type DescribeResources struct {
-	Skills        []DescribeResourcePath `json:"skills,omitempty"`
-	Loops         []DescribeResourcePath `json:"loops,omitempty"`
-	Agents        []DescribeResourcePath `json:"agents,omitempty"`
-	Automation    []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
-	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
-	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
-	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
-}
-
-// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
-type DescribeSDKInfo struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
-	ProtocolVersion   string `json:"protocol_version"`
-	MinCompozyVersion string `json:"min_compozy_version"`
 }

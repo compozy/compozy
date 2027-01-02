@@ -126,9 +126,12 @@ func sdkTypeScriptOptions(operation spec.OperationSpec) string {
 			fields = append(fields, key+": { "+strings.Join(params, ", ")+" }")
 		}
 	}
-	if operation.RequestContentType == spec.RequestUploadForm {
+	switch {
+	case operation.RequestContentType == spec.RequestUploadForm:
 		fields = append(fields, "body: { file: new Blob([\"content\"]) }")
-	} else if operation.RequestBody != nil {
+	case operation.RequestContentType == "application/octet-stream":
+		fields = append(fields, "body: new Blob([new Uint8Array([1, 2])])")
+	case operation.RequestBody != nil:
 		fields = append(fields, "body: { /* request fields */ }")
 	}
 	if len(fields) == 0 {

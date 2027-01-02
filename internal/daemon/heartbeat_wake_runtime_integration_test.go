@@ -568,7 +568,8 @@ func TestHeartbeatSourceRuntime(t *testing.T) {
 			if err != nil || len(page.Instances) != 4 {
 				t.Fatalf("page=%+v err=%v", page, err)
 			}
-			for _, payload := range page.Instances {
+			for i := range page.Instances {
+				payload := &page.Instances[i]
 				if len(payload.Sources) != 1 || payload.Sources[0].ID != want ||
 					payload.Sources[0].Status != "pending_first_poll" {
 					t.Fatalf("sources=%+v", payload.Sources)
@@ -2499,7 +2500,9 @@ func TestCheckInToolAuthorityIntegration(t *testing.T) {
 					}
 					status := jobs[0].LastReadStatus
 					if mode == "scheduled-read-error" {
-						if status == nil || status.ReadStatus != "failed" || status.ErrorCode != "tool_error" ||
+						if status == nil || status.ReadStatus != heartbeat.ReasonIncompleteRead ||
+							status.ErrorCode != heartbeat.ReasonIncompleteRead || len(status.UnsatisfiedReads) != 1 ||
+							!status.UnsatisfiedReads[0].Observed || status.UnsatisfiedReads[0].CallSeq != 1 ||
 							status.VerifiedAt != nil {
 							t.Fatalf("failed optional read: %+v", status)
 						}
@@ -2669,6 +2672,10 @@ func TestAutoPickQueueDelivery(t *testing.T) {
 					payload.ReportID != pick.ReportID {
 					t.Fatalf("hook=%+v", payload)
 				}
+				h.manager.SetPickAdmission(func(sessionID, entryID string) session.PickAdmission {
+					return globaldb.PickAdmission{Repo: h.db.Instances(), SessionID: sessionID, EntryID: entryID,
+						Resolve: h.pickPolicy(actions), Limit: 1}
+				})
 				if err := releaseInstanceInputs(
 					t.Context(),
 					&bootState{sessions: h.manager},
@@ -3601,4 +3608,305 @@ func TestTriageEconomyIntegration(t *testing.T) {
 			t.Fatalf("usage receipts=%d tokens=%d cost=%f", receipts, tokens, cost)
 		}
 	})
+}
+
+func (h *heartbeatSourceRuntime) pickPolicy(
+	actions []heartbeat.ActionDecl,
+) func(context.Context, string) (heartbeat.CheckTarget, error) {
+	return func(ctx context.Context, id string) (heartbeat.CheckTarget, error) {
+		target, err := h.env.ResolveCheck(ctx, id)
+		target.Policy.Frontmatter.Actions = actions
+		return target, err
+	}
+}
+
+func (h *heartbeatSourceRuntime) actionJob(t *testing.T, linked bool) automationpkg.Job {
+	t.Helper()
+	job := automationpkg.Job{
+		ProfileID:    h.instance.ProfileID,
+		WorkspaceID:  h.instance.WorkspaceID,
+		Scope:        automationpkg.AutomationScopeWorkspace,
+		AgentName:    h.instance.AgentName,
+		TargetKind:   automationpkg.TargetKindAgentInstance,
+		Name:         "action-check",
+		Prompt:       "Check the report.",
+		DeliveryMode: "check",
+		Enabled:      true,
+		Source:       automationpkg.JobSourceDynamic,
+		Schedule:     &automationpkg.ScheduleSpec{Mode: automationpkg.ScheduleModeEvery, Interval: "1h"},
+		Retry:        automationpkg.DefaultRetryConfig(),
+		FireLimit:    automationpkg.DefaultFireLimitConfig(),
+	}
+	if linked {
+		job.ActionID, job.ActionLinkedBy = "report", "operator"
+	}
+	job, err := h.db.CreateJob(t.Context(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return job
+}
+
+func (h *heartbeatSourceRuntime) actionEvent(t *testing.T, job *automationpkg.Job) automationpkg.Run {
+	t.Helper()
+	sink := &automationInstanceEvents{definitions: h.env.definitions, policies: h.env.policies,
+		enabled: true, sink: h.db.InstanceEvents(time.Minute)}
+	dispatcher, err := automationpkg.NewDispatcher(h.manager, h.db, automationpkg.WithDispatcherNow(h.now),
+		automationpkg.WithDispatcherInstanceEvents(sink))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := dispatcher.Dispatch(t.Context(), automationpkg.DispatchRequest{
+		Job: job, Kind: automationpkg.DispatchKindSchedule, ScheduledAt: new(h.now()),
+	})
+	if err != nil || run == nil || run.Status != automationpkg.RunCompleted {
+		t.Fatalf("dispatch=%+v %v", run, err)
+	}
+	return *run
+}
+
+func (h *heartbeatSourceRuntime) actionPolicy(t *testing.T) heartbeat.CheckTarget {
+	t.Helper()
+	policy := `---
+version: 1
+enabled: true
+actions:
+  - id: report
+    title: Report
+    instructions: Write the report.
+    auto_accept: true
+---
+Check the report.
+`
+	if err := os.WriteFile(filepath.Join(h.dir, "HEARTBEAT.md"), []byte(policy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target, err := h.env.ResolveCheck(t.Context(), h.instance.ID)
+	if err != nil || len(target.Policy.Frontmatter.Actions) != 1 {
+		t.Fatalf("resolve=%+v %v", target.Policy, err)
+	}
+	digest, err := heartbeat.AuthorityDigest(target.Policy.Frontmatter.CheckIns,
+		heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.Instances().
+		ApproveAuthority(t.Context(), h.instance.ProfileID, h.dir, digest, "cli", h.now()); err != nil {
+		t.Fatal(err)
+	}
+	return target
+}
+
+func (h *heartbeatSourceRuntime) finishAction(
+	t *testing.T,
+	target *heartbeat.CheckTarget,
+	run *automationpkg.Run,
+	mode string,
+) []agentinstance.Pick {
+	t.Helper()
+	repo := h.db.Instances()
+	id, ok := run.Metadata["instance_event_id"].(string)
+	if !ok || id == "" {
+		t.Fatalf("missing event: %+v", run)
+	}
+	now := time.Now().UTC()
+	admitted, err := repo.Admit(t.Context(), heartbeat.AdmitRequest{
+		InstanceID: h.instance.ID, OccurrenceID: id, ManualCheck: true, Scheduled: true, EventIDs: []string{id},
+		Now: now, NextWakeAt: now.Add(time.Hour), MaxConcurrent: 1,
+	})
+	if err != nil || !admitted {
+		t.Fatalf("admit=%v %v", admitted, err)
+	}
+	digest, err := heartbeat.AuthorityDigest(target.Policy.Frontmatter.CheckIns,
+		heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{"proposals": []heartbeat.TriageProposal{
+		{Title: "Review " + id, Body: "Evidence", Action: "report", ItemKeys: []string{id}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := heartbeat.FinishRequest{
+		InstanceID: h.instance.ID, OccurrenceID: id, Source: "timer", Result: "reported", Reason: "reported",
+		Report: &agentinstance.ReportInput{Kind: "proposal", Payload: payload}, Now: now, ExpiresAt: now.Add(time.Hour),
+		Actions: target.Policy.Frontmatter.Actions, AuthorityDigest: digest, DefinitionDir: h.dir,
+		DigestItemKeys: map[string]bool{id: true}, AutoAcceptPerDay: 20, QueueCap: 10, UnattendedTurnLimit: 300,
+	}
+	switch mode {
+	case "skipped":
+		req.Result, req.Report = "quiet", nil
+	case "refused":
+		req.AutoAcceptPerDay = 0
+	}
+	result, err := repo.Finish(t.Context(), &req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result.Picks
+}
+
+func TestAutomaticPickAdmission(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		modes := []string{"approve", "rename", "withdraw", "missing", "edit", "disable", "pause", "lower",
+			"read-error", "edit-triage", "action-edit"}
+		if !linked {
+			modes = append(modes, "legacy", "legacy-edited", "legacy-revoked")
+		}
+		for _, mode := range modes {
+			t.Run(fmt.Sprintf("Should recheck %s with link %t [IT-005]", mode, linked), func(t *testing.T) {
+				h := newHeartbeatSourceRuntime(t, true, false)
+				target := h.actionPolicy(t)
+				job := h.actionJob(t, linked)
+				run := h.actionEvent(t, &job)
+				if mode == "edit-triage" {
+					job.Prompt = "Read another report."
+					if _, err := h.db.UpdateJob(t.Context(), job); err != nil {
+						t.Fatal(err)
+					}
+					if picks := h.finishAction(t, &target, &run, "queued"); len(picks) != 0 {
+						t.Fatalf("edited job queued a pick: %+v", picks)
+					}
+					return
+				}
+				picks := h.finishAction(t, &target, &run, "queued")
+				if len(picks) != 1 {
+					t.Fatalf("picks=%+v", picks)
+				}
+				if mode == "lower" {
+					second := h.actionEvent(t, &job)
+					next := h.finishAction(t, &target, &second, "queued")
+					if len(next) != 1 {
+						t.Fatalf("second picks=%+v", next)
+					}
+					picks = append(picks, next...)
+				}
+				if strings.HasPrefix(mode, "legacy") {
+					_, err := h.db.DB().ExecContext(t.Context(), `UPDATE session_input_queue
+SET synthetic_prompt_json = json_remove(synthetic_prompt_json, '$.metadata.schedule', '$.metadata.authority_digest')
+WHERE id = ?`, picks[0].QueueEntryID)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				switch mode {
+				case "withdraw", "legacy-revoked":
+					if err := h.db.Instances().RevokeAuthority(t.Context(), h.instance.ProfileID, h.dir); err != nil {
+						t.Fatal(err)
+					}
+				case "pause":
+					if _, err := h.db.Instances().Pause(t.Context(), h.instance.ID, "manual"); err != nil {
+						t.Fatal(err)
+					}
+				case "edit", "disable", "rename":
+					if mode == "edit" {
+						job.Prompt = "Check another report."
+					}
+					if mode == "disable" {
+						job.Enabled = false
+					}
+					if mode == "rename" {
+						job.Name = "Renamed"
+					}
+					if _, err := h.db.UpdateJob(t.Context(), job); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for i, pick := range picks {
+					h.assertPickAdmission(t, &pick, mode, i)
+				}
+			})
+		}
+	}
+}
+
+func (h *heartbeatSourceRuntime) assertPickAdmission(t *testing.T, pick *agentinstance.Pick, mode string, i int) {
+	t.Helper()
+	ctx := t.Context()
+	if mode != "pause" {
+		row, ok, err := h.db.ClaimNextSessionInput(ctx, pick.TargetSession, time.Now())
+		if err != nil || !ok || row.ID != pick.QueueEntryID {
+			t.Fatalf("claim=%s %v %v", row.ID, ok, err)
+		}
+		a := globaldb.PickAdmission{
+			Repo:      h.db.Instances(),
+			SessionID: pick.TargetSession,
+			EntryID:   row.ID,
+			Limit:     1,
+			Resolve:   h.env.ResolveCheck,
+		}
+		if mode == "missing" {
+			a.Resolve = h.pickPolicy(nil)
+		}
+		if mode == "action-edit" || mode == "legacy-edited" {
+			a.Resolve = h.pickPolicy([]heartbeat.ActionDecl{
+				{ID: "report", Title: "Report", Instructions: "Send the report.", AutoAccept: true},
+			})
+			if mode == "legacy-edited" {
+				current, err := a.Resolve(ctx, h.instance.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				digest, err := heartbeat.AuthorityDigest(current.Policy.Frontmatter.CheckIns,
+					heartbeat.AuthorityActions(current.Policy.Frontmatter.Actions), current.ReadOnlyTools)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := a.Repo.ApproveAuthority(
+					ctx,
+					h.instance.ProfileID,
+					h.dir,
+					digest,
+					"cli",
+					h.now(),
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if mode == "read-error" {
+			a.Resolve = func(context.Context, string) (heartbeat.CheckTarget, error) {
+				return heartbeat.CheckTarget{}, context.DeadlineExceeded
+			}
+		}
+		err = a.AdmitAutoPick(ctx, pick.ReportID, pick.ProposalIndex)
+		switch {
+		case mode == "read-error":
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal(err)
+			}
+		case mode == "approve" || mode == "legacy" || mode == "rename" || mode == "lower" && i == 0:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.db.MarkSessionInputSent(ctx, pick.TargetSession, row.ID, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+			if !errors.Is(err, agentinstance.ErrAutoPickRefused) {
+				t.Fatalf("admission=%v", err)
+			}
+		}
+	}
+	entry, err := h.db.GetSessionInputQueueEntry(ctx, pick.TargetSession, pick.QueueEntryID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "read-error" {
+		if entry.Status != "dispatching" {
+			t.Fatalf("status=%s", entry.Status)
+		}
+		return
+	}
+	if entry.Status != "canceled" {
+		t.Fatalf("status=%s", entry.Status)
+	}
+	var count int
+	err = h.db.DB().QueryRowContext(ctx, "SELECT count(*) FROM agent_instance_reports WHERE source_key=?",
+		"turn:"+pick.QueueEntryID).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("reports=%d %v", count, err)
+	}
 }

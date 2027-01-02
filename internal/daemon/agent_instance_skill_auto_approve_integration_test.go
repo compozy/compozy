@@ -133,18 +133,31 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 
 		t.Run("Should manage one follow-up across HTTP, UDS and native tools", func(t *testing.T) {
 			followPath := instancePath + "/follow-ups"
-			status, raw := call(
-				http.DefaultClient,
-				httpBase,
-				http.MethodPost,
-				followPath,
-				`{"title":"Call the bank","kind":"commitment","owner":"person"}`,
-			)
+			const draft = `{"title":"Call the bank","kind":"commitment","owner":"person","request_id":"add-bank"}`
+			status, raw := call(http.DefaultClient, httpBase, http.MethodPost, followPath, draft)
 			var created contract.FollowUpResponse
 			if status != http.StatusCreated || json.Unmarshal(raw, &created) != nil ||
 				created.FollowUp.InstanceID != instance.ID ||
 				created.FollowUp.ID == "" {
 				t.Fatalf("add follow-up = %d %s", status, raw)
+			}
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath, draft)
+			var replay contract.FollowUpResponse
+			if status != http.StatusCreated || json.Unmarshal(raw, &replay) != nil ||
+				replay.FollowUp.ID != created.FollowUp.ID {
+				t.Fatalf("retry = %d %s", status, raw)
+			}
+			retry, retryErr := d.toolRegistry.Call(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDFollowUpAdd, ToolCallID: "retry-add", ApprovalGranted: true,
+				Input: []byte(`{"instance_id":"` + instance.ID + `","title":"Call the bank","request_id":"add-bank"}`),
+			})
+			if retryErr != nil || !bytes.Contains(retry.Structured, []byte(created.FollowUp.ID)) {
+				t.Fatalf("native retry = %s, %v", retry.Structured, retryErr)
+			}
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath,
+				`{"title":"Another task","request_id":"add-bank"}`)
+			if status != http.StatusConflict || len(raw) == 0 {
+				t.Fatalf("key conflict = %d %s", status, raw)
 			}
 			status, raw = call(uds, "http://unix", http.MethodGet, followPath, "")
 			var listed contract.FollowUpsResponse
@@ -205,6 +218,17 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 				t.Fatalf("complete follow-up = %d %s", status, raw)
 			}
 			assertUpdateError(created.FollowUp.ID, `"state":"open"`, toolspkg.ErrorCodeConflict, http.StatusConflict)
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath,
+				`{"title":"Review budget","kind":"reply","expects":"approval"}`)
+			var approval contract.FollowUpResponse
+			if status != http.StatusCreated || json.Unmarshal(raw, &approval) != nil ||
+				approval.FollowUp.Expects != "approval" {
+				t.Fatalf("approval = %d %s", status, raw)
+			}
+			assertUpdateError(approval.FollowUp.ID, `"expects":"reply","clear_due":true`,
+				"follow_up_needs_person", http.StatusForbidden)
+			assertUpdateError(approval.FollowUp.ID, `"state":"done","evidence":"yes"`,
+				"follow_up_needs_person", http.StatusForbidden)
 		})
 		// IT-007: off by default; the proposal stays pending and nothing is installed or logged.
 		off := propose("off-checklist", "Off checklist")

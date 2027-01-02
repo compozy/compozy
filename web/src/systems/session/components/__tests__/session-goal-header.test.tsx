@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { sessionStore } from "@/systems/session/stores/session-store";
 import type {
   SessionGoalCommandResult,
@@ -39,6 +40,7 @@ vi.mock("@tanstack/react-router", async importOriginal => {
 });
 
 const { SessionGoalHeaderContainer } = await import("../goal/session-goal-header-container");
+const { SessionGoalCommandFeedback } = await import("../goal/session-goal-command-feedback");
 
 const WORKSPACE_ID = "ws_1";
 const SESSION_ID = "session_1";
@@ -149,21 +151,27 @@ function latestPromptText(body: Record<string, unknown>): string {
 function renderHeader(
   setComposerText = vi.fn(),
   sessionState: SessionState = "active",
-  readOnly = false
+  readOnly = false,
+  alwaysOn = false,
+  computerId = "local"
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const header = (state: SessionState, stopping = false) => (
     <QueryClientProvider client={queryClient}>
-      <SessionGoalHeaderContainer
-        onPrefillComposer={setComposerText}
-        sessionId={SESSION_ID}
-        workspaceId={WORKSPACE_ID}
-        sessionState={state}
-        stopping={stopping}
-        readOnly={readOnly}
-      />
+      <ComputerScopeContext value={computerId}>
+        <SessionGoalHeaderContainer
+          onPrefillComposer={setComposerText}
+          sessionId={SESSION_ID}
+          workspaceId={WORKSPACE_ID}
+          sessionState={state}
+          stopping={stopping}
+          readOnly={readOnly}
+          alwaysOn={alwaysOn}
+        />
+        <SessionGoalCommandFeedback sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+      </ComputerScopeContext>
     </QueryClientProvider>
   );
   const result = render(header(sessionState));
@@ -181,6 +189,7 @@ describe("SessionGoalHeader", () => {
   let goalReads: number;
   let commands: string[];
   let operations: string[];
+  let bodies: Record<string, unknown>[];
   let controlResponse: (() => Promise<Response>) | null;
   let readFails: boolean;
 
@@ -189,6 +198,7 @@ describe("SessionGoalHeader", () => {
     goalReads = 0;
     commands = [];
     operations = [];
+    bodies = [];
     controlResponse = null;
     readFails = false;
     FakeEventSource.latest = null;
@@ -205,6 +215,7 @@ describe("SessionGoalHeader", () => {
           const body = await requestBody(input, init);
           const operation = typeof body.operation === "string" ? body.operation : "";
           operations.push(operation);
+          bodies.push(body);
           if (controlResponse) return controlResponse();
           if (operation === "pause") {
             visibleGoal = snapshot({ status: "paused", run_status: "paused" });
@@ -434,11 +445,120 @@ describe("SessionGoalHeader", () => {
     renderHeader();
     fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop goal" }));
-    await waitFor(() => expect(operations).toEqual(["stop"]));
+    await waitFor(() => expect(bodies).toEqual([{ operation: "stop", expected_run_id: "run_1" }]));
     expect(await screen.findByRole("button", { name: "Clear goal" })).toBeEnabled();
     expect(screen.getByTestId("goal-control-state")).toHaveTextContent("Stopped");
     expect(screen.queryByRole("button", { name: "Resume goal" })).not.toBeInTheDocument();
     expect(screen.getByTestId("session-goal-strip")).toBeVisible();
+  });
+
+  // Invariant: a control acts only on the run that the person saw.
+  // Owner: Goal mutation/read reconciliation; canonical suite: session-goal-header.
+  describe("when another window replaces the Goal", () => {
+    const first = () => snapshot({ goal_session_id: "session_goal" });
+    const second = () =>
+      snapshot({
+        goal_session_id: "session_goal",
+        objective: "Write the release notes",
+        run_id: "run_2",
+      });
+    const stale = () =>
+      Response.json(
+        {
+          outcome: "error",
+          reason_code: "goal_control_stale",
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult,
+        { status: 409 }
+      );
+    const refresh = (queryClient: QueryClient) =>
+      act(() =>
+        queryClient.invalidateQueries({ queryKey: sessionKeys.goal(WORKSPACE_ID, SESSION_ID) })
+      );
+    const confirm = () =>
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Stop goal" })
+      );
+
+    it("Should close the question of the old run, also in the same Goal session", async () => {
+      visibleGoal = first();
+      const { queryClient } = renderHeader();
+      fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
+      expect(screen.getByRole("dialog")).toBeVisible();
+      visibleGoal = second();
+      await refresh(queryClient);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByRole("region", { name: "Goal status" })).toHaveTextContent(
+        "Write the release notes"
+      );
+      expect(bodies).toEqual([]);
+    });
+
+    it("Should keep the question for the first run of the Goal, and close it for the next one", async () => {
+      visibleGoal = { ...first(), run_id: "" };
+      const { queryClient } = renderHeader();
+      fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
+      visibleGoal = first();
+      await refresh(queryClient);
+      // The stream of the first run opens when the screen shows that run.
+      await waitFor(() => expect(FakeEventSource.latest?.url).toContain("/loop-runs/run_1/events"));
+      expect(screen.getByRole("dialog")).toBeVisible();
+      visibleGoal = { ...first(), run_id: "run_2" };
+      await refresh(queryClient);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(bodies).toEqual([]);
+    });
+
+    it("Should name the old run, and show the new Goal with the reason when nothing stopped", async () => {
+      visibleGoal = first();
+      renderHeader();
+      fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
+      visibleGoal = second();
+      controlResponse = async () => stale();
+      confirm();
+      expect(await screen.findByTestId("session-goal-control-error")).toHaveTextContent(
+        "The Goal changed before this control applied."
+      );
+      expect(bodies).toEqual([{ operation: "stop", expected_run_id: "run_1" }]);
+      expect(screen.getByRole("region", { name: "Goal status" })).toHaveTextContent(
+        "Write the release notes"
+      );
+      expect(screen.getByRole("button", { name: "Stop goal" })).toBeEnabled();
+    });
+
+    it.each([
+      [
+        "stop the same run",
+        first,
+        [{ operation: "stop", expected_run_id: "run_1" }, { operation: "stop" }],
+      ],
+      ["leave a new run alone", second, [{ operation: "stop", expected_run_id: "run_1" }]],
+    ])("Should %s on a computer that cannot compare the runs", async (_, present, expected) => {
+      visibleGoal = first();
+      renderHeader(vi.fn(), "active", false, false, "cmp_studio");
+      fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
+      visibleGoal = present();
+      controlResponse = async () => {
+        if ("expected_run_id" in bodies.at(-1)!) {
+          return Response.json({ error: "expected_run_id is not valid" }, { status: 400 });
+        }
+        visibleGoal = snapshot({ live: false, status: "paused", run_status: "canceled" });
+        return Response.json({
+          outcome: "stopped",
+          reason_code: null,
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      confirm();
+      await waitFor(() => expect(bodies).toEqual(expected));
+      if (expected.length > 1) {
+        expect(await screen.findByRole("button", { name: "Clear goal" })).toBeEnabled();
+      } else {
+        expect(await screen.findByTestId("session-goal-control-error")).toBeVisible();
+      }
+    });
   });
 
   // Invariant: continuing a Goal requires an active session; session resume never resumes the Goal.
@@ -514,5 +634,131 @@ describe("SessionGoalHeader", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(operations).toEqual([]);
     expect(commands).toEqual([]);
+  });
+
+  // Invariant [UT-041]: the controls of a linked Goal work from the chat that is the main now.
+  // Owner: Goal header view-model; canonical suite: session-goal-header.
+  describe("for a Goal that runs in its own session", () => {
+    const linked = (overrides: Partial<SessionGoalSnapshot> = {}) =>
+      snapshot({
+        bound_session_id: "session_goal",
+        goal_session_id: "session_goal",
+        instance_id: "ainst-1",
+        link_state: "active",
+        origin_session_id: "session_goal",
+        ...overrides,
+      });
+
+    function refuse(
+      reason: SessionGoalCommandResult["reason_code"],
+      open: SessionGoalSnapshot | null = null
+    ) {
+      act(() =>
+        sessionStore.trigger.goalCommandReported({
+          sessionId: SESSION_ID,
+          result: {
+            outcome: "error",
+            reason_code: reason,
+            replaced_run_id: null,
+            snapshot: open,
+          },
+          command: "/goal Write the release notes",
+        })
+      );
+    }
+
+    it("Should pause and resume it after a new main chat takes over, also when that chat is stopped", async () => {
+      visibleGoal = linked();
+      renderHeader(vi.fn(), "stopped", false, true);
+      controlResponse = async () => {
+        visibleGoal = linked({ status: "paused", run_status: "paused" });
+        return Response.json({
+          outcome: "paused",
+          reason_code: null,
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(await screen.findByRole("button", { name: "Pause goal" }));
+      const resume = await screen.findByTestId("goal-control-resume");
+      await waitFor(() => expect(resume).toBeEnabled());
+      expect(resume).not.toHaveAttribute("aria-disabled");
+      controlResponse = async () => {
+        visibleGoal = linked();
+        return Response.json({
+          outcome: "resumed",
+          reason_code: null,
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(resume);
+      await waitFor(() => expect(operations).toEqual(["pause", "resume"]));
+      await waitFor(() =>
+        expect(screen.getByTestId("goal-control-state")).toHaveTextContent("Working")
+      );
+    });
+
+    it("Should show the open Goal and replace it only after the person agrees", async () => {
+      visibleGoal = linked({ objective: "Migrate the tokens" });
+      renderHeader(vi.fn(), "active", false, true);
+      await screen.findByTestId("session-goal-strip");
+      refuse("goal_request_conflict");
+
+      const question = await screen.findByTestId("session-goal-replace");
+      expect(question).toHaveTextContent("Open Goal: Migrate the tokens");
+      expect(question).toHaveTextContent("New Goal: Write the release notes");
+      expect(operations).toEqual([]);
+
+      controlResponse = async () => {
+        visibleGoal = linked({
+          goal_session_id: "session_goal_2",
+          objective: "Write the release notes",
+          run_id: "run_2",
+        });
+        return Response.json({
+          outcome: "replaced",
+          reason_code: null,
+          replaced_run_id: "run_1",
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(within(question).getByRole("button", { name: "Replace" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument()
+      );
+      expect(bodies).toEqual([
+        {
+          expected_run_id: "run_1",
+          objective: "Write the release notes",
+          operation: "replace",
+          request_id: expect.any(String),
+        },
+      ]);
+      expect(screen.getByTestId("session-goal-strip")).toHaveTextContent("Write the release notes");
+    });
+
+    it("Should keep the open Goal and start nothing when the person declines", async () => {
+      visibleGoal = linked();
+      renderHeader(vi.fn(), "active", false, true);
+      await screen.findByTestId("session-goal-strip");
+      refuse("goal_replace_required", visibleGoal);
+      fireEvent.click(await screen.findByRole("button", { name: "Keep the open Goal" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument()
+      );
+      expect(operations).toEqual([]);
+    });
+
+    it.each([
+      ["instance_paused", "The agent is paused. Resume the agent"],
+      ["instance_budget_exhausted", "The agent reached its daily limit."],
+    ] as const)("Should give the reason %s of a refused start", async (reason, message) => {
+      visibleGoal = null;
+      renderHeader(vi.fn(), "active", false, true);
+      refuse(reason);
+      expect(await screen.findByTestId("session-goal-command-error")).toHaveTextContent(message);
+      expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument();
+    });
   });
 });

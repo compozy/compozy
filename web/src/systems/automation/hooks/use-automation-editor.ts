@@ -15,6 +15,7 @@ import {
   type AutomationFormDraft,
   type CreateAutomationFormDraftOptions,
 } from "../lib/automation-form-draft";
+import { automationFormOnComputer } from "../lib/automation-form-computer";
 import { createAutomationDialogHandle } from "../lib/dialog-handle";
 import type { WorkspaceOption } from "../lib/trigger-preview";
 import { useAcceptAutomationSuggestion } from "./use-automation-suggestion-actions";
@@ -101,6 +102,10 @@ export function automationSaveFailure(name: string, locale = getLocale()) {
         ),
         toastError: m.automation_couldnt_save_the_automation({}, { locale }),
       };
+    }
+    if (error instanceof AutomationApiError && error.code === "action_not_found") {
+      const message = m.automation_save_action_gone({}, { locale });
+      return { submitError: message, toastError: message };
     }
     const detail =
       error instanceof Error && error.message.trim() !== ""
@@ -285,11 +290,15 @@ export function useAutomationEditor({
     });
   };
 
+  /** The save and the form use the computer that runs the job, also when it is not the chosen one. */
+  const effectiveDraft = (draft: AutomationFormDraft) =>
+    creatingJob ? automationFormOnComputer(draft, targetComputerId) : draft;
+
   const close = () => store.trigger.editorClosed();
 
   const handleSubmit = () => {
-    const current = editor;
-    if (!current) return;
+    if (!editor) return;
+    const current = { ...editor, draft: effectiveDraft(editor.draft) };
     store.trigger.submissionRequested({
       describeFailure: automationSaveFailure(current.draft.name, locale),
       execute: () => save(current),
@@ -312,7 +321,7 @@ export function useAutomationEditor({
       ? {
           ...editor,
           suggestionID: suggestion?.id,
-          draft: creatingJob ? { ...editor.draft, computerId: targetComputerId } : editor.draft,
+          draft: effectiveDraft(editor.draft),
           isPending: pendingRequest !== null,
           onCancel: close,
           onChange: (draft: AutomationFormDraft) =>

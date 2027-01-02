@@ -153,17 +153,23 @@ func (s *CheckService) Tick(ctx context.Context) error {
 func (s *CheckService) Check(ctx context.Context, id string, dryRun bool) (CheckResult, error) {
 	return s.CheckWithOptions(ctx, CheckRequest{InstanceID: id, DryRun: dryRun})
 }
-func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manual, dryRun bool) (CheckResult, error) {
-	s.mu.Lock()
-	ready := s.ready && !s.closed
-	_, collecting := s.collecting[state.InstanceID]
-	active := s.running[state.InstanceID].preview
+
+func (s *CheckService) runningPreviewsLocked() int {
 	previews := 0
 	for _, run := range s.running {
 		if run.preview {
 			previews++
 		}
 	}
+	return previews
+}
+
+func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manual, dryRun bool) (CheckResult, error) {
+	s.mu.Lock()
+	ready := s.ready && !s.closed
+	_, collecting := s.collecting[state.InstanceID]
+	active := s.running[state.InstanceID].preview
+	previews := s.runningPreviewsLocked()
 	s.mu.Unlock()
 	if active {
 		return CheckResult{Gate: checkNoSlot}, nil
@@ -186,6 +192,9 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 			err,
 			PollBatch{},
 		)
+	}
+	if err := agentinstance.MoveError(target.Instance.PauseReason, target.Instance.MovedToComputerID); err != nil {
+		return CheckResult{}, err
 	}
 	if manual && !dryRun && target.Instance.State == "paused" {
 		return CheckResult{}, agentinstance.ErrPaused

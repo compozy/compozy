@@ -14,6 +14,7 @@ compozy automation jobs create [flags]
 ### Options
 
 ```
+      --action string               Action ID for Check mode. Use an empty ID to remove the link.
       --agent string                Agent definition name; choose either --agent or --loop
       --catch-up-policy string      Catch-up policy for recurring schedules: default, skip_missed, coalesce, replay, or run_once_on_catchup
       --delivery-mode string        Instance delivery mode (act, check or report_always)
@@ -28,6 +29,7 @@ compozy automation jobs create [flags]
       --loop-workspace string       Workspace that owns the Loop; required for global automation
       --misfire-grace-seconds int   Missed-fire grace in seconds for recurring schedules; 0 uses the daemon jitter default
       --name string                 Job name
+      --precheck-file string        Path to a JSON precheck file
       --prompt string               Agent prompt body; must be empty for Loop targets
       --require-read stringArray    Require id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repeat for each read.
       --retry string                Retry policy: "none", "backoff", or "backoff:<max_retries>:<base_delay>"

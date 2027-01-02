@@ -51,7 +51,7 @@ const notifyOutputSchema = `{
 	"type":"object",
 	"required":["outcome"],
 	"properties":{
-		"outcome":{"type":"string","enum":["delivered","no-client","muted-workspace","rate-limited"]},
+		"outcome":{"type":"string","enum":["delivered","no-client","muted-workspace","rate-limited","held-daily"]},
 		"retry_after_ms":{"type":"integer","minimum":0}
 	},
 	"additionalProperties":false

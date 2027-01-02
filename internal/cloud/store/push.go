@@ -51,7 +51,7 @@ type PushOutboxEntry struct {
 	Payload    []byte
 	State      string
 	Reason     string
-	Attempts   int
+	Attempts   int32
 	CreatedAt  time.Time
 	TerminalAt time.Time
 }
@@ -82,7 +82,7 @@ func (q *Queries) PushRegistration(ctx context.Context, id remoteproto.DeviceID)
 	return PushRegistration{
 		DeviceID: remoteproto.DeviceID(row.DeviceID), Platform: row.Platform, Token: row.Token,
 		Environment: row.Environment, Attestation: row.PushAttestation.String, KeyID: row.PushKid.String,
-		Prefs: pushPrefs(row.NeedsYou, row.Finished, row.MutedComputers), UpdatedAt: row.UpdatedAt.Time,
+		Prefs: pushPrefs(row.NeedsYou, row.Finished, row.Notices, row.MutedComputers), UpdatedAt: row.UpdatedAt.Time,
 	}, nil
 }
 
@@ -95,7 +95,8 @@ func (q *Queries) UpsertPushRegistration(ctx context.Context, registration PushR
 		DeviceID: string(registration.DeviceID), Platform: registration.Platform, Token: registration.Token,
 		Environment: registration.Environment, PushAttestation: dbText(registration.Attestation),
 		PushKid: dbText(registration.KeyID), NeedsYou: registration.Prefs.NeedsYou,
-		Finished: registration.Prefs.Finished, MutedComputers: muted, UpdatedAt: timestamp(registration.UpdatedAt),
+		Finished: registration.Prefs.Finished, Notices: registration.Prefs.Notices,
+		MutedComputers: muted, UpdatedAt: timestamp(registration.UpdatedAt),
 	})
 }
 
@@ -224,7 +225,7 @@ func (q *Queries) PushRelayDevices(
 		devices[remoteproto.DeviceID(row.ID)] = PushDevice{
 			ID: remoteproto.DeviceID(row.ID), AccountID: row.AccountID, Kind: remoteproto.DeviceKind(row.Kind),
 			Revoked: row.Revoked, Registered: row.Registered,
-			Prefs: pushPrefs(row.NeedsYou, row.Finished, row.MutedComputers),
+			Prefs: pushPrefs(row.NeedsYou, row.Finished, row.Notices, row.MutedComputers),
 		}
 	}
 	return devices, nil
@@ -247,24 +248,25 @@ func (q *Queries) InsertPushOutbox(
 		stored, err := q.generated.PushOutboxState(ctx, sqlcgen.PushOutboxStateParams{
 			EventID: entry.EventID, DeviceID: string(entry.DeviceID),
 		})
-		return publicPushState(stored.State), stored.Reason.String, false, err
+		reason = publicPushReason(stored.State, stored.Reason.String, stored.DispatchPossible)
+		return publicPushState(stored.State), reason, false, err
 	}
 	return row.State, row.Reason.String, err == nil, err
 }
 
 func (q *Queries) NewerPushAlertExists(
-	ctx context.Context, device remoteproto.DeviceID, group string, seq int64,
+	ctx context.Context, device remoteproto.DeviceID, group string, seq int64, notice bool,
 ) (bool, error) {
 	return q.generated.NewerPushAlertExists(ctx, sqlcgen.NewerPushAlertExistsParams{
-		DeviceID: string(device), GroupKey: group, Seq: seq,
+		DeviceID: string(device), GroupKey: group, Seq: seq, Notice: notice,
 	})
 }
 
 func (q *Queries) SupersedePushAlerts(
-	ctx context.Context, device remoteproto.DeviceID, group string, seq int64, now time.Time,
+	ctx context.Context, device remoteproto.DeviceID, group string, seq int64, notice bool, now time.Time,
 ) (int64, error) {
 	return q.generated.SupersedePushAlerts(ctx, sqlcgen.SupersedePushAlertsParams{
-		Now: timestamp(now), DeviceID: string(device), GroupKey: group, Seq: seq,
+		Now: timestamp(now), DeviceID: string(device), GroupKey: group, Seq: seq, Notice: notice,
 	})
 }
 
@@ -307,7 +309,7 @@ func (q *Queries) ClaimPushOutbox(
 			ComputerID: remoteproto.ComputerID(row.ComputerID), SessionID: row.SessionID,
 			RequestID: row.RequestID.String, GroupKey: row.GroupKey, Seq: row.Seq, Kind: row.Kind,
 			Fallback: row.Fallback.String, Payload: row.Payload, State: remoteproto.PushStateSending,
-			Attempts: int(row.Attempts), CreatedAt: row.CreatedAt.Time,
+			Attempts: row.Attempts, CreatedAt: row.CreatedAt.Time,
 		})
 	}
 	return claimed, nil
@@ -322,6 +324,19 @@ func (q *Queries) PushDeliveryTarget(
 	return PushDeliveryTarget{
 		Platform: row.Platform, Token: row.Token, Environment: row.Environment, ComputerName: row.ComputerName,
 	}, err
+}
+
+// BeginNoticeDispatch records the possibility of delivery before the provider request.
+// Only the worker that still owns this attempt can send the notification.
+func (q *Queries) BeginNoticeDispatch(ctx context.Context, id string, attempt int32) error {
+	n, err := q.generated.BeginNoticeDispatch(ctx, sqlcgen.BeginNoticeDispatchParams{ID: id, Attempts: attempt})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // FinishPushOutbox records a terminal state and clears the payload.
@@ -344,7 +359,9 @@ func (q *Queries) SweepPushOutbox(ctx context.Context, now, payloadCutoff, termi
 	}); err != nil {
 		return err
 	}
-	if _, err := q.generated.PurgePushOutbox(ctx, timestamp(terminalCutoff)); err != nil {
+	if _, err := q.generated.PurgePushOutbox(ctx, sqlcgen.PurgePushOutboxParams{
+		Cutoff: timestamp(terminalCutoff), NoticeCutoff: timestamp(now.Add(-remoteproto.PushNoticeRetention)),
+	}); err != nil {
 		return err
 	}
 	_, err := q.generated.PurgePushResolvedMarkers(ctx, timestamp(now))
@@ -360,24 +377,32 @@ func (q *Queries) PushOutcome(
 	}
 	outcomes := make([]remoteproto.PushDeviceOutcome, 0, len(rows))
 	for _, row := range rows {
+		reason := publicPushReason(row.State, row.Reason.String, row.DispatchPossible)
 		outcomes = append(outcomes, remoteproto.PushDeviceOutcome{
 			DeviceID: remoteproto.DeviceID(row.DeviceID), State: publicPushState(row.State),
-			Reason: row.Reason.String, ProviderCode: row.ProviderCode.String, Platform: row.Platform,
+			Reason: reason, ProviderCode: row.ProviderCode.String, Platform: row.Platform,
 		})
 	}
 	return outcomes, nil
+}
+
+func publicPushReason(state, reason string, dispatchPossible bool) string {
+	if state == remoteproto.PushStateDropped && dispatchPossible {
+		return remoteproto.PushReasonDeliveryUnknown
+	}
+	return reason
 }
 
 func (q *Queries) PushOutboxDepth(ctx context.Context) (int64, error) {
 	return q.generated.PushOutboxDepth(ctx)
 }
 
-func pushPrefs(needsYou, finished bool, muted []string) remoteproto.PushPrefs {
+func pushPrefs(needsYou, finished, notices bool, muted []string) remoteproto.PushPrefs {
 	computers := make([]remoteproto.ComputerID, 0, len(muted))
 	for _, id := range muted {
 		computers = append(computers, remoteproto.ComputerID(id))
 	}
-	return remoteproto.PushPrefs{NeedsYou: needsYou, Finished: finished, MutedComputers: computers}
+	return remoteproto.PushPrefs{NeedsYou: needsYou, Finished: finished, Notices: notices, MutedComputers: computers}
 }
 
 // publicPushState maps the internal claim state to the relay contract.

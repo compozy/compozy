@@ -28,33 +28,61 @@ func settleFollowUps(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.Fin
 		return nil, err
 	}
 	open := make([]followups.Item, 0, len(rows))
-	for _, row := range rows {
+	current := make(map[string]int, len(rows))
+	for index := range rows {
+		row := &rows[index]
+		current[row.ID] = index
 		open = append(open, followItem(row))
 	}
 	var changed []followups.Item
-	for _, check := range req.FollowUps {
+	for index := range req.FollowUps {
+		check := req.FollowUps[index]
 		before := check.Item
 		if before.InstanceID != req.InstanceID || !before.Due(req.Now) {
 			continue
 		}
-		after, nudge := check.Settle(req.Now, open)
-		saved, err := changeFollowUp(ctx, q, before, after)
-		if errors.Is(err, followups.ErrConflict) {
+		index, ok := current[before.ID]
+		if !ok {
 			continue
 		}
+		if before.AnswerChanged(open[index]) {
+			continue
+		}
+		// Read the ambiguity cutoff from the write transaction.
+		// Keep the original group intact until all messages of this check have been considered.
+		check.Item.NameRequiredUntil = open[index].NameRequiredUntil
+		saved, notify, err := settleFollowUp(ctx, q, req, &check, open)
 		if err != nil {
 			return nil, err
 		}
-		if nudge {
-			if err := recordFollowUpNudge(ctx, q, req, saved); err != nil {
-				return nil, err
-			}
-		}
-		if nudge || before.State != saved.State || before.LastCheckError != saved.LastCheckError {
+		if notify {
 			changed = append(changed, saved)
 		}
 	}
 	return changed, nil
+}
+
+func settleFollowUp(
+	ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest,
+	check *followups.Check, open []followups.Item,
+) (followups.Item, bool, error) {
+	before := check.Item
+	after, nudge := check.Settle(req.Now, open)
+	saved, err := changeFollowUp(ctx, q, before, after, req.Now)
+	if errors.Is(err, followups.ErrConflict) {
+		return followups.Item{}, false, nil
+	}
+	if err != nil {
+		return followups.Item{}, false, err
+	}
+	if nudge {
+		if err := recordFollowUpNudge(ctx, q, req, saved); err != nil {
+			return followups.Item{}, false, err
+		}
+	}
+	notify := nudge || before.State != saved.State || before.LastCheckError != saved.LastCheckError ||
+		before.AnswerChanged(saved)
+	return saved, notify, nil
 }
 
 func recordFollowUpNudge(
@@ -66,6 +94,9 @@ func recordFollowUpNudge(
 	fact := "This follow-up is due. The source has no matching message."
 	if !item.Bound() || item.LastCheckError != "" {
 		fact = "This follow-up is due. No connected source can verify completion."
+	}
+	if item.Expects == followups.Approval && item.AnswerMessageID != "" {
+		fact = "A message arrived, but it does not confirm the approval."
 	}
 	proposal := heartbeat.TriageProposal{
 		Kind:  "source/follow_ups",

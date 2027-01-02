@@ -46,15 +46,19 @@ func registerAgentManagementRoutes(api gin.IRouter, handlers *Handlers) {
 	agents.POST("/:name/heartbeat/wake", handlers.WakeAgentHeartbeat)
 	agents.POST("/activity", handlers.BatchAgentActivity)
 	agents.GET("/:name/activity", handlers.GetAgentActivity)
+	agents.GET("/:name/deliveries", handlers.ListAgentDeliveries)
 	agents.GET("/:name", handlers.GetAgent)
 }
 
 func registerAgentInstanceRoutes(api gin.IRouter, handlers *Handlers) {
+	handlers.RegisterInstanceMoves(api)
 	instances := api.Group("/agent-instances")
 	instances.POST("", handlers.CreateAgentInstance)
 	instances.GET("", handlers.ListAgentInstances)
 	instances.POST("/adopt", handlers.AdoptAgentInstance)
 	instances.GET("/:id", handlers.GetAgentInstance)
+	instances.GET("/:id/goals", handlers.ListAgentInstanceGoals)
+	instances.GET("/:id/day-cards", handlers.ListAgentInstanceDayCards)
 	instances.GET("/:id/reports", handlers.ListAgentInstanceReports)
 	instances.POST("/:id/reports/:report_id/pick", handlers.PickAgentInstanceProposal)
 	instances.POST("/:id/reports/:report_id/dismiss", handlers.DismissAgentInstanceProposal)

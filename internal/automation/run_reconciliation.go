@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -15,6 +16,7 @@ var ErrRunActive = errors.New(
 )
 
 func (m *Manager) reconcileRuns(ctx context.Context) error {
+	m.pendingLinked = nil
 	for _, status := range []RunStatus{RunScheduled, RunRunning} {
 		runs, err := m.store.ListRuns(ctx, RunQuery{
 			Status: status, AllWorkspaces: true, ReadScope: store.ReadScope{AllProfiles: true},
@@ -23,18 +25,30 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 			return err
 		}
 		for _, run := range runs {
+			if repo, ok := m.store.(interface {
+				RecoverAutomationHandover(context.Context, string, time.Time) (bool, error)
+			}); ok {
+				recovered, err := repo.RecoverAutomationHandover(ctx, run.ID, m.now())
+				if err != nil {
+					return err
+				}
+				if recovered {
+					continue
+				}
+			}
 			if isPendingEvent(run) {
 				continue
 			}
-			if run.Status == RunScheduled && run.JobID != "" && run.FireID != "" && run.SessionID == "" {
-				state, err := m.store.GetSchedulerState(ctx, run.JobID)
-				if err != nil && !errors.Is(err, ErrSchedulerStateNotFound) {
-					return fmt.Errorf("automation: read deferred fire for run %q: %w", run.ID, err)
-				}
-				if state.DeferredUntil != nil && state.LastScheduledAt != nil && state.LastFireID == run.FireID &&
-					scheduledRunID(run.JobID, *state.LastScheduledAt) == run.ID {
-					continue
-				}
+			deferred, err := m.deferredScheduledRun(ctx, &run)
+			if err != nil {
+				return err
+			}
+			if deferred {
+				continue
+			}
+			if revision, ok := run.Metadata[actionRevisionKey].(string); ok && revision != "" && !isActRun(run) {
+				m.pendingLinked = append(m.pendingLinked, run)
+				continue
 			}
 			if isActRun(run) {
 				// Recovery needs the projected definitions and the session restart checkpoint.
@@ -60,6 +74,18 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (m *Manager) deferredScheduledRun(ctx context.Context, run *Run) (bool, error) {
+	if run.Status != RunScheduled || run.JobID == "" || run.FireID == "" || run.SessionID != "" {
+		return false, nil
+	}
+	state, err := m.store.GetSchedulerState(ctx, run.JobID)
+	if err != nil && !errors.Is(err, ErrSchedulerStateNotFound) {
+		return false, fmt.Errorf("automation: read deferred fire for run %q: %w", run.ID, err)
+	}
+	return state.DeferredUntil != nil && state.LastScheduledAt != nil && state.LastFireID == run.FireID &&
+		scheduledRunID(run.JobID, *state.LastScheduledAt) == run.ID, nil
 }
 
 // CancelRun settles an orphan without interrupting a live execution.

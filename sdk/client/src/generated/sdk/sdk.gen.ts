@@ -10,6 +10,9 @@ import {
   type TDataShape,
 } from "./client/index.js";
 import type {
+  AbortPeerAgentInstanceMoveData,
+  AbortPeerAgentInstanceMoveErrors,
+  AbortPeerAgentInstanceMoveResponses,
   AbortPeerComputerMoveData,
   AbortPeerComputerMoveErrors,
   AbortPeerComputerMoveResponses,
@@ -25,6 +28,9 @@ import type {
   AckRemoteReplyData,
   AckRemoteReplyErrors,
   AckRemoteReplyResponses,
+  ActivatePeerAgentInstanceMoveData,
+  ActivatePeerAgentInstanceMoveErrors,
+  ActivatePeerAgentInstanceMoveResponses,
   ActivatePeerComputerMoveData,
   ActivatePeerComputerMoveErrors,
   ActivatePeerComputerMoveResponses,
@@ -55,6 +61,9 @@ import type {
   AdmitCmdPaletteViewSessionEventData,
   AdmitCmdPaletteViewSessionEventErrors,
   AdmitCmdPaletteViewSessionEventResponses,
+  AdmitPeerAgentInstanceMoveData,
+  AdmitPeerAgentInstanceMoveErrors,
+  AdmitPeerAgentInstanceMoveResponses,
   AdmitPeerComputerMoveData,
   AdmitPeerComputerMoveErrors,
   AdmitPeerComputerMoveResponses,
@@ -79,6 +88,9 @@ import type {
   AnswerTerminalInputRequestData,
   AnswerTerminalInputRequestErrors,
   AnswerTerminalInputRequestResponses,
+  ApplyAgentImportData,
+  ApplyAgentImportErrors,
+  ApplyAgentImportResponses,
   ApplySettingsUpdateData,
   ApplySettingsUpdateErrors,
   ApplySettingsUpdateResponses,
@@ -355,6 +367,9 @@ import type {
   CancelAccountLoginData,
   CancelAccountLoginErrors,
   CancelAccountLoginResponses,
+  CancelAgentInstanceMoveData,
+  CancelAgentInstanceMoveErrors,
+  CancelAgentInstanceMoveResponses,
   CancelAutomationRunData,
   CancelAutomationRunErrors,
   CancelAutomationRunResponses,
@@ -367,6 +382,9 @@ import type {
   CancelCredentialRequestData,
   CancelCredentialRequestErrors,
   CancelCredentialRequestResponses,
+  CancelFirstTaskRunData,
+  CancelFirstTaskRunErrors,
+  CancelFirstTaskRunResponses,
   CancelLoopNodeData,
   CancelLoopNodeErrors,
   CancelLoopNodeResponses,
@@ -457,6 +475,9 @@ import type {
   CompleteOnboardingData,
   CompleteOnboardingErrors,
   CompleteOnboardingResponses,
+  CompletePeerAgentInstanceMoveData,
+  CompletePeerAgentInstanceMoveErrors,
+  CompletePeerAgentInstanceMoveResponses,
   CompletePeerComputerMoveData,
   CompletePeerComputerMoveErrors,
   CompletePeerComputerMoveResponses,
@@ -541,6 +562,9 @@ import type {
   DecideAccountApprovalData,
   DecideAccountApprovalErrors,
   DecideAccountApprovalResponses,
+  DecidePeerAgentInstanceMoveData,
+  DecidePeerAgentInstanceMoveErrors,
+  DecidePeerAgentInstanceMoveResponses,
   DecidePeerComputerMoveData,
   DecidePeerComputerMoveErrors,
   DecidePeerComputerMoveResponses,
@@ -776,6 +800,9 @@ import type {
   GetAgentInstanceAwayResponses,
   GetAgentInstanceData,
   GetAgentInstanceErrors,
+  GetAgentInstanceMoveData,
+  GetAgentInstanceMoveErrors,
+  GetAgentInstanceMoveResponses,
   GetAgentInstanceOccurrenceData,
   GetAgentInstanceOccurrenceErrors,
   GetAgentInstanceOccurrenceResponses,
@@ -871,6 +898,9 @@ import type {
   GetExtensionProvenanceErrors,
   GetExtensionProvenanceResponses,
   GetExtensionResponses,
+  GetFirstTaskRunData,
+  GetFirstTaskRunErrors,
+  GetFirstTaskRunResponses,
   GetGlobalSessionHistoryData,
   GetGlobalSessionHistoryErrors,
   GetGlobalSessionHistoryResponses,
@@ -1207,6 +1237,9 @@ import type {
   InspectComputerMoveSourceData,
   InspectComputerMoveSourceErrors,
   InspectComputerMoveSourceResponses,
+  InspectPeerAgentInstanceMoveData,
+  InspectPeerAgentInstanceMoveErrors,
+  InspectPeerAgentInstanceMoveResponses,
   InspectSessionData,
   InspectSessionErrors,
   InspectSessionResponses,
@@ -1243,21 +1276,33 @@ import type {
   ListAgentCatalogData,
   ListAgentCatalogErrors,
   ListAgentCatalogResponses,
+  ListAgentDeliveriesData,
+  ListAgentDeliveriesErrors,
+  ListAgentDeliveriesResponses,
   ListAgentHeartbeatHistoryData,
   ListAgentHeartbeatHistoryErrors,
   ListAgentHeartbeatHistoryResponses,
+  ListAgentImportSourcesData,
+  ListAgentImportSourcesErrors,
+  ListAgentImportSourcesResponses,
   ListAgentInstanceAlwaysAskData,
   ListAgentInstanceAlwaysAskErrors,
   ListAgentInstanceAlwaysAskResponses,
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceDayCardsData,
+  ListAgentInstanceDayCardsErrors,
+  ListAgentInstanceDayCardsResponses,
   ListAgentInstanceDecisionsData,
   ListAgentInstanceDecisionsErrors,
   ListAgentInstanceDecisionsResponses,
   ListAgentInstanceFollowUpsData,
   ListAgentInstanceFollowUpsErrors,
   ListAgentInstanceFollowUpsResponses,
+  ListAgentInstanceGoalsData,
+  ListAgentInstanceGoalsErrors,
+  ListAgentInstanceGoalsResponses,
   ListAgentInstanceOperationsData,
   ListAgentInstanceOperationsErrors,
   ListAgentInstanceOperationsResponses,
@@ -1276,6 +1321,9 @@ import type {
   ListAgentInstanceSuspiciousContentData,
   ListAgentInstanceSuspiciousContentErrors,
   ListAgentInstanceSuspiciousContentResponses,
+  ListAgentMemoryChangesData,
+  ListAgentMemoryChangesErrors,
+  ListAgentMemoryChangesResponses,
   ListAgentMemoryHistoryData,
   ListAgentMemoryHistoryErrors,
   ListAgentMemoryHistoryResponses,
@@ -1300,6 +1348,9 @@ import type {
   ListAttentionNotificationsData,
   ListAttentionNotificationsErrors,
   ListAttentionNotificationsResponses,
+  ListAutomationJobDiscardedEventsData,
+  ListAutomationJobDiscardedEventsErrors,
+  ListAutomationJobDiscardedEventsResponses,
   ListAutomationJobRunsData,
   ListAutomationJobRunsErrors,
   ListAutomationJobRunsResponses,
@@ -1315,12 +1366,18 @@ import type {
   ListAutomationSuggestionsData,
   ListAutomationSuggestionsErrors,
   ListAutomationSuggestionsResponses,
+  ListAutomationTriggerDiscardedEventsData,
+  ListAutomationTriggerDiscardedEventsErrors,
+  ListAutomationTriggerDiscardedEventsResponses,
   ListAutomationTriggerRunsData,
   ListAutomationTriggerRunsErrors,
   ListAutomationTriggerRunsResponses,
   ListAutomationTriggersData,
   ListAutomationTriggersErrors,
   ListAutomationTriggersResponses,
+  ListAutomationTriggerTemplatesData,
+  ListAutomationTriggerTemplatesErrors,
+  ListAutomationTriggerTemplatesResponses,
   ListAvailableComputersData,
   ListAvailableComputersErrors,
   ListAvailableComputersResponses,
@@ -1381,6 +1438,9 @@ import type {
   ListFileEntriesData,
   ListFileEntriesErrors,
   ListFileEntriesResponses,
+  ListFirstTasksData,
+  ListFirstTasksErrors,
+  ListFirstTasksResponses,
   ListGlobalSessionEventsData,
   ListGlobalSessionEventsErrors,
   ListGlobalSessionEventsResponses,
@@ -1621,6 +1681,9 @@ import type {
   MarkAgentInstanceSeenData,
   MarkAgentInstanceSeenErrors,
   MarkAgentInstanceSeenResponses,
+  MarkSessionNoticeSeenData,
+  MarkSessionNoticeSeenErrors,
+  MarkSessionNoticeSeenResponses,
   MarkSessionSeenData,
   MarkSessionSeenErrors,
   MarkSessionSeenResponses,
@@ -1648,6 +1711,35 @@ import type {
   MutateSessionGoalData,
   MutateSessionGoalErrors,
   MutateSessionGoalResponses,
+  NativeAppActData,
+  NativeAppActErrors,
+  NativeAppActResponses,
+  NativeAppAllowData,
+  NativeAppAllowErrors,
+  NativeAppAllowResponses,
+  NativeAppGrantsData,
+  NativeAppGrantsErrors,
+  NativeAppGrantsResponses,
+  NativeAppOpenData,
+  NativeAppOpenErrors,
+  NativeAppOpenResponses,
+  NativeAppRelayTicketData,
+  NativeAppRelayTicketResponses,
+  NativeAppRevokeData,
+  NativeAppRevokeErrors,
+  NativeAppRevokeResponses,
+  NativeAppSnapshotData,
+  NativeAppSnapshotErrors,
+  NativeAppSnapshotResponses,
+  NativeAppStatusData,
+  NativeAppStatusErrors,
+  NativeAppStatusResponses,
+  NativeAppStopData,
+  NativeAppStopErrors,
+  NativeAppStopResponses,
+  NativeAppWindowsData,
+  NativeAppWindowsErrors,
+  NativeAppWindowsResponses,
   NotifyOperatorData,
   NotifyOperatorErrors,
   NotifyOperatorResponses,
@@ -1696,6 +1788,9 @@ import type {
   PauseSchedulerData,
   PauseSchedulerErrors,
   PauseSchedulerResponses,
+  PayloadPeerAgentInstanceMoveData,
+  PayloadPeerAgentInstanceMoveErrors,
+  PayloadPeerAgentInstanceMoveResponses,
   PickAgentInstanceProposalData,
   PickAgentInstanceProposalErrors,
   PickAgentInstanceProposalResponses,
@@ -1705,15 +1800,24 @@ import type {
   PinSessionData,
   PinSessionErrors,
   PinSessionResponses,
+  PlanAgentImportData,
+  PlanAgentImportErrors,
+  PlanAgentImportResponses,
   PlanSessionHistoryCleanupData,
   PlanSessionHistoryCleanupErrors,
   PlanSessionHistoryCleanupResponses,
   PollRemoteRepliesData,
   PollRemoteRepliesErrors,
   PollRemoteRepliesResponses,
+  PreflightAgentInstanceMoveData,
+  PreflightAgentInstanceMoveErrors,
+  PreflightAgentInstanceMoveResponses,
   PreflightComputerMoveData,
   PreflightComputerMoveErrors,
   PreflightComputerMoveResponses,
+  PreparePeerAgentInstanceMoveData,
+  PreparePeerAgentInstanceMoveErrors,
+  PreparePeerAgentInstanceMoveResponses,
   PreparePeerComputerMoveData,
   PreparePeerComputerMoveErrors,
   PreparePeerComputerMoveResponses,
@@ -2011,6 +2115,9 @@ import type {
   ReplaceWindowManagerLayoutData,
   ReplaceWindowManagerLayoutErrors,
   ReplaceWindowManagerLayoutResponses,
+  ReplayAutomationDiscardedEventData,
+  ReplayAutomationDiscardedEventErrors,
+  ReplayAutomationDiscardedEventResponses,
   ReportPeerComputerMoveProgressData,
   ReportPeerComputerMoveProgressErrors,
   ReportPeerComputerMoveProgressResponses,
@@ -2047,6 +2154,9 @@ import type {
   RespondLoopRequestData,
   RespondLoopRequestErrors,
   RespondLoopRequestResponses,
+  RestoreAgentInstanceMoveData,
+  RestoreAgentInstanceMoveErrors,
+  RestoreAgentInstanceMoveResponses,
   RestoreExtensionData,
   RestoreExtensionErrors,
   RestoreExtensionResponses,
@@ -2194,6 +2304,9 @@ import type {
   StartAccountLoginData,
   StartAccountLoginErrors,
   StartAccountLoginResponses,
+  StartAgentInstanceMoveData,
+  StartAgentInstanceMoveErrors,
+  StartAgentInstanceMoveResponses,
   StartBrowserSessionData,
   StartBrowserSessionErrors,
   StartBrowserSessionResponses,
@@ -2203,6 +2316,9 @@ import type {
   StartComputerUpdateData,
   StartComputerUpdateErrors,
   StartComputerUpdateResponses,
+  StartFirstTaskData,
+  StartFirstTaskErrors,
+  StartFirstTaskResponses,
   StateCaseOutcomeData,
   StateCaseOutcomeErrors,
   StateCaseOutcomeResponses,
@@ -2215,6 +2331,9 @@ import type {
   StopSessionHistoryCleanupErrors,
   StopSessionHistoryCleanupResponses,
   StopSessionResponses,
+  SuggestFirstTaskRoutineData,
+  SuggestFirstTaskRoutineErrors,
+  SuggestFirstTaskRoutineResponses,
   SummarizeFinishedSessionsData,
   SummarizeFinishedSessionsErrors,
   SummarizeFinishedSessionsResponses,
@@ -2227,6 +2346,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TestAutomationPrecheckData,
+  TestAutomationPrecheckErrors,
+  TestAutomationPrecheckResponses,
   TestRemotePushData,
   TestRemotePushErrors,
   TestRemotePushResponses,
@@ -2260,6 +2382,9 @@ import type {
   UnbindSessionWorktreeData,
   UnbindSessionWorktreeErrors,
   UnbindSessionWorktreeResponses,
+  UndoAgentMemoryChangeData,
+  UndoAgentMemoryChangeErrors,
+  UndoAgentMemoryChangeResponses,
   UndrainDaemonData,
   UndrainDaemonErrors,
   UndrainDaemonResponses,
@@ -2833,6 +2958,375 @@ export class account extends HeyApiClient {
 
 export class agents extends HeyApiClient {
   /**
+   * Preview an agent import
+   */
+  public planAgentImport<ThrowOnError extends boolean = true>(
+    options: Options<PlanAgentImportData, ThrowOnError>
+  ): RequestResult<PlanAgentImportResponses, PlanAgentImportErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      PlanAgentImportResponses,
+      PlanAgentImportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/plans",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Import selected items with routines paused
+   */
+  public applyAgentImport<ThrowOnError extends boolean = true>(
+    options: Options<ApplyAgentImportData, ThrowOnError>
+  ): RequestResult<ApplyAgentImportResponses, ApplyAgentImportErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      ApplyAgentImportResponses,
+      ApplyAgentImportErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/plans/{id}/apply",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List local agents available for import
+   */
+  public listAgentImportSources<ThrowOnError extends boolean = true>(
+    options?: Options<ListAgentImportSourcesData, ThrowOnError>
+  ): RequestResult<
+    ListAgentImportSourcesResponses,
+    ListAgentImportSourcesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAgentImportSourcesResponses,
+      ListAgentImportSourcesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-imports/sources",
+      ...options,
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public abortPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<AbortPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    AbortPeerAgentInstanceMoveResponses,
+    AbortPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AbortPeerAgentInstanceMoveResponses,
+      AbortPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/abort",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public activatePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<ActivatePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    ActivatePeerAgentInstanceMoveResponses,
+    ActivatePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ActivatePeerAgentInstanceMoveResponses,
+      ActivatePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/activate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public admitPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<AdmitPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    AdmitPeerAgentInstanceMoveResponses,
+    AdmitPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitPeerAgentInstanceMoveResponses,
+      AdmitPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/admit",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public completePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<CompletePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    CompletePeerAgentInstanceMoveResponses,
+    CompletePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CompletePeerAgentInstanceMoveResponses,
+      CompletePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/complete",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public decidePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<DecidePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    DecidePeerAgentInstanceMoveResponses,
+    DecidePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DecidePeerAgentInstanceMoveResponses,
+      DecidePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/decide",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public inspectPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<InspectPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    InspectPeerAgentInstanceMoveResponses,
+    InspectPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InspectPeerAgentInstanceMoveResponses,
+      InspectPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/inspect",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public payloadPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PayloadPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PayloadPeerAgentInstanceMoveResponses,
+    PayloadPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PayloadPeerAgentInstanceMoveResponses,
+      PayloadPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      bodySerializer: null,
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/payload",
+      ...options,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public preparePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PreparePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PreparePeerAgentInstanceMoveResponses,
+    PreparePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreparePeerAgentInstanceMoveResponses,
+      PreparePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/prepare",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the status of an agent move
+   */
+  public getAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<GetAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    GetAgentInstanceMoveResponses,
+    GetAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetAgentInstanceMoveResponses,
+      GetAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel an agent move before confirmation
+   */
+  public cancelAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<CancelAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    CancelAgentInstanceMoveResponses,
+    CancelAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CancelAgentInstanceMoveResponses,
+      CancelAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore the local copy of an agent
+   */
+  public restoreAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<RestoreAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    RestoreAgentInstanceMoveResponses,
+    RestoreAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RestoreAgentInstanceMoveResponses,
+      RestoreAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}/restore-here",
+      ...options,
+    });
+  }
+
+  /**
    * List agent instances
    */
   public listAgentInstances<ThrowOnError extends boolean = true>(
@@ -3176,6 +3670,83 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Move an agent to another computer
+   */
+  public startAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<StartAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    StartAgentInstanceMoveResponses,
+    StartAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      StartAgentInstanceMoveResponses,
+      StartAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/computer-move",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check whether an agent can move to another computer
+   */
+  public preflightAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PreflightAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PreflightAgentInstanceMoveResponses,
+    PreflightAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreflightAgentInstanceMoveResponses,
+      PreflightAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/computer-move/preflight",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * List daily briefings for an agent instance
+   */
+  public listAgentInstanceDayCards<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceDayCardsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceDayCardsResponses,
+    ListAgentInstanceDayCardsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceDayCardsResponses,
+      ListAgentInstanceDayCardsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/day-cards",
+      ...options,
+    });
+  }
+
+  /**
    * List redacted action decisions in reverse time order
    */
   public listAgentInstanceDecisions<ThrowOnError extends boolean = true>(
@@ -3272,7 +3843,7 @@ export class agents extends HeyApiClient {
   }
 
   /**
-   * Reschedule, snooze, complete or dismiss a follow-up
+   * Change the expected answer, reschedule, snooze, complete or dismiss a follow-up
    */
   public updateAgentInstanceFollowUp<ThrowOnError extends boolean = true>(
     options: Options<UpdateAgentInstanceFollowUpData, ThrowOnError>
@@ -3295,6 +3866,29 @@ export class agents extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List Goals from the main chat of an always-on agent
+   */
+  public listAgentInstanceGoals<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceGoalsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceGoalsResponses,
+    ListAgentInstanceGoalsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceGoalsResponses,
+      ListAgentInstanceGoalsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/goals",
+      ...options,
     });
   }
 
@@ -4031,6 +4625,24 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * List agent deliveries across authorized projects
+   */
+  public listAgentDeliveries<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentDeliveriesData, ThrowOnError>
+  ): RequestResult<ListAgentDeliveriesResponses, ListAgentDeliveriesErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListAgentDeliveriesResponses,
+      ListAgentDeliveriesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/deliveries",
+      ...options,
+    });
+  }
+
+  /**
    * Duplicate one effective authored agent definition server-side
    */
   public duplicateAgent<ThrowOnError extends boolean = true>(
@@ -4452,6 +5064,56 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agents/{name}/memory/archive",
+      ...options,
+    });
+  }
+
+  /**
+   * List the last 200 memory changes (experimental)
+   *
+   * @stability experimental
+   */
+  public listAgentMemoryChanges<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentMemoryChangesData, ThrowOnError>
+  ): RequestResult<
+    ListAgentMemoryChangesResponses,
+    ListAgentMemoryChangesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentMemoryChangesResponses,
+      ListAgentMemoryChangesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/changes",
+      ...options,
+    });
+  }
+
+  /**
+   * Undo one memory change (operator only) (experimental)
+   *
+   * @stability experimental
+   */
+  public undoAgentMemoryChange<ThrowOnError extends boolean = true>(
+    options: Options<UndoAgentMemoryChangeData, ThrowOnError>
+  ): RequestResult<
+    UndoAgentMemoryChangeResponses,
+    UndoAgentMemoryChangeErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      UndoAgentMemoryChangeResponses,
+      UndoAgentMemoryChangeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agents/{name}/memory/changes/{id}/undo",
       ...options,
     });
   }
@@ -5033,6 +5695,29 @@ export class appTokens extends HeyApiClient {
 
 export class automation extends HeyApiClient {
   /**
+   * Run a saved event once or return its previous run. Only the operator can use this operation.
+   */
+  public replayAutomationDiscardedEvent<ThrowOnError extends boolean = true>(
+    options: Options<ReplayAutomationDiscardedEventData, ThrowOnError>
+  ): RequestResult<
+    ReplayAutomationDiscardedEventResponses,
+    ReplayAutomationDiscardedEventErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ReplayAutomationDiscardedEventResponses,
+      ReplayAutomationDiscardedEventErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/discarded/{event_id}/run",
+      ...options,
+    });
+  }
+
+  /**
    * List automation jobs
    */
   public listAutomationJobs<ThrowOnError extends boolean = true>(
@@ -5127,6 +5812,52 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a job
+   */
+  public listAutomationJobDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationJobDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationJobDiscardedEventsResponses,
+    ListAutomationJobDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationJobDiscardedEventsResponses,
+      ListAutomationJobDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/discarded",
+      ...options,
+    });
+  }
+
+  /**
+   * Test a saved precheck without changing its position
+   */
+  public testAutomationPrecheck<ThrowOnError extends boolean = true>(
+    options: Options<TestAutomationPrecheckData, ThrowOnError>
+  ): RequestResult<
+    TestAutomationPrecheckResponses,
+    TestAutomationPrecheckErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      TestAutomationPrecheckResponses,
+      TestAutomationPrecheckErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/jobs/{id}/precheck/test",
+      ...options,
     });
   }
 
@@ -5254,6 +5985,29 @@ export class automation extends HeyApiClient {
   }
 
   /**
+   * List trigger templates and their filter fields
+   */
+  public listAutomationTriggerTemplates<ThrowOnError extends boolean = true>(
+    options?: Options<ListAutomationTriggerTemplatesData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerTemplatesResponses,
+    ListAutomationTriggerTemplatesErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).get<
+      ListAutomationTriggerTemplatesResponses,
+      ListAutomationTriggerTemplatesErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/trigger-templates",
+      ...options,
+    });
+  }
+
+  /**
    * List automation triggers
    */
   public listAutomationTriggers<ThrowOnError extends boolean = true>(
@@ -5373,6 +6127,29 @@ export class automation extends HeyApiClient {
         "Content-Type": "application/json",
         ...options.headers,
       },
+    });
+  }
+
+  /**
+   * List discarded events for a trigger
+   */
+  public listAutomationTriggerDiscardedEvents<ThrowOnError extends boolean = true>(
+    options: Options<ListAutomationTriggerDiscardedEventsData, ThrowOnError>
+  ): RequestResult<
+    ListAutomationTriggerDiscardedEventsResponses,
+    ListAutomationTriggerDiscardedEventsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAutomationTriggerDiscardedEventsResponses,
+      ListAutomationTriggerDiscardedEventsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/automation/triggers/{id}/discarded",
+      ...options,
     });
   }
 
@@ -10454,6 +11231,161 @@ export class extensions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/extensions/{name}/secrets/{env_name}",
+      ...options,
+    });
+  }
+}
+
+export class onboarding extends HeyApiClient {
+  /**
+   * Preview tasks, reads, provider and model
+   */
+  public listFirstTasks<ThrowOnError extends boolean = true>(
+    options: Options<ListFirstTasksData, ThrowOnError>
+  ): RequestResult<ListFirstTasksResponses, ListFirstTasksErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      ListFirstTasksResponses,
+      ListFirstTasksErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks",
+      ...options,
+    });
+  }
+
+  /**
+   * Run a confirmed first task
+   */
+  public startFirstTask<ThrowOnError extends boolean = true>(
+    options: Options<StartFirstTaskData, ThrowOnError>
+  ): RequestResult<StartFirstTaskResponses, StartFirstTaskErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      StartFirstTaskResponses,
+      StartFirstTaskErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a first task result
+   */
+  public getFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<GetFirstTaskRunData, ThrowOnError>
+  ): RequestResult<GetFirstTaskRunResponses, GetFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetFirstTaskRunResponses,
+      GetFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel a first task
+   */
+  public cancelFirstTaskRun<ThrowOnError extends boolean = true>(
+    options: Options<CancelFirstTaskRunData, ThrowOnError>
+  ): RequestResult<CancelFirstTaskRunResponses, CancelFirstTaskRunErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      CancelFirstTaskRunResponses,
+      CancelFirstTaskRunErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a pending routine from a completed task
+   */
+  public suggestFirstTaskRoutine<ThrowOnError extends boolean = true>(
+    options: Options<SuggestFirstTaskRoutineData, ThrowOnError>
+  ): RequestResult<
+    SuggestFirstTaskRoutineResponses,
+    SuggestFirstTaskRoutineErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      SuggestFirstTaskRoutineResponses,
+      SuggestFirstTaskRoutineErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/first-tasks/runs/{id}/routine",
+      ...options,
+    });
+  }
+
+  /**
+   * Clear the onboarding completion flag
+   */
+  public resetOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<ResetOnboardingData, ThrowOnError>
+  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).delete<
+      ResetOnboardingResponses,
+      ResetOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Get the first-run onboarding completion status
+   */
+  public getOnboardingStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetOnboardingStatusData, ThrowOnError>
+  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetOnboardingStatusResponses,
+      GetOnboardingStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding",
+      ...options,
+    });
+  }
+
+  /**
+   * Mark first-run onboarding as completed
+   */
+  public completeOnboarding<ThrowOnError extends boolean = true>(
+    options?: Options<CompleteOnboardingData, ThrowOnError>
+  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      CompleteOnboardingResponses,
+      CompleteOnboardingErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/onboarding/complete",
       ...options,
     });
   }
@@ -16399,6 +17331,33 @@ export class sessions extends HeyApiClient {
   }
 
   /**
+   * Mark one session notice as seen
+   */
+  public markSessionNoticeSeen<ThrowOnError extends boolean = true>(
+    options: Options<MarkSessionNoticeSeenData, ThrowOnError>
+  ): RequestResult<
+    MarkSessionNoticeSeenResponses,
+    MarkSessionNoticeSeenErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      MarkSessionNoticeSeenResponses,
+      MarkSessionNoticeSeenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
    * List session panels
    *
    * @stability experimental
@@ -18165,6 +19124,208 @@ export class providers extends HeyApiClient {
   }
 }
 
+export class desktopApps extends HeyApiClient {
+  /**
+   * Act on the latest window snapshot
+   */
+  public nativeAppAct<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppActData, ThrowOnError>
+  ): RequestResult<NativeAppActResponses, NativeAppActErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppActResponses,
+      NativeAppActErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/act",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Connect the local desktop app
+   */
+  public nativeAppRelayTicket<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppRelayTicketData, ThrowOnError>
+  ): RequestResult<NativeAppRelayTicketResponses, unknown, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppRelayTicketResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/desktop-relay/ticket",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove one desktop app permission
+   */
+  public nativeAppRevoke<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppRevokeData, ThrowOnError>
+  ): RequestResult<NativeAppRevokeResponses, NativeAppRevokeErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).delete<
+      NativeAppRevokeResponses,
+      NativeAppRevokeErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * List desktop app permissions
+   */
+  public nativeAppGrants<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppGrantsData, ThrowOnError>
+  ): RequestResult<NativeAppGrantsResponses, NativeAppGrantsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      NativeAppGrantsResponses,
+      NativeAppGrantsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+    });
+  }
+
+  /**
+   * Permit a desktop app for one agent
+   */
+  public nativeAppAllow<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppAllowData, ThrowOnError>
+  ): RequestResult<NativeAppAllowResponses, NativeAppAllowErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).put<
+      NativeAppAllowResponses,
+      NativeAppAllowErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/grants",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Open a permitted desktop app
+   */
+  public nativeAppOpen<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppOpenData, ThrowOnError>
+  ): RequestResult<NativeAppOpenResponses, NativeAppOpenErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppOpenResponses,
+      NativeAppOpenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/open",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read a permitted window
+   */
+  public nativeAppSnapshot<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppSnapshotData, ThrowOnError>
+  ): RequestResult<NativeAppSnapshotResponses, NativeAppSnapshotErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      NativeAppSnapshotResponses,
+      NativeAppSnapshotErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/snapshot",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read desktop app availability
+   */
+  public nativeAppStatus<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppStatusData, ThrowOnError>
+  ): RequestResult<NativeAppStatusResponses, NativeAppStatusErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      NativeAppStatusResponses,
+      NativeAppStatusErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/status",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop desktop input and clear the queue
+   */
+  public nativeAppStop<ThrowOnError extends boolean = true>(
+    options?: Options<NativeAppStopData, ThrowOnError>
+  ): RequestResult<NativeAppStopResponses, NativeAppStopErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).post<
+      NativeAppStopResponses,
+      NativeAppStopErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/stop",
+      ...options,
+    });
+  }
+
+  /**
+   * List windows of a permitted app
+   */
+  public nativeAppWindows<ThrowOnError extends boolean = true>(
+    options: Options<NativeAppWindowsData, ThrowOnError>
+  ): RequestResult<NativeAppWindowsResponses, NativeAppWindowsErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      NativeAppWindowsResponses,
+      NativeAppWindowsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/native-apps/windows",
+      ...options,
+    });
+  }
+}
+
 export class notifications extends HeyApiClient {
   /**
    * List unread operator notifications across all workspaces and source profiles
@@ -18273,62 +19434,6 @@ export class observe extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/permissions/rollup",
-      ...options,
-    });
-  }
-}
-
-export class onboarding extends HeyApiClient {
-  /**
-   * Clear the onboarding completion flag
-   */
-  public resetOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<ResetOnboardingData, ThrowOnError>
-  ): RequestResult<ResetOnboardingResponses, ResetOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).delete<
-      ResetOnboardingResponses,
-      ResetOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Get the first-run onboarding completion status
-   */
-  public getOnboardingStatus<ThrowOnError extends boolean = true>(
-    options?: Options<GetOnboardingStatusData, ThrowOnError>
-  ): RequestResult<GetOnboardingStatusResponses, GetOnboardingStatusErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).get<
-      GetOnboardingStatusResponses,
-      GetOnboardingStatusErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding",
-      ...options,
-    });
-  }
-
-  /**
-   * Mark first-run onboarding as completed
-   */
-  public completeOnboarding<ThrowOnError extends boolean = true>(
-    options?: Options<CompleteOnboardingData, ThrowOnError>
-  ): RequestResult<CompleteOnboardingResponses, CompleteOnboardingErrors, ThrowOnError, "data"> {
-    return (options?.client ?? this.client).post<
-      CompleteOnboardingResponses,
-      CompleteOnboardingErrors,
-      ThrowOnError,
-      "data"
-    >({
-      responseStyle: "data",
-      url: "/api/onboarding/complete",
       ...options,
     });
   }
@@ -20296,6 +21401,11 @@ export class Compozy extends HeyApiClient {
     return (this._extensions ??= new extensions({ client: this.client }));
   }
 
+  private _onboarding?: onboarding;
+  get onboarding(): onboarding {
+    return (this._onboarding ??= new onboarding({ client: this.client }));
+  }
+
   private _filesystem?: filesystem;
   get filesystem(): filesystem {
     return (this._filesystem ??= new filesystem({ client: this.client }));
@@ -20346,6 +21456,11 @@ export class Compozy extends HeyApiClient {
     return (this._providers ??= new providers({ client: this.client }));
   }
 
+  private _desktopApps?: desktopApps;
+  get desktopApps(): desktopApps {
+    return (this._desktopApps ??= new desktopApps({ client: this.client }));
+  }
+
   private _notifications?: notifications;
   get notifications(): notifications {
     return (this._notifications ??= new notifications({ client: this.client }));
@@ -20354,11 +21469,6 @@ export class Compozy extends HeyApiClient {
   private _observe?: observe;
   get observe(): observe {
     return (this._observe ??= new observe({ client: this.client }));
-  }
-
-  private _onboarding?: onboarding;
-  get onboarding(): onboarding {
-    return (this._onboarding ??= new onboarding({ client: this.client }));
   }
 
   private _openai?: openai;

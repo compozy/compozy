@@ -40,10 +40,11 @@ func (s *Session) infoLocked() *Info {
 	resolution := s.reportedSpeedResolutionLocked(acpCaps)
 
 	info := &Info{
-		ActiveTurnID:  s.currentTurnID,
-		Prompting:     s.isPromptingLocked(),
-		InstanceID:    s.InstanceID,
-		InitiatorKind: s.InitiatorKind, InitiatorID: s.InitiatorID,
+		ActiveTurnID:    s.currentTurnID,
+		Prompting:       s.isPromptingLocked(),
+		InstanceID:      s.InstanceID,
+		SpendInstanceID: s.spendInstanceID,
+		InitiatorKind:   s.InitiatorKind, InitiatorID: s.InitiatorID,
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
@@ -66,6 +67,7 @@ func (s *Session) infoLocked() *Info {
 		RuntimeFailure:           strings.TrimSpace(s.RuntimeFailure),
 		RuntimeGeneration:        s.RuntimeGeneration,
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
+		LimitFallback:            s.limitFallback.Clone(),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
 		StartedBy:                s.creator.StartedBy,
@@ -251,10 +253,11 @@ func (s *Session) infoSummaryLocked() *Info {
 	leaderKernelToken, pendingPermission := s.runtimeSignalsLocked()
 
 	return &Info{
-		ActiveTurnID:  s.currentTurnID,
-		Prompting:     s.isPromptingLocked(),
-		InstanceID:    s.InstanceID,
-		InitiatorKind: s.InitiatorKind, InitiatorID: s.InitiatorID,
+		ActiveTurnID:    s.currentTurnID,
+		Prompting:       s.isPromptingLocked(),
+		InstanceID:      s.InstanceID,
+		SpendInstanceID: s.spendInstanceID,
+		InitiatorKind:   s.InitiatorKind, InitiatorID: s.InitiatorID,
 		LeaderKernelToken:        leaderKernelToken,
 		runtimeStrategy:          s.runtimeStrategyLocked(),
 		Supervision:              CloneSupervisionState(s.supervisionState),
@@ -276,6 +279,7 @@ func (s *Session) infoSummaryLocked() *Info {
 		RuntimeFailure:           strings.TrimSpace(s.RuntimeFailure),
 		RuntimeGeneration:        s.RuntimeGeneration,
 		RuntimeRecovery:          store.CloneSessionRuntimeRecovery(s.RuntimeRecovery),
+		LimitFallback:            s.limitFallback.Clone(),
 		SelectedRuntime:          cloneRuntimeSelection(s.SelectedRuntime),
 		RuntimeSelectionRevision: s.RuntimeSelectionRevision,
 		StartedBy:                s.creator.StartedBy,
@@ -358,6 +362,12 @@ func (s *Session) capabilitiesSnapshotLocked() (acp.Caps, bool) {
 
 // RequestedRuntime returns the persisted intent of the current or last binding.
 func (info *Info) RequestedRuntime() RuntimeSelection {
+	if info != nil && info.LimitFallback != nil && info.LimitFallback.Original != nil {
+		return *runtimeSelectionFromSessionStore(info.LimitFallback.Original)
+	}
+	return info.boundRuntime()
+}
+func (info *Info) boundRuntime() RuntimeSelection {
 	if info == nil {
 		return RuntimeSelection{}
 	}
@@ -372,7 +382,7 @@ func (info *Info) EffectiveRuntime() RuntimeSelection {
 	if info == nil {
 		return RuntimeSelection{}
 	}
-	runtime := info.RequestedRuntime()
+	runtime := info.boundRuntime()
 	strategy := info.runtimeStrategy
 	if strategy == "" {
 		strategy = RuntimeStrategyForProvider(info.Provider)

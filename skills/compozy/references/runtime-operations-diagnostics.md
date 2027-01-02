@@ -58,6 +58,13 @@ exits with an error. `--only` and `--exclude` accept a check id or a category, a
 read `.status`. When the configuration does not load, repair it with `compozy config validate` and
 `compozy config set`, which work without a daemon.
 
+Three doctor codes cover always-on features:
+
+- `automation_precheck_failed` in the category `task`. Read `failing_prechecks`, and then the last error in the history of each automation.
+- `native_app_permission` from the check `runtime.native_apps`. Read `state`, `enabled` and `platform`.
+  On macOS, also read `accessibility`, `screen_recording` and `input_monitoring`. Only a person can change these permissions.
+- `agent_move_unfinished` from the check `runtime.agent_moves`. Only the operator sees it. Read `move_id` and `phase`, and then the suggested status command.
+
 Inspect `.subprocess_health` in `compozy status -o json` and run
 `compozy doctor --only runtime.subprocess_health -o json` for active ACP subprocess verdicts. With the
 default `daemon.subprocess_health_escalation_threshold = 3`, three consecutive failed checks—or an

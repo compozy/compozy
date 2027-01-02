@@ -33,6 +33,48 @@ work, not a dead route. `RT-home-dashboard-zones` owns the populated read (as Co
 the zero read and the transition between them, under Lea, because a workspace with nothing in it is
 by definition a first-run surface and New User is the persona that owns first-run.
 
+## First task without a prompt
+
+1. Use a new profile. Open Home in English and Brazilian Portuguese. Skip the first task and verify the existing actions.
+2. Register a project with a tracked README, an untracked file and a symlink. Select the project overview.
+3. Confirm that the preview lists only tracked regular files, the model, provider and credit notice. Verify zero model calls.
+4. Replace the README with a link to an unlisted file. Confirm the old preview. Expect rejection before a model call.
+5. Restore the regular file and request a new preview. Include instructions to write, run a command and fetch a URL.
+6. Confirm once. Verify the result names the preview files and model. Check for zero writes, commands and web requests.
+7. Repeat the request key. Expect the same run ID. A new key during execution must identify the active run.
+8. Select the home directory. Verify that only text tasks remain. Try 20,000 and 20,001 characters. Expect no file access.
+9. Try a provider without verified isolation. Expect `read_only_unsupported` and zero model calls. Select another configured provider.
+    Configure a wrapper with `@agentclientprotocol/claude-agent-acp` as an argument. Verify the same refusal and its absence from alternatives.
+10. Cancel one run. Restart the daemon during another run. Verify `canceled` and `interrupted` respectively. Neither run can resume automatically.
+11. Preview `project-open-notes` with no notes. Check that the task cannot start.
+12. Add a tracked note after byte 4,096 in a nested file. Confirm its line number in the result.
+13. Add 24 more files with notes. Check that the preview and result report 24 of 25 files.
+14. Try each first-task route with agent credentials. Expect refusal. Confirm that another profile cannot retrieve a result.
+15. Run `compozy first-task list --workspace @user` without a registered project. Expect six text tasks.
+16. Submit `project-overview` with `workspace: "@user"`. Expect `invalid_first_task` and zero provider calls.
+17. Run `compozy first-task run text-to-summary --workspace @user`. Check the empty private folder and zero file reads.
+18. Repeat the same key. Check the same run ID, an empty `workspace_id` and no new project.
+19. Repeat cancellation and restart in User scope. Check that the original key still identifies the interrupted run.
+
+### First task on Home
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open Home with a new profile and a project. Select each goal with the keyboard. Expect three tasks for each goal.
+2. Open a task. Check the files, provider, model, time limit and credit notice. Expect zero model calls before **Run**.
+3. Select **Run**. Leave Home, then return. Expect the same run and its result on the same page.
+4. Change a file between the preview and **Run**. Expect "The preview changed after you opened this task" and zero model calls.
+5. Use a provider without read-only mode. Expect the reason and a button for another configured provider.
+6. Restart the daemon during a run. Expect "The task was interrupted" and **Try again**. Expect no automatic run.
+7. Switch to User scope. Expect only tasks with pasted text. Switch projects and expect no result of the earlier project.
+8. Select **Skip**. Reload Home. Expect the usual start screen.
+9. Put a proxy between the page and CompozyOS. Let it drop the answer of **Run**, then return an HTML 504.
+   Select **Run** again each time. Expect the same key and one run.
+10. Repeat steps 1 to 3 at 390px in Brazilian Portuguese, in the light and dark themes.
+
+Success criterion SC-001 uses steps 1 to 3 on five clean installs. Measure from the end of setup to the result.
+Each install must finish in less than five minutes with no change in `git status` of the project.
+
 **Cycle notes — taxonomy sweep (branch cycle 2026-08-20, normie-friendly UI foundation pass).**
 
 2026-08-20 retry: skipped by explicit user instruction after the onboarding defect was fixed and

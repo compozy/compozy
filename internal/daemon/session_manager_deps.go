@@ -82,7 +82,7 @@ func (d *Daemon) sessionManagerDeps(state *bootState) SessionManagerDeps {
 	return SessionManagerDeps{
 		ActionGate:             state.actions.provider,
 		ContentObserver:        state.actions.observer.observe,
-		OperatorMessage:        state.actions.observer.clear,
+		OperatorMessage:        state.operatorMessage,
 		Checkpoints:            sessionCheckpointDependencies(state),
 		HomePaths:              d.homePaths,
 		ComponentLifetimeID:    state.componentLifetimeID,

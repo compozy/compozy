@@ -17,6 +17,7 @@ import {
   useSessionCommandCatalog,
   useSessionCompanionState,
   useSessionGoalHeader,
+  useAgentMoveState,
   useSessionInspectorState,
   useSessionReviewPanelState,
   useSessionLinkedWork,
@@ -262,6 +263,13 @@ export function useSessionWindowController(input: {
   const alwaysOnInstance = alwaysOnMainInstance(instancesRead.instances, session.id) ?? null;
   const alwaysOnMain = alwaysOnMains.mains.some(main => main.main_session_id === session.id);
   const successorId = sessionSuccessorId(session, alwaysOnMains.mains);
+  const agentMove = useAgentMoveState({
+    session,
+    instance: alwaysOnInstance,
+    listKnown: alwaysOnMains.detailsKnown,
+    computerId,
+    superseded: successorId !== null,
+  });
   const linkedWork = useSessionLinkedWork({ session, workspaceId, enabled: liveDataEnabled });
   const remoteGuard = useRemoteSessionGuard();
   const worktreeSlot = buildWorktreeTopbarProps(
@@ -361,6 +369,8 @@ export function useSessionWindowController(input: {
     /** An always-on agent's current main: its window drops the message trail and context meter. */
     alwaysOnMain,
     alwaysOnInstance,
+    /** The move that holds the agent of this session, or the computer that it moved to. */
+    agentMove,
     /** Whether `alwaysOnMain` is known: a read of the mains succeeded and reached this profile. */
     alwaysOnMainKnown: alwaysOnMains.known,
     /** Whether a null `alwaysOnInstance` means "none here", not "this device may not read it". */
@@ -369,7 +379,7 @@ export function useSessionWindowController(input: {
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,
-    activityGoal: goal.snapshot,
+    activityGoal: goal.ownSnapshot,
     ...remoteGuard,
   };
 }

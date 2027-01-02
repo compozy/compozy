@@ -311,6 +311,16 @@ const (
 // ActionOutcome is a daemon API value.
 type ActionOutcome string
 
+// Activity is a daemon API value.
+type Activity struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Waiting     bool   `json:"waiting"`
+	AgentName   string `json:"agent_name"`
+	AppID       string `json:"app_id"`
+	DisplayName string `json:"display_name"`
+}
+
 // ActivityCost is a daemon API value.
 type ActivityCost struct {
 	WorkspaceID string  `json:"workspace_id"`
@@ -361,6 +371,8 @@ type AddCredentialApproverRequest struct {
 
 // AddFollowUpRequest is a daemon API value.
 type AddFollowUpRequest struct {
+	RequestID     string     `json:"request_id,omitempty"`
+	Expects       string     `json:"expects,omitempty"`
 	Title         string     `json:"title"`
 	Kind          string     `json:"kind,omitempty"`
 	Owner         string     `json:"owner,omitempty"`
@@ -431,17 +443,4 @@ type AgentActivityResponse struct {
 type AgentActivitySelection struct {
 	Name       string   `json:"name"`
 	Workspaces []string `json:"workspaces"`
-}
-
-// AgentCapabilityPayload is a daemon API value.
-type AgentCapabilityPayload struct {
-	ID      string `json:"id"`
-	Summary string `json:"summary,omitempty"`
-	Source  string `json:"source,omitempty"`
-}
-
-// AgentCapabilitySectionPayload is a daemon API value.
-type AgentCapabilitySectionPayload struct {
-	Section      AgentContextSectionMetaPayload `json:"section"`
-	Capabilities []AgentCapabilityPayload       `json:"capabilities"`
 }

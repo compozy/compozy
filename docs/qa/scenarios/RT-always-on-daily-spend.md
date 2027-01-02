@@ -69,7 +69,7 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context; RT-always-on-d
      Confirm that the editor explains why the event cannot start autonomous work.
    - Compare the routine model with the account catalog. Remove its price and confirm that the saving disappears.
      Select **Change** and confirm that the Roles settings open. Remove the economy model and check the fallback.
-   - Open a paused proposal kind. Check the pick rate, select **Show again**, and reopen the editor.
+   - Open a slower proposal kind. Check the pick rate, the reason and the end time, select **Return to normal pace**, and reopen the editor.
      Confirm that the hold ended only for the selected kind and agent.
    - `Preview read` runs an isolated `mode: "read_preview"` check (honoring an active
      daily budget hold, never mixing with live `Run check`), displaying `Zero writes`,
@@ -86,6 +86,17 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context; RT-always-on-d
     - Record different token usage in each main session. Confirm each instance reports only its own usage.
     - Reach the Global token cap. Confirm the next automatic turn is held and the project usage is unchanged.
     - Advance past local midnight and resume the Global instance. Confirm it reports zero tokens for the new day.
+
+## Cost of linked work
+
+1. Start one Goal and one Swarm member from the main chat. Use a controlled provider with a known price.
+2. Complete one turn in each session. Include a spawned child and record each turn ID, token count and USD amount.
+3. Compare the receipts with the daily and monthly totals. Each turn must count once for the agent and its profile.
+4. Check the activity and usage views. Find the member’s cost under the agent and project that ran the turn.
+5. Delete a parent whose spawned child survives. Restart the daemon and replay the last completion.
+6. Confirm that totals stay unchanged. Complete another child turn and confirm that the same agent pays for it.
+7. Reach the daily limit. Check that automatic work waits in the linked sessions until the operator resumes the agent.
+8. Repeat with an older, unrelated provenance session. Confirm that its turns do not affect the agent's limits.
 
 ## Monthly limits and operator access
 
@@ -130,3 +141,13 @@ The automated journey boots the actual daemon and ACP test provider. It uses
 HTTP to configure the limit, read the pause and resume. On systems with Unix
 socket support, it also checks the status payload over UDS. Run the remaining
 CLI, native-tool and visual checks before updating the scenario verdict.
+
+## Reach the daily limit during a Swarm
+
+1. Start two members from the main session. Reach the daily limit while both members have active turns.
+2. Let both turns finish. Replay a usage receipt. Compare the agent total with the sum of distinct turns.
+3. Verify that no new member turn starts. Check the panel and `team.reason` for the daily pause.
+4. Request another member. Verify `instance_budget_exhausted` and no new session or worktree.
+5. Resume the eligible agent. Verify each held wake starts at most once. Check that profile B remains independent.
+
+In the companion panel, confirm **Team** with the count and the limit, the pause reason at step 3, and **Open team**.

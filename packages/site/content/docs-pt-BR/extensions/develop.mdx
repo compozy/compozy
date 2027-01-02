@@ -405,7 +405,16 @@ O host também preserva o checkout se o Git não conseguir verificar a identidad
 Se o Git parar com `locked initializing` e alterações locais, a reserva do checkout filho continua em `pending`.
 [Preserve os arquivos e inspecione o checkout](/docs/worktrees/create-and-adopt#recover-a-partial-child-checkout) antes de tentar novamente.
 
-Após a aceitação da sessão, repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente e os dados informados de ID e nome do worktree. O host retorna o recibo original com `created: false` sem verificar a cópia novamente. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se a sessão pai tiver uma política obrigatória de sessão, uma cota de criação de sessões ou um limite de instâncias. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
+Após a aceitação da sessão, repita a chamada com o mesmo namespace, chave e nome de anotação. Mantenha a sessão pai, o agente e os dados informados de ID e nome da worktree. O host retorna o recibo original com `created: false` sem verificar a cópia novamente. Uma intenção diferente para a mesma combinação retorna `annotation_conflict`. O host retorna `invocation_not_found` para uma chamada desconhecida, concluída ou de outra extensão e `parent_required` para uma chamada sem sessão. Retorna `parent_policy_restricted` se uma sessão pai comum tiver uma política obrigatória ou uma cota de criação de sessões. Uma seleção explícita de runtime inválida retorna `runtime_unavailable`.
+
+Para agentes sempre ativos, consulte `instance_team` em `sessions/status` na sessão principal.
+Em `sessions/annotate`, use `require_child_eligible: true` e liste em `required_child_tools` os nomes das ferramentas sem o prefixo da extensão.
+Uma ferramenta ausente causa `instance_child_tools_denied`. Declare `kind: "lead"` e registre `outcome` ao concluir para liberar a rotação.
+
+Somente a sessão principal ativa pode criar sessões filhas (`instance_child_depth`).
+O host recusa a criação quando a função está desativada (`instance_children_disabled`) ou o agente atingiu o limite de gastos (`instance_budget_exhausted`).
+Forneça uma worktree exclusiva (`instance_child_needs_worktree`). Sem vaga, `instance_child_limit` inclui `limit` e `live`.
+O host verifica o recibo antes desses limites. Cada sessão filha respeita as permissões da sessão pai e do agente.
 
 Declare `sessions/annotate` para atualizar a própria sessão da chamada. Informe `expect_key: null` para uma sessão sem anotação ou passe a chave atual do seu namespace. Envie `annotation` para definir o valor ou `clear: true` para removê-lo. Se a chave ou o responsável não corresponder, o host retornará `annotation_conflict`.
 

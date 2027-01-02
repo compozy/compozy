@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+// DeliveryEvidenceStep contains only the tool and status of a recorded event.
+type DeliveryEvidenceStep struct {
+	Tool   string `json:"tool"`
+	Status string `json:"status"`
+}
+
 type ReportInput struct {
 	SourceKey   string
 	Kind        string
@@ -17,13 +23,17 @@ type ReportInput struct {
 	Fingerprint string
 }
 
-const ReportKindProposal = "proposal"
+const (
+	ReportKindProposal = "proposal"
+	reportKindFailure  = "failure"
+)
 
 type Report struct {
-	PicksTracked bool `json:"-"`
-	ToolCalls    CheckInToolSummary
-	ID           string
-	InstanceID   string
+	NoticeDecision string `json:"-"`
+	PicksTracked   bool   `json:"-"`
+	ToolCalls      CheckInToolSummary
+	ID             string
+	InstanceID     string
 	ReportInput
 	State             string
 	PromptAdmissionID string
@@ -111,7 +121,7 @@ func (r ReportInput) Validate() error {
 		return validateReportProposals(fields)
 	case "repeat_stopped":
 		required = []string{sessionIDKey, "turn_id", reasonKey, "detail"}
-	case "failure", "activity", "delivery_unchecked":
+	case reportKindFailure, "activity", "delivery_unchecked":
 		required = []string{reasonKey, "detail"}
 	case "approval_expired":
 		required = []string{sessionIDKey, "tool", "expired_by"}
@@ -136,11 +146,13 @@ func (r ReportInput) Validate() error {
 
 func (r ReportInput) validSourceKey() bool {
 	prefix, suffix, ok := strings.Cut(r.SourceKey, ":")
+	linkedGoal := (prefix == "goal" || prefix == "goal-start") && (r.Kind == "activity" || r.Kind == reportKindFailure)
 	rotation := prefix == "rotation" && (r.Kind == "rotation_failed" || r.Kind == "rotation_deferred")
 	skillReview := prefix == "skill_review" && r.Kind == ReportKindProposal
-	lostMonitor := prefix == "monitor" && (r.Kind == "interrupted" || r.Kind == "failure")
+	lostMonitor := prefix == "monitor" && (r.Kind == "interrupted" || r.Kind == reportKindFailure)
 	if !ok || strings.TrimSpace(suffix) == "" ||
-		(!rotation && !skillReview && !lostMonitor && prefix != "occ" && prefix != "interaction" && prefix != "turn") {
+		(!linkedGoal && !rotation && !skillReview && !lostMonitor &&
+			prefix != "occ" && prefix != "interaction" && prefix != "turn") {
 		return false
 	}
 	return true

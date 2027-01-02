@@ -4,6 +4,30 @@ package contracts
 
 import "time"
 
+// AutonomyMatcher narrows autonomy hooks by task, coordinator, and spawn correlation fields.
+type AutonomyMatcher struct {
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	LoopRunID            string `json:"loop_run_id,omitempty"`
+	LoopName             string `json:"loop_name,omitempty"`
+	NodeID               string `json:"node_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	ParentSessionID      string `json:"parent_session_id,omitempty"`
+	RootSessionID        string `json:"root_session_id,omitempty"`
+	ChildSessionID       string `json:"child_session_id,omitempty"`
+	SpawnRole            string `json:"spawn_role,omitempty"`
+	ReleaseReason        string `json:"release_reason,omitempty"`
+}
+
+// AutonomyObservationPatch captures optional labels for committed autonomy lifecycle events.
+type AutonomyObservationPatch struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// BackendKind identifies the executable backend class.
+type BackendKind string
+
 // BackendRef binds a descriptor to its executable backend.
 type BackendRef struct {
 	Kind                 BackendKind `json:"kind"`
@@ -217,18 +241,4 @@ type BrowserPayload struct {
 	IsRedirect    bool              `json:"is_redirect,omitempty"`
 	TopLevel      bool              `json:"top_level,omitempty"`
 	VaultTainted  bool              `json:"vault_tainted,omitempty"`
-}
-
-// BrowserProfileSummary keeps the public schema name when generators inspect the Go type.
-type BrowserProfileSummary struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	CookieCount int    `json:"cookie_count"`
-}
-
-type BrowserProfilesListParams struct{}
-
-type BrowserProfilesResult struct {
-	Profiles []BrowserProfileSummary `json:"profiles"`
 }

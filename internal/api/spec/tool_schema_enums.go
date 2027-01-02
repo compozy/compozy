@@ -6,6 +6,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -80,7 +81,10 @@ func toolErrorCodeValues() []string {
 		string(tools.ErrorCodeNotFound),
 		string(tools.ErrorCodeConflict),
 		string(tools.ErrorCodeOperationUncertain),
+		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		string(tools.ErrorCodeOperationProofRequired),
+		string(tools.ErrorCodePrecheckPrivateAddress),
+		string(tools.ErrorCodePrecheckNotApproved),
 		string(tools.ErrorCodeSessionBusy),
 		string(tools.ErrorCodeWorkspaceBusy),
 		string(tools.ErrorCodeWorkspaceArchived),

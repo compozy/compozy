@@ -22,6 +22,49 @@ A definição de um agente informa ao CompozyOS qual agente iniciar e qual promp
   aparecem em uma lista separada para ajudar a evitar erros de inicialização.
 </OperatorNote>
 
+## Como importar um agente de outro aplicativo
+
+Só uma pessoa pode importar agentes do Hermes, OpenClaw ou OpenBot. O daemon lê os dados do computador selecionado.
+
+Se um aplicativo aparecer em `unreadable`, a lista pode omitir agentes dele. Feche o aplicativo e tente novamente. Os outros aplicativos continuam disponíveis.
+
+No aplicativo web:
+
+1. Em **Agentes**, selecione **Novo agente**. Depois selecione **Trazer um agente de outro app**.
+2. Escolha um agente. Se a página pedir para fechar um aplicativo, feche-o e selecione **Procurar novamente**.
+3. Leia **Entra** e **Fica de fora**. Desmarque um item para deixá-lo de fora. Cada item que fica de fora mostra o motivo.
+4. Selecione **Importar**. Nada é salvo antes desse passo.
+
+Se o outro aplicativo mudar depois da prévia, a página mostra uma nova prévia e mantém as escolhas que ainda valem.
+Leia a nova prévia e selecione **Importar** outra vez.
+
+No terminal:
+
+1. Execute `compozy agent import` para listar os agentes disponíveis.
+2. Se houver vários agentes no aplicativo, use `--source <id>` com o ID da lista.
+3. Leia o texto da prévia em JSON. Confira as linhas omitidas e o motivo de cada exclusão.
+4. Use `--yes` para importar a seleção inicial. Sem essa opção, o comando só mostra a prévia.
+
+```bash
+compozy agent import --from hermes --dry-run -o json
+compozy agent import --from hermes --yes
+```
+
+Para os outros aplicativos, use `--from openclaw` ou `--from openbot`. Se o nome já existir, escolha outro com `--name`.
+
+O CompozyOS omite linhas com segredos detectados. Ele exclui credenciais, permissões, canais, histórico de conversas e configurações do provider.
+Confira se o texto restante contém dados sensíveis. Uma nota que começa com `[rule]` entra como nota comum.
+A prévia seleciona as notas mais recentes que cabem na memória. Itens suspeitos exigem revisão. Uma skill com risco crítico fica bloqueada.
+
+A importação cria uma definição global. Nenhuma instância inicia. O Heartbeat fica desligado e as rotinas ficam pausadas.
+O aplicativo de origem ainda pode executar as mesmas rotinas. Confira o aplicativo antes de ativar uma rotina.
+Se uma rotina falhar, o resultado indica a falha e mantém o agente. Outra importação usa `import.json` para ignorar os itens já importados.
+Ela não altera o heartbeat nem as configurações do agente.
+
+Por HTTP ou UDS, consulte `GET /api/agent-imports/sources`. Envie o `source_id` escolhido para `POST /api/agent-imports/plans`.
+Em `POST /api/agent-imports/plans/{id}/apply`, envie o `digest` do plano e os IDs dos itens em `selection`.
+Os planos expiram em 30 minutos. Para cancelar, descarte o plano. Se receber `409 import_changed`, revise o novo `plan` antes de aplicar.
+
 ## Arquivo mínimo válido
 
 ```yaml
@@ -204,6 +247,8 @@ Para provedores ACP padrão, o sistema primeiro cria ou carrega a sessão. O Com
 
 ### Sequência de rotas alternativas
 
+Após a inicialização, a mesma lista permite uma [troca temporária de modelo](/docs/agents/providers#wait-for-a-provider-limit-to-reset) quando o provider atinge um limite.
+
 `fallback_chain` lista as rotas a tentar, em ordem, quando um provedor recusa uma sessão **antes de** o ACP aceitá-la. `command` da rota identifica a conta da mesma forma que `command` no agente. O leitor interpreta aspas no estilo do shell sem executar um shell. Os elementos `NAME=value` no início definem variáveis de ambiente privadas enviadas literalmente. Como o sistema não expande `~` nem `$HOME`, use caminhos absolutos. Se `command` ficar vazio, a rota herdará o comando do agente para o próprio provedor ou o comando do provedor da rota para outro provedor.
 
 ```yaml
@@ -230,6 +275,8 @@ command is missing an executable`, `agent "reviewer" fallback_chain[1].provider:
 O operador pode substituir a sequência de um agente integrado, de extensão ou global sem copiar `AGENT.md`. Use `[[agents.overrides.<name>.fallback_chain]]` em `config.toml`. A substituição troca a sequência inteira e `fallback_chain = []` a remove. As próximas inicializações de sessão, o primeiro vínculo por prompt de uma sessão sem runtime, `compozy session continue --route`, as ramificações e as retomadas usam a nova sequência. As consultas preservam a sequência original em `fallback_chain` e mostram em `effective_runtime.fallback_chain` a sequência das novas sessões, com `sources.fallback_chain` definido como `agent` ou `config_override`. Consulte [`[agents.overrides.<agent>]`](/docs/configuration/config-toml#agentsoverridesagent).
 
 Cada inicialização usa uma única sequência. Sessões iniciadas por uma função em segundo plano com este agente (por exemplo, um `auto_title` herdado) sempre usam a sequência `fallback_chain` da própria função em `config.toml`. A sequência deste agente não se aplica a elas.
+
+No app, abra o agente e encontre **Modelos reserva** em **Configuração**. Adicione, remova ou reordene os modelos ali. Cada mudança é salva na hora. Uma lista vazia mantém a espera pelo modelo que atingiu o limite. O app mostra a lista sem controles em dois casos: uma extensão fornece o agente ou `config.toml` define a lista. Para esses agentes, altere `[[agents.overrides.<name>.fallback_chain]]` em `config.toml`.
 
 Edite a sequência pela CLI com a opção `--fallback-route`, que pode se repetir e preserva a ordem. As chaves são `provider`, `model`, `reasoning_effort`, `speed` e `command`. `command` deve vir por último e recebe literalmente o restante do valor, inclusive vírgulas e aspas.
 

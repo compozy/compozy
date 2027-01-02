@@ -1,0 +1,97 @@
+---
+title: "Apps do computador"
+description: "Permita que um agente leia ou controle um app local e interrompa a ação quando quiser."
+---
+
+O acesso aos apps começa desativado. Use o aplicativo CompozyOS no mesmo computador, com macOS, Windows x64 ou Linux x64 com X11.
+Computadores vinculados e sessões remotas não têm acesso.
+
+No Windows, escolha um executável instalado em Program Files com o nome original.
+O CompozyOS recusa apps elevados, hosts da Microsoft Store e atalhos com argumentos.
+Bloqueios de tela e avisos do Controle de Conta de Usuário impedem ações.
+Só o macOS mostra a lista de permissões do sistema.
+
+No Linux, use uma sessão local do Xorg com logind e XRes 1.2, como o Xfce.
+Escolha um executável nativo em `/usr/bin`. O CompozyOS recusa scripts, Flatpak, Snap e AppImage.
+Wayland, XWayland e ambientes que ocultam avisos de autenticação, como GNOME Shell e Cinnamon, retornam `unsupported_platform`.
+
+## Permita o acesso de um agente
+
+Só o operador pode ativar o acesso ou alterar uma permissão.
+
+1. No aplicativo CompozyOS, abra **Configurações → Apps do computador**.
+2. Ative **Permitir que agentes usem apps do computador**.
+3. Se faltar uma permissão do macOS, selecione **Abrir ajustes do sistema** e permita o CompozyOS.
+4. Selecione **Adicionar app**. Escolha o projeto, o agente e o app.
+5. Mantenha **Ler** ou selecione **Controlar**. A mudança tem efeito imediato.
+
+Cada bloco mostra um agente em um projeto. Selecione **Remover** ao lado de um app para remover a permissão.
+Em um navegador, a página informa que o aplicativo é necessário quando os agentes não podem usar apps. Ela não consegue abrir os ajustes do macOS.
+
+Você também pode usar a CLI com o valor de `app_id` de `compozy native-apps status`. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
+
+```sh
+compozy config set native_apps.enabled true
+compozy native-apps status
+compozy native-apps allow com.apple.TextEdit --agent assistant --workspace site --access control
+compozy native-apps list --agent assistant --workspace site
+```
+
+Como operador, execute `compozy native-apps list` sem opções para ver todas as permissões do perfil selecionado.
+Cada linha identifica o agente e o workspace. Cada agente vê apenas as próprias permissões no seu workspace.
+
+Só o operador vê `status.active` e `status.stopped` em `compozy native-apps status`.
+A primeira chamada de `open`, `snapshot` ou `act` mostra a sessão, o agente, o workspace e o app em `status.active`.
+O campo `waiting` fica ativo durante o intervalo de espera após o uso do mouse ou do teclado.
+A entrada desaparece quando a execução termina, você interrompe a ação ou passam 15 segundos sem outra chamada.
+A lista `status.stopped` mostra cada sessão que aguarda sua próxima mensagem depois que você seleciona **Parar**.
+
+Use `read` para listar janelas e ler o conteúdo delas. Use `control` para também abrir o app e enviar comandos.
+A permissão vale para um perfil, projeto, agente, sistema e app. Acesso total e aprovações salvas não substituem essa permissão.
+O CompozyOS bloqueia terminais, navegadores, gerenciadores de senhas, Ajustes do Sistema e o próprio CompozyOS.
+
+Se o estado indicar `permission_missing`, abra **Ajustes do Sistema → Privacidade e Segurança**.
+Cada item de `status.permissions` tem um campo `name` e um valor booleano `granted`.
+Confira cada permissão com `granted: false`.
+
+| `name`             | Ajuste do macOS          |
+| ------------------ | ------------------------ |
+| `accessibility`    | Acessibilidade           |
+| `screen_recording` | Gravação de Tela         |
+| `input_monitoring` | Monitoramento de Entrada |
+
+Se o aplicativo estiver fechado ou desatualizado, abra ou atualize o aplicativo antes de continuar.
+`compozy doctor --only runtime.native_apps` mostra o mesmo estado e o próximo passo.
+
+## Interrompa uma ação ou remova o acesso
+
+Enquanto um agente usa um app, uma faixa acima de todas as janelas do CompozyOS mostra o agente e o app.
+Selecione **Parar** na faixa para parar todos os agentes que usam um app. A faixa nunca mostra o conteúdo de uma janela.
+Depois, a página de configurações mostra cada agente parado com um link para a sessão. Envie uma mensagem nela para o agente continuar.
+
+Mova o mouse ou pressione uma tecla para interromper a ação. Você também pode cancelar a fila pela CLI.
+Só a sua próxima mensagem em uma sessão afetada permite que ela envie comandos de entrada novamente.
+O bloqueio continua após um novo snapshot, uma execução automática ou um reinício do daemon.
+Remova a permissão para interromper o trabalho e impedir novos acessos.
+
+```sh
+compozy native-apps stop
+compozy native-apps revoke com.apple.TextEdit --agent assistant --workspace site
+```
+
+Na seção global `[native_apps]`, o padrão de `operator_quiet` é `3s`. O intervalo aceito vai de `1s` a `60s`.
+O padrão de `action_timeout` é `30s`. O intervalo vai de `5s` a `120s`. As alterações têm efeito imediato.
+Você também pode alterar os dois tempos abaixo do botão em **Configurações → Apps do computador**, somente no mesmo computador.
+
+## O que o agente pode fazer
+
+Uma sessão ativa pode usar `windows`, `snapshot`, `open` e `act` em `compozy native-apps`.
+O agente lê a janela antes de cada ação. Cada snapshot contém até 500 elementos e 64 KiB.
+O snapshot oculta campos protegidos. As imagens exigem um pedido explícito. A tela bloqueada e os avisos de segurança impedem ações.
+
+Cada chamada de `type_text` aceita até 1.000 caracteres. Cada chamada de `set_value` exige `text` e aceita até 65.536 caracteres.
+Use uma string vazia para limpar o campo.
+A fila e a ação têm prazos separados. Se o prazo da fila terminar, o app não recebe comandos.
+Depois de `stale_target` ou `operator_active`, espere o intervalo sem atividade e leia a janela novamente.
+Confira `details.characters_sent` e envie apenas o texto que falta. Nunca repita uma ação com resultado desconhecido.
+Para `native_app_not_allowed`, confira a permissão do agente. Para `native_apps_unavailable`, consulte o estado e o motivo.

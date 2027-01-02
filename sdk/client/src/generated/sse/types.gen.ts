@@ -77,12 +77,17 @@ export type AgentInstancePayload = {
   id: string;
   label: string;
   last_wake_at: string;
+  limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
+  move_id?: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
   now: string;
+  owner_generation?: number;
   pause_reason: string;
   profile_id: string;
   profile_name: string;
@@ -100,11 +105,20 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  team?: AgentInstanceTeam | null;
   triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
   updated_at: string;
   workspace_id: string;
+};
+
+export type AgentInstanceTeam = {
+  limit: number;
+  live: number;
+  reason?: string;
+  state: string;
+  swarm_id?: string;
 };
 
 export type ApprovalResult = {
@@ -482,6 +496,18 @@ export type Image = {
   emoji?: string;
   token?: string;
   url?: string;
+};
+
+export type LimitFallbackPayload = {
+  from: LimitFallbackRoute;
+  reason: string;
+  to: LimitFallbackRoute;
+  until?: string | null;
+};
+
+export type LimitFallbackRoute = {
+  model: string;
+  provider: string;
 };
 
 export type LogEventPayload = {

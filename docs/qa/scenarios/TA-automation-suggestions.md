@@ -32,6 +32,16 @@ Forensic evidence contract (SD-006) — each item cites timestamp, exact command
 - The dismissal latch proven by a re-emission attempt, the pending-cap enforcement at insert, and
   the rejected lifecycle-command prefill (nothing persisted).
 
+## Routine from a first task
+
+1. Complete a text task. Select **Make it a routine** twice. Expect the same pending suggestion and no scheduled job.
+2. Check the task, project and schedule in the editor. Confirm that the suggestion excludes the pasted text.
+3. Verify `person_only: true`. Attempt acceptance from an agent. Expect refusal and no job.
+4. Change the schedule as the operator and accept once. Verify exactly one job with the edited schedule.
+5. Try a failed, canceled and interrupted run. Verify that none can create a suggestion.
+6. Complete a text task with `--workspace @user`. Run `compozy first-task routine <run-id> --workspace @user` twice.
+7. Expect one pending global suggestion in that profile. Check that it requests fresh text and contains no pasted text.
+
 ## Missing project folder
 
 QA impact 2026-12-24 (unverified): the list and Dismiss need only the registration of the workspace.

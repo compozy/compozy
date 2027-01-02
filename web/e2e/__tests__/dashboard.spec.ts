@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import type { Locator, Page } from "@playwright/test";
 
 import type { OperationResponse } from "@/lib/api-contract";
+import type { AutomationSuggestion } from "@/systems/automation";
 
 import { maskHashedAssetNames } from "../fixtures/artifacts";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
@@ -372,13 +373,16 @@ test("Home scope follows the active workspace", async ({ appPage, runtime }) => 
   const beta = await runtime.resolveWorkspace(betaRoot);
 
   await completeOnboardingIfPrompted(workspaceShell(appPage));
+  await serveFirstTasks(appPage, beta.id);
   await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
   let home = await ensureAppWindow(appPage, "Dashboard", "dashboard");
   await switchWorkspace(appPage, beta.id, beta.name);
   home = await ensureAppWindow(appPage, "Dashboard", "dashboard");
 
   await expect(home.locator('[data-slot="home-page-meta"]')).toContainText(`project ${beta.name}`);
-  // An empty project gets the first-run state instead of an all-zero KPI strip.
+  // An empty project gets the first-run state instead of an all-zero KPI strip, and a person who
+  // skips the first task gets the present starts.
+  await home.getByTestId("home-first-run-skip").click();
   await expect(home.getByTestId("home-first-run")).toContainText(
     `No agent work yet in ${beta.name}`
   );
@@ -409,6 +413,115 @@ test("Home scope follows the active workspace", async ({ appPage, runtime }) => 
   await expect(homeMetricValue(home, "Working now")).toHaveText("0", { timeout: 50_000 });
   await expect(workCards).toHaveCount(0);
 });
+
+test("E2E-001: a new user picks a goal, reads the result and makes a routine with no prompt", async ({
+  appPage,
+  runtime,
+}) => {
+  const projectRoot = await mkdtemp(path.join(os.tmpdir(), "compozy-home-first-task-"));
+  const project = await runtime.resolveWorkspace(projectRoot);
+  const suggestion = (await projectSuggestions(runtime, project, "pending"))[0];
+  if (!suggestion) throw new Error("Expected one pending suggestion for the new project.");
+  const accepted = async () =>
+    (await projectSuggestions(runtime, project, "accepted")).map(item => item.id);
+  const daemon = await serveFirstTasks(appPage, project.id, suggestion);
+
+  await completeOnboardingIfPrompted(workspaceShell(appPage));
+  await appPage.goto(runtime.url("/"), { waitUntil: "domcontentloaded" });
+  await ensureAppWindow(appPage, "Dashboard", "dashboard");
+  await switchWorkspace(appPage, project.id, project.name);
+  const home = await ensureAppWindow(appPage, "Dashboard", "dashboard");
+
+  await home.getByRole("radio", { name: /Understand a project/ }).click();
+  await home.getByRole("button", { name: /Project overview/ }).click();
+  const preview = home.getByTestId("home-first-task-preview");
+  await expect(preview).toContainText(FIRST_TASK_CREDITS);
+  await preview.getByRole("button", { name: "Show the files" }).click();
+  await expect(preview).toContainText("README.md");
+  expect(daemon.starts).toHaveLength(0);
+
+  await home.getByTestId("home-first-task-run").click();
+  const output = home.getByTestId("home-first-task-output");
+  await expect(output).toContainText(FIRST_TASK_ANSWER);
+  expect(daemon.starts).toHaveLength(1);
+
+  // The suggestion is a real one of this daemon, so the acceptance creates a real automation.
+  await output.getByRole("button", { name: "Make it a routine" }).click();
+  const editor = appPage.getByTestId("automation-editor-dialog");
+  await expect(editor).toBeVisible();
+  expect(await accepted()).toEqual([]);
+  await editor.getByTestId("automation-form-submit").click();
+  await expect(editor).toBeHidden();
+  await expect.poll(accepted).toEqual([suggestion.id]);
+});
+
+const FIRST_TASK_CREDITS = "This run uses your provider credits. It cannot change your files.";
+const FIRST_TASK_ANSWER = "This project sells tickets.";
+
+async function projectSuggestions(
+  runtime: BrowserRuntime,
+  project: WorkspacePayload,
+  status: "pending" | "accepted"
+): Promise<AutomationSuggestion[]> {
+  const path = `/api/workspaces/${encodeURIComponent(project.id)}/automation/suggestions`;
+  return (
+    await runtime.requestJSON<{ suggestions: AutomationSuggestion[] }>(`${path}?status=${status}`)
+  ).suggestions;
+}
+
+/**
+ * Answers the first task routes in place of the daemon. A first task needs a provider with a
+ * verified read-only mode, and the mock agent of this runtime has none.
+ */
+async function serveFirstTasks(
+  page: Page,
+  workspaceId: string,
+  suggestion?: AutomationSuggestion
+): Promise<{ starts: unknown[] }> {
+  const starts: unknown[] = [];
+  const catalog: OperationResponse<"listFirstTasks", 200> = {
+    workspace: workspaceId,
+    provider: "claude",
+    model: "claude-sonnet-5",
+    read_only_supported: true,
+    alternate_providers: [],
+    credit_notice: FIRST_TASK_CREDITS,
+    file_bytes: 4096,
+    tasks: [
+      {
+        id: "project-overview",
+        goal: "project",
+        goal_title: "Understand a project",
+        title: "Project overview",
+        input: "none",
+        reads: ["README.md"],
+        preview_id: "preview-overview",
+      },
+    ],
+  };
+  const run: OperationResponse<"getFirstTaskRun", 200> = {
+    id: "first-run-e2e",
+    task_id: "project-overview",
+    profile_id: "default",
+    workspace_id: workspaceId,
+    provider: catalog.provider,
+    model: catalog.model,
+    reads: ["README.md"],
+    state: "running",
+  };
+  await page.route(/\/api\/first-tasks(?:[/?]|$)/, async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname.endsWith("/routine")) return await route.fulfill({ json: { suggestion } });
+    if (pathname.endsWith("/runs")) {
+      starts.push(request.postDataJSON());
+      return await route.fulfill({ status: 202, json: run });
+    }
+    if (pathname.endsWith("/first-tasks")) return await route.fulfill({ json: catalog });
+    return await route.fulfill({ json: { ...run, state: "done", result: FIRST_TASK_ANSWER } });
+  });
+  return { starts };
+}
 
 async function prepareHomeRuntime(
   runtime: BrowserRuntime

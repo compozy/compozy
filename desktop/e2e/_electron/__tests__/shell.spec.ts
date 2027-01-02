@@ -1409,6 +1409,7 @@ test("E2E-011: the daemon-served shell preserves Settings, Chromium effects, and
       "MCP servers",
       "Automation",
       "Computers",
+      "Desktop apps",
       "Hooks",
       "Extensions",
       "Marketplace",

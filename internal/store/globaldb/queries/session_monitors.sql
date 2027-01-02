@@ -1,5 +1,8 @@
 -- name: ListSessionMonitors :many
-SELECT * FROM session_monitors ORDER BY created_at, id;
+SELECT * FROM session_monitors WHERE NOT EXISTS (
+ SELECT 1 FROM agent_instances i WHERE i.main_session_id=session_monitors.session_id
+ AND i.pause_reason IN ('moving','arriving')
+) ORDER BY created_at, id;
 
 -- name: UpsertSessionMonitor :execrows
 INSERT INTO session_monitors (

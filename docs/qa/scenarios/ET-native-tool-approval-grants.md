@@ -272,3 +272,112 @@ Keep the operator answer pending. Attempt an identical send. Expect `operation_u
 3. Confirm that partial matches from separate messages cannot prove delivery.
 4. Read the exact receipt from the original account in the resolving session. Use `compozy__operation_resolve` with `sent:true`.
 5. Check that the linked request closes without another send. Only the operator can record `sent:false`.
+
+## SC-007 — Desktop app access on a local Mac (untested)
+
+Use the signed build and the physical and synthetic reports from SC-010 in `desktop/src/native-apps/README.md`.
+Use two agents in an isolated project, TextEdit, a disposable file and non-sensitive sample text.
+
+1. Check the initial Off state. Enable desktop apps as the operator.
+2. Close the desktop app. Confirm that each attempted action reports the missing app and sends no input.
+3. Check the update state with an older desktop app. Start the current app.
+4. Withhold each macOS permission. Check the missing permission and the link to its pane in System Settings.
+5. Permit Read for one agent. List windows and read TextEdit. Confirm that this agent cannot open or control it.
+6. Try another agent, project and app with Full access and saved approvals. Check each refusal.
+7. Try to permit Terminal, Safari, a password manager, System Settings and CompozyOS. Check each refusal reason.
+8. Permit Control and restart the daemon. Create a document, type several blocks, save it and compare its contents.
+9. Check the agent name, app name and Stop above all windows. Stop input during typing and check the queue.
+10. Change the target window after a read. Repeat after restarting TextEdit, locking the screen and opening a security prompt.
+11. Check that no input arrives. Confirm that a new read is necessary after each target change.
+12. Move the mouse before typing starts. Expect `operator_active`, zero characters, and `retryable: true`.
+13. Press a key during typing. Expect `retryable: false`, `effect_may_have_committed: true` and the sent character count.
+14. Wait three quiet seconds. Read the window again. Send only the rest and compare the complete document.
+    Select 10 seconds in **Settings → Desktop apps → Wait after you use the computer**. Repeat the step and confirm the longer wait.
+15. Check that synthetic input does not interrupt typing. Remove Control during typing and check that input stops.
+16. Disconnect the driver after dispatch. Check the stopped state and confirm that the agent never repeats the action.
+17. Inspect hooks, events, logs and telemetry for the sample text, window title and contents. None may appear.
+18. Request an image of a protected field. Check that the image and protected value are absent.
+19. Remove all test permissions. Disable desktop apps and delete the disposable file.
+
+Record the build, platform, permission states, interruption counts and outcomes. Exclude window contents and typed text from evidence.
+
+Check Stop with two sessions. Both must receive `stopped_by_person` until you send a message in each session.
+Restart the daemon with automatic continuation enabled. Trigger a check and a monitor wake. Read each window again.
+Verify that both sessions still refuse input. Repeat with a message from another agent.
+Clear an editable field with `set_value` and `text: ""` after you resume input. Omit `text` and check for refusal before dispatch.
+Approve a request on this Mac. Check the app, element and character count. Verify key and menu commands in their approvals.
+After the click, verify the quiet interval and one dispatch. Change the window before approval and expect no dispatch.
+Check 1,000 characters in TextEdit. Force a deadline between parts and compare the reported count with the document.
+
+List permissions with `compozy native-apps list` as the operator. Check each agent and workspace in the selected profile.
+Repeat as an agent. Check that the agent sees only its permissions in its workspace.
+Run `compozy doctor --only runtime.native_apps` in both languages. Compare the result with `compozy native-apps status`.
+On macOS, revoke Screen Recording. Expect `native_app_permission` with `state=permission_missing` and `screen_recording=false` in JSON.
+Restore the permission. Verify the new state. Confirm that the report excludes app names and window titles.
+
+Read `compozy native-apps status` between calls. Check the session, workspace and agent in `status.active`.
+Move the mouse. Check that `waiting` stays true until the quiet interval ends.
+Check that activity disappears after 15 idle seconds or at the end of the run.
+Stop two sessions. Check both entries in `status.stopped`. Send a message to one session without an app call.
+Check that only the other entry remains. Delete that session. Check that the list is empty.
+Repeat from the web, the phone and the CLI. Queue a message and check that it releases input only when it starts.
+Stop the input detector. Keep the relay open. Restore the permission and request status twice at the same time.
+Check that one new detector starts. Expect no input before readiness and three quiet seconds.
+
+### Check the screens of desktop apps
+
+This part needs the signed desktop app and the daemon of the same build on one Mac. It also needs TextEdit, a second
+computer or browser, two profiles, and two agents that can run a session. Walk it in `en` and `pt-BR`, in dark and light.
+Steps 16 to 18 need the same build on a Windows computer and on a Linux computer.
+
+1. Open **Settings → Desktop apps** before you enable it. Check that the switch is off and that each fixed refusal has a reason and no control.
+2. Enable the switch without Input Monitoring on macOS. Let the detector exit during the first status read.
+   Check that all three permission rows remain visible during the retry delay. Only Input Monitoring must show **Missing**.
+3. Select **Open system settings** for each permission. Check that macOS opens the matching pane. Give the permission. Check the row within five seconds.
+4. Use the mouse on the page with no active agent. Check that the page never says that an agent waits.
+5. Add TextEdit for one agent in a project and for the other agent in User scope. Check two blocks. Change one access and check that the other block stays equal.
+6. Change the profile. Check that no row of the first profile shows, also during the load.
+7. Start a run that types in TextEdit. Check the strip above a maximized window, in another desktop, in another session and above an open dialog.
+8. Move the mouse during the run. Check that the strip and the row say that the agent waits. With VoiceOver, check one announcement for the activity.
+9. Reach **Stop** with the keyboard and press it two times quickly. Check that the strip disappears at once and that no error shows.
+10. Check the stopped line in the block and its link to the session. Send a message there. Check that the line disappears.
+11. Trigger an approval for `open` and for `act`. Check that the question names the agent and the app.
+12. Open the page in a browser and from the second computer. Check that it asks for the desktop app and shows no error.
+13. Open the page in a desktop app without `native_apps.open_permission`. Check that it asks for an update.
+14. Stop the driver process. Check the message. Start one more action and check that the page recovers.
+15. Repeat steps 1 to 5 at 390 px in `pt-BR`. Check that no text is cut and that no control is off the screen.
+16. Repeat steps 1, 4, 5, 7 and 12 in the desktop app on Windows. Check that no permission step and no settings link shows, and that each app has a readable name.
+17. Open the page on Windows through Remote Desktop. Check that it names the remote session. Sign in at the computer. Check that the notice disappears within five seconds.
+18. On Linux, open the page in a Wayland session and in GNOME. Check that it asks for a local X11 session with a desktop such as Xfce.
+
+## SC-008 — Desktop app access on Windows (untested)
+
+Use the signed x64 package. Check the Authenticode results for the driver, UI Automation helper and detector.
+Collect both SC-010 reports first. Use a local console and an installed editor such as Notepad++ in Program Files.
+
+1. Repeat SC-007 with this editor. Omit the macOS permission steps.
+2. Check that status reports `windows`. Check that no macOS permission or settings link appears.
+3. Try Windows Terminal, Edge, KeePassXC, Settings, CompozyOS and a script host. Check that none accepts a grant.
+4. Try a Store host and a shortcut with arguments. Check that neither identifies a permitted editor.
+5. Open a second document. Change windows after a snapshot. Expect `stale_target` and no input.
+6. Restart the editor as administrator. Keep CompozyOS at normal integrity. Confirm that the editor receives no input.
+7. Repeat with a pending UAC prompt and a locked console. Confirm that no input reaches either desktop.
+8. Connect through Remote Desktop. Expect `remote_session` and no input. Disconnect before the next local run.
+9. Record each result with the build and OS version. Exclude text, window titles and images from the report.
+
+### SC-008 — Desktop app access on Linux with X11 (untested)
+
+Use the x64 package in a local Xfce session with Xorg, XI2, XRes 1.2, logind and AT-SPI.
+Use a direct installation of Mousepad in `/usr/bin`. Collect both SC-010 reports first.
+
+1. Repeat SC-007 with Mousepad. Omit the macOS permission steps.
+2. Check that status reports `linux` without system permissions or a settings link.
+3. Try Xfce Terminal, Firefox, KeePassXC, Settings and CompozyOS. Check each refusal.
+4. Try a script, Flatpak, Snap and AppImage. Check that none can replace a permitted app.
+5. Restart Mousepad after a snapshot. Check the refusal and verify that the new process receives no input.
+6. Open a polkit prompt. Repeat with a locked screen and a session on another virtual console.
+7. Check that no action reaches the editor or the prompt. Unlock the screen and read the window again.
+8. Try a forwarded display and a remote login. Check for `remote_session` and no input.
+9. Repeat on Wayland and with an XWayland app. Expect `unsupported_platform` in both cases.
+10. Try GNOME Shell on Xorg. Expect `unsupported_platform` because the shell can hide its authentication dialog.
+11. Record the package, session type, desktop, input counts and outcomes. Exclude text, window titles and images.

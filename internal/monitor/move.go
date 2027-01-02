@@ -58,3 +58,34 @@ func (s *Service) RecreateMovedPullRequest(ctx context.Context, spec Spec, repos
 	_, err = s.Create(ctx, spec)
 	return err
 }
+
+// ResumeMovedSession arms only this owner's durable timers and watches after a move or rollback.
+func (s *Service) ResumeMovedSession(ctx context.Context, sessionID string) error {
+	if s.store == nil || sessionID == "" {
+		return nil
+	}
+	records, err := s.store.LoadMonitors(ctx)
+	if err != nil {
+		return err
+	}
+	var items []*entry
+	for _, record := range records {
+		if record.Monitor.SessionID != sessionID {
+			continue
+		}
+		item, err := s.entryFromRecord(record)
+		if err != nil {
+			return err
+		}
+		if item.occupies() {
+			items = append(items, item)
+		}
+	}
+	registered := s.registerRecovering(items)
+	for _, item := range items {
+		if _, ok := registered[item]; ok {
+			s.rearm(item)
+		}
+	}
+	return nil
+}

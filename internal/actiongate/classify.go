@@ -66,6 +66,8 @@ func classifyTool(c Call, id, kind string, input map[string]json.RawMessage) Cla
 	switch {
 	case accessAction(id, c.ReadOnly) || c.MorePower:
 		result.Class = ClassPersonOnly
+	case id == "compozy__native_app_open" || id == "compozy__native_app_act":
+		result.External = true
 	case builtinRead(c, id, remote):
 		result.Class = ClassRead
 	case strings.HasPrefix(id, "compozy__automation_jobs_") && !c.ReadOnly:

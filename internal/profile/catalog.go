@@ -227,13 +227,15 @@ type profileCountsResult struct {
 
 var ownedWorkTables = []string{
 	"agent_instances", "sessions", "loop_executions", "loop_runs", "automation_jobs", "automation_triggers",
-	"automation_suggestions", "worktrees", "notification_cursors",
+	"automation_suggestions", "first_task_runs", "worktrees", "notification_cursors",
 	"tool_approval_grants", "dead_entities", "token_usage_daily",
 }
 
 func ownedWorkSource(table string) string {
 	var kind string
 	switch table {
+	case "first_task_runs":
+		return `(SELECT profile_id FROM first_task_runs WHERE state = 'running')`
 	case "agent_instances":
 		return `(SELECT profile_id FROM agent_instances WHERE archived_at IS NULL)`
 	case "automation_jobs":

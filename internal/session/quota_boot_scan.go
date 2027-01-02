@@ -166,7 +166,7 @@ func (m *Manager) scanStoppedQuotaWaits(
 // boot recovery. It returns the provider to evaluate, or an error when the state of the session
 // could not be read or its continue wait could not be canceled under auto_continue = false.
 func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID string) (string, error) {
-	waits, err := m.inputQueue.PendingQuotaWaits(ctx, sessionID)
+	waits, err := m.recoveredQuotaWaits(ctx, sessionID)
 	if err != nil {
 		return "", fmt.Errorf("session: read quota waits of %q at boot: %w", sessionID, err)
 	}
@@ -187,7 +187,7 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	}
 	keepOnly := !workspace.Config.Session.Restart.AutoContinue
 	if keepOnly {
-		canceled, cancelErr := m.inputQueue.CancelQuotaWaits(ctx, sessionID, store.SessionInputQuotaWaitModeContinue)
+		canceled, cancelErr := m.cancelBootContinuations(ctx, sessionID, waits)
 		if cancelErr != nil {
 			return "", fmt.Errorf("session: cancel continue quota wait of %q at boot: %w", sessionID, cancelErr)
 		}
@@ -206,8 +206,11 @@ func (m *Manager) recoverShutdownQuotaWaitSession(ctx context.Context, sessionID
 	if wait == nil {
 		return "", nil
 	}
-	if wait.Attempt >= quotaGateMaxRefusals {
+	if wait.UnconfirmedWrite || wait.Attempt >= quotaGateMaxRefusals {
 		m.unregisterQuotaGateSession(sessionID)
+		return "", nil
+	}
+	if !keepOnly && m.registerLimitWait(ctx, sessionID, wait, waits[0].ID, true) {
 		return "", nil
 	}
 	m.registerQuotaGateWait(sessionID, key, wait.WaitStartedAt, notBefore, keepOnly, true, entryIDs...)

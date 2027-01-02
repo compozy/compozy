@@ -29,6 +29,49 @@ when it starts a session.
   can avoid writing definitions that fail at startup.
 </OperatorNote>
 
+## Import an agent from another app
+
+Only a person can import agents from Hermes, OpenClaw or OpenBot. The daemon reads the selected computer.
+
+If an app appears in `unreadable`, its agents may be missing. Close that app and try again. Other apps remain available.
+
+In the web app:
+
+1. In **Agents**, select **New agent**. Then select **Bring an agent from another app**.
+2. Choose an agent. If the page asks you to close an app, close it and select **Look again**.
+3. Read **Enters** and **Stays out**. Clear an item to leave it out. Each item that stays out shows its reason.
+4. Select **Import**. Nothing is saved before this step.
+
+If the other app changes after the preview, the page shows a new preview and keeps your choices that still apply.
+Read it, then select **Import** again.
+
+From a terminal:
+
+1. Run `compozy agent import` to list available agents.
+2. Preview one agent. If the app has several agents, add `--source <id>` with the ID from the list.
+3. Read the text in the JSON preview. Check the omitted lines and the reason for each exclusion.
+4. Use `--yes` to import the default selection. Without it, the command only shows the preview.
+
+```bash
+compozy agent import --from hermes --dry-run -o json
+compozy agent import --from hermes --yes
+```
+
+Use `--from openclaw` or `--from openbot` for the other apps. If a name is in use, choose another with `--name`.
+
+CompozyOS omits lines with detected secrets. It excludes credentials, permissions, channels, chat history and provider settings.
+Review the remaining text for sensitive information. A note that starts with `[rule]` becomes an ordinary note.
+The preview selects the newest notes that fit. Suspicious items require review. You cannot select a critical skill.
+
+The import creates a global definition. It does not start an instance. Heartbeat stays off and routines stay paused.
+The original app can still run the same routines. Check that app before you enable a routine.
+If a routine fails, the result lists it and keeps the agent. A repeat import uses `import.json` to skip imported items.
+It does not change the heartbeat or the settings of the agent.
+
+For HTTP or UDS, read `GET /api/agent-imports/sources`. Send the chosen `source_id` to `POST /api/agent-imports/plans`.
+Send the plan `digest` and the selected item IDs in `selection` to `POST /api/agent-imports/plans/{id}/apply`.
+Plans expire after 30 minutes. To cancel, discard the plan. If you receive `409 import_changed`, review the new `plan` before you apply it.
+
 ## Minimal valid file
 
 ```yaml
@@ -291,6 +334,8 @@ Empty effort sends no RPC; explicit
 
 ### Fallback chain
 
+After startup, the same list permits a [temporary model change](/docs/agents/providers#wait-for-a-provider-limit-to-reset) when a provider reaches its limit.
+
 `fallback_chain` lists ordered routes to try when a provider refuses a session **before** ACP accepts
 it. A route's `command` names the account (seat) the same way `command` does for the agent: shell-style
 quoting, no shell, and leading `NAME=value` tokens become private environment forwarded literally — `~`
@@ -331,6 +376,11 @@ report the chain new sessions use in `effective_runtime.fallback_chain`, with
 
 Only one chain owns a launch. Sessions that a background role launches with this agent (an inherited
 `auto_title`, for example) always run the role's own `fallback_chain` from `config.toml`, never this one.
+
+In the app, open the agent and find **Reserve models** in **Setup**. Add, remove or reorder the models there.
+Each change saves at once. An empty list keeps the present wait for the limited model.
+The app shows the list without controls in two cases: an extension supplies the agent, or `config.toml` sets the list.
+For those agents, change `[[agents.overrides.<name>.fallback_chain]]` in `config.toml`.
 
 Edit the chain from the CLI with the repeatable, ordered `--fallback-route` flag. Keys are `provider`,
 `model`, `reasoning_effort`, `speed`, and `command`; `command` must be the last key and takes the rest

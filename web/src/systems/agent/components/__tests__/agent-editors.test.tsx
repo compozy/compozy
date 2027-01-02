@@ -34,7 +34,8 @@ import { handlers, resetAgentMockState } from "../../mocks/handlers";
 import { routineFixture, monthlyLimitFixture } from "../../mocks/check-in-control-fixtures";
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { seedAgentInstanceMock } from "../../mocks/instance-handlers";
-import { seedAgentMemoryMock } from "../../mocks/memory-handlers";
+import { memoryChangeFixture } from "../../mocks/memory-change-fixtures";
+import { seedAgentMemoryChangesMock, seedAgentMemoryMock } from "../../mocks/memory-handlers";
 import {
   sourceDraftFrom,
   sourceFromDraft,
@@ -492,6 +493,35 @@ describe("Heartbeat", () => {
     await user.click(screen.getByRole("button", { name: "Run it for real" }));
     expect(await screen.findByText("Done. It told you in its main chat.")).toBeTruthy();
   });
+
+  it.each([
+    [
+      "en",
+      "About Heartbeat",
+      "A heartbeat, also called a check-in, is one scheduled look that the agent takes by itself.",
+    ],
+    [
+      "pt-BR",
+      "Sobre o Heartbeat",
+      "Um heartbeat, também chamado de check-in, é uma verificação agendada que o agente faz por conta própria.",
+    ],
+  ] as const)(
+    "Should explain a heartbeat and a check-in beside the page title in %s",
+    async (locale, label, meaning) => {
+      serveHeartbeat(heartbeatPayload());
+      const user = userEvent.setup();
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        renderEditor(<AgentCheckInsEditor {...props()} />);
+        await user.click(await screen.findByRole("button", { name: label }));
+        expect((await screen.findAllByText(meaning)).length).toBeGreaterThan(0);
+      } finally {
+        cleanup();
+        setLocalePreference(previous);
+      }
+    }
+  );
 
   it("Should group today's quiet heartbeats as the daemon counts them", async () => {
     serveHeartbeat(heartbeatPayload());
@@ -1676,6 +1706,7 @@ describe("Heartbeat", () => {
         kind,
         picked: 1,
         seen: 2,
+        ignored: 0,
         pick_rate: 0.5,
       }));
       const routine = (
@@ -1723,8 +1754,13 @@ describe("Heartbeat", () => {
       expect(await screen.findByText(/Uses Haiku 5.5 for routine checks/)).toBeVisible();
       expect(screen.queryByText(/cheaper than/)).toBeNull();
       expect(screen.getByText("Picked 25% · 2 of 8 seen")).toBeVisible();
-      await user.click(screen.getByRole("button", { name: "Show again" }));
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Show again" })).toBeNull());
+      expect(
+        screen.getByText(/^Slower, because you did not answer the last 2\. Until/)
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Return to normal pace" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Return to normal pace" })).toBeNull()
+      );
       expect(released).toBe(true);
       expect(await screen.findByText("About 90% cheaper than Opus 5.6.")).toBeVisible();
       await user.click(screen.getByRole("button", { name: "Change" }));
@@ -2518,6 +2554,7 @@ describe("Memory", () => {
     const user = userEvent.setup();
     renderEditor(<AgentMemoryEditor {...props()} />);
     expect(await screen.findByText("Current version")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Older versions" })).toBeVisible();
     expect(screen.getByText("Version 2")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Go back to Version 1" }));
     expect(await screen.findByText("Old note")).toBeTruthy();
@@ -2617,6 +2654,13 @@ describe("Memory", () => {
     expect(await screen.findByRole("button", { name: "Add a note" })).toBeTruthy();
   });
 
+  it("Should keep the notes readable and unchangeable while a move holds the agent", async () => {
+    seedAgentMemoryMock(MEMORY);
+    renderEditor(<AgentMemoryEditor {...props({ readOnly: true })} locked />);
+    expect(await screen.findByText("Prefer short status updates.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add a note" })).toBeDisabled();
+  });
+
   it("Should move rule protection prose into HelpTip beside Rule badge and kind selector without nesting inside label", async () => {
     seedAgentMemoryMock(`- [rule] Ask before deploying.\n${MEMORY}`);
     const user = userEvent.setup();
@@ -2634,6 +2678,187 @@ describe("Memory", () => {
       screen.queryByText(/Always-on agents can read a rule but cannot change or delete it\./)
     ).toBeNull();
     expect(container.querySelectorAll('label [data-slot="help-tip"]')).toHaveLength(0);
+  });
+
+  describe("Changes [UT-038]", () => {
+    const deleted = memoryChangeFixture({
+      id: "deleted",
+      kind: "remove",
+      before: ["Send the report on Friday."],
+    });
+    const changeOf = (title: string) =>
+      screen
+        .getAllByTestId("agent-memory-change")
+        .find(row => within(row).queryByText(title) !== null)!;
+
+    it("Should undo one change and keep the notes that came later", async () => {
+      seedAgentMemoryMock(MEMORY);
+      seedAgentMemoryChangesMock(
+        memoryChangeFixture({
+          id: "later",
+          author: "agent",
+          after: ["- 2026-10-31 · compozy · Dispatch one executor per issue."],
+        }),
+        deleted
+      );
+      const undone = vi.fn();
+      server.use(
+        http.post("*/api/agents/:name/memory/changes/:id/undo", ({ params, request }) => {
+          undone(params.id, new URL(request.url).searchParams.get("profile"));
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      const list = await screen.findByRole("list", { name: "Memory changes" });
+      expect(within(list).getAllByTestId("agent-memory-change")).toHaveLength(2);
+      expect(within(changeOf("Note added")).getByText(/Triage Lead/)).toBeVisible();
+      expect(
+        within(changeOf("Note added")).getByText("Dispatch one executor per issue.")
+      ).toBeVisible();
+      const row = within(changeOf("Note deleted"));
+      expect(row.getByText(/You/)).toBeVisible();
+      expect(row.getByText("Send the report on Friday.")).toBeVisible();
+
+      await user.click(row.getByRole("button", { name: "Undo: Note deleted" }));
+
+      expect(await screen.findByText("You undid this change.")).toBeVisible();
+      expect(undone).toHaveBeenCalledExactlyOnceWith("deleted", "default");
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Undo: Note added" })).toBeEnabled()
+      );
+      expect(screen.queryByRole("button", { name: "Undo: Note deleted" })).toBeNull();
+      expect(screen.getByText("Change undone")).toBeVisible();
+      await waitFor(() => expect(screen.getByRole("heading", { name: "Changes" })).toHaveFocus());
+      // The note is back on the board, and the later one did not move.
+      expect(screen.getByText("2 yours")).toBeVisible();
+      expect(screen.getByText("2 learned")).toBeVisible();
+    });
+
+    it("Should show why a change has no Undo", async () => {
+      seedAgentMemoryMock(MEMORY);
+      seedAgentMemoryChangesMock(
+        memoryChangeFixture({
+          id: "changed",
+          kind: "edit",
+          before: ["Use npm."],
+          after: ["Use pnpm."],
+          can_undo: false,
+          undo_reason: "memory_changed_again",
+        }),
+        { ...deleted, can_undo: false, undo_reason: "agent_memory_budget_exceeded" }
+      );
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      await screen.findByRole("list", { name: "Memory changes" });
+      expect(within(changeOf("Note changed")).getByText(/these notes changed later/)).toBeVisible();
+      expect(
+        within(changeOf("Note deleted")).getByText(/the memory has no room for these notes/)
+      ).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+
+    it("Should give the reason and reread the list when the daemon refuses the undo", async () => {
+      seedAgentMemoryMock(MEMORY);
+      seedAgentMemoryChangesMock(deleted);
+      const failure = vi.spyOn(toast, "error");
+      const user = userEvent.setup();
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      const undo = await screen.findByRole("button", { name: "Undo: Note deleted" });
+      // The agent changed the same note after this page read the list.
+      seedAgentMemoryChangesMock({
+        ...deleted,
+        can_undo: false,
+        undo_reason: "memory_changed_again",
+      });
+      await user.click(undo);
+      await waitFor(() =>
+        expect(failure).toHaveBeenCalledWith("Couldn't undo this change", {
+          description: expect.stringContaining("these notes changed later"),
+        })
+      );
+      expect(
+        await within(changeOf("Note deleted")).findByText(/these notes changed later/)
+      ).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Undo: Note deleted" })).toBeNull();
+      failure.mockRestore();
+    });
+
+    it("Should explain joined notes once and link each of their two sources", async () => {
+      const joined = {
+        ...learned,
+        sources: [
+          { session_id: "session-learned", turn_id: "turn-learned" },
+          { session_id: "session-second", turn_id: "turn-second" },
+        ],
+      };
+      const repeated = "- 2026-10-30 · Global · Use pnpm in this project";
+      server.use(
+        http.get("*/api/agents/:name/memory", () => HttpResponse.json(documentFor([joined])))
+      );
+      seedAgentMemoryChangesMock(
+        memoryChangeFixture({
+          id: "joined",
+          author: "daemon",
+          kind: "merge",
+          before: [repeated],
+          archive_after: [repeated],
+        })
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      await user.click(await screen.findByRole("button", { name: "2 sources" }));
+      expect(screen.getByRole("link", { name: "Original message 1" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("session-learned?turn=turn-learned")
+      );
+      expect(screen.getByRole("link", { name: "Original message 2" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("session-second?turn=turn-second")
+      );
+
+      await screen.findByRole("list", { name: "Memory changes" });
+      const row = within(changeOf("Repeated notes joined"));
+      expect(row.getByText(/CompozyOS/)).toBeVisible();
+      expect(row.getByText("Moved to the archive")).toBeVisible();
+      expect(row.getAllByText("Use pnpm in this project")).toHaveLength(1);
+      expect(row.getByText(/Undo brings the archived notes back/)).toBeVisible();
+    });
+
+    it("Should say that no change exists, and let the person retry a failed read", async () => {
+      seedAgentMemoryMock(MEMORY);
+      let broken = true;
+      server.use(
+        http.get("*/api/agents/:name/memory/changes", () =>
+          broken ? HttpResponse.json({ error: "busy" }, { status: 500 }) : undefined
+        )
+      );
+      const user = userEvent.setup();
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      const failed = await screen.findByText("Couldn't load the changes");
+      // The notes stay usable without the list.
+      expect(screen.getByText("Prefer short status updates.")).toBeVisible();
+      broken = false;
+      await user.click(
+        within(failed.closest<HTMLElement>('[role="alert"]')!).getByRole("button", {
+          name: "Try again",
+        })
+      );
+      expect(
+        await screen.findByText("No changes yet. Each new change appears here.")
+      ).toBeVisible();
+    });
+
+    it("Should wait for the edits on screen before an undo", async () => {
+      seedAgentMemoryMock(MEMORY);
+      seedAgentMemoryChangesMock(deleted);
+      const user = userEvent.setup();
+      renderEditor(<AgentMemoryEditor {...props()} />);
+      expect(await screen.findByRole("button", { name: "Undo: Note deleted" })).toBeEnabled();
+      await user.click(screen.getAllByRole("button", { name: "Remove note" })[0]!);
+      expect(screen.getByRole("button", { name: "Undo: Note deleted" })).toBeDisabled();
+      expect(
+        screen.getByText("Save or discard your edits before you undo a change.")
+      ).toBeVisible();
+    });
   });
 });
 

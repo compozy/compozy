@@ -3,11 +3,20 @@
 //   reads as unknown, never as no activity, and the Model row is the runtime selector itself.
 //   The plan card is the Usage row of the agent's own provider, and only of that one. With a
 //   provider proxy it is one row for each account of that provider.
-// Boundary IN: `AgentProfileHome` from its view model. Boundary OUT: the side panels and the cases
-//   link, which read their own daemon routes; the plan card's usage read is stubbed.
-import { render, screen, waitFor, within } from "@testing-library/react";
+//   The deliveries keep the daemon's groups, counts, filters and order (UT-037).
+//   **Open** on a place shows its conversation, or its move when a move holds a copy without one.
+// Boundary IN: `AgentProfileHome` from its view model, the places with the hook of **Open**, and the
+//   deliveries page from its route.
+//   Boundary OUT: the side panels and the cases link, which read their own daemon routes; the plan
+//   card's usage read is stubbed.
+import { setLocalePreference, getLocalePreference } from "@compozy/i18n";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
+import type { ReactNode } from "react";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
@@ -20,14 +29,58 @@ import {
   usageEnvelope,
 } from "@/systems/provider-usage/mocks";
 
+import { AGENT_MOVE_NAME, AGENT_MOVE_PREPARED } from "@/systems/session/mocks/agent-move-fixtures";
+
+import { useAgentPlaceOpen } from "../../hooks/use-agent-place-open";
 import type { UseAgentProfile } from "../../hooks/use-agent-profile";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
-import { agentPlaceFromInstance } from "../../lib/agent-team";
+import { agentPlaceFromInstance, type AgentTeamPlace } from "../../lib/agent-team";
+import {
+  deliveriesResponse,
+  deliveryFixture,
+  deliveryHandlers,
+} from "../../mocks/delivery-fixtures";
+import { primaryAgentFixture } from "../../mocks/fixtures";
 import { agentInstanceFixture } from "../../mocks/instance-fixtures";
 import { activityFixture } from "../../mocks/team-fixtures";
+import { AgentDeliveriesPage } from "../agent-deliveries/agent-deliveries-page";
 import { AgentProfileHome } from "../agent-profile/agent-profile-home";
+import { AgentWhereItWorks } from "../agent-profile/agent-where-it-works";
 
 vi.mock("../agent-profile/agent-profile-panels", () => ({ AgentProfilePanels: () => null }));
+vi.mock("../agent-deliveries/agent-deliveries-link", () => ({
+  AgentDeliveriesLink: ({ agentName }: { agentName: string }) => (
+    <span data-testid="agent-deliveries">{agentName}</span>
+  ),
+}));
+const windowScope = vi.hoisted(() => ({
+  current: { scope: { kind: "all" }, workspace: null as string | null, bindingSearch: {} },
+}));
+vi.mock("../../hooks/use-agent-window-scope", () => ({
+  useAgentWindowScope: () => windowScope.current,
+}));
+const mockNavigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mockNavigate,
+  Link: ({
+    children,
+    params,
+    search,
+    to,
+  }: {
+    children: ReactNode;
+    params: Record<string, string>;
+    search: Record<string, string>;
+    to: string;
+  }) => (
+    <a
+      href={`${to.replace(/\$(\w+)/g, (_match, key: string) => params[key] ?? "")}?${new URLSearchParams(search)}`}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock("@/systems/cases", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/cases")>()),
   AgentCasesLink: ({ agentName }: { agentName: string }) => (
@@ -44,9 +97,11 @@ vi.mock("@/systems/provider-usage", async importOriginal => ({
   useProviderUsage: () => usage,
   useUsageClock: () => PROVIDER_USAGE_FIXTURE_NOW,
 }));
-vi.mock("@/systems/profiles", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+// The hook, not the barrel: a barrel factory loads this page through its own imports, and a module
+// that loads inside the factory keeps the real hook.
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", () => ({
   useProfileReadScope: () => ({ destination: "default" }),
+  useProfileReadScopeParams: () => ({ profile: "default" }),
 }));
 
 function modelFixture(
@@ -59,6 +114,7 @@ function modelFixture(
     onChange: vi.fn(),
     onSpeedChange: vi.fn(),
     onUseDefault: vi.fn(),
+    reserve: { routes: [], fixedByConfig: false, onChange: vi.fn() },
     providerOptions: [{ id: "claude", name: "Claude", runtime_provider: "claude" }],
     providersLoading: false,
     providerSourceError: null,
@@ -229,6 +285,7 @@ describe("AgentProfileHome", () => {
     expect(setupTitles()).toEqual([
       "Instructions",
       "Model",
+      "Reserve models",
       "Heartbeat",
       "Memory",
       "Tools",
@@ -262,6 +319,7 @@ describe("AgentProfileHome", () => {
     expect(setupTitles()).toEqual([
       "Instructions",
       "Model",
+      "Reserve models",
       "Heartbeat",
       "Memory",
       "Tools",
@@ -282,6 +340,21 @@ describe("AgentProfileHome", () => {
     expect(within(screen.getByTestId("agent-setup-memory")).getByText("Memory")).toBeVisible();
   });
 
+  it("Should explain Heartbeat beside its setup row without opening the row", async () => {
+    const user = userEvent.setup();
+    const page = pageFixture();
+    render(<AgentProfileHome page={page} />);
+    const help = screen.getByRole("button", { name: "About Heartbeat" });
+    expect(screen.getByTestId("agent-setup-check-ins")).not.toContainElement(help);
+
+    await user.click(help);
+    expect(
+      (await screen.findAllByText(/^A heartbeat, also called a check-in, is one scheduled look/))
+        .length
+    ).toBeGreaterThan(0);
+    expect(page.onOpenEditor).not.toHaveBeenCalled();
+  });
+
   it("Should omit every Always-on section for an on-demand agent", () => {
     render(
       <AgentProfileHome
@@ -292,7 +365,13 @@ describe("AgentProfileHome", () => {
       />
     );
     expect(screen.queryByText("Where it's working")).not.toBeInTheDocument();
-    expect(setupTitles()).toEqual(["Instructions", "Model", "Tools", "Permissions"]);
+    expect(setupTitles()).toEqual([
+      "Instructions",
+      "Model",
+      "Reserve models",
+      "Tools",
+      "Permissions",
+    ]);
     expect(screen.getByTestId("agent-page-new-session")).toBeVisible();
     expect(screen.getByTestId("agent-profile-kind")).toHaveTextContent("On-demand");
   });
@@ -527,7 +606,7 @@ describe("AgentProfileHome", () => {
         model: modelFixture({
           providerOptions: [],
           providerSourceError: "Couldn't load providers",
-          conflictMessage: "This agent changed somewhere else. Pick the model again.",
+          conflictMessage: "This agent changed somewhere else. Make your change again.",
           onRetryProviderSource,
         }),
       })
@@ -553,5 +632,369 @@ describe("AgentProfileHome", () => {
     const row = screen.getByTestId("agent-setup-model");
     expect(within(row).getByTestId("agent-setup-model-select")).toHaveTextContent("Opus");
     expect(within(row).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
+    const reserve = screen.getByTestId("agent-setup-reserve");
+    expect(reserve).toHaveTextContent("This agent comes from an extension");
+    expect(within(reserve).queryByRole("button", { name: "Add a reserve model" })).toBeNull();
+  });
+
+  const reserveOf = (
+    routes: UseAgentRuntimeEditorResult["reserve"]["routes"],
+    onChange = vi.fn(),
+    fixedByConfig = false
+  ) => pageFixture({ model: modelFixture({ reserve: { routes, fixedByConfig, onChange } }) });
+
+  it("Should add a reserve model when its model is picked, not before", async () => {
+    const onChange = vi.fn();
+    renderHome(reserveOf([], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    expect(section).toHaveTextContent(
+      "No reserve models. The agent waits until the model returns."
+    );
+
+    const user = userEvent.setup();
+    await user.click(within(section).getByRole("button", { name: "Add a reserve model" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(within(section).getByTestId("agent-setup-reserve-select-1"));
+    const popup = await screen.findByTestId("runtime-selector-popup");
+    await waitFor(() => expect(popup).toBeVisible());
+    const sonnet = popup.querySelector<HTMLElement>('[data-model="sonnet"]');
+    if (!sonnet) throw new Error("Missing Sonnet row");
+    await user.click(sonnet);
+    expect(onChange).toHaveBeenCalledWith([{ provider: "claude", model: "sonnet" }]);
+  });
+
+  it("Should remove one reserve model and keep the focus in the list", async () => {
+    const onChange = vi.fn();
+    const sonnet = { provider: "claude", model: "sonnet" };
+    renderHome(reserveOf([{ provider: "claude", model: "opus" }, sonnet], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    await userEvent
+      .setup()
+      .click(within(section).getByRole("button", { name: "Remove reserve model 1" }));
+    expect(onChange).toHaveBeenCalledWith([sonnet]);
+    expect(within(section).getByRole("button", { name: "Add a reserve model" })).toHaveFocus();
+  });
+
+  it("Should move a reserve model and keep the focus on it", async () => {
+    const onChange = vi.fn();
+    const opus = { provider: "claude", model: "opus" };
+    const sonnet = { provider: "claude", model: "sonnet" };
+    renderHome(reserveOf([opus, sonnet], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    const user = userEvent.setup();
+    await user.click(within(section).getByRole("button", { name: "Move reserve model 2 up" }));
+    expect(onChange).toHaveBeenLastCalledWith([sonnet, opus]);
+    expect(within(section).getByRole("button", { name: "Move reserve model 1 up" })).toHaveFocus();
+  });
+
+  it("Should only show reserve models that the configuration file sets", () => {
+    renderHome(reserveOf([{ provider: "claude", model: "sonnet" }], vi.fn(), true));
+    const section = screen.getByTestId("agent-setup-reserve");
+    expect(section).toHaveTextContent("Set in the configuration file.");
+    expect(within(section).getByTestId("agent-setup-reserve-select-1")).toHaveTextContent("Sonnet");
+    expect(within(section).queryByRole("button", { name: /Remove|Add/ })).toBeNull();
+  });
+});
+
+describe("Open on a place of the agent", () => {
+  function Places({ places }: { places: readonly AgentTeamPlace[] }) {
+    const actions = useAgentPlaceOpen(places);
+    return (
+      <AgentWhereItWorks
+        actions={{ ...pageFixture().placeActions, ...actions }}
+        capacity={{ limit: 10, active: 2, reached: false }}
+        places={places}
+      />
+    );
+  }
+
+  it("UT-043: Should show the move of a copy that a move holds and start the session of the others", async () => {
+    const user = userEvent.setup();
+    const held = agentInstanceFixture({
+      id: AGENT_MOVE_PREPARED.instance_id,
+      agent_name: "assistant",
+      label: AGENT_MOVE_NAME,
+      state: "paused",
+      pause_reason: "arriving",
+      move_id: AGENT_MOVE_PREPARED.move_id,
+      main_session_id: "",
+    });
+    const active = agentInstanceFixture({
+      id: "ainst-active",
+      agent_name: "assistant",
+      workspace_id: "ws-advos",
+      scope: "advos",
+      main_session_id: "",
+    });
+    const posts: string[] = [];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+      if ((init?.method ?? (input instanceof Request ? input.method : "GET")) === "POST") {
+        posts.push(pathname);
+      }
+      if (pathname === `/api/agent-instance-moves/${AGENT_MOVE_PREPARED.move_id}`) {
+        return Response.json(AGENT_MOVE_PREPARED);
+      }
+      if (pathname === `/api/agent-instances/${active.id}/ensure-main`) {
+        return Response.json({ instance: { ...active, main_session_id: "sess-started" } });
+      }
+      return Response.json({ code: "not_found", error: "Not in this test." }, { status: 404 });
+    });
+    try {
+      const names = new Map([
+        ["ws-compozy", "compozy"],
+        ["ws-advos", "advos"],
+      ]);
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <UIProvider reducedMotion="never" skipAnimations>
+            <TooltipProvider delay={0}>
+              <Places places={[held, active].map(row => agentPlaceFromInstance(row, names))} />
+            </TooltipProvider>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+      const open = (scope: string) =>
+        user.click(screen.getByRole("button", { name: `Open the session in ${scope}` }));
+
+      await open("compozy");
+      // The dialog loads on demand, and a loaded runner can be slow to give it.
+      const dialog = await screen.findByTestId("agent-move-restore", undefined, {
+        timeout: 10_000,
+      });
+      expect(within(dialog).getByRole("button", { name: "Restore here" })).toBeEnabled();
+      expect(posts).toEqual([]);
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByTestId("agent-move-restore")).toBeNull());
+
+      await open("advos");
+      await waitFor(() =>
+        expect(mockNavigate).toHaveBeenCalledExactlyOnceWith({
+          to: "/agents/$name/sessions/$id",
+          params: { name: "assistant", id: "sess-started" },
+          search: {},
+        })
+      );
+      expect(posts).toEqual([`/api/agent-instances/${active.id}/ensure-main`]);
+    } finally {
+      fetchMock.mockRestore();
+      mockNavigate.mockReset();
+    }
+  });
+});
+
+describe("Deliveries of an agent [UT-037]", () => {
+  const reads: URL[] = [];
+  const server = setupServer(...deliveryHandlers);
+
+  beforeAll(() => {
+    server.listen({ onUnhandledFrame: "error" });
+    server.events.on("request:start", ({ request }) => reads.push(new URL(request.url)));
+  });
+  afterEach(() => {
+    server.resetHandlers();
+    reads.length = 0;
+    windowScope.current = { scope: { kind: "all" }, workspace: null, bindingSearch: {} };
+  });
+  afterAll(() => server.close());
+
+  function deliveriesPage(client: QueryClient) {
+    return (
+      <QueryClientProvider client={client}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <TooltipProvider delay={0}>
+            <AgentDeliveriesPage agent={{ ...primaryAgentFixture, name: "triage" }} state="idle" />
+          </TooltipProvider>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  function renderDeliveries() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(deliveriesPage(client));
+    return { ...view, again: () => view.rerender(deliveriesPage(client)) };
+  }
+
+  const group = (name: string) => screen.findByRole("list", { name });
+  const lastReads = (count: number) => reads.slice(-count).map(url => url.searchParams);
+
+  it("Should separate what the daemon confirmed from what the agent stated, with its counts", async () => {
+    renderDeliveries();
+
+    const confirmed = await group("Confirmed");
+    expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(3);
+    const stated = await group("Stated by the agent");
+    expect(within(stated).getByText("Migration plan")).toBeVisible();
+    expect(within(stated).getByText("Could not verify the file.")).toBeVisible();
+    expect(screen.getByTestId("agent-deliveries-confirmed")).toHaveTextContent(
+      "It does not mean that the work is correct."
+    );
+    expect(screen.getByText("Files are listed from November 4, 2026.")).toBeVisible();
+    expect(
+      reads.map(url => [url.searchParams.get("proof"), url.searchParams.get("profile")]).sort()
+    ).toEqual([
+      ["declared", "default"],
+      ["proven", "default"],
+    ]);
+  });
+
+  it("Should show one pull request once, with its state and a link to each session", async () => {
+    renderDeliveries();
+
+    const row = await screen.findByTestId("agent-delivery-pr:acme/app#42");
+    expect(within(row).getByText("Merged")).toBeVisible();
+    expect(within(row).getByText(/^Checked /)).toBeVisible();
+    expect(within(row).getByRole("link", { name: /github\.com/ })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/app/pull/42"
+    );
+    expect(within(row).getByRole("link", { name: "Answer the review" })).toHaveAttribute(
+      "href",
+      "/agents/triage/sessions/sess-review?workspace=ws-compozy"
+    );
+    await userEvent.setup().click(within(row).getByRole("button", { name: "1 more source" }));
+    expect(await within(row).findByRole("link", { name: "Fix the upload" })).toHaveAttribute(
+      "href",
+      "/agents/triage/sessions/sess-upload?workspace=%40user"
+    );
+    expect(within(row).getByText("User")).toBeVisible();
+  });
+
+  it("Should keep a missing file and a deleted session in the list without a dead link", async () => {
+    renderDeliveries();
+
+    const row = await screen.findByTestId("agent-delivery-file:notes");
+    expect(within(row).getByText("File missing")).toBeVisible();
+    expect(within(row).getByText("Collect the notes (session deleted)")).toBeVisible();
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("Should send the type and the period to the daemon and show its counts", async () => {
+    const user = userEvent.setup();
+    renderDeliveries();
+    await group("Confirmed");
+
+    await user.click(screen.getByRole("button", { name: "Pull requests" }));
+    await waitFor(() =>
+      expect(lastReads(2).map(read => read.get("kind"))).toEqual(["pull_request", "pull_request"])
+    );
+    await waitFor(async () =>
+      expect(within(await group("Confirmed")).getAllByTestId(/^agent-delivery-/)).toHaveLength(1)
+    );
+    expect(screen.getByTestId("agent-deliveries-stated")).toHaveTextContent(
+      "Nothing in this group."
+    );
+
+    await user.click(screen.getByRole("button", { name: "All types" }));
+    await user.click(screen.getByRole("button", { name: "7 days" }));
+    await waitFor(() => expect(lastReads(2).map(read => read.get("since"))).toEqual(["7d", "7d"]));
+    await waitFor(async () =>
+      expect(within(await group("Confirmed")).getAllByTestId(/^agent-delivery-/)).toHaveLength(2)
+    );
+  });
+
+  it("Should count the full group while only the first page is on screen", async () => {
+    const many = Array.from({ length: 51 }, (_, index) =>
+      deliveryFixture({ id: `file:${index}`, title: `Report ${index}` })
+    );
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        HttpResponse.json(deliveriesResponse(new URL(request.url), many))
+      )
+    );
+    renderDeliveries();
+
+    const confirmed = await group("Confirmed");
+    expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(50);
+    expect(within(screen.getByTestId("agent-deliveries-confirmed")).getByText("51")).toBeVisible();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show more: Confirmed" }));
+    await waitFor(() =>
+      expect(within(confirmed).getAllByTestId(/^agent-delivery-/)).toHaveLength(51)
+    );
+    expect(screen.queryByRole("button", { name: /^Show more/ })).not.toBeInTheDocument();
+  });
+
+  it("Should keep one group when the other fails, and read it again on request", async () => {
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        new URL(request.url).searchParams.get("proof") === "declared"
+          ? HttpResponse.json({ error: "busy" }, { status: 500 })
+          : undefined
+      )
+    );
+    renderDeliveries();
+
+    expect(await group("Confirmed")).toBeVisible();
+    const retry = await screen.findByRole("button", { name: "Try again: Stated by the agent" });
+    server.resetHandlers();
+    await userEvent.setup().click(retry);
+    expect(within(await group("Stated by the agent")).getByText("Migration plan")).toBeVisible();
+  });
+
+  it("Should say in one sentence that nothing was delivered, and clear filters that hide all", async () => {
+    server.use(
+      http.get("*/api/agents/:name/deliveries", ({ request }) =>
+        HttpResponse.json(deliveriesResponse(new URL(request.url), []))
+      )
+    );
+    const user = userEvent.setup();
+    renderDeliveries();
+    expect(await screen.findByText("This agent has delivered nothing yet.")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "30 days" }));
+    expect(await screen.findByText("No delivery matches these filters.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("This agent has delivered nothing yet.")).toBeVisible();
+  });
+
+  it("Should drop the rows of one project as soon as the window shows another", async () => {
+    windowScope.current = {
+      scope: { kind: "project" },
+      workspace: "ws-compozy",
+      bindingSearch: { workspace: "ws-compozy" },
+    };
+    const { again } = renderDeliveries();
+    await group("Confirmed");
+    expect(reads.every(url => url.searchParams.get("workspace") === "ws-compozy")).toBe(true);
+
+    windowScope.current = { ...windowScope.current, workspace: "ws-other" };
+    again();
+    expect(screen.queryByTestId("agent-delivery-file:notes")).not.toBeInTheDocument();
+    await group("Confirmed");
+    expect(lastReads(2).map(read => read.get("workspace"))).toEqual(["ws-other", "ws-other"]);
+  });
+
+  it("Should link the home to the page with the daemon's count, in each language", async () => {
+    const { AgentDeliveriesLink } = await vi.importActual<
+      typeof import("../agent-deliveries/agent-deliveries-link")
+    >("../agent-deliveries/agent-deliveries-link");
+    windowScope.current = {
+      scope: { kind: "project" },
+      workspace: "ws-compozy",
+      bindingSearch: { workspace: "ws-compozy" },
+    };
+    const link = () => (
+      <QueryClientProvider client={new QueryClient()}>
+        <AgentDeliveriesLink agentName="triage" />
+      </QueryClientProvider>
+    );
+    const previous = getLocalePreference();
+    try {
+      const view = render(link());
+      expect(await screen.findByRole("link", { name: "4 deliveries" })).toHaveAttribute(
+        "href",
+        "/agents/triage/deliveries?workspace=ws-compozy"
+      );
+      view.unmount();
+      setLocalePreference("pt-BR");
+      render(link());
+      expect(await screen.findByRole("link", { name: "4 entregas" })).toBeVisible();
+    } finally {
+      cleanup();
+      setLocalePreference(previous);
+    }
   });
 });

@@ -45,15 +45,39 @@ func (q *Queries) AccountPushAttestations(ctx context.Context, accountID string)
 	return items, nil
 }
 
+const beginNoticeDispatch = `-- name: BeginNoticeDispatch :execrows
+UPDATE push_outbox SET dispatch_possible = true
+WHERE id = $1 AND attempts = $2 AND kind = 'notice' AND state = 'sending'
+`
+
+type BeginNoticeDispatchParams struct {
+	ID       string
+	Attempts int32
+}
+
+func (q *Queries) BeginNoticeDispatch(ctx context.Context, arg BeginNoticeDispatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, beginNoticeDispatch, arg.ID, arg.Attempts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimPushOutbox = `-- name: ClaimPushOutbox :many
 UPDATE push_outbox AS outbox
 SET state = 'sending', attempts = outbox.attempts + 1, next_attempt_at = $1
 FROM (
     SELECT candidate.id FROM push_outbox AS candidate
     WHERE candidate.state IN ('queued', 'sending') AND candidate.next_attempt_at <= $2
+        AND (candidate.kind <> 'notice' OR NOT EXISTS (
+            SELECT 1 FROM push_outbox AS priority
+            WHERE priority.device_id = candidate.device_id AND priority.kind = 'needs_you'
+                AND (priority.state = 'sending'
+                    OR (priority.state = 'queued' AND priority.next_attempt_at <= $2))
+        ))
     ORDER BY candidate.next_attempt_at, candidate.id
     LIMIT $3
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF candidate SKIP LOCKED
 ) AS due
 WHERE outbox.id = due.id
 RETURNING outbox.id, outbox.event_id, outbox.device_id, outbox.account_id, outbox.computer_id, outbox.session_id,
@@ -208,7 +232,9 @@ func (q *Queries) DropDevicePushAlerts(ctx context.Context, arg DropDevicePushAl
 }
 
 const expirePushOutbox = `-- name: ExpirePushOutbox :execrows
-UPDATE push_outbox SET state = 'dropped', reason = 'expired', payload = NULL, terminal_at = $1
+UPDATE push_outbox SET state = 'dropped',
+    reason = CASE WHEN dispatch_possible THEN 'delivery_unknown' ELSE 'expired' END,
+    payload = NULL, terminal_at = $1
 WHERE state IN ('queued', 'sending') AND created_at <= $2
 `
 
@@ -251,7 +277,7 @@ func (q *Queries) FinishPushOutbox(ctx context.Context, arg FinishPushOutboxPara
 }
 
 const getPushRegistration = `-- name: GetPushRegistration :one
-SELECT device_id, platform, token, environment, push_attestation, push_kid, needs_you, finished, muted_computers, updated_at FROM push_registrations WHERE device_id = $1
+SELECT device_id, platform, token, environment, push_attestation, push_kid, needs_you, finished, muted_computers, updated_at, notices FROM push_registrations WHERE device_id = $1
 `
 
 func (q *Queries) GetPushRegistration(ctx context.Context, deviceID string) (PushRegistration, error) {
@@ -268,6 +294,7 @@ func (q *Queries) GetPushRegistration(ctx context.Context, deviceID string) (Pus
 		&i.Finished,
 		&i.MutedComputers,
 		&i.UpdatedAt,
+		&i.Notices,
 	)
 	return i, err
 }
@@ -348,7 +375,9 @@ func (q *Queries) LockPushToken(ctx context.Context, arg LockPushTokenParams) er
 const newerPushAlertExists = `-- name: NewerPushAlertExists :one
 SELECT EXISTS (
     SELECT 1 FROM push_outbox
-    WHERE device_id = $1 AND group_key = $2 AND kind IN ('needs_you', 'finished', 'reminder') AND seq > $3
+    WHERE device_id = $1 AND group_key = $2 AND seq > $3
+        AND kind IN ('needs_you', 'finished', 'reminder', 'notice')
+        AND (kind = 'notice') = $4::boolean
         AND state <> 'dropped'
 )::boolean
 `
@@ -357,10 +386,16 @@ type NewerPushAlertExistsParams struct {
 	DeviceID string
 	GroupKey string
 	Seq      int64
+	Notice   bool
 }
 
 func (q *Queries) NewerPushAlertExists(ctx context.Context, arg NewerPushAlertExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, newerPushAlertExists, arg.DeviceID, arg.GroupKey, arg.Seq)
+	row := q.db.QueryRow(ctx, newerPushAlertExists,
+		arg.DeviceID,
+		arg.GroupKey,
+		arg.Seq,
+		arg.Notice,
+	)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -402,11 +437,18 @@ func (q *Queries) OtherPushTokenAccounts(ctx context.Context, arg OtherPushToken
 }
 
 const purgePushOutbox = `-- name: PurgePushOutbox :execrows
-DELETE FROM push_outbox WHERE terminal_at <= $1
+DELETE FROM push_outbox
+WHERE (kind <> 'notice' AND terminal_at <= $1)
+    OR (kind = 'notice' AND terminal_at <= $2)
 `
 
-func (q *Queries) PurgePushOutbox(ctx context.Context, terminalAt pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, purgePushOutbox, terminalAt)
+type PurgePushOutboxParams struct {
+	Cutoff       pgtype.Timestamptz
+	NoticeCutoff pgtype.Timestamptz
+}
+
+func (q *Queries) PurgePushOutbox(ctx context.Context, arg PurgePushOutboxParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgePushOutbox, arg.Cutoff, arg.NoticeCutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -469,7 +511,7 @@ func (q *Queries) PushOutboxDepth(ctx context.Context) (int64, error) {
 }
 
 const pushOutboxState = `-- name: PushOutboxState :one
-SELECT state, reason FROM push_outbox WHERE event_id = $1 AND device_id = $2
+SELECT state, reason, dispatch_possible FROM push_outbox WHERE event_id = $1 AND device_id = $2
 `
 
 type PushOutboxStateParams struct {
@@ -478,19 +520,20 @@ type PushOutboxStateParams struct {
 }
 
 type PushOutboxStateRow struct {
-	State  string
-	Reason pgtype.Text
+	State            string
+	Reason           pgtype.Text
+	DispatchPossible bool
 }
 
 func (q *Queries) PushOutboxState(ctx context.Context, arg PushOutboxStateParams) (PushOutboxStateRow, error) {
 	row := q.db.QueryRow(ctx, pushOutboxState, arg.EventID, arg.DeviceID)
 	var i PushOutboxStateRow
-	err := row.Scan(&i.State, &i.Reason)
+	err := row.Scan(&i.State, &i.Reason, &i.DispatchPossible)
 	return i, err
 }
 
 const pushOutcome = `-- name: PushOutcome :many
-SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code,
+SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.dispatch_possible,
     COALESCE(registration.platform, '')::text AS platform
 FROM push_outbox AS outbox
 LEFT JOIN push_registrations AS registration ON registration.device_id = outbox.device_id
@@ -504,11 +547,12 @@ type PushOutcomeParams struct {
 }
 
 type PushOutcomeRow struct {
-	DeviceID     string
-	State        string
-	Reason       pgtype.Text
-	ProviderCode pgtype.Text
-	Platform     string
+	DeviceID         string
+	State            string
+	Reason           pgtype.Text
+	ProviderCode     pgtype.Text
+	DispatchPossible bool
+	Platform         string
 }
 
 func (q *Queries) PushOutcome(ctx context.Context, arg PushOutcomeParams) ([]PushOutcomeRow, error) {
@@ -525,6 +569,7 @@ func (q *Queries) PushOutcome(ctx context.Context, arg PushOutcomeParams) ([]Pus
 			&i.State,
 			&i.Reason,
 			&i.ProviderCode,
+			&i.DispatchPossible,
 			&i.Platform,
 		); err != nil {
 			return nil, err
@@ -573,6 +618,7 @@ const pushRelayDevices = `-- name: PushRelayDevices :many
 SELECT device.id, device.account_id, device.kind, (device.revoked_at IS NOT NULL)::boolean AS revoked,
     (registration.device_id IS NOT NULL)::boolean AS registered,
     COALESCE(registration.needs_you, false)::boolean AS needs_you,
+    COALESCE(registration.notices, false)::boolean AS notices,
     COALESCE(registration.finished, false)::boolean AS finished,
     COALESCE(registration.muted_computers, '{}')::text[] AS muted_computers
 FROM devices AS device
@@ -587,6 +633,7 @@ type PushRelayDevicesRow struct {
 	Revoked        bool
 	Registered     bool
 	NeedsYou       bool
+	Notices        bool
 	Finished       bool
 	MutedComputers []string
 }
@@ -607,6 +654,7 @@ func (q *Queries) PushRelayDevices(ctx context.Context, deviceIds []string) ([]P
 			&i.Revoked,
 			&i.Registered,
 			&i.NeedsYou,
+			&i.Notices,
 			&i.Finished,
 			&i.MutedComputers,
 		); err != nil {
@@ -679,7 +727,8 @@ func (q *Queries) RetryPushOutbox(ctx context.Context, arg RetryPushOutboxParams
 const supersedePushAlerts = `-- name: SupersedePushAlerts :execrows
 UPDATE push_outbox SET state = 'dropped', reason = 'superseded', payload = NULL, terminal_at = $1
 WHERE device_id = $2 AND group_key = $3 AND state = 'queued'
-    AND kind IN ('needs_you', 'finished', 'reminder') AND seq < $4
+    AND kind IN ('needs_you', 'finished', 'reminder', 'notice') AND seq < $4
+    AND (kind = 'notice') = $5::boolean
 `
 
 type SupersedePushAlertsParams struct {
@@ -687,6 +736,7 @@ type SupersedePushAlertsParams struct {
 	DeviceID string
 	GroupKey string
 	Seq      int64
+	Notice   bool
 }
 
 func (q *Queries) SupersedePushAlerts(ctx context.Context, arg SupersedePushAlertsParams) (int64, error) {
@@ -695,6 +745,7 @@ func (q *Queries) SupersedePushAlerts(ctx context.Context, arg SupersedePushAler
 		arg.DeviceID,
 		arg.GroupKey,
 		arg.Seq,
+		arg.Notice,
 	)
 	if err != nil {
 		return 0, err
@@ -705,12 +756,12 @@ func (q *Queries) SupersedePushAlerts(ctx context.Context, arg SupersedePushAler
 const upsertPushRegistration = `-- name: UpsertPushRegistration :exec
 INSERT INTO push_registrations
     (device_id, platform, token, environment, push_attestation, push_kid, needs_you, finished, muted_computers,
-     updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10)
+     updated_at, notices)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10, $11)
 ON CONFLICT (device_id) DO UPDATE SET
     platform = excluded.platform, token = excluded.token, environment = excluded.environment,
     push_attestation = excluded.push_attestation, push_kid = excluded.push_kid, needs_you = excluded.needs_you,
-    finished = excluded.finished, muted_computers = excluded.muted_computers, updated_at = excluded.updated_at
+    notices = excluded.notices, finished = excluded.finished, muted_computers = excluded.muted_computers, updated_at = excluded.updated_at
 `
 
 type UpsertPushRegistrationParams struct {
@@ -724,6 +775,7 @@ type UpsertPushRegistrationParams struct {
 	Finished        bool
 	MutedComputers  []string
 	UpdatedAt       pgtype.Timestamptz
+	Notices         bool
 }
 
 func (q *Queries) UpsertPushRegistration(ctx context.Context, arg UpsertPushRegistrationParams) error {
@@ -738,6 +790,7 @@ func (q *Queries) UpsertPushRegistration(ctx context.Context, arg UpsertPushRegi
 		arg.Finished,
 		arg.MutedComputers,
 		arg.UpdatedAt,
+		arg.Notices,
 	)
 	return err
 }

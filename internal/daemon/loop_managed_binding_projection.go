@@ -153,6 +153,11 @@ func (b *loopActionSessionBinder) validateActiveBindingPolicy(
 		PolicySpecDigest:   binding.PolicySpecDigest,
 		CreationDigest:     binding.CreationDigest,
 	}
+	if binding.Ownership == goalpkg.BindingOwnershipOriginBorrowed {
+		req.OriginSessionID = binding.SessionID
+	} else {
+		req.OriginSessionID = ""
+	}
 	return b.revalidatePersistedProfile(ctx, req, identity, false)
 }
 

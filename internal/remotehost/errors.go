@@ -10,6 +10,7 @@ import (
 const (
 	invalidRemoteRequestCode = "invalid_remote_request"
 	planRequiredCode         = "plan_required"
+	computerNotOwnedCode     = "computer_not_owned"
 )
 
 var (

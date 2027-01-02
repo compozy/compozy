@@ -1,0 +1,88 @@
+{
+    "version": 2,
+    "agents": [
+        {
+            "name": "linked-goal-agent",
+            "provider": "acpmock",
+            "model": "qa-browser-model-alt",
+            "permissions": "approve-all",
+            "prompt": "You are the always-on agent of the linked Goal browser test.",
+            "config_options": [
+                {
+                    "id": "model",
+                    "name": "Model",
+                    "category": "model",
+                    "current": "qa-browser-model-alt",
+                    "values": [
+                        {
+                            "value": "qa-browser-model-alt",
+                            "label": "QA Browser Model Alt"
+                        }
+                    ]
+                },
+                {
+                    "id": "reasoning_effort",
+                    "name": "Reasoning effort",
+                    "current": "medium",
+                    "values": [
+                        {
+                            "value": "low",
+                            "label": "Low"
+                        },
+                        {
+                            "value": "medium",
+                            "label": "Medium"
+                        },
+                        {
+                            "value": "high",
+                            "label": "High"
+                        }
+                    ]
+                }
+            ],
+            "turns": [
+                {
+                    "name": "linked-goal-work",
+                    "match": {
+                        "goal": {
+                            "kind": "goal-work"
+                        }
+                    },
+                    "steps": [
+                        {
+                            "kind": "driver_control",
+                            "driver_control": {
+                                "action": "block_until_cancel"
+                            }
+                        }
+                    ]
+                },
+                {
+                    "name": "linked-goal-talk",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text_contains": "Can we talk while the Goal works?"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Yes. The Goal works in its own conversation."
+                        }
+                    ]
+                },
+                {
+                    "name": "linked-goal-notices",
+                    "match": {
+                        "turn_source": "synthetic"
+                    },
+                    "steps": [
+                        {
+                            "kind": "assistant",
+                            "text": "Noted."
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

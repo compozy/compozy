@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/tools"
 )
 
@@ -18,6 +19,10 @@ var alwaysOnHardeningAdditions = []struct {
 	keys       []string
 }{
 	{"#/components/schemas/SettingsRolesConfigPayload", []string{"action_review", "background"}},
+	{"#/components/schemas/SessionGoalCommandRequest", []string{"request_id"}},
+	{"#/components/schemas/GoalSnapshot", []string{
+		"goal_session_id", "instance_id", "worktree_id", "branch", "link_state", "shared_folder",
+	}},
 	{"#/components/schemas/AgentInstanceProposal", []string{
 		"action_text", "confidence", "fact", "group_key", "held_until", "kind", "next_step",
 	}},
@@ -64,7 +69,22 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SettingsMCPServerItemPayload", []string{"cwd", "home_policy", "launch", "tool_timeout"}},
 	{"#/components/schemas/SettingsMCPServerPayload", []string{"cwd", "home_policy", "tool_timeout"}},
 	{"#/components/schemas/WorktreePayload", []string{"empty_submodules"}},
-	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence"}},
+	{"#/components/schemas/AutomationSuggestionPayload", []string{"evidence", "person_only"}},
+	{"#/components/schemas/AutomationHealthPayload", []string{"failing_prechecks", "precheck_results"}},
+	{"#/components/schemas/JobPayload", []string{"action_id", "action_linked_by", "precheck"}},
+	{"#/components/schemas/CreateJobRequest", []string{"action_id", "precheck"}},
+	{"#/components/schemas/UpdateJobRequest", []string{"action_id", "precheck", "clear_precheck"}},
+	{
+		"#/components/schemas/TriggerPayload",
+		[]string{"disabled_reason", "filter_rules", "template_id", "template_config"},
+	},
+	{"#/components/schemas/CreateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"filter_rules", "template_id", "template_config"}},
+	{"#/components/schemas/RunPayload", []string{"quiet_count", "quiet_since", "precheck_result", "change_count"}},
+	{
+		"#/components/schemas/AutomationLastRunPayload",
+		[]string{"quiet_count", "quiet_since", "precheck_result", "change_count"},
+	},
 	// Scheduled jobs, read audits, and heartbeat preferences.
 	{"#/components/schemas/AgentInstancePayload", []string{"triage_remediation"}},
 	{"#/components/schemas/AgentInstanceCheckInPayload", []string{
@@ -84,7 +104,11 @@ var alwaysOnHardeningAdditions = []struct {
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"day_card", "day_card_ref", "items",
 		"delivery_state",
+		"gap",
+		"next_action",
+		"evidence",
 		"dispositions",
 		"origin_session_id",
 		"request_id",
@@ -96,6 +120,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/CheckInProposalSummary", []string{"dispositions"}},
 	{"#/components/schemas/CheckInToolCall", []string{"approval_id", "matched_read_ids"}},
 	{"#/components/schemas/CheckInToolSummary", []string{"errors"}},
+	{"#/components/schemas/UnsatisfiedRead", []string{"observed", "call_seq"}},
 	{"#/components/schemas/HeartbeatPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatFrontmatterPreferencesPayload", []string{"active_days", "timezone"}},
 	{"#/components/schemas/HeartbeatTimeWindowPayload", []string{"days"}},
@@ -169,18 +194,43 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/", []string{"unattended_turns", "unattended_turn_limit", "held_wakes", "next_wake"}},
 	// #1849: opt-in instance budgets expose their configured ceilings and daily usage.
 	{"#/components/schemas/AgentInstancePayload", []string{"daily_budget", "daily_budget_usage"}},
+	{"#/components/schemas/SessionPayload", []string{"limit_fallback"}},
+	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
+	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
+	{"#/components/schemas/AgentInstancePayload", []string{
+		"owner_generation", "moved_to_computer_id", "moved_to_computer_name", "move_id",
+	}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
-	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"monthly_token_limit", "monthly_usd_limit"}},
-	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit"}},
+	{"#/components/schemas/AgentInstanceProposalKindsResponse", []string{"notices_today", "notices_per_day"}},
+	{"#/components/schemas/DayCardSection", []string{"quiet"}},
+	{"#/components/schemas/ProposalKind", []string{"ignored", "hold_reason"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"notices", "notices_per_day"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"move_max_payload_bytes", "move_phase_timeout"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"move_max_payload_bytes", "move_phase_timeout"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"notices", "notices_per_day"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"swarm_enabled", "swarm_max_live_members"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"swarm_enabled", "swarm_max_live_members"}},
+	{
+		"#/components/schemas/SettingsAlwaysOnConfigPayload",
+		[]string{"monthly_token_limit", "monthly_usd_limit", "memory_tidy"},
+	},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"monthly_token_limit", "monthly_usd_limit", "memory_tidy"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"daily_budget"}},
 	// #1293: the operator-only per-instance skill auto-approve toggle, read and changed on its own.
 	{"#/components/schemas/AgentInstancePayload", []string{"skill_auto_approve"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"follow_ups_enabled", "auto_memory_enabled"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"follow_ups_enabled", "auto_memory_enabled"}},
+	// Follow-up requests select an answer. Only responses expose the message and verdict.
+	{"#/components/schemas/AddFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/UpdateFollowUpRequest", []string{"expects"}},
+	{"#/components/schemas/Item", []string{
+		"expects", "answer_message_id", "answer_at", "answer_text", "answer_verdict",
+	}},
 	{"#/components/schemas/JobPayload", []string{"warning", "authored_by", "author_level"}},
-	{"#/components/schemas/CreateTriggerRequest", []string{"delivery_mode"}},
-	{"#/components/schemas/UpdateTriggerRequest", []string{"delivery_mode"}},
+	{"#/components/schemas/CreateTriggerRequest", []string{"action_id", "delivery_mode"}},
+	{"#/components/schemas/UpdateTriggerRequest", []string{"action_id", "delivery_mode"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"skill_auto_approve"}},
 	// Provider summaries: the reviewer mode the `auto` level selects.
 	{"#/", []string{"reviewer_mode"}},
@@ -189,6 +239,7 @@ var alwaysOnHardeningAdditions = []struct {
 	// Extension removal reports whether a built-in was removed permanently and its tombstone time (`_dx.md`).
 	{"#/components/schemas/ManagedExtensionRemovePayload", []string{"permanent", "tombstoned_at"}},
 	// Agent memory documents identify notes and their source turns.
+	{"#/components/schemas/AgentMemoryEntry", []string{"sources"}},
 	{"#/components/schemas/AgentMemoryDocument", []string{"entries", "search_ready"}},
 	{"#/paths/~1api~1agents~1{name}~1memory", []string{"entries"}},
 	// Agent memory add: note (default) or operator rule.
@@ -202,13 +253,18 @@ var alwaysOnHardeningAdditions = []struct {
 		"timezone", "host_timezone", "fallback_timezone", "fallback_timezone_source",
 	}},
 	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"timezone"}},
+	{"#/paths/~1api~1settings~1general", generalSettingsInputs},
+	{"#/components/schemas/SettingsGeneralConfigPayload", generalSettingsInputs},
 	{"#/components/schemas/SettingsDaemonRuntimePayload", []string{
 		"host_timezone", "fallback_timezone", "fallback_timezone_source",
 	}},
 	{"#/paths/~1api~1settings~1automation", []string{"inherited_timezone", "timezone_inherited"}},
 	{"#/components/schemas/SettingsAutomationRuntimePayload", []string{"inherited_timezone"}},
 	{"#/components/schemas/SettingsAutomationConfigPayload", []string{"timezone_inherited"}},
+	{"#/paths/~1api~1settings~1automation", automationSettingsInputs},
+	{"#/components/schemas/SettingsAutomationConfigPayload", automationSettingsInputs},
 	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionInstanceSummary", []string{"moved_to_computer_id", "moved_to_computer_name"}},
 	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},
@@ -253,7 +309,10 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		tools.ErrorCodeAgentInstanceNotFound,
 		tools.ErrorCodeAgentInstanceStarting,
 		tools.ErrorCodeOperationUncertain,
+		nativeapps.Unavailable, nativeapps.NotAllowed, nativeapps.Active, nativeapps.Stale,
 		tools.ErrorCodeOperationProofRequired,
+		tools.ErrorCodePrecheckPrivateAddress,
+		tools.ErrorCodePrecheckNotApproved,
 	} {
 		if addToolErrorCode(baseline, string(code)) == 0 {
 			t.Fatal("approved agent instance tool errors: no historical tool error enums found")
@@ -323,9 +382,15 @@ var alwaysOnHardeningEnumValues = map[string][]string{
 	"#/components/schemas/CreateAgentPayload/properties/permissions":      {"approve-edits", "auto"},
 	"#/components/schemas/DuplicateAgentOverrides/properties/permissions": {"approve-edits", "auto"},
 	"#/components/schemas/SettingsPermissionsPayload/properties/mode":     {"approve-edits", "auto"},
-	"#/components/schemas/GoalCommandResult/properties/reason_code":       {"goal_on_instance_main"},
-	"#/components/schemas/GoalSnapshot/properties/cause":                  {"goal_on_instance_main"},
-	"#/components/schemas/GoalTurn/properties/reason_code":                {"goal_on_instance_main"},
+	"#/components/schemas/GoalCommandResult/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalSnapshot/properties/cause": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
+	"#/components/schemas/GoalTurn/properties/reason_code": {
+		"goal_on_instance_main", "goal_request_conflict", "instance_paused", "instance_budget_exhausted",
+	},
 	"#/components/schemas/HeartbeatWakeDecisionPayload/properties/reason": {
 		"source_poll_in_flight",
 		"quiet",
@@ -649,7 +714,9 @@ func relaxAutomationCreatePrompt(t *testing.T, baseline map[string]any, path str
 	if !ok || !slices.Contains(required, any("prompt")) {
 		t.Fatal("approved automation prompt relaxation: historical create request does not require prompt")
 	}
-	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool { return value == "prompt" })
+	node["required"] = slices.DeleteFunc(slices.Clone(required), func(value any) bool {
+		return value == "prompt" || (path == "/api/automation/triggers" && value == "event")
+	})
 }
 
 // The compatibility walker copies approved fields, including required membership.

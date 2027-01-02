@@ -17,13 +17,13 @@ func sourceItemCount(n int64) string {
 	return fmt.Sprintf(humanLabel("%s items"), humanNumber(n))
 }
 
-func instanceSourcesText(instance contract.AgentInstancePayload) string {
-	if len(instance.Sources) == 0 {
+func instanceSourcesText(sources []heartbeat.HeartbeatSourceStatus) string {
+	if len(sources) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(humanLabel("Sources\n"))
-	for _, source := range instance.Sources {
+	for _, source := range sources {
 		fmt.Fprintf(&b, "  %s  %s  %s", source.ID, instanceSourceRef(source), humanLabel(source.Status))
 		if source.Error != nil {
 			fmt.Fprintf(&b, "  %s", heartbeatSourceErrorText(source.Error))

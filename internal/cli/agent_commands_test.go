@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1382,7 +1383,7 @@ func TestAgentInstanceLanguage(t *testing.T) {
 					Day: "2026-04-03", Tokens: 1, KnownUSD: "0.0000130", HasUnpricedUsage: true,
 				},
 			}
-			text := instanceText(instance)
+			text := instanceText(&instance)
 			for _, want := range []string{
 				"running\tactive\tpausada", "Motivo da pausa: limite diário atingido", "Verificações: ativadas",
 				"Orçamento diário: 2.500 tokens / US$ 1,25 estimados", "Hoje (03/04/2026): 1 token / US$ 0,0000130 estimados",
@@ -1392,12 +1393,12 @@ func TestAgentInstanceLanguage(t *testing.T) {
 					t.Fatalf("missing %q in %q", want, text)
 				}
 			}
-			if got := instanceActionText(instance, "pause"); got != "Instância active pausada em queued\n" {
+			if got := instanceActionText(&instance, "pause"); got != "Instância active pausada em queued\n" {
 				t.Fatalf("pause result = %q", got)
 			}
 			t.Setenv("COMPOZY_LANG", "en")
 			if got := instanceText(
-				instance,
+				&instance,
 			); !strings.Contains(
 				got,
 				"Today (2026-04-03): 1 tokens / $0.0000130 estimated USD",
@@ -1406,6 +1407,12 @@ func TestAgentInstanceLanguage(t *testing.T) {
 			}
 		},
 	)
+}
+
+// sourceScriptProfileReads holds the profile reads that precede a command without a complete agent identity.
+var sourceScriptProfileReads = map[string]string{
+	"/api/profiles":           `[{"name":"default","state":"active"}]`,
+	"/api/profiles/selection": `[]`,
 }
 
 func TestAgentInstanceCommands(t *testing.T) {
@@ -1469,11 +1476,6 @@ func TestAgentInstanceCommands(t *testing.T) {
 		})
 	}
 
-	// The profile reads that precede an instance read without a complete agent identity.
-	sourceScriptProfileReads := map[string]string{
-		"/api/profiles":           `[{"name":"default","state":"active"}]`,
-		"/api/profiles/selection": `[]`,
-	}
 	// A check-in source script has only the variables that scriptEnv sets. It must send the shell marker and no
 	// partial identity, so the daemon lets it read and refuses its changes.
 	for _, tc := range []struct {
@@ -1572,6 +1574,119 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	// N1. An older daemon silently discards request_id on POST.
+	t.Run("Should refuse a keyed addition before an older daemon can create it", func(t *testing.T) {
+		t.Parallel()
+		var reads, posts atomic.Int32
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				res := httptest.NewRecorder()
+				res.Header().Set("Content-Type", "application/json")
+				switch req.Method + " " + req.URL.Path {
+				case "GET /api/profiles":
+					res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+				case "GET /api/agent-instances/ainst-test":
+					res.Body.WriteString(`{"instance":{"id":"ainst-test","scope":"Global"}}`)
+				case "GET /api/status/identity":
+					reads.Add(1)
+					res.Body.WriteString(`{"capabilities":["credentials.v1","session_rows.v1","tool_details.v1"]}`)
+				case "POST /api/agent-instances/ainst-test/follow-ups":
+					posts.Add(1)
+					res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"open"}}`)
+				default:
+					t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+				}
+				return res.Result(), nil
+			})},
+		}
+		args := []string{"agent", "instance", "follow-ups", "add", "ainst-test", "--global", "--title", "Budget"}
+		deps := newWorkspaceTestDeps(t, client)
+		_, _, err := executeRootCommand(t, deps, append(args, "--request-id", "retry-1")...)
+		assertErrorContains(t, err, "--request-id")
+		if reads.Load() != 1 || posts.Load() != 0 {
+			t.Fatalf("keyed add: reads=%d posts=%d", reads.Load(), posts.Load())
+		}
+		_, _, err = executeRootCommand(t, deps, args...)
+		if err != nil || reads.Load() != 1 || posts.Load() != 1 {
+			t.Fatalf("unkeyed add: reads=%d posts=%d error=%v", reads.Load(), posts.Load(), err)
+		}
+	})
+
+	// N2. A successful PATCH can contain an unchanged expectation.
+	t.Run("Should send only the requested follow-up changes", func(t *testing.T) {
+		t.Parallel()
+		due := time.Date(2027, time.January, 6, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+		zone := time.Local.String()
+		changeBoth := []string{"--due", "2027-01-06", "--expects", "approval"}
+		both := map[string]any{"due_at": due, "due_date_only": true, "timezone": zone, "expects": "approval"}
+		const saved = `"due_at":"2027-01-06T15:00:00Z","due_date_only":true,"timezone":"Asia/Tokyo"`
+		for _, tc := range []struct {
+			name      string
+			flags     []string
+			want      map[string]any
+			response  string
+			wantError string
+		}{
+			{"expectation only", []string{"--expects", "approval"}, map[string]any{"expects": "approval"},
+				`{"expects":"approval"}`, ""},
+			{"date only", []string{"--due", "2027-01-06"}, map[string]any{
+				"due_at": due, "due_date_only": true, "timezone": zone,
+			}, `{}`, ""},
+			{"both", changeBoth, both, `{"expects":"approval"}`, ""},
+			{"missing expectation", changeBoth, both, `{` + saved + `}`, "2027-01-07"},
+			{"different expectation", changeBoth, both, `{"expects":"reply",` + saved + `}`, "2027-01-07"},
+			{"no deadline", []string{"--expects", "approval"}, map[string]any{"expects": "approval"}, `{}`, "approval"},
+			{"empty expectation", []string{"--due", "2027-01-06", "--expects", " "}, nil, "", ""},
+			{"no change", nil, nil, "", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var patches atomic.Int32
+				client := &daemonClient{
+					target: LocalClientTarget("/tmp/compozy.sock"),
+					httpClient: &http.Client{
+						Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+							res := httptest.NewRecorder()
+							res.Header().Set("Content-Type", "application/json")
+							switch req.URL.Path {
+							case "/api/profiles":
+								res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+							case "/api/agent-instances/@owner/follow-ups/fup_12":
+								patches.Add(1)
+								var got map[string]any
+								err := json.NewDecoder(req.Body).Decode(&got)
+								if req.Method != http.MethodPatch || err != nil || !reflect.DeepEqual(got, tc.want) {
+									t.Errorf("%s %v, want PATCH %v, decode error %v", req.Method, got, tc.want, err)
+								}
+								res.Body.WriteString(`{"follow_up":` + tc.response + `}`)
+							default:
+								t.Errorf("unexpected request: %s", req.URL.Path)
+							}
+							return res.Result(), nil
+						}),
+					},
+				}
+				args := []string{"agent", "instance", "follow-ups", "reschedule", "fup_12", "--json"}
+				out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), append(args, tc.flags...)...)
+				switch {
+				case tc.want == nil:
+					if err == nil || patches.Load() != 0 {
+						t.Fatalf("empty change: patches=%d error=%v", patches.Load(), err)
+					}
+				case tc.wantError != "":
+					assertErrorContains(t, err, tc.wantError)
+					assertErrorContains(t, err, "approval")
+					if patches.Load() != 1 || out != "" {
+						t.Fatalf("unconfirmed change: patches=%d output=%q", patches.Load(), out)
+					}
+				case err != nil || patches.Load() != 1:
+					t.Fatalf("reschedule: patches=%d error=%v", patches.Load(), err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
 		var changed atomic.Bool
@@ -1662,18 +1777,24 @@ func TestAgentInstanceCommands(t *testing.T) {
 	}{
 		{"create", []string{"create", "triage"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
 		{"adopt", []string{"adopt", "triage", "--session", "sess-main"}, "Triage Lead is always-on in Global\nMain session: sess-main\n"},
+		{"Should page linked Goals", []string{"goals", "ainst-test", "--limit", "10", "--offset", "20", "--json"},
+			"{\"goals\":[],\"next_offset\":null}\n"},
 		{"operations", []string{"operations", "ainst-test", "--state", "uncertain"}, "No external actions.\n"},
 		{"decisions", []string{"decisions", "ainst-test", "--since", "24h"}, "No action decisions.\n"},
 		{"add rule", []string{"always-ask", "add", "ainst-test", "command:git push"}, "command:git push\n"},
 		{"remove rule", []string{"always-ask", "remove", "ainst-test", "command:git push", "--json"}, "{\"subjects\":[]}\n"},
 		{"follow-ups", []string{"follow-ups", "list", "triage", "--global"}, "ID\tDue\tType\tTitle\tState\nfup_1\t\treply\tContract\topen, last check failed: login\n"},
+		{"add approval", []string{"follow-ups", "add", "ainst-test", "--title", "Budget", "--expects", "approval",
+			"--kind", "reply", "--owner", "third_party", "--person", "Ana", "--subject", "Budget",
+			"--source-account", "work", "--source-tool", "read", "--source-ref", "t", "--request-id", "retry-1"},
+			"ID\tDue\tType\tTitle\tState\nfup_3\t\tapproval\tBudget\topen, Ana wrote \"Recebi\" (unclear)\n"},
 		{"add follow-up", []string{"follow-ups", "add", "ainst-test", "--title", "Call the bank", "--due", "2027-01-05T10:00"}, "ID\tDue\tType\tTitle\tState\nfup_2\t\tcommitment\tCall the bank\topen\n"},
 		{"automatic memory", []string{"auto-memory", "off", "ainst-test"}, "Automatic memory is off for triage.\n"},
 		{"held content", []string{"suspicious-content", "ainst-test"}, "ID\tSource\tRule\tRedacted text\nheld-1\t\"mail\"\t\"override\"\t\"note\\nline\"\n"},
 		{"release content", []string{"suspicious-content", "release", "ainst-test", "held-1"}, "Item released for the next check-in.\n"},
 		{"dismiss content", []string{"suspicious-content", "dismiss", "ainst-test", "held-1"}, "Item discarded.\n"},
-		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\n"},
-		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"kinds\":[]}\n"},
+		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\tIgnored\tReason\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\t2\tignored\nNotices today: 4 of 6\n"},
+		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"notices_today\":4,\"notices_per_day\":6,\"kinds\":[]}\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
 		{"dismiss", []string{"dismiss", "triage", "report-test", "2"}, "Proposal 2 dismissed\n"},
 		{"snooze", []string{"snooze", "ainst-test", "report-test", "2", "--workspace", "work", "--until", "2027-01-09T08:00:00Z"}, "Proposal 2 snoozed until 2027-01-09T08:00:00Z\n"},
@@ -1704,6 +1825,11 @@ func TestAgentInstanceCommands(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/profiles":
 					body = `[{"name":"default","state":"active"}]`
+				case "/api/status/identity":
+					if tc.name != "add approval" || r.Method != http.MethodGet {
+						t.Errorf("unexpected identity request for %s: %s", tc.name, r.Method)
+					}
+					body = `{"capabilities":["follow_up_request_id.v1"]}`
 				case "/api/workspaces/work":
 					body = `{"workspace":{"id":"ws-work","name":"work"}}`
 				case "/api/agent-instances",
@@ -1760,6 +1886,12 @@ func TestAgentInstanceCommands(t *testing.T) {
 					body = `{"occurrence_id":"occ-test"}`
 				case "/api/agent-instances/ainst-test/occurrences/occ-test":
 					body = `{"state":"finished","result":"reported","reason":"reported","report_id":"report-test"}`
+				case "/api/agent-instances/ainst-test/goals":
+					if r.Method != http.MethodGet || r.URL.Query().Get("limit") != "10" ||
+						r.URL.Query().Get("offset") != "20" {
+						t.Errorf("wrong Goals query: %s", r.URL)
+					}
+					body = `{"goals":[],"next_offset":null}`
 				case "/api/agent-instances/ainst-test/operations":
 					if r.Method != http.MethodGet || r.URL.Query().Get("state") != "uncertain" {
 						t.Errorf("wrong operations query: %s", r.URL)
@@ -1789,6 +1921,19 @@ func TestAgentInstanceCommands(t *testing.T) {
 						body = `{"follow_ups":[{"id":"fup_1","kind":"reply","title":"Contract","state":"open","last_check_error":"login"}]}`
 					case http.MethodPost:
 						var input contract.AddFollowUpRequest
+						if tc.name == "add approval" {
+							if err := json.NewDecoder(r.Body).
+								Decode(&input); err != nil || input.Expects != "approval" ||
+								input.Person != "Ana" || input.Subject != "Budget" || input.Kind != "reply" ||
+								input.Owner != "third_party" || input.SourceAccount != "work" ||
+								input.SourceTool != "read" ||
+								input.SourceRef != "t" || input.RequestID != "retry-1" {
+								t.Errorf("approval: %+v %v", input, err)
+							}
+							body = `{"follow_up":{"id":"fup_3","kind":"reply","expects":"approval","person":"Ana",` +
+								`"title":"Budget","state":"open","answer_message_id":"m","answer_text":"Recebi","answer_verdict":"unclear"}}`
+							break
+						}
 						if err := json.NewDecoder(r.Body).
 							Decode(&input); err != nil || input.Title != "Call the bank" || input.DueAt == nil ||
 							input.DueAt.Local().Hour() != 10 {
@@ -1818,13 +1963,13 @@ func TestAgentInstanceCommands(t *testing.T) {
 					if r.Method != http.MethodGet {
 						t.Errorf("proposal kinds method = %s", r.Method)
 					}
-					body = `{"kinds":[{"kind":"source/calendar","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
+					body = `{"notices_today":4,"notices_per_day":6,"kinds":[{"kind":"source/calendar","ignored":2,"hold_reason":"ignored","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
 				case "/api/agent-instances/ainst-test/proposal-kinds/source/calendar/release":
 					if r.Method != http.MethodPost ||
 						r.URL.EscapedPath() != "/api/agent-instances/ainst-test/proposal-kinds/source%2Fcalendar/release" {
 						t.Errorf("release = %s %s", r.Method, r.URL.EscapedPath())
 					}
-					body = `{"kinds":[]}`
+					body = `{"notices_today":4,"notices_per_day":6,"kinds":[]}`
 				case "/api/agent-instances/ainst-test/reports/report-test/dismiss",
 					"/api/agent-instances/ainst-test/reports/report-test/snooze",
 					"/api/agent-instances/ainst-test/reports/report-test/unsnooze":
@@ -2266,6 +2411,38 @@ func TestAgentInstanceCommands(t *testing.T) {
 }
 
 func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
+	for _, tc := range []struct{ lang, reason, call, next string }{
+		{"en", "A read failed and was not repeated.", "timeout\tcall 4", "In 30 minutes"},
+		{cliPortuguese, "Uma leitura falhou e não foi repetida.", "tempo esgotado\tchamada 4", "Em 30 minutos"},
+	} {
+		t.Run("Should explain an observed timeout in "+tc.lang, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			now := time.Date(2030, 5, 1, 9, 0, 0, 0, time.UTC)
+			result := contract.AgentInstanceOccurrenceResponse{
+				Result: "failed", ReadStatus: "incomplete_read", UnsatisfiedReads: []model.UnsatisfiedRead{
+					{ReadID: "inbox", Observed: true, CallSeq: 4, Reason: "call_incomplete"},
+				},
+				ToolCalls: []agentinstance.CheckInToolCall{
+					{Seq: 1, ToolID: "calendar", Decision: "allowed", Access: "read", Outcome: "ok"},
+					{
+						Seq:       4,
+						ToolID:    "inbox",
+						Decision:  "allowed",
+						Access:    "read",
+						Outcome:   "cancelled", //nolint:misspell // Persisted enum.
+						ErrorCode: "tool_timed_out",
+					},
+				},
+			}
+			got := observedOccurrenceText(result, now.Add(30*time.Minute).Format(time.RFC3339), now)
+			for _, want := range []string{tc.reason, tc.call, tc.next, "calendar", "inbox"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+		})
+	}
+
 	t.Run("Should localize preview results and keep read evidence and tool identifiers", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		result := contract.AgentInstanceOccurrenceResponse{
@@ -2315,6 +2492,30 @@ func TestAgentInstanceOccurrenceLanguage(t *testing.T) {
 }
 
 func TestAgentProposalReportLanguage(t *testing.T) {
+	t.Run("Should translate delivery labels and preserve the finding and tool status", func(t *testing.T) {
+		page := contract.AgentInstanceReportsResponse{Reports: []contract.AgentInstanceReportPayload{{
+			Kind: "activity", State: "delivered", Gap: "No test", NextAction: "Run TestBilling",
+			Evidence: []agentinstance.DeliveryEvidenceStep{{Tool: "edit", Status: "ok"}},
+		}}}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Falta: No test\n  Próximo passo: Run TestBilling\n  Evidência: edit (ok)\n",
+		) {
+			t.Fatalf("Portuguese report = %q", got)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := instanceReportsText(
+			page,
+		); !strings.Contains(
+			got,
+			"  Missing: No test\n  Next: Run TestBilling\n  Evidence: edit (ok)\n",
+		) {
+			t.Fatalf("English report = %q", got)
+		}
+	})
 	t.Run("Should localize proposal reports and preserve user titles and IDs", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		report := contract.AgentInstanceReportPayload{
@@ -2346,6 +2547,21 @@ func TestAgentProposalReportLanguage(t *testing.T) {
 }
 
 func TestAgentCheckInLanguage(t *testing.T) {
+	t.Run("Should localize a new item on a day card", func(t *testing.T) {
+		cards := []agentinstance.DayCard{
+			{Revision: 1, CheckedAt: fixedTestNow, Sections: []agentinstance.DayCardSection{{
+				Items: []agentinstance.DayCardItem{{Title: "Review", State: "pending", NewAt: fixedTestNow}},
+			}}},
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := dayCardsText(cards); !strings.Contains(got, "revisão 1") || !strings.Contains(got, "novo  Review") {
+			t.Fatal(got)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := dayCardsText(cards); !strings.Contains(got, "revision 1") || !strings.Contains(got, "new  Review") {
+			t.Fatal(got)
+		}
+	})
 	testQuietFooter(t)
 	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
@@ -2450,11 +2666,20 @@ func TestAgentReadCommands(t *testing.T) {
 		name, method, path, body string
 		args                     []string
 	}{
+		{"Should read the latest day card", "GET", "/api/agent-instances/ainst-test/day-cards", `{"day_cards":[]}`, []string{"agent", "instance", "day-cards", "ainst-test", "--global", "--limit", "1", "-o", "json"}},
 		{"Should read away reports", "GET", "/api/agent-instances/ainst-test/away", `{"last_seen_at":null,"quiet_check_ins":2,"reports":[]}`, []string{"agent", "instance", "away", "ainst-test", "--global", "-o", "json"}},
 		{"Should mark an instance seen", "POST", "/api/agent-instances/ainst-test/away", `{"last_seen_at":"2026-11-01T12:00:00Z"}`, []string{"agent", "instance", "mark-seen", "ainst-test", "--global", "-o", "json"}},
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
 		{"Should read quiet groups as JSON", "GET", "/api/agent-instances/quiet-check-ins", `{"groups":[],"source_failures":[],"agents":[],"history_from":"","recorded_total":0,"called_model_total":0,"unknown_total":0}`, []string{"agent", "instance", "quiet", "--since", "24h", "--until", "1h", "--reason", "nothing_found", "-o", "json"}},
 		{"Should forward check-in evidence filters", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "--quiet-reason", "source_failed", "--evidence", "recorded", "--failed-source", "alarms", "--since", "2026-11-01T00:00:00Z", "--until", "2h", "-o", "json"}},
+		{
+			"Should forward the delivery filters", "GET", "/api/agents/coder/deliveries",
+			`{"labels":{"proven":"Confirmed","declared":"Stated by the agent",` +
+				`"unavailable":"Could not verify the file."},"items":[],"total":0,` +
+				`"confirmed":0,"declared":0,"files_since":"2027-01-01T00:00:00Z","limit":5}`,
+			[]string{"agent", "deliveries", "coder", "--kind", "report", "--proof", "declared", "--since", "7d",
+				"--until", "2027-01-10T00:00:00Z", "--workspace", "demo", "--cursor", "next", "--limit", "5", "-o", "json"},
+		},
 		{"Should read agent activity", "GET", "/api/agents/coder/activity", `{"reports_by_day":[],"cost_by_project":[],"busy_by_hour":[]}`, []string{"agent", "activity", "coder", "--days", "7", "-o", "json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2464,6 +2689,9 @@ func TestAgentReadCommands(t *testing.T) {
 					t.Errorf("request = %s %s", r.Method, r.URL.Path)
 					w.WriteHeader(404)
 					return
+				}
+				if strings.HasSuffix(tc.path, "/day-cards") && r.URL.Query().Get("limit") != "1" {
+					t.Error("missing day card limit")
 				}
 				if strings.HasSuffix(tc.path, "/check-ins") && r.URL.Query().Get("limit") != "10" {
 					t.Error("missing page limit")
@@ -2475,6 +2703,16 @@ func TestAgentReadCommands(t *testing.T) {
 				if tc.name == "Should forward check-in evidence filters" &&
 					(r.URL.Query().Get("quiet_reason") != "source_failed" || r.URL.Query().Get("evidence") != "recorded" || r.URL.Query().Get("failed_source") != "alarms") {
 					t.Error("missing evidence filters")
+				}
+				if strings.HasSuffix(tc.path, "/deliveries") {
+					for name, value := range map[string]string{
+						"workspace": "demo", "cursor": "next", "limit": "5", "kind": "report",
+						"proof": "declared", "since": "7d", "until": "2027-01-10T00:00:00Z",
+					} {
+						if r.URL.Query().Get(name) != value {
+							t.Errorf("unexpected %s in %s", name, r.URL.RawQuery)
+						}
+					}
 				}
 				if strings.HasSuffix(tc.path, "activity") && r.URL.Query().Get("days") != "7" {
 					t.Error("missing time window")
@@ -3066,6 +3304,154 @@ func TestAgentReadPreviewLanguage(t *testing.T) {
 			}
 			if text, ok := renderHumanExecutionError(err); !ok || !strings.Contains(text, item.code+": "+item.hint) {
 				t.Fatalf("check guidance = %q", text)
+			}
+		})
+	}
+}
+
+func TestAgentImportCommand(t *testing.T) {
+	t.Parallel()
+	for _, flag := range []string{"--dry-run", "--yes"} {
+		t.Run("Should submit only reviewed defaults with "+flag, func(t *testing.T) {
+			t.Parallel()
+			var applied atomic.Int32
+			client := &daemonClient{
+				target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					if profiles, ok := sourceScriptProfileReads[req.URL.Path]; ok {
+						res.Body.WriteString(profiles)
+						return res.Result(), nil
+					}
+					switch req.Method + " " + req.URL.Path {
+					case "GET /api/agent-imports/sources":
+						res.Body.WriteString(`{"unreadable":["openbot"],
+							"sources":[{"id":"a","name":"Review","product":"hermes"}]}`)
+					case "POST /api/agent-imports/plans":
+						var plan contract.PlanAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&plan); err != nil || plan.SourceID != "a" {
+							t.Errorf("plan request = %+v, err = %v", plan, err)
+						}
+						res.Body.WriteString(`{"id":"p","digest":"d","items":[
+							{"id":"safe","kind":"note","selected":true,"entered":true,"reason":"included"},
+							{"id":"other","kind":"skill","selected":false,"reason":"suspicious"}]}`)
+					case "POST /api/agent-imports/plans/p/apply":
+						call := applied.Add(1)
+						var apply contract.ApplyAgentImportRequest
+						if err := json.NewDecoder(req.Body).Decode(&apply); err != nil || apply.Digest != "d" ||
+							!slices.Equal(apply.Selection, []string{"safe"}) {
+							t.Errorf("apply request = %+v, err = %v", apply, err)
+						}
+						fmt.Fprintf(res.Body, `{"agent":"review","created":%t,"source_may_still_run":true}`, call < 3)
+					default:
+						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
+						res.WriteHeader(http.StatusNotFound)
+					}
+					return res.Result(), nil
+				})},
+			}
+			deps := newWorkspaceTestDeps(t, client)
+			out, warnings, err := executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag, "-o", "json")
+			if !strings.Contains(warnings, "Close OpenBot and try again.") {
+				t.Fatalf("missing retry guidance: %s", warnings)
+			}
+			if err != nil || !json.Valid([]byte(out)) {
+				t.Fatalf("output = %q, err = %v", out, err)
+			}
+			if flag == "--dry-run" && (applied.Load() != 0 || !strings.Contains(out, "suspicious")) ||
+				flag == "--yes" && (applied.Load() != 1 || !strings.Contains(out, "source_may_still_run")) {
+				t.Fatalf("apply calls = %d, output = %s", applied.Load(), out)
+			}
+			if flag == "--dry-run" {
+				return
+			}
+			// N5. Only the third response reports an existing agent.
+			for _, kept := range []bool{false, true} {
+				out, _, err = executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag)
+				const repeat = "This agent was already here. The import added the selected items."
+				if err != nil || strings.Contains(out, repeat) != kept || strings.Contains(out, "heartbeat") {
+					t.Fatalf("kept = %t, output = %q, err = %v", kept, out, err)
+				}
+			}
+		})
+	}
+}
+
+func TestAgentInstanceMoveCommands(t *testing.T) {
+	t.Parallel()
+	// Each command must preserve the selected scope, request method, and exit code.
+	const start = "/api/agent-instances/ainst-test/computer-move"
+	const status = "/api/agent-instance-moves/im_1"
+	next := time.Date(2027, 1, 3, 1, 15, 0, 0, time.UTC)
+	const preview = `{"phase":"preflight","eligible":false,"agent_name":"triage","target":{"computer_name":"studio"},` +
+		`"moves":[{"code":"checks","detail":"2027-01-03T01:15:00Z"}],` +
+		`"usage":{"day":{"usd":"3.10","usd_limit":"10"}},"missing":[{"code":"vault","name":"TOKEN"}],` +
+		`"blockers":[{"code":"approval","resource_id":"approve-1"}]}`
+	for _, tc := range []struct {
+		name, args, method, path, body string
+		code                           int
+		want                           []string
+	}{
+		{"Should show a blocked preview without starting", "triage --global --to studio --dry-run",
+			"POST", start + "/preflight", preview, 2,
+			[]string{"studio", "$3.10 / $10", "TOKEN", "approve-1", humanTimestamp(next.Local())}},
+		{"Should name the Git actions for the project folder", "triage --global --to studio --dry-run",
+			"POST", start + "/preflight", `{"phase":"preflight","eligible":false,"blockers":[` +
+				`{"code":"uncommitted_work","session_id":"main"},{"code":"unpushed_work","session_id":"main"}]}`, 2,
+			[]string{"Commit the changes in the project folder", "Push the commits from the project folder", "main"}},
+		{"Should start a confirmed move", "triage --global --to studio --yes -o json",
+			"POST", start, `{"move_id":"im_1","phase":"freeze"}`, 0, []string{"im_1", "freeze"}},
+		{"Should report failure after acceptance", "status im_1 -o json",
+			"GET", status, `{"phase":"failed","error_code":"move_superseded"}`, 1, []string{"move_superseded"}},
+		{"Should report cancellation", "cancel im_1 -o json",
+			"POST", status + "/cancel", `{"phase":"canceled"}`, 3, []string{"canceled"}},
+		{"Should restore the local copy with explicit confirmation", "restore-here im_1 --yes -o json",
+			"POST", status + "/restore-here", `{"phase":"restoring"}`, 0, []string{"restoring"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch req.URL.Path {
+					case "/api/agent-instances":
+						if req.URL.Query().Get("workspace") != "@user" {
+							t.Errorf("scope = %s", req.URL)
+						}
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case contract.ComputersPath:
+						res.Body.WriteString(`{"computers":[{"id":"pc-1","name":"studio"}]}`)
+					case tc.path:
+						calls++
+						if req.Method != tc.method {
+							t.Errorf("method = %s", req.Method)
+						}
+						if strings.HasPrefix(tc.path, start) {
+							var body contract.AgentInstanceMoveRequest
+							if err := json.NewDecoder(req.Body).
+								Decode(&body); err != nil ||
+								body.TargetComputerID != "pc-1" {
+								t.Errorf("destination = %+v, error = %v", body, err)
+							}
+						}
+						res.Body.WriteString(tc.body)
+					default:
+						t.Errorf("unexpected request %s", req.URL)
+					}
+					return res.Result(), nil
+				})}}
+			args := strings.Fields("agent instance move-to-computer " + tc.args)
+			out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if calls != 1 || cliExitCodeForError(err) != tc.code {
+				t.Fatalf("calls = %d, error = %v, output = %s", calls, err, out)
+			}
+			for _, part := range tc.want {
+				if !strings.Contains(out, part) {
+					t.Errorf("missing %q in %s", part, out)
+				}
 			}
 		})
 	}

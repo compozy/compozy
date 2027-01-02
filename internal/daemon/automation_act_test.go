@@ -15,7 +15,8 @@ func TestActChildLimits(t *testing.T) {
 	const unlimited = workspaceaccess.Unrestricted
 	t.Run("Should follow the current level only for the exact author instance", func(t *testing.T) {
 		t.Parallel()
-		job := automation.Job{AuthoredBy: "agent", AuthorLevel: "approve-edits", AuthorInstanceID: "author"}
+		job := automation.Job{AuthoredBy: "agent", AuthorLevel: "approve-edits"}
+		job.SetAuthorEvidence("author", "")
 		main := &session.Info{InstanceID: "author", EffectivePermissions: "auto", EffectiveWorkspaceAccess: unlimited}
 		if limits, err := actChildLimits(job, main); err != nil || limits != nil {
 			t.Fatalf("own schedule limits=%+v err=%v", limits, err)

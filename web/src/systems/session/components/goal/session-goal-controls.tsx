@@ -23,7 +23,8 @@ export interface SessionGoalControlsProps {
   onPause?: () => void;
   onResume?: () => void;
   onApprove?: () => void;
-  onStop?: () => void;
+  /** Receives the run of the Goal that the person confirmed. Empty while the Goal has no run. */
+  onStop?: (runId: string) => void;
   onClear?: () => void;
 }
 
@@ -143,13 +144,35 @@ function GoalPrimaryControl({
   );
 }
 
+type StopTarget = Pick<SessionGoalSnapshot, "run_id" | "goal_session_id" | "objective">;
+
+/**
+ * True while the screen shows the Goal that the person chose to stop. A Goal gets its first run in
+ * its own session, so that change keeps the question. A replacement also uses this session, so
+ * another run always closes the question.
+ */
+function stillTargets(target: StopTarget, goal: SessionGoalSnapshot): boolean {
+  const sameSession = (target.goal_session_id ?? "") === (goal.goal_session_id ?? "");
+  if (target.run_id === goal.run_id) return Boolean(goal.run_id) || sameSession;
+  return (
+    !target.run_id &&
+    Boolean(goal.goal_session_id) &&
+    sameSession &&
+    target.objective === goal.objective
+  );
+}
+
 /** Goal controls share their state and objective; stopping retains the run until explicitly cleared. */
 export function SessionGoalControls(props: SessionGoalControlsProps) {
   const locale = useLocale();
 
-  const [stopRunId, setStopRunId] = useState<string | null>(null);
+  const { snapshot } = props;
+  const [stopTarget, setStopTarget] = useState<StopTarget | null>(null);
   const primary = primaryAction(props, locale);
-  const stoppable = props.snapshot?.live === true && props.onStop !== undefined;
+  const stoppable = snapshot?.live === true && props.onStop !== undefined;
+  const asks = stoppable && stopTarget !== null && stillTargets(stopTarget, snapshot);
+  // The question now belongs to the first run, so a later run cannot take its place.
+  if (asks && stopTarget.run_id !== snapshot.run_id) setStopTarget(snapshot);
   if (!primary && !stoppable) return null;
   const pending = props.pendingAction !== undefined;
   return (
@@ -172,7 +195,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
           size="sm"
           variant="quiet"
           disabled={pending}
-          onClick={() => setStopRunId(props.snapshot?.run_id ?? null)}
+          onClick={() => setStopTarget(snapshot)}
           data-testid="goal-control-stop"
         >
           {props.pendingAction === "stop" ? (
@@ -186,9 +209,9 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
         </Button>
       ) : null}
       <ConfirmDialog
-        open={stopRunId !== null && stopRunId === props.snapshot?.run_id && stoppable}
+        open={asks}
         onOpenChange={open => {
-          if (!open) setStopRunId(null);
+          if (!open) setStopTarget(null);
         }}
         title={m.session_inspector_stop_this_goal({}, { locale })}
         description={m.session_inspector_this_interrupts_the_current_goal_turn_and_ends(
@@ -200,8 +223,8 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
         cancelLabel={m.session_inspector_keep_goal({}, { locale })}
         icon={Square}
         onConfirm={() => {
-          setStopRunId(null);
-          props.onStop?.();
+          setStopTarget(null);
+          if (asks) props.onStop?.(snapshot.run_id);
         }}
       />
     </div>

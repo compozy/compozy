@@ -10,8 +10,9 @@ import (
 )
 
 func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) error {
-	job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = current.AuthoredBy, current.AuthorLevel, current.AuthorWordsJSON
-	job.AuthorInstanceID = current.AuthorInstanceID
+	job.AuthoredBy, job.AuthorLevel = current.AuthoredBy, current.AuthorLevel
+	job.SetAuthorEvidence(current.AuthorInstanceID(), current.AuthorWordsJSON())
+	job.ActionLinkedBy = current.ActionLinkedBy
 	job.Warning, current.Warning = "", ""
 	job.Source = current.Source
 	next := *job
@@ -31,7 +32,7 @@ func (m *Manager) updateJobAuthor(ctx context.Context, current Job, job *Job) er
 	}
 	if bytes.Equal(before, after) {
 		job.GrantCeiling = updatedGrant(ctx, ceiling, false)
-		if job.DeliveryMode == DeliveryModeAct {
+		if job.DeliveryMode == DeliveryModeAct || job.TargetKind.Normalize() == TargetKindAgentInstance {
 			job.GrantCeiling = ceiling
 		}
 		return nil

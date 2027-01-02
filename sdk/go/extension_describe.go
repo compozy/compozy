@@ -13,6 +13,9 @@ import (
 
 const describeArgument = "__describe"
 
+// AutomationTemplateDeclaration supplies a sample and filters for a registered reader.
+type AutomationTemplateDeclaration = contracts.AutomationTemplateDeclaration
+
 // Describe returns the deterministic build-time contract assembled from SDK registrations.
 func (e *Extension) Describe() (contracts.DescribePayload, error) {
 	if e == nil {
@@ -46,14 +49,16 @@ func (e *Extension) Describe() (contracts.DescribePayload, error) {
 		Inputs:      inputs,
 		Profiles:    normalizeDescribeProfiles(e.definition.Profiles),
 		Resources: contracts.DescribeResources{
-			Skills:        normalizeDescribeResourcePaths(e.definition.Resources.Skills),
-			Loops:         normalizeDescribeResourcePaths(e.definition.Resources.Loops),
-			Agents:        normalizeDescribeResourcePaths(e.definition.Resources.Agents),
-			Automation:    normalizeDescribeResourcePaths(e.definition.Resources.Automation),
-			Layouts:       normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
-			CmdPalette:    cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
-			SessionPanels: cloneDescribeSessionPanels(e.definition.Resources.SessionPanels),
-			Transcript:    cloneTranscriptConfig(e.definition.Resources.Transcript),
+			PrecheckKinds:    slices.Clone(e.definition.Resources.PrecheckKinds),
+			TriggerTemplates: cloneAutomationTemplates(e.definition.Resources.TriggerTemplates),
+			Skills:           normalizeDescribeResourcePaths(e.definition.Resources.Skills),
+			Loops:            normalizeDescribeResourcePaths(e.definition.Resources.Loops),
+			Agents:           normalizeDescribeResourcePaths(e.definition.Resources.Agents),
+			Automation:       normalizeDescribeResourcePaths(e.definition.Resources.Automation),
+			Layouts:          normalizeDescribeResourcePaths(e.definition.Resources.Layouts),
+			CmdPalette:       cloneCmdPaletteConfig(e.definition.Resources.CmdPalette),
+			SessionPanels:    cloneDescribeSessionPanels(e.definition.Resources.SessionPanels),
+			Transcript:       cloneTranscriptConfig(e.definition.Resources.Transcript),
 		},
 		Subprocess: contracts.DescribeSubprocess{
 			Command: strings.TrimSpace(e.definition.Subprocess.Command),
@@ -234,6 +239,16 @@ func cloneCmdPaletteConfig(value contracts.CmdPaletteConfig) contracts.CmdPalett
 			source := *value.Views[index].Source
 			cloned.Views[index].Source = &source
 		}
+	}
+	return cloned
+}
+
+func cloneAutomationTemplates(values []AutomationTemplateDeclaration) []AutomationTemplateDeclaration {
+	cloned := slices.Clone(values)
+	for i, value := range values {
+		cloned[i].Fields = slices.Clone(value.Fields)
+		cloned[i].Operators = slices.Clone(value.Operators)
+		cloned[i].Sample = cloneJSONMap(value.Sample)
 	}
 	return cloned
 }

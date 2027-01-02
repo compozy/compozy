@@ -711,6 +711,263 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let a linked computer echo desktop values but reject changes atomically", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionGeneral, Scope: ScopeUser}
+		read := func() SectionEnvelope {
+			t.Helper()
+			current, err := svc.GetSection(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return current
+		}
+		before := read()
+		echo := before.General.Settings
+		echo.ProviderFallbackOnLimit = new(false)
+		saved, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &echo, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !saved.Applied || saved.Revision == before.Revision {
+			t.Fatalf("unchanged desktop settings prevented a linked save: %+v, %v", saved, err)
+		}
+		current := read()
+		if *current.General.Settings.ProviderFallbackOnLimit || current.Revision != saved.Revision {
+			t.Fatal("The linked computer did not save the fallback setting.")
+		}
+		for _, change := range []func(*GeneralSettings){
+			func(v *GeneralSettings) { v.NativeAppsEnabled = new(true) },
+			func(v *GeneralSettings) { v.NativeAppsOperatorQuiet = new(7 * time.Second) },
+			func(v *GeneralSettings) { v.NativeAppsActionTimeout = new(20 * time.Second) },
+		} {
+			update := current.General.Settings
+			change(&update)
+			update.ProviderFallbackOnLimit = new(true)
+			_, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest: req, General: &update, ExpectedRevision: current.Revision,
+			})
+			if !errors.Is(err, ErrNativeAppsForbidden) || read().Revision != current.Revision {
+				t.Fatalf("linked save changed the section or returned the wrong error: %v", err)
+			}
+		}
+		local := current.General.Settings
+		local.NativeAppsOperatorQuiet = new(7 * time.Second)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &local, ExpectedRevision: current.Revision, CanChangeNativeApps: true,
+		})
+		if err != nil || !result.Applied || *read().General.Settings.NativeAppsOperatorQuiet != 7*time.Second {
+			t.Fatalf("local change = %+v, error = %v", result, err)
+		}
+		stale := SectionUpdateRequest{SectionRequest: req, General: &echo, ExpectedRevision: current.Revision}
+		if _, err := svc.ApplySection(ctx, stale); !errors.Is(err, ErrConflict) {
+			t.Fatalf("stale revision returned %v", err)
+		}
+		stale.ExpectedRevision = ""
+		if _, err := svc.ApplySection(ctx, stale); !errors.Is(err, ErrNativeAppsForbidden) ||
+			read().Revision != result.Revision {
+			t.Fatalf("legacy save after a local change returned %v", err)
+		}
+	})
+	t.Run("Should apply fallback and desktop times live and preserve omitted fields", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionGeneral, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := before.General.Settings
+		update.ProviderFallbackOnLimit = new(false)
+		update.ProviderFallbackMinWait = new(24 * time.Hour)
+		update.NativeAppsOperatorQuiet = new(time.Second)
+		update.NativeAppsActionTimeout = new(2 * time.Minute)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &update, CanChangeNativeApps: true, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.Revision == before.Revision {
+			t.Fatalf("general apply = %+v, error = %v", result, err)
+		}
+		update.ProviderFallbackOnLimit = nil
+		update.ProviderFallbackMinWait = nil
+		update.NativeAppsOperatorQuiet = nil
+		update.NativeAppsActionTimeout = new(5 * time.Second)
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &update, CanChangeNativeApps: true, ExpectedRevision: result.Revision,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fallback, apps := active.Session.ProviderFallback, active.NativeApps
+		if fallback.OnLimit || fallback.MinWait != 24*time.Hour || apps.OperatorQuiet != time.Second ||
+			apps.ActionTimeout != 5*time.Second {
+			t.Fatalf("active fallback = %+v, desktop = %+v", fallback, apps)
+		}
+	})
+	t.Run("Should defer only the precheck concurrency change until restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAutomation, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := before.Automation.Config
+		update.PrechecksEnabled = new(false)
+		update.PrechecksTimeout = new("5m")
+		update.PrechecksMinInterval = new("10s")
+		update.PrechecksFailureThreshold = new(20)
+		update.PrechecksMaxConcurrent = new(32)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, Automation: &update, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !result.Applied || !result.RestartRequired ||
+			result.NextAction != lifecycle.NextActionRestartDaemon {
+			t.Fatalf("mixed precheck apply = %+v, error = %v", result, err)
+		}
+		saved, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Revision == before.Revision || saved.Revision != result.Revision ||
+			saved.Automation.Config.PrechecksMaxConcurrent == nil || *saved.Automation.Config.PrechecksMaxConcurrent != 32 {
+			t.Fatalf("saved prechecks = %+v", saved.Automation.Config)
+		}
+		update.PrechecksMaxConcurrent = nil
+		update.PrechecksEnabled = nil
+		update.PrechecksMinInterval = nil
+		update.PrechecksFailureThreshold = nil
+		update.PrechecksTimeout = new("1s")
+		next, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, Automation: &update, ExpectedRevision: saved.Revision,
+		})
+		if err != nil || !next.Applied || next.RestartRequired {
+			t.Fatalf("live precheck apply = %+v, error = %v", next, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := compozyconfig.AutomationPrechecks{
+			Enabled: false, Timeout: "1s", MinInterval: "10s", FailureThreshold: 20,
+			MaxConcurrent: *before.Automation.Config.PrechecksMaxConcurrent,
+		}
+		if active.Automation.Prechecks != want {
+			t.Fatalf("active prechecks = %+v, want %+v", active.Automation.Prechecks, want)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("pending restart = %t, error = %v", pending, err)
+		}
+	})
+	t.Run("Should reject out-of-range controls without changing either section", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		for _, section := range []SectionName{SectionGeneral, SectionAutomation} {
+			req := SectionRequest{Section: section, Scope: ScopeUser}
+			before, err := svc.GetSection(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if section == SectionGeneral {
+				for i, change := range []func(*GeneralSettings){
+					func(v *GeneralSettings) { v.ProviderFallbackMinWait = new(59 * time.Second) },
+					func(v *GeneralSettings) { v.NativeAppsOperatorQuiet = new(61 * time.Second) },
+					func(v *GeneralSettings) { v.NativeAppsActionTimeout = new(4 * time.Second) },
+				} {
+					value := before.General.Settings
+					change(&value)
+					bad := SectionUpdateRequest{SectionRequest: req, General: &value, CanChangeNativeApps: true}
+					if _, err := svc.UpdateSection(ctx, bad); !errors.Is(err, ErrValidation) {
+						t.Fatalf("general case %d returned %v", i, err)
+					}
+				}
+			} else {
+				for i, change := range []func(*AutomationSettings){
+					func(v *AutomationSettings) { v.PrechecksTimeout = new("301s") },
+					func(v *AutomationSettings) { v.PrechecksMaxConcurrent = new(0) },
+					func(v *AutomationSettings) { v.PrechecksMinInterval = new("9s") },
+					func(v *AutomationSettings) { v.PrechecksFailureThreshold = new(21) },
+				} {
+					value := before.Automation.Config
+					change(&value)
+					bad := SectionUpdateRequest{SectionRequest: req, Automation: &value}
+					if _, err := svc.UpdateSection(ctx, bad); !errors.Is(err, ErrValidation) {
+						t.Fatalf("automation case %d returned %v", i, err)
+					}
+				}
+			}
+			after, err := svc.GetSection(ctx, req)
+			if err != nil || after.Revision != before.Revision {
+				t.Fatalf("%s revision changed after invalid writes, error = %v", section, err)
+			}
+		}
+	})
+	t.Run("Should apply move limits live and reject a mixed invalid patch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apply := func(revision string, move compozyconfig.AlwaysOnMoveOverlay) (ApplyResult, error) {
+			return svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest: req, ExpectedRevision: revision,
+				AlwaysOn: &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{Move: move}},
+			})
+		}
+		result, err := apply(before.Revision, compozyconfig.AlwaysOnMoveOverlay{
+			MaxPayloadBytes: new(int64(32 << 20)), PhaseTimeout: new(2 * time.Minute),
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.Revision == before.Revision {
+			t.Fatalf("move apply: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		want := compozyconfig.AlwaysOnMoveConfig{MaxPayloadBytes: 32 << 20, PhaseTimeout: 2 * time.Minute}
+		if err != nil || active.Agents.AlwaysOn.Move != want {
+			t.Fatalf("active move limits: %+v %v", active.Agents.AlwaysOn.Move, err)
+		}
+		_, err = apply(result.Revision, compozyconfig.AlwaysOnMoveOverlay{
+			MaxPayloadBytes: new(int64(64 << 20)), PhaseTimeout: new(16 * time.Minute),
+		})
+		if !errors.Is(err, ErrValidation) {
+			t.Fatalf("invalid move limits: %v", err)
+		}
+		after, err := svc.GetSection(ctx, req)
+		if err != nil || after.Revision != result.Revision || after.AlwaysOn.Config.Move != want {
+			t.Fatalf("stored move limits: %+v %v", after.AlwaysOn, err)
+		}
+	})
+	t.Run("Should apply both Swarm settings to the active configuration", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		patch := compozyconfig.AlwaysOnSwarmOverlay{Enabled: new(false), MaxLiveMembers: new(7)}
+		result, err := svc.ApplySection(
+			t.Context(),
+			SectionUpdateRequest{SectionRequest: req, ExpectedRevision: before.Revision,
+				AlwaysOn: &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{Swarm: patch}}},
+		)
+		if err != nil || !result.Applied || result.RestartRequired {
+			t.Fatalf("live change: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(t.Context())
+		if err != nil || active.Agents.AlwaysOn.Swarm.Enabled || active.Agents.AlwaysOn.Swarm.MaxLiveMembers != 7 {
+			t.Fatalf("active team: %+v %v", active.Agents.AlwaysOn.Swarm, err)
+		}
+	})
 	t.Run("Should apply inspection live while a port change waits for restart", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -875,6 +1132,36 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			if err != nil || active.Agents.AlwaysOn.HoldTimeout != duration ||
 				active.Agents.AlwaysOn.ApprovalTimeout != 12*time.Hour {
 				t.Fatalf("active settings = %+v, %v", active.Agents.AlwaysOn, err)
+			}
+		}
+	})
+	t.Run("Should apply the daily notice limit live and preserve zero", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.NoticesPerDay != 6 {
+			t.Fatalf("notice default: %+v, %v", first.AlwaysOn, err)
+		}
+		revision := first.Revision
+		for _, limit := range []int{-1, 51, 1, 50, 0} {
+			patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{NoticesPerDay: &limit},
+			}}
+			saved, err := svc.ApplySection(t.Context(), patch)
+			if limit < 0 || limit > 50 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("limit %d returned %v", limit, err)
+				}
+				continue
+			}
+			if err != nil || saved.RestartRequired || !saved.Applied {
+				t.Fatalf("limit %d: %+v, %v", limit, saved, err)
+			}
+			revision = saved.Revision
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.NoticesPerDay != limit {
+				t.Fatalf("live limit %d: %v", limit, err)
 			}
 		}
 	})

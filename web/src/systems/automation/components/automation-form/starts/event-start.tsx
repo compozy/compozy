@@ -1,93 +1,54 @@
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
-import { Anchor, CirclePlay, CircleStop, Puzzle, type LucideIcon } from "@compozy/ui/icons";
 
-import { Field, FieldDescription, FieldLabel, Input, RadioCardGroup } from "@compozy/ui";
+import { Disclosure, Field, FieldDescription, FieldLabel, Input } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
-import { EDITOR_EVENT_CARDS, type EditorEventCardId } from "../../../lib/automation-form-events";
+import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
+import { EventCards } from "./event-cards";
+import { ReadyTriggerStart } from "./ready-trigger-start";
 
-const EVENT_ICONS: Record<EditorEventCardId, LucideIcon> = {
-  "session.created": CirclePlay,
-  "session.stopped": CircleStop,
-  "hook.completed": Anchor,
-  ext: Puzzle,
-};
+interface EventStartProps {
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+  /** False for an older CompozyOS, which has only the plain events. */
+  readyTriggers: boolean;
+  /** True when the extension that reads the issues is not on. */
+  githubMissing: boolean;
+}
 
-const MONO = "font-mono text-form-label";
-
-/** Event settings: the four events CompozyOS emits, plus the hook or extension name. */
-export function EventStart({ form }: { form: AutomationFormModel }) {
+/** Event settings: the ready triggers first, then the events that CompozyOS emits. */
+export function EventStart({ draft, form, readyTriggers, githubMissing }: EventStartProps) {
   const locale = useLocale();
-
-  const { selection } = form;
-  const cards = EDITOR_EVENT_CARDS(locale);
+  const usesTemplate = Boolean(draft.template_id);
+  if (!readyTriggers && !usesTemplate) return <EventCards form={form} />;
   return (
-    <div className="flex flex-col gap-3">
-      <RadioCardGroup
-        aria-label={m.automation_what_happens({}, { locale })}
-        className="grid-cols-1 @lg/automation:grid-cols-2"
-        iconWellSize="lg"
-        onValueChange={form.onEventCard}
-        options={cards.map(card => ({
-          value: card.id,
-          title: card.label,
-          description: card.description,
-          icon: EVENT_ICONS[card.id],
-          "data-testid": `automation-event-${card.id}`,
-        }))}
-        value={cards.find(card => card.id === selection.catalogId)?.id ?? null}
-      />
-      {selection.family === "hook" ? (
+    <div className="flex flex-col gap-4">
+      <ReadyTriggerStart draft={draft} form={form} githubMissing={githubMissing} />
+      {usesTemplate && form.readyTrigger === null ? (
         <Field>
-          <FieldLabel htmlFor="automation-hook-name">
-            {m.automation_hook_name({}, { locale })}
+          <FieldLabel htmlFor="automation-trigger-template">
+            {m.automation_trigger_of_extension({}, { locale })}
           </FieldLabel>
           <Input
-            className={MONO}
-            data-testid="automation-hook-name"
-            id="automation-hook-name"
-            onChange={event => form.onHookName(event.target.value)}
-            placeholder="transform"
-            value={selection.hookName}
+            aria-describedby="automation-trigger-template-hint"
+            className="font-mono text-form-label"
+            id="automation-trigger-template"
+            readOnly
+            value={draft.template_id ?? ""}
           />
-          <FieldDescription>
-            {m.automation_runs_when({}, { locale })}{" "}
-            <code className="font-mono text-mono-id">hook.&lt;name&gt;.completed</code>{" "}
-            {m.automation_fires_2({}, { locale })}
+          <FieldDescription id="automation-trigger-template-hint">
+            {m.automation_trigger_of_extension_hint({}, { locale })}
           </FieldDescription>
         </Field>
       ) : null}
-      {selection.family === "ext" ? (
-        <div className="grid grid-cols-1 gap-3 @md/automation:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="automation-ext-name">
-              {m.automation_extension({}, { locale })}
-            </FieldLabel>
-            <Input
-              className={MONO}
-              data-testid="automation-ext-name"
-              id="automation-ext-name"
-              onChange={event => form.onExtension(event.target.value, selection.extEvent)}
-              placeholder="release"
-              value={selection.extExt}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="automation-ext-event">
-              {m.automation_event_2({}, { locale })}
-            </FieldLabel>
-            <Input
-              className={MONO}
-              data-testid="automation-ext-event"
-              id="automation-ext-event"
-              onChange={event => form.onExtension(selection.extExt, event.target.value)}
-              placeholder="deploy-started"
-              value={selection.extEvent}
-            />
-          </Field>
-        </div>
-      ) : null}
+      <Disclosure
+        defaultOpen={!usesTemplate}
+        label={m.automation_other_events({}, { locale })}
+        triggerProps={{ "data-testid": "automation-other-events" }}
+      >
+        <EventCards className="pt-2" form={form} />
+      </Disclosure>
     </div>
   );
 }

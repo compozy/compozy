@@ -1,24 +1,33 @@
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import {
-  Label,
   DateTimePicker,
   Dialog,
   DialogContent,
   EntityDialogFooter,
   EntityDialogHeader,
+  Field,
+  FieldLabel,
   Input,
+  Label,
+  PillGroup,
   Switch,
   dialogShellClass,
 } from "@compozy/ui";
 import { CalendarClock } from "@compozy/ui/icons";
-import { useId, useState } from "react";
+import { useId } from "react";
+import { useFollowUpEditor } from "../../../hooks/use-follow-up-editor";
 import {
-  followUpDeadline,
+  followUpHasSource,
+  isWait,
+  type FollowUpCloser,
+} from "../../../lib/companion-follow-up-answer";
+import {
   followUpDate,
-  type FollowUpItem,
   type CompanionFollowUps,
+  type FollowUpItem,
 } from "../../../lib/companion-follow-ups";
+import { followUpSaveText } from "../../../lib/follow-up-save-text";
 
 interface EditorProps {
   item?: FollowUpItem;
@@ -26,33 +35,180 @@ interface EditorProps {
   onClose: () => void;
 }
 
+type Editor = ReturnType<typeof useFollowUpEditor>;
+
+const CLOSER = {
+  person: {
+    label: m.session_background_follow_closes_me,
+    hint: m.session_background_follow_hint_me,
+  },
+  approval: {
+    label: m.session_background_follow_approval,
+    hint: m.session_background_follow_hint_approval,
+  },
+  reply: {
+    label: m.session_background_follow_answer,
+    hint: m.session_background_follow_hint_answer,
+  },
+  item: {
+    label: m.session_background_follow_file,
+    hint: m.session_background_follow_hint_file,
+  },
+};
+
+const WAITS: readonly FollowUpCloser[] = ["approval", "reply", "item"];
+const ALL: readonly FollowUpCloser[] = ["person", ...WAITS];
+
+/** The choices of a computer that does not keep what a wait expects. Each reply closes a wait. */
+const WITHOUT_RULES: readonly FollowUpCloser[] = ["person", "reply"];
+
+function Hint({ children }: { children: string }) {
+  return <p className="text-small-body text-muted-foreground">{children}</p>;
+}
+
+/** The new value is on the screen, because another window changed it after the person did. */
+function ChangedElsewhere({ shown }: { shown: boolean }) {
+  const locale = useLocale();
+  return (
+    <p className="text-small-body text-fg empty:hidden" role="status">
+      {shown ? m.session_background_follow_changed_elsewhere({}, { locale }) : null}
+    </p>
+  );
+}
+
+/** What closes the item. A person can also change this to a weaker type. */
+function CloserField({
+  editor,
+  choices,
+  hasSource,
+}: {
+  editor: Editor;
+  choices: readonly FollowUpCloser[];
+  hasSource: boolean;
+}) {
+  const locale = useLocale();
+  const id = useId();
+  const { closes } = editor.draft;
+  return (
+    <Field>
+      <FieldLabel id={id}>{m.session_background_follow_closes({}, { locale })}</FieldLabel>
+      <PillGroup
+        aria-labelledby={id}
+        className="flex-wrap"
+        items={choices.map(value => ({ value, label: CLOSER[value].label({}, { locale }) }))}
+        onChange={value => editor.change({ closes: value })}
+        value={closes}
+      />
+      <ChangedElsewhere shown={editor.conflicts.closes} />
+      <Hint>{CLOSER[closes].hint({}, { locale })}</Hint>
+      {closes !== "person" && !hasSource ? (
+        <Hint>{m.session_background_follow_no_source({}, { locale })}</Hint>
+      ) : null}
+    </Field>
+  );
+}
+
+/** An older computer keeps only the simple reply, so the field gives its place to the reason. */
+function WaitField({ editor, item }: { editor: Editor; item: FollowUpItem }) {
+  const locale = useLocale();
+  return item.expects ? (
+    <CloserField editor={editor} choices={WAITS} hasSource={followUpHasSource(item)} />
+  ) : (
+    <Hint>{m.session_background_follow_update_computer({}, { locale })}</Hint>
+  );
+}
+
+function NewFollowUpFields({
+  editor,
+  answerRules,
+}: {
+  editor: Editor;
+  answerRules: boolean | undefined;
+}) {
+  const locale = useLocale();
+  const id = useId();
+  const { draft, change } = editor;
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor={`${id}-title`}>
+          {m.session_background_follow_title({}, { locale })}
+        </FieldLabel>
+        <Input
+          id={`${id}-title`}
+          maxLength={500}
+          value={draft.title}
+          onChange={event => change({ title: event.target.value })}
+        />
+      </Field>
+      <CloserField editor={editor} choices={answerRules ? ALL : WITHOUT_RULES} hasSource={false} />
+      {answerRules === false ? (
+        <Hint>{m.session_background_follow_update_computer({}, { locale })}</Hint>
+      ) : null}
+      {draft.closes === "person" ? null : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${id}-person`}>
+              {m.session_background_follow_person({}, { locale })}
+            </FieldLabel>
+            <Input
+              id={`${id}-person`}
+              value={draft.person}
+              onChange={event => change({ person: event.target.value })}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${id}-subject`}>
+              {draft.closes === "item"
+                ? m.session_background_follow_file_name({}, { locale })
+                : m.session_background_follow_subject({}, { locale })}
+            </FieldLabel>
+            <Input
+              id={`${id}-subject`}
+              value={draft.subject}
+              onChange={event => change({ subject: event.target.value })}
+            />
+          </Field>
+        </div>
+      )}
+    </>
+  );
+}
+
+function DeadlineFields({ editor }: { editor: Editor }) {
+  const locale = useLocale();
+  const id = useId();
+  const { draft, change } = editor;
+  return (
+    <>
+      <Field>
+        <FieldLabel id={id}>{m.session_background_follow_date({}, { locale })}</FieldLabel>
+        <DateTimePicker
+          aria-labelledby={id}
+          value={draft.date}
+          onValueChange={date => change({ date })}
+          formatValue={
+            draft.dateOnly ? value => followUpDate(value.toISOString(), locale, true) : undefined
+          }
+        />
+        <ChangedElsewhere shown={editor.conflicts.deadline} />
+      </Field>
+      <Label className="flex items-center justify-between gap-2">
+        {m.session_background_follow_only({}, { locale })}
+        <Switch
+          aria-label={m.session_background_follow_only({}, { locale })}
+          size="sm"
+          checked={draft.dateOnly}
+          onCheckedChange={dateOnly => change({ dateOnly })}
+        />
+      </Label>
+    </>
+  );
+}
+
 export function CompanionFollowUpDialog({ item, followUps, onClose }: EditorProps) {
   const locale = useLocale();
-  const dateId = useId();
-  const [date, setDate] = useState(() => (item?.due_at ? new Date(item.due_at) : null));
-  const [only, setOnly] = useState(item?.due_date_only ?? false);
-  const [draft, setDraft] = useState({ title: "", reply: false, person: "", subject: "" });
-  const disabled = followUps.busy || followUps.readOnly;
-  const incomplete = draft.reply && !(draft.person.trim() && draft.subject.trim());
-  const invalid = item ? !item.due_at && !date : !draft.title.trim() || incomplete;
-  async function save() {
-    if (disabled || invalid) return;
-    const deadline = followUpDeadline(date, only);
-    const reply = draft.reply
-      ? {
-          kind: "reply",
-          owner: "third_party",
-          person: draft.person.trim(),
-          subject: draft.subject.trim(),
-        }
-      : {};
-    const saved = await followUps.onAction(
-      item
-        ? { type: "update", id: item.id, body: date ? deadline : { clear_due: true } }
-        : { type: "add", body: { title: draft.title.trim(), ...deadline, ...reply } }
-    );
-    if (saved) onClose();
-  }
+  const editor = useFollowUpEditor(followUps, onClose, item);
   return (
     <Dialog
       open
@@ -69,78 +225,27 @@ export function CompanionFollowUpDialog({ item, followUps, onClose }: EditorProp
           icon={CalendarClock}
           title={
             item
-              ? m.session_background_follow_change({}, { locale })
+              ? m.session_background_follow_change_title({}, { locale })
               : m.session_background_follow_new({}, { locale })
           }
           description={item?.title}
           onClose={onClose}
         />
-        <div className="flex flex-col gap-3 overflow-y-auto px-5 py-4 text-small-body">
-          {!item && (
-            <>
-              <Input
-                aria-label={m.session_background_follow_title({}, { locale })}
-                placeholder={m.session_background_follow_title({}, { locale })}
-                maxLength={500}
-                value={draft.title}
-                onChange={event => setDraft({ ...draft, title: event.target.value })}
-              />
-              <Label className="flex items-center justify-between gap-2">
-                {m.session_background_follow_reply({}, { locale })}
-                <Switch
-                  aria-label={m.session_background_follow_reply({}, { locale })}
-                  size="sm"
-                  checked={draft.reply}
-                  onCheckedChange={reply => setDraft({ ...draft, reply })}
-                />
-              </Label>
-              {draft.reply && (
-                <>
-                  <Input
-                    aria-label={m.session_background_follow_person({}, { locale })}
-                    placeholder={m.session_background_follow_person({}, { locale })}
-                    value={draft.person}
-                    onChange={event => setDraft({ ...draft, person: event.target.value })}
-                  />
-                  <Input
-                    aria-label={m.session_background_follow_subject({}, { locale })}
-                    placeholder={m.session_background_follow_subject({}, { locale })}
-                    value={draft.subject}
-                    onChange={event => setDraft({ ...draft, subject: event.target.value })}
-                  />
-                </>
-              )}
-            </>
-          )}
-          <span id={dateId}>{m.session_background_follow_date({}, { locale })}</span>
-          <DateTimePicker
-            aria-labelledby={dateId}
-            value={date}
-            onValueChange={setDate}
-            formatValue={
-              only ? value => followUpDate(value.toISOString(), locale, true) : undefined
-            }
-          />
-          <Label className="flex items-center justify-between gap-2">
-            {m.session_background_follow_only({}, { locale })}
-            <Switch
-              aria-label={m.session_background_follow_only({}, { locale })}
-              size="sm"
-              checked={only}
-              onCheckedChange={setOnly}
-            />
-          </Label>
-          {followUps.saveFailed && (
+        <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4 text-small-body">
+          {item ? null : <NewFollowUpFields editor={editor} answerRules={followUps.answerRules} />}
+          {item && isWait(item) ? <WaitField editor={editor} item={item} /> : null}
+          <DeadlineFields editor={editor} />
+          {editor.failure && (
             <p role="alert" className="text-destructive">
-              {m.session_background_follow_save_error({}, { locale })}
+              {followUpSaveText(editor.failure, editor.repeatable, locale)}
             </p>
           )}
         </div>
         <EntityDialogFooter
           cancelLabel={m.session_background_cancel({}, { locale })}
           onCancel={onClose}
-          onPrimary={() => void save()}
-          primaryDisabled={invalid || disabled}
+          onPrimary={() => void editor.save()}
+          primaryDisabled={editor.disabled}
           primaryLabel={
             item
               ? m.session_background_follow_save({}, { locale })

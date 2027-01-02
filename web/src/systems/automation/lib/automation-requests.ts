@@ -155,10 +155,13 @@ export function buildAutomationJobRequest(
     respect_quiet_window: _quiet,
     required_reads: _reads,
     target_instance_scope: _instanceScope,
+    action_id: actionId,
+    precheck,
     ...base
   } = draft;
   return {
     ...base,
+    ...(precheck ? { precheck } : {}),
     loop_target: normalizedAutomationLoopTarget(draft),
     retry: normalizeAutomationRetry(draft.retry ?? undefined),
     schedule: normalizeAutomationSchedule(draft.schedule),
@@ -169,6 +172,7 @@ export function buildAutomationJobRequest(
           delivery_mode: draft.delivery_mode || "act",
           respect_quiet_window: draft.respect_quiet_window ?? true,
           ...(requiredReads ? { required_reads: requiredReads } : {}),
+          ...(actionId ? { action_id: actionId } : {}),
         }
       : {}),
   };
@@ -197,7 +201,10 @@ export function buildAutomationJobUpdateRequest(
   const updateInput: CreateAutomationJobRequest = {
     ...normalizedDraft,
     ...(draft.expires_at === null ? { expires_at: null } : {}),
+    ...(draft.precheck === null ? { precheck: null } : {}),
     ...(isAgentInstance ? { required_reads: normalizedDraft.required_reads ?? [] } : {}),
+    // An empty ID removes the saved link. An absent key keeps it.
+    ...(isAgentInstance && draft.action_id === "" ? { action_id: "" } : {}),
   };
   return automationJobUpdateFromDraft(updateInput);
 }

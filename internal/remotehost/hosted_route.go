@@ -225,7 +225,7 @@ func (h *hostedRun) observeProcess(
 		next, err := h.fetch(ctx)
 		if err != nil {
 			switch cloudclient.FailureCode(err) {
-			case planRequiredCode, "computer_not_owned", "account_suspended":
+			case planRequiredCode, computerNotOwnedCode, "account_suspended":
 				process.stop(h.logger)
 				return everReady, hostedCloudFailed, err
 			}

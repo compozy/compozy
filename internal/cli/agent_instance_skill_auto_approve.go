@@ -56,10 +56,10 @@ func setAgentInstanceSkillAutoApprove(
 	if err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, result, skillAutoApproveText(result.Instance))
+	return writeInstanceOutput(cmd, result, skillAutoApproveText(&result.Instance))
 }
 
-func skillAutoApproveText(instance contract.AgentInstancePayload) string {
+func skillAutoApproveText(instance *contract.AgentInstancePayload) string {
 	label := instance.Label
 	if label == "" {
 		label = instance.AgentName

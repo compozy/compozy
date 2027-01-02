@@ -21,6 +21,7 @@ func registerSignedOutOperatorRoutes(api operatorRouteGroups, handlers *Handlers
 }
 
 func registerOperatorRoutes(api operatorRouteGroups, handlers *Handlers) {
+	core.RegisterNativeAppRoutes(api.group("", remoteproto.ScopeAdmin), handlers.BaseHandlers, false)
 	core.RegisterCredentialRoutes(api.group("", remoteproto.ScopeSessions), handlers.BaseHandlers)
 	core.RegisterCredentialSourceRoutes(api.group("", remoteproto.ScopeAdmin), handlers.BaseHandlers)
 	core.RegisterCaseRoutes(api.group("", remoteproto.ScopeSessions), handlers.BaseHandlers)

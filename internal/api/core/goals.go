@@ -1,17 +1,81 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	sessionpkg "github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
 )
+
+type InstanceGoalReader interface {
+	ListInstanceGoals(ctx context.Context, instanceID string, limit, offset int) ([]sessionpkg.GoalSnapshot, error)
+}
+
+func (h *BaseHandlers) ListAgentInstanceGoals(c *gin.Context) {
+	instance, ok := h.instanceTarget(c, "reports")
+	if !ok {
+		return
+	}
+	reader, ok := h.Loops.(InstanceGoalReader)
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, errors.New("the Goal service is unavailable"))
+		return
+	}
+	limit, err := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	if err != nil || limit < 1 || limit > 100 {
+		h.respondError(c, http.StatusUnprocessableEntity, errors.New("limit must be from 1 to 100"))
+		return
+	}
+	offset, err := strconv.Atoi(c.DefaultQuery("offset", "0"))
+	if err != nil || offset < 0 || offset > math.MaxInt-limit {
+		h.respondError(c, http.StatusUnprocessableEntity, errors.New("invalid Goal offset"))
+		return
+	}
+	page, err := InstanceGoalPage(c.Request.Context(), reader, instance.ID, limit, offset)
+	if err != nil {
+		h.instanceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
+}
+
+// InstanceGoalPage projects the same bounded page for authorized API and native callers.
+func InstanceGoalPage(
+	ctx context.Context,
+	reader InstanceGoalReader,
+	id string,
+	limit, offset int,
+) (contract.AgentInstanceGoalsResponse, error) {
+	rows, err := reader.ListInstanceGoals(ctx, id, limit+1, offset)
+	if err != nil {
+		return contract.AgentInstanceGoalsResponse{}, err
+	}
+	page := contract.AgentInstanceGoalsResponse{Goals: make([]contract.GoalSnapshot, 0, min(len(rows), limit))}
+	if len(rows) > limit {
+		page.NextOffset = new(offset + limit)
+		rows = rows[:limit]
+	}
+	for i := range rows {
+		if rows[i].InstanceID != id {
+			return contract.AgentInstanceGoalsResponse{}, agentinstance.ErrForbidden
+		}
+		goal, err := GoalSnapshotPayloadFromSession(&rows[i])
+		if err != nil {
+			return contract.AgentInstanceGoalsResponse{}, err
+		}
+		page.Goals = append(page.Goals, *goal)
+	}
+	return page, nil
+}
 
 // GetSessionGoal returns the newest visible session-origin Goal or an explicit null projection.
 func (h *BaseHandlers) GetSessionGoal(c *gin.Context) {

@@ -11,21 +11,28 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
 // BackgroundLaunch contains the resolved identity for a single in-memory ACP session.
 type BackgroundLaunch struct {
+	firstTaskReady                    func() error
+	firstTaskScope                    *acp.FirstTaskScope
 	Started                           func(time.Duration)
 	Agent                             config.ResolvedAgent
 	ProfileID, WorkspaceID, SpawnRole string
+}
+
+func (launch *BackgroundLaunch) validRole() bool {
+	return launch != nil && (launch.SpawnRole == SpawnRoleActionReview || launch.SpawnRole == SpawnRoleBackground)
 }
 
 // RunBackgroundModel uses the manager's driver without opening a session database or a transcript.
 func (m *Manager) RunBackgroundModel(
 	ctx context.Context, launch *BackgroundLaunch, prompt string,
 ) (raw []byte, terminal acp.AgentEvent, err error) {
-	if launch == nil || launch.SpawnRole != SpawnRoleActionReview && launch.SpawnRole != SpawnRoleBackground {
+	if !launch.validRole() {
 		return nil, terminal, errors.New("session: invalid background role")
 	}
 	id, err := m.createSessionID("")
@@ -53,6 +60,11 @@ func (m *Manager) RunBackgroundModel(
 	if err != nil {
 		return nil, terminal, err
 	}
+	if launch.firstTaskReady != nil {
+		if err := opts.RestrictFirstTask(launch.firstTaskScope); err != nil {
+			return nil, terminal, err
+		}
+	}
 	spec := &sessionStartSpec{
 		sessionID:   id,
 		agentName:   agent.Name,
@@ -71,6 +83,9 @@ func (m *Manager) RunBackgroundModel(
 	if proc == nil {
 		return nil, terminal, errors.New("session: background process is missing")
 	}
+	if err := launch.confirmFirstTaskModel(proc, opts.PreferredModel); err != nil {
+		return nil, terminal, err
+	}
 	if launch.Started != nil {
 		launch.Started(time.Since(started))
 	}
@@ -84,10 +99,23 @@ func (m *Manager) RunBackgroundModel(
 		return nil, terminal, err
 	}
 	raw, terminal, err = collectBackgroundOutput(ctx, events, turn)
+	if launch.firstTaskReady != nil && err == nil {
+		raw = []byte(redact.String(string(raw)))
+	}
 	if agent.Model == "" {
 		agent.Model = currentACPModel(proc.CapsSnapshot().ConfigOptions)
 	}
 	return raw, terminal, err
+}
+
+func (launch *BackgroundLaunch) confirmFirstTaskModel(proc *AgentProcess, preferred string) error {
+	if launch.firstTaskReady == nil {
+		return nil
+	}
+	if currentACPModel(proc.CapsSnapshot().ConfigOptions) != preferred {
+		return acp.ErrTriageUnsupported
+	}
+	return launch.firstTaskReady()
 }
 
 func (m *Manager) backgroundStartOpts(

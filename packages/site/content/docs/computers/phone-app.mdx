@@ -122,6 +122,9 @@ The phone connects without another tap. If you deny the request, the phone shows
   to hide the sessions with a value. **Automation runs** adds the sessions that automations started.
 - Open a session to read the live transcript. After the app was in the background, the transcript
   continues from the last event that it received.
+- Open an always-on agent to see one card for each day. The card has the present items of its
+  [schedules](/docs/automation/schedules), and the later reports of that day do not repeat them. Tap
+  an item with a web page to open the page.
 - Touch and hold a link in an answer to see its address, and to copy or open it. The phone opens web
   pages and email addresses. A link to a file of the computer shows only its name.
 - Type a prompt and send it. If the send fails, retry it. A retry never sends the prompt two times.
@@ -264,8 +267,15 @@ The app asks for permission to send notifications after sign-in. A computer send
 when a session needs you. You can also turn on a notification when a turn finishes. The computer
 sends finished notifications only for sessions of the default profile. Live permission requests and questions notify you in every profile.
 Only held actions in the default profile send phone notifications.
-In **Settings → Notifications**, turn **Needs you** and **Finished** on or off, and mute a
-computer.
+In **Settings → Notifications**, turn **Needs you**, **Finished** and **Agent notices** on or off, and
+mute a computer.
+
+**Agent notices** sends the messages that your agents write, such as a scheduled report. It is off until
+you turn it on. Questions and approvals use **Needs you**. Agent notices come only from the default
+profile. Routine notices wait until quiet hours end, but deadlines and access failures do not. When you
+see a notice in a CompozyOS window on the computer, its phone alert stops. Tap a notice to open the session of the agent. If the
+switch moves back after you turn it on, Compozy Cloud does not accept agent notices yet. Your other
+choices stay.
 
 A notification shows the computer, the session title, and the request, for example
 **mac-studio · Fix flaky test** and **Wants to run: go test ./...**. Tap it to open the request card,
@@ -289,7 +299,7 @@ These settings apply to all phones for that computer.
 If the computer is offline, wait for it to reconnect before you change the times.
 
 By default, the computer reminds you after 15 minutes and 4 hours if the request stays open.
-From 22:00 to 08:00, reminders wait until quiet hours end. The first alert keeps its usual schedule.
+From 22:00 to 08:00, reminders and routine agent notices wait until quiet hours end. The first alert of a request keeps its usual schedule.
 Even with notifications off, **Needs you** shows open requests.
 
 ### Check notification delivery

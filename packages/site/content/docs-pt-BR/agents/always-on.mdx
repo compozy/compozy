@@ -28,12 +28,25 @@ compozy agent instance show triage --workspace my-project -o json
 
 Use `--global` no lugar de `--workspace` para o escopo do usuário. Consulte os [comandos de instâncias](/docs/cli/agent/instance).
 
+[Mova o agente para outro computador](/docs/agents/move-to-computer) para manter os agendamentos quando fechar o notebook.
+
 ## Volte à sessão principal
 
 Cada instância tem uma sessão principal atual. O agente recebe um lembrete quando o uso de contexto se aproxima do limite configurado.
 A porcentagem de uso, por si só, não inicia outra sessão.
 Se o provedor recusar mais contexto, o daemon pode trocar a sessão principal.
-Um pedido de senha pendente, um Goal ativo, um monitor ou entradas na fila podem adiar a troca. Inicie novos [Goals](/docs/loops/goals) em outra sessão.
+Um pedido de senha pendente, um monitor ou entradas na fila podem adiar a troca.
+
+Inicie uma [meta](/docs/loops/goals) com `/goal` na conversa principal. O daemon executa a meta em uma sessão vinculada.
+Você pode continuar a conversa e controlar a meta pela sessão principal atual após a troca.
+
+## Lidere um Swarm
+
+Use `/swarm` na sessão principal ativa. Cada membro usa uma worktree própria e respeita as permissões do agente.
+O agente conta cada gasto uma vez. Um [Swarm](/docs/extensions/swarm) aberto impede a rotação da sessão principal.
+A linha **Equipe** no painel do agente mostra quantos membros trabalham, o limite e o motivo de uma pausa.
+Selecione **Abrir equipe** para ver os membros.
+Consulte `team` em `compozy agent instance show <id> -o json` para ver os membros ativos, o limite do agente e o motivo da pausa.
 
 ## Agende uma verificação
 
@@ -65,10 +78,17 @@ Abra **Precisa de você** no painel da sessão principal. Cada grupo mostra até
 4. Confira o fato e a fonte de cada proposta antes de escolher a ação.
 5. Examine os itens suspeitos e as habilidades que aguardam revisão.
 
-Uma proposta só conta como vista quando aparece na tela. Depois de duas dispensas consecutivas, o agente pausa aquele tipo por 24 horas.
-Cada nova dispensa dobra o prazo até o limite de sete dias. A pausa não afeta aprovações, falhas de login nem acompanhamentos com prazo.
-Escolher uma proposta desse tipo encerra a pausa. Para encerrar a pausa manualmente, selecione **Mostrar de novo**.
-O painel agrupa as propostas que ainda valem.
+A proposta conta como vista quando aparece na tela. Se você não responder em 24 horas, ela conta como ignorada.
+O agente espera 12, 24, 48 e depois 72 horas para mostrar novas propostas desse tipo.
+Duas dispensas consecutivas iniciam uma espera de 24 horas. Cada nova dispensa dobra a espera até sete dias.
+Se as duas esperas coincidirem, vale a que termina depois.
+Escolha uma proposta do mesmo tipo ou selecione **Voltar ao ritmo normal** para encerrar a espera.
+
+Por padrão, cada agente envia até seis avisos por dia local. Relatórios e avisos diretos usam o mesmo limite.
+O cartão do dia mostra os avisos excedentes sem interromper você. Nesse caso, `compozy__notify` retorna `held-daily`.
+O bloco **Hoje** do painel do agente mostra a contagem, por exemplo **4 de 6 avisos hoje**. No limite, selecione **Alterar limite** para abrir as configurações.
+Para também receber os avisos no celular, ative [Avisos dos agentes](/docs/computers/phone-app#notifications) no app. Os avisos acima do limite não chegam ao celular.
+Perguntas, aprovações, falhas de acesso, prazos de acompanhamento, relatórios de falha e revisões de skills não esperam nem consomem o limite.
 
 Consulte os tipos antes de usar o comando de liberação. Substitua `source/calendar` pelo tipo que a lista mostra.
 
@@ -127,6 +147,26 @@ compozy agent instance always-ask remove triage "command:git push" --workspace m
 Quando o agente altera algo ou informa uma entrega, o modelo de segundo plano compara o pedido com a resposta e os resultados das ferramentas.
 Ele pode pedir uma correção por pedido. Se o resultado continuar incompleto, o estado muda para **Bloqueado**.
 **Entrega não verificada** indica que a verificação falhou. Leia a resposta original antes de considerar a tarefa concluída.
+
+### Veja o que o agente entregou
+
+Abra o agente em **Agentes** e selecione o número de entregas. A página tem dois grupos:
+
+- **Confirmado**: o arquivo mudou ou o pull request existe. Isso não significa que o trabalho está correto.
+- **Declarado pelo agente**: o agente disse que entregou o item. O CompozyOS não tem prova dele.
+
+Filtre por tipo ou período. Cada entrega tem um link para a sessão de origem.
+No terminal, use `compozy agent deliveries triage`.
+
+### Veja o que falta na entrega
+
+Execute `compozy agent instance reports triage --workspace my-project -o json`.
+Localize o relatório com `reason: "delivery_check"`. O campo `gap` pode indicar, por exemplo, qual teste faltou.
+O campo `next_action` sugere um próximo passo. Cada item de `evidence` mostra apenas a ferramenta e seu estado.
+Se a verificação não indicar o motivo, leia `delivery_state` e `detail`.
+
+A correção recebe a pendência como dado. Se a segunda verificação não indicar outro motivo, o relatório mantém a pendência original.
+O daemon remove segredos conhecidos antes de salvar a pendência. O hook `turn.delivery_checked` omite esses três campos opcionais.
 
 Para conferir o que o agente aprendeu, consulte a [memória do agente](/docs/agents/memory).
 

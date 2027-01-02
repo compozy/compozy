@@ -1,5 +1,6 @@
 // Types
 export type {
+  AutomationDiscardedEvent,
   AutomationFireLimit,
   AutomationJob,
   AutomationJobListFilter,
@@ -174,6 +175,13 @@ export type {
   AutomationFilterState,
 } from "./lib/automation-list-filters";
 // Hooks
+export {
+  useAutomationCheckTest,
+  useAutomationDiscarded,
+  type AutomationCheckTest,
+  type AutomationDiscarded,
+} from "./hooks/use-automation-checks";
+export { useAutomationLinkedAction } from "./hooks/use-linked-actions";
 export { automationTimeZoneOf, useAutomationTimeZone } from "./hooks/use-automation-time-zone";
 export {
   useAutomationJob,

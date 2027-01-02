@@ -1,8 +1,8 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
-import type { PillTone } from "@compozy/ui";
+import { localeFormatter, type PillTone } from "@compozy/ui";
 
-import type { AgentInstanceCheckIn, AgentInstanceReadStatus } from "../types";
+import type { AgentInstanceCheckIn, AgentInstanceReadStatus, UnsatisfiedRead } from "../types";
 
 /** One audited tool call of a check-in, as `GET …/check-ins` or `GET …/occurrences/{id}` returns it. */
 export type CheckInToolCall = AgentInstanceCheckIn["tool_calls"][number];
@@ -50,6 +50,9 @@ const UNSATISFIED_READ_REASON = (locale: Locale): Record<string, string> => ({
   },
   get tool_error() {
     return m.agent_editors_tool_call_returned_an_error({}, { locale });
+  },
+  get call_incomplete() {
+    return m.agent_editors_tool_did_not_finish_the_call({}, { locale });
   },
   get call_failed() {
     return m.agent_editors_tool_call_returned_an_error({}, { locale });
@@ -125,6 +128,53 @@ export function unsatisfiedReadReasonLabel(
   return code.replace(/_/g, " ");
 }
 
+/** One read that the check could not complete. Equal failures of one tool share a row. */
+export interface UnsatisfiedReadRow {
+  key: string;
+  /** The tool in words for an observed read, or the ID that the author declared. */
+  name: string;
+  server?: string;
+  reason: string;
+  /** The machine code, only for a declared read: its author fixes the rule by this code. */
+  code?: string;
+}
+
+export function unsatisfiedReadRows(
+  reads: readonly UnsatisfiedRead[],
+  locale: Locale = getLocale()
+): UnsatisfiedReadRow[] {
+  const rows = new Map<string, UnsatisfiedReadRow>();
+  for (const read of reads) {
+    const key = `${read.read_id}:${read.reason}`;
+    if (rows.has(key)) continue;
+    const reason = unsatisfiedReadReasonLabel(read.reason, locale);
+    rows.set(
+      key,
+      read.observed
+        ? { key, name: toolTitle(read.read_id), server: toolServer(read.read_id), reason }
+        : { key, name: read.read_id, reason, code: read.reason }
+    );
+  }
+  return Array.from(rows.values());
+}
+
+/** A check without declared reads fails on the calls that it made, so its text names the sources. */
+export function isObservedFailure(reads: readonly UnsatisfiedRead[]): boolean {
+  return reads.length > 0 && reads.every(read => read.observed);
+}
+
+const SOURCES = localeFormatter(Intl.ListFormat, { type: "conjunction" });
+
+/** The sources that did not answer, in words and once each. Empty for a declared read. */
+export function unreadSources(
+  reads: readonly UnsatisfiedRead[],
+  locale: Locale = getLocale()
+): string {
+  if (!isObservedFailure(reads)) return "";
+  const names = new Set(reads.map(read => toolServer(read.read_id) ?? toolTitle(read.read_id)));
+  return SOURCES(locale).format(names);
+}
+
 export function toolCallSummaryHasErrors(summary: CheckInToolSummary | null | undefined): boolean {
   return (summary?.errors ?? 0) > 0;
 }
@@ -164,6 +214,16 @@ export function toolCallLine(
     .join(" · ");
 }
 
+const UNFINISHED_OUTCOMES = new Set(["cancelled", "unknown", "running"]);
+
+/** The rule of the daemon: an allowed read that never gave its result is a failed read. */
+function callFailed(call: CheckInToolCall): boolean {
+  if (call.decision === "denied") return false;
+  return (
+    call.outcome === "error" || (call.access === "read" && UNFINISHED_OUTCOMES.has(call.outcome))
+  );
+}
+
 /** The same counts, read from an occurrence's rows; like the daemon, only allowed writes are changes. */
 export function summarizeToolCalls(calls: readonly CheckInToolCall[]): CheckInToolSummary {
   const writes = calls.filter(call => call.access === "write" && call.decision === "allowed");
@@ -172,7 +232,7 @@ export function summarizeToolCalls(calls: readonly CheckInToolCall[]): CheckInTo
     writes_done: writes.filter(call => call.effect === "done").length,
     writes_maybe: writes.filter(call => call.effect === "maybe").length,
     denied: calls.filter(call => call.decision === "denied").length,
-    errors: calls.filter(call => call.decision === "allowed" && call.outcome === "error").length,
+    errors: calls.filter(callFailed).length,
   };
 }
 
@@ -197,6 +257,12 @@ export interface ToolCallRowView {
   duration?: string;
 }
 
+/** `mcp__server__tool` names its server; a built-in tool has none. */
+function toolServer(id: string) {
+  const parts = id.split("__");
+  return parts[0] === "mcp" && parts.length > 2 ? parts[1] : undefined;
+}
+
 /** `mcp__server__tool` and `compozy__tool` read as their tool name, spaced. */
 function toolTitle(id: string) {
   const name = id.split("__").at(-1) ?? id;
@@ -217,7 +283,7 @@ export function toolCallRows(
   return calls.map(call => {
     const allowed = call.decision !== "denied";
     const outcome = call.outcome || (allowed ? "ok" : "denied");
-    const failed = allowed && outcome === "error";
+    const failed = callFailed(call);
     return {
       key: String(call.seq),
       title: toolTitle(call.tool_id),
@@ -229,7 +295,7 @@ export function toolCallRows(
         : blockedReason(call.deny_reason, locale),
       outcome,
       failed,
-      errorCode: call.error_code?.trim() || undefined,
+      errorCode: call.error_code?.trim() || (failed && outcome !== "error" ? outcome : undefined),
       matchedReadIds: Array.isArray(call.matched_read_ids) ? call.matched_read_ids : [],
       effect:
         call.effect === "maybe" ? m.agent_editors_may_have_changed({}, { locale }) : undefined,

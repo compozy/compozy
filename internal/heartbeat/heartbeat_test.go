@@ -1402,6 +1402,38 @@ func TestParseTriageReply(t *testing.T) {
 }
 
 func TestTriageReplyOutcome(t *testing.T) {
+	t.Run("Should keep the quiet flag of the last complete reading", func(t *testing.T) {
+		t.Parallel()
+		digest := CheckDigest{DeliveryMode: "report_always"}
+		const evidence = `{"read_id":"thread","tool_id":"mcp__fixture__read","call_seq":1,"resource_ref":"a","summary":"Read","complete":true}`
+		for _, reply := range []string{triageQuietReply, `{"quiet":true,"read_evidence":[` + evidence + `]}`} {
+			out := TriageReplyOutcome(reply, digest, 1)
+			if out.Report == nil {
+				t.Fatal(out)
+			}
+			var b Briefing
+			if err := json.Unmarshal(out.Report.Payload, &b); err != nil {
+				t.Fatal(err)
+			}
+			var card agentinstance.DayCard
+			quiet := b.Section(&card, "job", nil, false)
+			if !quiet.Quiet || quiet.Body != "No items matched for this briefing." {
+				t.Fatal(quiet)
+			}
+			card.Sections = []agentinstance.DayCardSection{quiet}
+			changed := Briefing{Summary: &agentinstance.CheckSummary{Title: "Inbox", Body: "One task"}}
+			if section := changed.Section(&card, "job", nil, true); !section.Quiet || !section.Incomplete {
+				t.Fatal(section)
+			}
+			if section := changed.Section(&card, "job", nil, false); section.Quiet || section.Incomplete {
+				t.Fatal(section)
+			}
+		}
+		var old agentinstance.DayCardSection
+		if err := json.Unmarshal([]byte(`{"job_id":"job"}`), &old); err != nil || old.Quiet {
+			t.Fatal(old, err)
+		}
+	})
 	t.Run("Should require a bounded informational summary for a scheduled briefing", func(t *testing.T) {
 		t.Parallel()
 		digest := CheckDigest{DeliveryMode: "report_always", Items: []DigestItem{{Key: "calendar"}}}
@@ -2619,29 +2651,108 @@ func TestRequiredReadAudit(t *testing.T) {
 			}
 		})
 	}
-	t.Run(
-		"Should require successful allowed reads before verifying a scheduled check without rules",
-		func(t *testing.T) {
+	// UT-003. Older rows have no digest. A later success cannot establish which input it read.
+	for _, tc := range []struct {
+		name, outcome, digest, retryTool, retryDigest, status string
+		preview, scheduled, briefing, proposal, declared      bool
+	}{
+		{name: "leave a check without reads quiet"},
+		{name: "report a timeout", outcome: string(WakeResultCancelled), digest: "a", status: ReasonIncompleteRead},
+		{
+			name:    "resolve a matching retry",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "a", scheduled: true,
+			status: "ok",
+		},
+		{
+			name:    "reject another input",
+			outcome: "error", digest: "a", retryTool: call.ToolID, retryDigest: "b",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject another tool",
+			outcome: "error", digest: "a", retryTool: "other", retryDigest: "a",
+			status: ReasonIncompleteRead,
+		},
+		{
+			name:    "reject missing digests",
+			outcome: "error", retryTool: call.ToolID,
+			status: ReasonIncompleteRead, scheduled: true,
+		},
+		{name: "reject a false briefing", outcome: "error", scheduled: true, briefing: true, status: ReasonIncompleteRead},
+		{name: "report an open call", outcome: "running", preview: true, status: ReasonIncompleteRead},
+		{name: "preserve proposals", outcome: "unknown", proposal: true, status: ReasonIncompleteRead},
+		{name: "use declared reads alone", outcome: "error", declared: true, status: "ok"},
+	} {
+		t.Run("Should "+tc.name+" [UT-003]", func(t *testing.T) {
 			t.Parallel()
 			probe := &scheduledCheckProbe{}
-			service := CheckService{store: probe}
-			target := &CheckTarget{Scheduled: &ScheduledEvent{}}
-			for _, tc := range []struct{ decision, outcome, want string }{
-				{"denied", "denied", ""},
-				{"allowed", "ok", "ok"},
-				{"allowed", "error", "failed"},
-				{"allowed", "ok", "failed"},
-			} {
-				probe.calls = append(probe.calls, agentinstance.CheckInToolCall{
-					Access: "read", Decision: tc.decision, Outcome: tc.outcome,
-				})
-				got := service.auditReads(t.Context(), target, "occ", TriageOutcome{Result: "quiet"})
-				if got.ReadStatus != tc.want {
-					t.Fatalf("calls %+v: status %q, want %q", probe.calls, got.ReadStatus, tc.want)
+			target := &CheckTarget{Preview: tc.preview}
+			if tc.scheduled {
+				target.Scheduled = &ScheduledEvent{}
+			}
+			out := TriageOutcome{Result: "quiet"}
+			if tc.briefing {
+				out, _ = briefingReply(triageQuietReply, CheckDigest{})
+			}
+			if tc.declared {
+				target.RequiredReads = []RequiredReadSpec{rule}
+				out.ReadEvidence = []ReadEvidence{{ReadID: rule.ID, ToolID: call.ToolID, CallSeq: 1, Complete: true}}
+				probe.calls = append(probe.calls, call)
+			}
+			if tc.proposal {
+				out.Result = "reported"
+				out.Report = &agentinstance.ReportInput{
+					Kind:    "proposal",
+					Payload: []byte(`{"proposals":[{"title":"Keep","body":"Review"}]}`),
 				}
 			}
-		},
-	)
+			if tc.outcome != "" {
+				failed := call
+				failed.Seq, failed.Outcome, failed.InputDigest = 2, tc.outcome, tc.digest
+				failed.MatchedReadIDs = nil
+				probe.calls = append(probe.calls, failed)
+				if tc.retryTool != "" {
+					retry := call
+					retry.Seq, retry.ToolID, retry.InputDigest = 3, tc.retryTool, tc.retryDigest
+					probe.calls = append(probe.calls, retry)
+				}
+			}
+			probe.calls = append(
+				probe.calls,
+				agentinstance.CheckInToolCall{Access: "read", Decision: "denied", Outcome: "denied"},
+				agentinstance.CheckInToolCall{Access: "write", Decision: "allowed", Outcome: "error"},
+			)
+			got := (&CheckService{store: probe}).auditReads(t.Context(), target, "occ", out)
+			if got.ReadStatus != tc.status {
+				t.Fatalf("status=%q want %q", got.ReadStatus, tc.status)
+			}
+			if tc.status != ReasonIncompleteRead {
+				if got.Result != "quiet" || got.Report != nil || len(got.UnsatisfiedReads) != 0 {
+					t.Fatalf("unexpected failure: %+v", got)
+				}
+				return
+			}
+			if len(got.UnsatisfiedReads) != 1 {
+				t.Fatalf("missing reads=%+v", got.UnsatisfiedReads)
+			}
+			read := got.UnsatisfiedReads[0]
+			reason := "call_incomplete"
+			if tc.outcome == "error" {
+				reason = "tool_error"
+			}
+			if !read.Observed || read.ReadID != call.ToolID || read.CallSeq != 2 || read.Reason != reason {
+				t.Fatalf("read=%+v", read)
+			}
+			if tc.proposal {
+				if got.Result != "reported" || got.Report != out.Report {
+					t.Fatalf("proposal lost: %+v", got)
+				}
+			} else if got.Result != "failed" || got.Reason != ReasonIncompleteRead || got.Report == nil ||
+				got.Report.Kind != "failure" || !strings.Contains(string(got.Report.Payload), call.ToolID) {
+				t.Fatalf("report=%+v", got)
+			}
+		})
+	}
 	t.Run("Should preserve primary diagnostics with missing reads [UT-008]", func(t *testing.T) {
 		t.Parallel()
 		target := &CheckTarget{RequiredReads: []RequiredReadSpec{rule}}
@@ -3013,6 +3124,134 @@ func TestTriageProposalEvidence(t *testing.T) {
 		if out.Report == nil || out.Report.Kind != "failure" || !strings.Contains(out.Detail, "Draft a reply") ||
 			!strings.Contains(out.Detail, ReasonIncompleteRead) {
 			t.Fatalf("read audit=%+v", out)
+		}
+	})
+}
+
+// UT-009
+func TestDayCard(t *testing.T) {
+	t.Parallel()
+	t.Run("Should resolve confirmed resources before known keys and normalized titles", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		card := agentinstance.DayCard{InstanceID: "one", Day: "2027-01-01"}
+		seen := map[string]bool{}
+		read := func(job string, item BriefingItem, incomplete bool, revision int64) agentinstance.DayCardSection {
+			t.Helper()
+			b := Briefing{Summary: &agentinstance.CheckSummary{Title: "Inbox", Body: "Today"}, Items: []BriefingItem{}}
+			if item.Title != "" {
+				b.Items = append(b.Items, item)
+			}
+			section := b.Section(&card, job, map[string]bool{"one": true, "two": true}, incomplete)
+			merged, keys, err := MergeDayCard(card, section, seen, now)
+			if err != nil || merged.Revision != revision {
+				t.Fatalf("merge = %+v, %v, want revision %d", merged, err, revision)
+			}
+			for _, key := range keys {
+				seen[key] = true
+			}
+			card = merged
+			for _, s := range card.Sections {
+				if s.JobID == job {
+					return s
+				}
+			}
+			t.Fatal("missing section")
+			return agentinstance.DayCardSection{}
+		}
+		read("a", BriefingItem{}, false, 0)
+		item := BriefingItem{Key: "unknown", Title: "Review   PR", State: "pending", ResourceRef: "unverified"}
+		first := read("a", item, false, 1).Items[0]
+		if first.Key == item.Key || first.ResourceRef != "" || first.NewAt.IsZero() {
+			t.Fatal(first)
+		}
+		item.Title = "review pr"
+		read("a", item, false, 1)
+		item.Key, item.Title = first.Key, "Reworded"
+		if got := read("a", item, false, 1).Items[0]; got.Key != first.Key || got.Title != item.Title {
+			t.Fatal(got)
+		}
+		if got := read("b", item, false, 2); got.Items[0].Key == first.Key {
+			t.Fatal(got)
+		}
+		item.ResourceRef = "one"
+		item.Key = read("a", item, false, 3).Items[0].Key
+		item.ResourceRef = "two"
+		second := read("a", item, false, 4).Items[0]
+		if second.Key == item.Key || second.ResourceRef != "two" {
+			t.Fatal(second)
+		}
+		item.State = "done"
+		if s := read("a", item, true, 4); !s.Incomplete || s.Items[0].State != "pending" {
+			t.Fatal(s)
+		}
+		read("a", BriefingItem{}, false, 4)
+		item.State = "pending"
+		if got := read("a", item, false, 4).Items[0]; !got.NewAt.IsZero() {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should bound the card to 64 KiB without announcing an evicted item again", func(t *testing.T) {
+		t.Parallel()
+		var card agentinstance.DayCard
+		seen := map[string]bool{}
+		now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+		for i := range 7 {
+			job := fmt.Sprint(i % 6)
+			b := Briefing{Summary: &agentinstance.CheckSummary{Title: "Reviews", Body: "Queue"}}
+			for n := range 20 {
+				b.Items = append(
+					b.Items,
+					BriefingItem{Title: fmt.Sprintf("%02d", n) + strings.Repeat("🟢", 198), State: "pending"},
+				)
+			}
+			section := b.Section(&card, job, nil, false)
+			next, keys, err := MergeDayCard(card, section, seen, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(next)
+			if err != nil || len(raw) > 64<<10 || next.Sections[len(next.Sections)-1].JobID != job {
+				t.Fatalf("job %s card size %d: %v", job, len(raw), err)
+			}
+			if i == 6 && (len(keys) != 0 || next.Revision != 6 || len(seen) != 120) {
+				t.Fatal(keys, next.Revision, len(seen))
+			}
+			for _, key := range keys {
+				seen[key] = true
+			}
+			card = next
+		}
+	})
+	t.Run("Should compare legacy text and bound structured items", func(t *testing.T) {
+		t.Parallel()
+		digest := CheckDigest{DeliveryMode: CheckModeReportAlways}
+		var card agentinstance.DayCard
+		for i, body := range []string{"first", "first", "changed"} {
+			out := TriageReplyOutcome(`{"summary":{"title":"News","body":"`+body+`"}}`, digest, 1)
+			var b Briefing
+			if out.Report == nil || json.Unmarshal(out.Report.Payload, &b) != nil || b.Summary == nil {
+				t.Fatal(out)
+			}
+			now := time.Unix(int64(i+1), 0)
+			next, _, err := MergeDayCard(card, b.Section(&card, "a", nil, false), nil, now)
+			if err != nil || next.Revision != 1 || !next.CheckedAt.Equal(now) || next.UpdatedAt.Equal(now) != (i != 1) {
+				t.Fatalf("legacy merge = %+v, %v", next, err)
+			}
+			card = next
+		}
+		for _, tc := range []struct {
+			count, size int
+			valid       bool
+		}{{20, 200, true}, {21, 200, false}, {1, 201, false}} {
+			item := `{"title":"` + strings.Repeat("á", tc.size) + `","state":"pending"}`
+			reply := `{"summary":{"title":"News","body":"Today"},"items":[` + strings.Repeat(
+				item+",",
+				tc.count-1,
+			) + item + "]}"
+			if got := TriageReplyOutcome(reply, digest, 1); (got.Reason == "scheduled_briefing") != tc.valid {
+				t.Fatal(tc, got)
+			}
 		}
 	})
 }

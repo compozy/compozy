@@ -66,6 +66,7 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 		BoardColumn:               session.BoardColumnFor(badge, ""),
 		WaitingOn:                 sessionPayloadWaitingOn(info, badge),
 		QuotaWait:                 sessionQuotaWaitPayload(info.QuotaWait),
+		LimitFallback:             contract.LimitFallbackFromInfo(info),
 		Attachable:                session.AttachableForInfo(info, now),
 		AttachedTo:                strings.TrimSpace(info.AttachedTo),
 		AttachExpiresAt:           cloneTimePtr(info.AttachExpiresAt),
@@ -100,12 +101,6 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
 		payload.Activity = activity
 	}
-	payload.Derivation = sessionDerivationPayload(info)
-	payload.ParentTitle = info.ParentTitle
-	if info.StartedBy.Kind != "" {
-		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
-	}
-	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
@@ -127,6 +122,12 @@ func (parts sessionRowParts) populateRuntimeAndLineage(
 		compact.EffectiveMCPServers = nil
 		lineage = &compact
 	}
+	payload.Derivation = sessionDerivationPayload(info)
+	payload.ParentTitle = info.ParentTitle
+	if info.StartedBy.Kind != "" {
+		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
+	}
+	payload.TreeParentSessionID = info.TreeParentSessionID
 	payload.Lineage = contract.SessionLineagePayloadWithSpawnDefault(lineage, spawnMaxChildren)
 }
 
@@ -382,6 +383,7 @@ func sessionQuotaWaitPayload(wait *session.QuotaWaitInfo) *contract.SessionQuota
 		return nil
 	}
 	return &contract.SessionQuotaWaitPayload{
+		AllLimited: wait.AllLimited, NextSelectionAt: cloneTimePtr(wait.NextSelectionAt),
 		Provider:       wait.Provider,
 		Since:          wait.Since.UTC(),
 		Until:          cloneTimePtr(wait.Until),

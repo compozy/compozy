@@ -202,12 +202,36 @@ func TestProposalPace(t *testing.T) {
 	const kind = "stale-session"
 	row := func(i int, outcome string) ProposalOutcome {
 		return ProposalOutcome{
-			ReportID: "report", ProposalIndex: i,
-			Kind:    kind,
-			Outcome: outcome,
-			At:      now.Add(time.Duration(i) * time.Minute),
+			ReportID:      "report",
+			ProposalIndex: i,
+			Kind:          kind,
+			Outcome:       outcome,
+			At:            now.Add(time.Duration(i) * time.Minute),
 		}
 	}
+	t.Run("Should cap unanswered waits and retain the later independent deadline", func(t *testing.T) {
+		t.Parallel()
+		var rows []ProposalOutcome
+		for i, hours := range []int{12, 24, 48, 72, 72} {
+			seen := row(i, "seen")
+			rows = append(rows, seen)
+			at := seen.At.Add(24 * time.Hour)
+			got := ProposalPace(kind, rows, nil, at)
+			if got.Ignored != i+1 || got.HeldUntil == nil ||
+				!got.HeldUntil.Equal(at.Add(time.Duration(hours)*time.Hour)) ||
+				got.HoldReason != "ignored" {
+				t.Fatal(i, got)
+			}
+		}
+		for i := 5; i < 9; i++ {
+			rows = append(rows, row(i, "seen"), row(i, "dismissed"))
+		}
+		got := ProposalPace(kind, rows, nil, now.Add(25*time.Hour))
+		if got.Ignored != 5 || got.HoldReason != "dismissed" || got.HeldUntil == nil ||
+			!got.HeldUntil.Equal(row(8, "dismissed").At.Add(96*time.Hour)) {
+			t.Fatal(got)
+		}
+	})
 	t.Run("Should double holds for visible dismissals and cap them at seven days", func(t *testing.T) {
 		t.Parallel()
 		var rows []ProposalOutcome

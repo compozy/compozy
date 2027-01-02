@@ -22,6 +22,17 @@ Read agent activity in an authorized workspace
 - Entradas · `agent`, `all_profiles`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_activity`
 
+## `compozy__agent_deliveries`
+
+**Agent Deliveries**
+
+List the files and pull requests of an agent in an authorized project.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · `agent`, `all_profiles`, `cursor`, `kind`, `limit`, `profile`, `proof`, `since`, `until`, `workspace`
+- CLI · `compozy tool info compozy__agent_deliveries`
+
 ## `compozy__agent_heartbeat_sources`
 
 **Agent Heartbeat Sources**
@@ -143,6 +154,17 @@ Manage the caller&#39;s always-on agent instance: create Returns the compact res
 - Entradas · `agent`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `result_view`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_create`
 
+## `compozy__agent_instance_day_cards`
+
+**Agent Instance day_cards**
+
+Read daily briefings for this instance. The newest day comes first. Use limit to request 1 to 90 days.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · `agent`, `all_profiles`, `id`, `limit`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_day_cards`
+
 ## `compozy__agent_instance_decisions`
 
 **Agent Instance decisions**
@@ -176,6 +198,17 @@ Manage the caller&#39;s always-on agent instance: get Returns the compact result
 - Entradas · `agent`, `all_profiles`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `result_view`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_get`
 
+## `compozy__agent_instance_goals`
+
+**Agent Instance goals**
+
+List Goals from the main chat of an agent instance. Use next_offset as offset for the next page.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · `agent`, `all_profiles`, `id`, `limit`, `offset`, `profile`, `workspace`
+- CLI · `compozy tool info compozy__agent_instance_goals`
+
 ## `compozy__agent_instance_list`
 
 **Agent Instance list**
@@ -197,6 +230,28 @@ Manage the caller&#39;s always-on agent instance: mark_seen
 - Aprovação · obrigatória
 - Entradas · `agent`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_mark_seen`
+
+## `compozy__agent_instance_move_propose`
+
+**Agent Instance move_propose**
+
+Prepare a move proposal for an always-on agent. Only the operator can start the move.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · **`id`**, **`target_computer_id`**, `target_profile_id`, `target_workspace_id`
+- CLI · `compozy tool info compozy__agent_instance_move_propose`
+
+## `compozy__agent_instance_move_status`
+
+**Agent Instance move_status**
+
+Read the state and recovery options of an agent move by move_id.
+
+- Risco · `read`
+- Aprovação · automática
+- Entradas · **`move_id`**
+- CLI · `compozy tool info compozy__agent_instance_move_status`
 
 ## `compozy__agent_instance_occurrence`
 
@@ -382,7 +437,7 @@ Record a commitment or an expected reply. Include the source if available.
 
 - Risco · `mutating`
 - Aprovação · obrigatória
-- Entradas · `agent`, `due_at`, `due_date_only`, `instance_id`, `kind`, `owner`, `person`, `profile`, `source_account`, `source_ref`, `source_tool`, `subject`, `timezone`, **`title`**, `workspace`
+- Entradas · `agent`, `due_at`, `due_date_only`, `expects`, `instance_id`, `kind`, `owner`, `person`, `profile`, `request_id`, `source_account`, `source_ref`, `source_tool`, `subject`, `timezone`, **`title`**, `workspace`
 - CLI · `compozy tool info compozy__follow_up_add`
 
 ## `compozy__follow_up_list`
@@ -400,11 +455,11 @@ List commitments and expected replies for an agent instance.
 
 **Update a follow-up**
 
-Change the due date, snooze or complete a follow-up with evidence. Only the operator can dismiss it.
+Change the expected answer or due date, snooze, or complete with evidence. Only the operator can dismiss a follow-up, close an approval, or change its type.
 
 - Risco · `mutating`
 - Aprovação · obrigatória
-- Entradas · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
+- Entradas · `agent`, `clear_due`, `due_at`, `due_date_only`, `evidence`, `expects`, **`follow_up_id`**, `instance_id`, `profile`, `snoozed_until`, `state`, `timezone`, `workspace`
 - CLI · `compozy tool info compozy__follow_up_update`
 
 ## `compozy__operation_list`

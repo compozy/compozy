@@ -119,3 +119,36 @@ Use separate copies of the lab for each interrupted operation. Keep the source f
 10. Start a lab copy with both Markdown files intact and the derived memory index absent.
 11. During the rebuild, check the search status. An operator turn must still run without recalled text.
 12. After the rebuild, search both documents. Compare digests, source identities and counts. No deleted note may return.
+
+## Repeated notes and individual undo
+
+1. Teach an agent the same fact on two dates. Add eight other notes and one rule.
+2. Open **Settings → Automation** and turn off **Join similar memory notes**. Check that `agents.always_on.memory_tidy` is `false`. Wait for daily maintenance. Check the newest note, both sources, archive and unchanged rule.
+3. Read `compozy agent memory changes <agent>`. Compare the author, time and lines with `compozy__agent_memory_changes`.
+4. Add a different note. Use `compozy agent memory undo <agent> <change-id>` as the operator.
+5. Check both original notes, their sources and the later note. Check that the archive lost only the duplicate.
+6. Repeat the request. Expect `memory_already_back`. Try from an agent shell. Expect `person_only`.
+7. Enable model suggestions. Confirm that different dates, names and negations prevent a merge.
+8. Edit a joined note. Expect `memory_changed_again` for the earlier merge. Forget the edited note and check both sources.
+9. Repeat the list and undo operations over HTTP and UDS in a second project. Check isolation.
+10. Save a note, remove it and save the same line again. Add a different note.
+11. Check that the first addition has `can_undo: false`. Expect `memory_changed_again` on undo. Check that both notes remain.
+12. Undo the second addition and the removal. Undo the first addition. Check that the different note remains.
+13. Edit an archived duplicate and restore its text with another edit. Expect `memory_changed_again` for the original merge.
+14. Include `Keep ‘ID’` and `Keep ‘Id’` in ten notes. Expect both after maintenance with model suggestions disabled and enabled.
+
+### Changes in the web app
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open **Memory** of the agent. Expect author, time and only the changed lines for each change, newest first.
+2. Find the joined notes. Expect one line "Moved to the archive" and the explanation. Open **2 sources** and follow both links.
+3. Select **Undo** on that change. Expect both notes on the board, the later note unchanged and "You undid this change."
+4. Edit a note, then find the earlier change of that note. Expect the reason as visible text and no **Undo**.
+5. Keep the page open. Change a note from the CLI, then select **Undo** on its earlier change.
+   Expect the reason in the message and then in the row.
+6. Edit a note on the board without saving. Expect disabled **Undo** buttons and the reason above the list.
+7. Use **Older versions** to restore a complete version. Expect that restore as a new change.
+8. Delete a source session. Expect "The original session is unavailable." for that source only.
+9. Switch projects and profiles. Expect no change of the earlier scope.
+10. Repeat steps 1 to 4 with the keyboard, at 390px and in Brazilian Portuguese. Focus must stay in the card after **Undo**.

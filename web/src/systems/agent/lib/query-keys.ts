@@ -1,6 +1,6 @@
 import { computerQueryKey, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { normalizeAgentCatalogFilter } from "./agent-catalog-query";
-import type { AgentCatalogStableFilter } from "../types";
+import type { AgentCatalogStableFilter, AgentDeliveriesRead } from "../types";
 
 export interface AgentHeartbeatStatusKeyOptions {
   profile?: string;
@@ -21,6 +21,7 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
   const instanceReports = (id: string) => [...all, "instance-reports", id] as const;
   const skillReviews = () => [...all, "skill-review"] as const;
   const lists = () => [...all, "list"] as const;
+  const deliveries = (name: string) => [...all, "deliveries", name] as const;
   const detail = (name: string, workspace?: string | null, profile = "default") =>
     [...all, "detail", name, workspace ?? null, profile] as const;
   const soul = (name: string, workspace?: string | null, profile = "default") =>
@@ -54,6 +55,9 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     instanceCheckIns,
     needsYou: (id: string, profile: string, source: "held" | "suspicious") =>
       [...instances(), id, "needs", profile, source] as const,
+    dayCards: (id: string, profile: string, limit: number) =>
+      [...instances(), id, "day-cards", profile, limit] as const,
+    dayCardReads: (id: string) => [...instances(), id, "day-cards"] as const,
     proposalKinds: (id: string, profile: string) =>
       [...instanceCheckIns(id), "proposal-kinds", profile] as const,
     instanceDayCheckIns: (id: string) => [...instanceCheckIns(id), "day"] as const,
@@ -78,6 +82,11 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     ) => [...all, "activity-batch", profile, days, items] as const,
     activity: (name: string, days: number, workspace?: string | null, profile = "default") =>
       [...all, "activity", name, days, workspace ?? null, profile] as const,
+    deliveryList: (name: string, read: AgentDeliveriesRead) =>
+      [...deliveries(name), "list", read] as const,
+    deliveryCount: (name: string, read: AgentDeliveriesRead) =>
+      [...deliveries(name), "count", read] as const,
+    importSources: (profile: string) => [...all, "import-sources", profile] as const,
     lists,
     list: (workspace?: string | null, profile = "default") =>
       [...lists(), workspace ?? null, profile] as const,
@@ -86,6 +95,8 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     soulHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...soul(name, workspace, profile), "history"] as const,
     memory,
+    memoryChanges: (name: string, workspace: string | null, profile: string) =>
+      [...memory(name, workspace, profile), "changes"] as const,
     memoryHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...memory(name, workspace, profile), "history"] as const,
     heartbeat,

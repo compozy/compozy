@@ -11,6 +11,7 @@ export function useAgentPageTitle(page: AgentEditorPage) {
     memory: m.shell_apps_memory({}, { locale }),
     where: m.shell_apps_where_it_works({}, { locale }),
     permissions: m.shell_apps_permissions({}, { locale }),
+    deliveries: m.shell_apps_deliveries({}, { locale }),
   };
   return titles[page];
 }

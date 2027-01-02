@@ -54,12 +54,12 @@ func JobPayloadFromJob(
 	schedulerState *contract.AutomationSchedulerStatePayload,
 ) contract.JobPayload {
 	payload := contract.JobPayload{
+		Precheck:            job.Precheck,
 		TargetInstanceScope: job.TargetInstanceScope,
 		ExpiresAt:           job.ExpiresAt,
+		ActionID:            job.ActionID,
 		DeliveryMode:        job.DeliveryMode,
 		Warning:             job.Warning,
-		AuthoredBy:          job.AuthoredBy,
-		AuthorLevel:         job.AuthorLevel,
 		RequiredReads:       job.RequiredReads,
 		RespectQuietWindow:  job.RespectQuietWindow,
 		LastReadStatus:      job.LastReadStatus,
@@ -81,6 +81,13 @@ func JobPayloadFromJob(
 		UpdatedAt:           job.UpdatedAt,
 		NextRun:             nextRun,
 		Scheduler:           schedulerState,
+	}
+	if job.ActionLinkedBy != "" || job.AuthoredBy != "" || job.AuthorLevel != "" {
+		payload.JobAuthorPayload = &contract.JobAuthorPayload{
+			ActionLinkedBy: job.ActionLinkedBy,
+			AuthoredBy:     job.AuthoredBy,
+			AuthorLevel:    job.AuthorLevel,
+		}
 	}
 	if job.TargetKind == automationpkg.TargetKindAgentInstance {
 		payload.DeliveryMode = job.EffectiveDeliveryMode()
@@ -142,7 +149,11 @@ func RunPayloadFromRun(run automationpkg.Run) contract.RunPayload {
 		run.Attribution = "unknown"
 	}
 	return contract.RunPayload{
-		WorkspaceID: run.WorkspaceID, Attribution: run.Attribution,
+		QuietCount:     run.QuietCount,
+		QuietSince:     run.QuietSince,
+		PrecheckResult: run.PrecheckResult,
+		ChangeCount:    run.ChangeCount,
+		WorkspaceID:    run.WorkspaceID, Attribution: run.Attribution,
 		ID:              run.ID,
 		ProfileID:       run.ProfileID,
 		JobID:           run.JobID,
@@ -191,7 +202,11 @@ func cloneAutomationLoopTarget(source *automationpkg.LoopTarget) *automationpkg.
 
 func AutomationLastRunPayloadFromRun(run automationpkg.Run) *contract.AutomationLastRunPayload {
 	payload := &contract.AutomationLastRunPayload{
-		ID: run.ID, Status: run.Status, StartedAt: run.StartedAt, EndedAt: run.EndedAt,
+		QuietCount:     run.QuietCount,
+		QuietSince:     run.QuietSince,
+		PrecheckResult: run.PrecheckResult,
+		ChangeCount:    run.ChangeCount,
+		ID:             run.ID, Status: run.Status, StartedAt: run.StartedAt, EndedAt: run.EndedAt,
 	}
 	if run.Status == automationpkg.RunCancelled {
 		if reason, ok := run.Metadata[automationpkg.SchedulerSkipReasonMetadataKey].(string); ok {

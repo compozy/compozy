@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithTopbar } from "@/test/render-with-topbar";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
+import { agentMoveDialogStore, closeAgentMoveDialog } from "../use-agent-move-dialog-store";
 import type { SessionPayload } from "../../types";
 
 import { listSessionDescendants } from "../../adapters/session-archive-api";
@@ -948,6 +949,32 @@ describe("useSessionTopbarSlot", () => {
       const actions = document.querySelector('[data-slot="topbar-actions"]');
       expect(actions?.firstElementChild).toHaveTextContent("Paused");
       expect(actions).not.toHaveTextContent("Always-on");
+    });
+
+    it.each([
+      { kind: "an agent of this release", over: { owner_generation: 1 }, offered: true },
+      { kind: "an agent of an older computer", over: {}, offered: false },
+      {
+        kind: "an agent that a move holds",
+        over: { owner_generation: 1, state: "paused", pause_reason: "moving" },
+        offered: false,
+      },
+    ] as const)("Should offer the move to another computer: $kind", ({ over, offered }) => {
+      const instance = agentInstanceFixture({
+        main_session_id: primarySessionFixture.id,
+        ...over,
+      });
+      agentInstances.rows = [instance];
+      renderHead();
+      const entry = openActions().queryByRole("menuitem", { name: "Move to another computer" });
+      expect(entry !== null).toBe(offered);
+      if (!entry) return;
+      fireEvent.click(entry);
+      expect(agentMoveDialogStore.getSnapshot().context.target).toMatchObject({
+        kind: "move",
+        instanceId: instance.id,
+      });
+      closeAgentMoveDialog();
     });
 
     // #1487: a collapsed list must stay reopenable from the head of every session kind.

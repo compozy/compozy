@@ -211,6 +211,7 @@ type SectionUpdateRequest struct {
 	SectionRequest
 	ExpectedRevision               string
 	General                        *GeneralSettings
+	CanChangeNativeApps            bool
 	Persona                        *compozyconfig.DefaultsConfig
 	Roles                          *RolesUpdate
 	Skills                         *compozyconfig.SkillsConfig
@@ -344,6 +345,7 @@ type MutationResult struct {
 	writePath       string
 	projectWrite    *ProjectDeclaration
 	projectionErr   error
+	hasLiveChanges  bool
 }
 
 // MutationDescriptor identifies the changed fields or action behind one mutation.

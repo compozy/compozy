@@ -6,6 +6,8 @@ export type {
   AgentInstanceOccurrence,
   AgentInstanceProposalDisposition,
   AgentInstanceReadStatus,
+  AgentDayCard,
+  AgentDayCards,
   AgentInstanceReport,
   AgentInstanceReportKind,
   CheckSummary,
@@ -72,6 +74,9 @@ export { AgentStartingInstructions } from "./components/agent-editors/agent-star
 export { AgentWhatItDoesEditor } from "./components/agent-editors/agent-what-it-does-editor";
 export { AgentPermissionsEditor } from "./components/agent-editors/agent-permissions-editor";
 
+// Deliveries
+export { AgentDeliveriesPage } from "./components/agent-deliveries/agent-deliveries-page";
+
 // Adapters
 export {
   AgentSkillReviewApiError,
@@ -79,6 +84,7 @@ export {
   type AgentSkillReviewRef,
 } from "./adapters/agent-skill-review-api";
 export { AgentInstanceApiError } from "./adapters/agent-instance-error";
+export * from "./agent-move";
 export {
   AgentResumeError,
   agentResumeFailureCopy,
@@ -137,6 +143,7 @@ export {
   automaticDecisionOptions,
   agentAskRulesOptions,
   proposalKindsOptions,
+  agentDayCardsOptions,
   agentInstanceAwayOptions,
   agentInstanceCheckInsOptions,
   agentInstanceOccurrenceOptions,
@@ -266,6 +273,7 @@ export {
 export { agentPausePlain, agentPauseShort } from "./lib/agent-pause-copy";
 export { AGENT_PLACE_LATER } from "./lib/agent-create-draft";
 export { formatAgentOwner, isAgentReadOnly } from "./lib/agent-ownership";
+export { agentReserveFixedByConfig, agentReserveRoutes } from "./lib/agent-reserve-models";
 
 // Hooks
 export {
@@ -423,13 +431,18 @@ export {
   agentInstanceCapacity,
   type AgentInstanceCapacity,
   agentInstanceDefinitionGone,
+  agentInstanceHeldWithoutMain,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentInstancesByUrgency,
   agentScopeLabel,
 } from "./lib/agent-instance";
 export { formatRelativeClock } from "./lib/agent-time";
 export { useAgentMemorySummary } from "./hooks/use-agent-memory";
-export { useHeartbeatSourceCatalog } from "./hooks/use-heartbeat-sources";
+export {
+  useHeartbeatSourceCatalog,
+  useHeartbeatSourceCatalogQuery,
+} from "./hooks/use-heartbeat-sources";
 export { checkInSourceRefTitle } from "./lib/agent-check-in-sources";
 export { agentFromOrphanInstance } from "./lib/agent-instance-wire";
 export { proposalPickFailure, useProposalPick } from "./hooks/use-proposal-pick";
@@ -462,30 +475,17 @@ export {
   type ToolCallRowView,
 } from "./lib/agent-check-in-tool-calls";
 export {
-  SNOOZE_LATER_TODAY_CUTOFF_HOUR,
-  SNOOZE_MAX_DAYS,
-  buildProposalSnoozePresets,
-  formatSnoozedUntilLabel,
-  isLaterTodayAvailable,
-  maxSnoozeUntil,
-  validateCustomSnoozeUntil,
-  type ProposalSnoozePreset,
-  type ProposalSnoozePresetId,
-} from "./lib/proposal-snooze";
-export {
   markAgentInstanceSeen,
   runAgentInstanceCheck,
   unarchiveAgentInstance,
   type AgentInstanceRef,
 } from "./adapters/agent-instance-api";
-
 export {
   AgentIdentityCatalogContext,
   AgentIdentityScopeContext,
   noAgentCatalog,
 } from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
-
 export {
   dismissAgentInstanceProposal,
   runAgentInstanceReadPreview,
@@ -493,7 +493,6 @@ export {
   unsnoozeAgentInstanceProposal,
   type RunReadPreviewParams,
 } from "./adapters/agent-instance-actions-api";
-
 export { isMemoryRule, parseMemoryFile } from "./lib/agent-memory-notes";
 export { checkInReason } from "./lib/agent-check-in-activity";
 export { releaseProposalKind } from "./adapters/agent-check-in-controls";

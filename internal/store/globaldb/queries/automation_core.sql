@@ -1,5 +1,5 @@
 -- name: GetAutomationTriggerByWebhookID :one
-SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter,
+SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
        enabled, retry, fire_limit, source, webhook_id, endpoint_slug,
        webhook_secret_ref, target_kind, target_instance_scope, loop_workspace_id, loop_name,
 	   loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
@@ -29,7 +29,12 @@ UPDATE automation_runs SET
   scheduled_at = sqlc.narg(scheduled_at), started_at = sqlc.narg(started_at),
   ended_at = sqlc.narg(ended_at), error = sqlc.narg(error),
   delivery_error = sqlc.narg(delivery_error), delivery_error_at = sqlc.narg(delivery_error_at),
-	loop_run_id = sqlc.narg(loop_run_id), metadata_json = sqlc.arg(metadata_json)
+	loop_run_id = sqlc.narg(loop_run_id), metadata_json = CASE
+      WHEN json_extract(metadata_json, '$.action_state') IS NOT NULL THEN
+        json_patch(CAST(sqlc.arg(metadata_json) AS TEXT), json_object(
+          'action_state', json_extract(metadata_json, '$.action_state'),
+          'action_reason', json_extract(metadata_json, '$.action_reason')))
+      ELSE sqlc.arg(metadata_json) END
 WHERE id = sqlc.arg(id) AND NOT (status = 'canceled' AND COALESCE(error, '') = 'operator_canceled');
 
 -- name: DeleteAutomationRun :execrows
@@ -77,14 +82,14 @@ DELETE FROM automation_trigger_overlays WHERE trigger_id = sqlc.arg(trigger_id);
 
 -- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
- target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
+ action_id, action_linked_by, precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
  authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window), sqlc.arg(required_reads),
+ sqlc.arg(action_id), sqlc.arg(action_linked_by), sqlc.arg(precheck_json), sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window), sqlc.arg(required_reads),
  sqlc.arg(authored_by), sqlc.arg(author_level), sqlc.arg(author_words_json), sqlc.arg(author_instance_id), sqlc.arg(failure_limit), sqlc.arg(grant_ceiling),
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(scope), sqlc.arg(name), sqlc.arg(agent_name),
@@ -96,7 +101,8 @@ INSERT INTO automation_jobs (
 
 -- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
- target_instance_scope=sqlc.arg(target_instance_scope), expires_at=sqlc.narg(expires_at), delivery_mode=sqlc.arg(delivery_mode), respect_quiet_window=sqlc.arg(respect_quiet_window), required_reads=sqlc.arg(required_reads),
+ action_id=sqlc.arg(action_id), action_linked_by=sqlc.arg(action_linked_by),
+ precheck_json=sqlc.arg(precheck_json), target_instance_scope=sqlc.arg(target_instance_scope), expires_at=sqlc.narg(expires_at), delivery_mode=sqlc.arg(delivery_mode), respect_quiet_window=sqlc.arg(respect_quiet_window), required_reads=sqlc.arg(required_reads),
  authored_by = sqlc.arg(authored_by), author_level = sqlc.arg(author_level), author_words_json = sqlc.arg(author_words_json), author_instance_id = sqlc.arg(author_instance_id),
  failure_limit = sqlc.arg(failure_limit),
  grant_ceiling = CASE WHEN CAST(sqlc.arg(operator) AS BOOLEAN) THEN sqlc.arg(grant_ceiling) WHEN grant_ceiling = 'unrestricted' AND sqlc.arg(grant_ceiling) = 'unrestricted' THEN 'unrestricted' ELSE '' END,
@@ -120,7 +126,7 @@ SELECT * FROM automation_jobs WHERE id = sqlc.arg(id);
 INSERT INTO automation_triggers (
  grant_ceiling,
   profile_id,
-  id, scope, name, agent_name, workspace_id, prompt, event, filter,
+  id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
   enabled, retry, fire_limit, source, webhook_id, endpoint_slug, webhook_secret_ref,
   target_kind, target_instance_scope, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping,
   loop_input_command,
@@ -130,6 +136,7 @@ INSERT INTO automation_triggers (
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(scope), sqlc.arg(name), sqlc.arg(agent_name),
   sqlc.narg(workspace_id), sqlc.arg(prompt), sqlc.arg(event), sqlc.arg(filter),
+  sqlc.arg(filter_rules_json), sqlc.arg(template_id), sqlc.arg(template_config_json),
   sqlc.arg(enabled), sqlc.arg(retry), sqlc.arg(fire_limit), sqlc.arg(source),
   sqlc.narg(webhook_id), sqlc.narg(endpoint_slug), sqlc.narg(webhook_secret_ref),
   sqlc.arg(target_kind), sqlc.arg(target_instance_scope), sqlc.narg(loop_workspace_id), sqlc.narg(loop_name),
@@ -141,7 +148,8 @@ UPDATE automation_triggers SET
  grant_ceiling = CASE WHEN CAST(sqlc.arg(operator) AS BOOLEAN) THEN sqlc.arg(grant_ceiling) WHEN grant_ceiling = 'unrestricted' AND sqlc.arg(grant_ceiling) = 'unrestricted' THEN 'unrestricted' ELSE '' END,
   scope = sqlc.arg(scope), name = sqlc.arg(name), agent_name = sqlc.arg(agent_name),
   workspace_id = sqlc.narg(workspace_id), prompt = sqlc.arg(prompt), event = sqlc.arg(event),
-  filter = sqlc.arg(filter), enabled = sqlc.arg(enabled), retry = sqlc.arg(retry),
+  filter_rules_json = sqlc.arg(filter_rules_json), template_id = sqlc.arg(template_id),
+  template_config_json = sqlc.arg(template_config_json), filter = sqlc.arg(filter), enabled = sqlc.arg(enabled), retry = sqlc.arg(retry),
   fire_limit = sqlc.arg(fire_limit), source = sqlc.arg(source),
   webhook_id = sqlc.narg(webhook_id), endpoint_slug = sqlc.narg(endpoint_slug),
   webhook_secret_ref = sqlc.narg(webhook_secret_ref), target_kind = sqlc.arg(target_kind), target_instance_scope = sqlc.arg(target_instance_scope),
@@ -154,7 +162,7 @@ WHERE id = sqlc.arg(id);
 DELETE FROM automation_triggers WHERE id = sqlc.arg(id);
 
 -- name: GetAutomationTrigger :one
-SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter,
+SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
        enabled, retry, fire_limit, source, webhook_id, endpoint_slug,
        webhook_secret_ref, target_kind, target_instance_scope, loop_workspace_id, loop_name,
 	   loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at

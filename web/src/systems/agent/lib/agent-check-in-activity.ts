@@ -3,12 +3,16 @@ import * as m from "@compozy/i18n/messages/agent_editors";
 import * as background from "@compozy/i18n/messages/session_background";
 import { localeFormatter } from "@compozy/ui";
 import type { AgentInstanceCheckIn, AgentInstancePayload } from "../types";
-import { summarizeToolCalls, toolsStatusLabel } from "./agent-check-in-tool-calls";
+import { summarizeToolCalls, toolsStatusLabel, unreadSources } from "./agent-check-in-tool-calls";
+
+/** The daemon names the kind of a proposal after its source when the agent gave none. */
+const SOURCE_KIND = "source/";
 
 export function proposalKindLabel(kind: string, locale: Locale) {
-  return kind === "stale_sessions"
-    ? background.session_background_needs_stale({}, { locale })
-    : kind.replaceAll(/[_-]/g, " ");
+  if (kind === "stale_sessions") return background.session_background_needs_stale({}, { locale });
+  const source = kind.startsWith(SOURCE_KIND) ? kind.slice(SOURCE_KIND.length) : "";
+  const words = (source || kind).replaceAll(/[_-]/g, " ");
+  return source ? m.agent_editors_routine_source_kind({ source: words }, { locale }) : words;
 }
 
 export type DayCell = "quiet" | "told" | "failed" | "next" | "later";
@@ -223,10 +227,14 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
   const sentence = checkInReason(checkIn.reason, locale);
   if (checkIn.result === "failed" || incomplete) {
     // A configuration diagnostic leads with the advice; the provider's detail follows it.
-    const description =
+    const sources = unreadSources(checkIn.unsatisfied_reads ?? [], locale);
+    const advice =
       checkIn.reason === "triage_config_unavailable" && checkIn.detail
         ? `${sentence} ${checkIn.detail}`
         : checkIn.detail || sentence;
+    const description = sources
+      ? m.agent_editors_it_could_not_read_sources({ sources }, { locale })
+      : advice;
     const title =
       incomplete || checkIn.reason === "incomplete_read"
         ? m.agent_editors_incomplete_read({}, { locale })

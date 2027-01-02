@@ -1275,3 +1275,60 @@ func (r *recordingHookSessionResolver) Status(ctx context.Context, _ string) (*s
 	}
 	return r.info, nil
 }
+
+// UT-011
+func TestTriggerRuleOperators(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, op string
+		got      any
+		values   []string
+		want     bool
+	}{
+		{"Should compare text without case", "equals", "Release", []string{"release"}, true},
+		{"Should reject equal text", "not_equals", "Release", []string{"release"}, false},
+		{"Should find a substring", "contains", "New CRASH", []string{"crash"}, true},
+		{"Should exclude a substring", "not_contains", "crash", []string{"ash"}, false},
+		{"Should match a prefix", "starts_with", "Crash", []string{"CR"}, true},
+		{"Should compare all choices", "in", 12, []string{"10", "12"}, true},
+		{"Should find the label", "in", []any{"BUG", "triage"}, []string{"bug"}, true},
+		{"Should distinguish zero from missing", "exists", 0, []string{"true"}, true},
+		{"Should allow a missing field", "exists", nil, []string{"false"}, true},
+		{"Should compare numbers", "gt", 20, []string{"3"}, true},
+		{"Should compare dates", "lt", "2026-10-10", []string{"2027-01-01T00:00:00Z"}, true},
+		{"Should reject plain text ordering", "gt", "Z", []string{"a"}, false},
+		{"Should reject missing negative comparisons", "not_contains", nil, []string{"abc"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data := map[string]any{}
+			if tc.got != nil {
+				data["field"] = tc.got
+			}
+			e := ActivationEnvelope{Data: data}
+			rule := FilterRule{Field: "field", Op: tc.op, Value: tc.values}
+			if got := matchesRule(rule, e); got != tc.want {
+				t.Fatalf("match = %t, want %t", got, tc.want)
+			}
+		})
+	}
+	t.Run("Should require both the exact map and the new rules", func(t *testing.T) {
+		t.Parallel()
+		e := ActivationEnvelope{Kind: "webhook", Data: map[string]any{"title": "Release"}}
+		tr := TriggerRegistration{
+			Trigger: Trigger{Enabled: true, Event: e.Kind, Filter: map[string]string{"data.title": "release"},
+				FilterRules: []FilterRule{{Field: "title", Op: "equals", Value: []string{"release"}}}},
+		}
+		if registrationMatchesEnvelope(tr, e) {
+			t.Fatal("map ignored letter case")
+		}
+		tr.Trigger.Filter["data.title"] = "Release"
+		if !registrationMatchesEnvelope(tr, e) {
+			t.Fatal("equals rejected letter case")
+		}
+		tr.Trigger.FilterRules[0].Value[0] = "unrelated"
+		if registrationMatchesEnvelope(tr, e) {
+			t.Fatal("map bypassed rule")
+		}
+	})
+}

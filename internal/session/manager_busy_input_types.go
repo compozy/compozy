@@ -98,11 +98,13 @@ type SendPromptOpts struct {
 	Mode              BusyInputMode
 	RefuseIfStoppedBy []string
 	WhenBusyQueue     bool
-	Runtime           *RuntimeSelection
-	ExpectedTurnID    string
-	DeliveryContext   context.Context
-	Caller            PromptCaller
-	AllowCommands     bool
+	// RuntimeSnapshot identifies a composer that also sends the default model.
+	RuntimeSnapshot bool `json:"-"`
+	Runtime         *RuntimeSelection
+	ExpectedTurnID  string
+	DeliveryContext context.Context
+	Caller          PromptCaller
+	AllowCommands   bool
 	// ForceAgentCommand delivers the exact authored command text as an agent
 	// command, skipping skill and mention parsing. It is set only by the command
 	// admission path and still requires AllowCommands plus human ingress.

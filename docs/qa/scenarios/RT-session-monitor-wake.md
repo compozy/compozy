@@ -156,7 +156,7 @@ appear without `at`. Finish a working turn and confirm `now` becomes empty.
 
 B3 doctrine regression (pending integrated re-walk): inspect startup guidance
 for an instance main and its child. Both receive always-on doctrine; only the main
-is told to start Goals elsewhere. An ordinary session and an Orchestrator
+receives instructions for linked Goals. An ordinary session and an Orchestrator
 conductor without instance ancestry must not receive this section.
 
 B3 post-compaction regression (pending integrated re-walk): after a provider
@@ -164,10 +164,14 @@ reports completed compaction, send the next prompt and verify a context notice
 and full situation sections. A subsequent prompt returns to unchanged markers.
 Failed compactions must not produce the completion notice.
 
-B3 Goal regression (pending integrated re-walk): set and replace on a current
-instance main return `goal_on_instance_main` through each public caller. A Goal
-started before main binding keeps status/pause/stop, and blocks rotation until
-it ends. A created independent session may still start a Goal.
+Linked Goal regression (pending integrated walk)
+
+1. Start a Goal in the main chat. Confirm that a separate session runs it.
+2. Trigger main session rotation while that session and a child remain active.
+3. Verify that both survive rotation. Pause and resume the Goal from the new main session.
+4. Verify that one report arrives when the Goal ends. Confirm that no extra completion wake starts a turn.
+5. Repeat with an unrelated active child. Confirm that the child still delays rotation.
+6. Verify that a Goal from before main binding retains its controls and delays rotation until it ends.
 
 B3 exhaustion regression (pending integrated re-walk): high occupancy alone
 must not rotate. A real context refusal records one exhaustion report and marks

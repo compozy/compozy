@@ -875,6 +875,46 @@ func TestLoopGoalManagedRuntimeIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse a borrowed child when the agent loses its allowed tool", func(t *testing.T) {
+		ctx := t.Context()
+		fixture, main := newAlwaysOnOriginFixture(t)
+		child, err := fixture.manager.CreateAccepted(ctx, &session.CreateAcceptedOpts{
+			Session: session.CreateOpts{
+				AgentName: fixture.agentName, Workspace: main.WorkspaceID,
+				Lineage: &store.SessionLineage{ParentSessionID: main.ID, Kind: store.LineageKindProvenance},
+				Creator: session.Creator{Limits: &store.CreatorLimits{
+					Level: string(compozyconfig.PermissionModeDenyAll), PathsMode: store.PermissionInherit,
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := fixture.bindingRequest("always-on-origin")
+		req.OriginSessionID = child.ID
+		req.ProvenanceParentSessionID = child.ID
+		binding, err := fixture.runtime.BindActionSession(ctx, req)
+		if err != nil || binding.SessionID != child.ID {
+			t.Fatalf("borrow child = %q, %v", binding.SessionID, err)
+		}
+		profile, err := fixture.goalStore.GetSessionCreationProfile(ctx, binding.CreationProfileRef)
+		if err != nil || !slices.Equal(profile.AgentTools, []string{originAllowedTool}) ||
+			profile.Permissions != string(compozyconfig.PermissionModeDenyAll) {
+			t.Fatalf("child tools = %v, permissions = %q, error = %v", profile.AgentTools, profile.Permissions, err)
+		}
+
+		updated := fixture.resolvedWorkspace
+		updated.Agents = slices.Clone(updated.Agents)
+		updated.Agents[0].Tools = []string{originExcludedTool}
+		fixture.runtime.policyGate.workspaceResolver = &harnessIntegrationWorkspaceResolver{resolved: updated}
+		_, err = fixture.runtime.BindActionSession(ctx, req)
+		reason, ok := errors.AsType[*looppkg.ReasonError](err)
+		if !ok || reason.Code != looppkg.ReasonCodeContinuousBindingMismatch ||
+			!errors.Is(err, looppkg.ErrTransitionConflict) {
+			t.Fatalf("borrow child after policy change = %v, want binding mismatch", err)
+		}
+	})
+
 	t.Run("Should preserve a materialized binding lineage after provenance parent deletion", func(t *testing.T) {
 		fixture := newLoopGoalManagedRuntimeFixture(t, "provenance-existing", nil, withoutInitialGoalBinding())
 		parentID, _ := fixture.createOriginSession(t, "provenance-existing")
@@ -2375,17 +2415,17 @@ func assertSessionProvenanceParent(
 	}
 }
 
-func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
+const (
+	originAllowedTool  = "compozy__workspace_list"
+	originExcludedTool = "compozy__session_list"
+)
+
+func newAlwaysOnOriginFixture(t *testing.T) (loopGoalManagedRuntimeFixture, *session.Info) {
 	t.Helper()
 	ctx := t.Context()
-	const (
-		allowedTool  = "compozy__workspace_list"
-		excludedTool = "compozy__session_list"
-		sharedKey    = "action:always-on-origin"
-	)
 	fixture := newLoopGoalManagedRuntimeFixture(t, "always-on-origin", nil,
 		withoutInitialGoalBinding(),
-		withGoalRuntimeAgentTools(allowedTool, excludedTool),
+		withGoalRuntimeAgentTools(originAllowedTool, originExcludedTool),
 	)
 	main, err := fixture.manager.CreateAccepted(ctx, &session.CreateAcceptedOpts{
 		Session: session.CreateOpts{AgentName: fixture.agentName, Workspace: string(fixture.run.WorkspaceID)},
@@ -2394,7 +2434,7 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 		t.Fatal(err)
 	}
 	ceiling, err := json.Marshal(store.SessionPermissionPolicy{
-		Tools: []string{allowedTool}, ToolsMode: store.PermissionList,
+		Tools: []string{originAllowedTool}, ToolsMode: store.PermissionList,
 		WorkspacePaths: []string{fixture.workspaceRoot},
 	})
 	if err != nil {
@@ -2408,8 +2448,17 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 		t.Fatalf("Adopt(main) error = %v", err)
 	}
 	fixture.manager.SetInstanceCeilingReader(instanceCeilingReader(instances))
+	return fixture, main
+}
+
+func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
+	t.Helper()
+	const sharedKey = "action:always-on-origin"
+	ctx := t.Context()
+	fixture, main := newAlwaysOnOriginFixture(t)
 	parent := main
 	if descendant {
+		var err error
 		parent, err = fixture.manager.CreateAccepted(ctx, &session.CreateAcceptedOpts{
 			Session: session.CreateOpts{
 				AgentName: fixture.agentName, Workspace: main.WorkspaceID,
@@ -2442,7 +2491,7 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 		Params: loopdsl.NodeParams{
 			"agent":         fixture.agentName,
 			"prompt":        "Run the worker",
-			"allowed_tools": []string{allowedTool, excludedTool},
+			"allowed_tools": []string{originAllowedTool, originExcludedTool},
 		},
 		Session: &loopdsl.SessionSpec{Isolated: true},
 	}
@@ -2473,13 +2522,13 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 	}
 	if info.Lineage == nil || info.Lineage.Kind != store.LineageKindProvenance ||
 		info.Lineage.ParentSessionID != parent.ID || info.Lineage.RootSessionID != main.ID ||
-		!slices.Equal(info.Lineage.PermissionPolicy.Thaw().Tools, []string{allowedTool}) {
+		!slices.Equal(info.Lineage.PermissionPolicy.Thaw().Tools, []string{originAllowedTool}) {
 		t.Fatalf(
 			"bound lineage = %#v, want parent %q, root %q and tools [%s]",
 			info.Lineage,
 			parent.ID,
 			main.ID,
-			allowedTool,
+			originAllowedTool,
 		)
 	}
 	key := goalpkg.BindingKey{WorkspaceID: fixture.run.WorkspaceID, LoopRunID: fixture.run.ID, Handle: sharedKey}
@@ -2497,8 +2546,8 @@ func testLoopBindingFromAlwaysOnOrigin(t *testing.T, descendant bool) {
 		t.Fatalf("persisted identity = %#v, want binding identity %#v", identity, binding)
 	}
 	profile, err := fixture.goalStore.GetSessionCreationProfile(ctx, identity.CreationProfileRef)
-	if err != nil || !slices.Equal(profile.AgentTools, []string{allowedTool}) {
-		t.Fatalf("persisted profile tools = %v, %v, want [%s]", profile.AgentTools, err, allowedTool)
+	if err != nil || !slices.Equal(profile.AgentTools, []string{originAllowedTool}) {
+		t.Fatalf("persisted profile tools = %v, %v, want [%s]", profile.AgentTools, err, originAllowedTool)
 	}
 	matched, err := executor.Execute(ctx, node, input)
 	if err != nil || matched.SessionID != first.SessionID || matched.Text != "reply" {

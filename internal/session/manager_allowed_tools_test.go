@@ -13,6 +13,16 @@ import (
 
 func TestAllowedToolsOverridePolicyHelpers(t *testing.T) {
 	t.Parallel()
+	t.Run("Should expand an instance tool pattern only inside the supplied ceiling", func(t *testing.T) {
+		t.Parallel()
+		manager := &Manager{}
+		allowed, err := manager.DelegationTools(compozyconfig.ResolvedAgent{
+			Tools: []string{"ext__swarm__*"}, DenyTools: []string{"ext__swarm__stop"},
+		}, []string{"ext__swarm__read", "ext__swarm__stop", "ext__other__read"})
+		if err != nil || !slices.Equal(allowed, []string{"ext__swarm__read"}) {
+			t.Fatalf("extension policy: %v %v", allowed, err)
+		}
+	})
 	t.Run("Should preserve a resumed child list without a router grant [UT-051]", func(t *testing.T) {
 		t.Parallel()
 		policy := toolspkg.DefaultPolicyInputs()

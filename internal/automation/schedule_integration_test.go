@@ -4,6 +4,7 @@ package automation
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,8 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -210,6 +213,14 @@ func TestSchedulerIntegrationRestartDowntimeRunsCatchUpExactlyOnce(t *testing.T)
 	if _, err := scheduler.Register(ctx, job); err != nil {
 		t.Fatalf("Register() error = %v", err)
 	}
+	pending, err := db.GetSchedulerState(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.NextRunAt == nil || !pending.NextRunAt.Equal(fakeClock.Now()) ||
+		pending.LastScheduledAt != nil || pending.LastFireID != "" {
+		t.Fatalf("catch-up must remain pending until the claim: %+v", pending)
+	}
 	if err := scheduler.Start(ctx); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
@@ -226,6 +237,10 @@ func TestSchedulerIntegrationRestartDowntimeRunsCatchUpExactlyOnce(t *testing.T)
 	}
 	if got, want := len(runs), 1; got != want {
 		t.Fatalf("len(ListRuns()) = %d, want %d", got, want)
+	}
+	if runs[0].ScheduledAt == nil || !runs[0].ScheduledAt.Equal(fakeClock.Now()) ||
+		runs[0].FireID != scheduledFireID(job.ID, fakeClock.Now()) {
+		t.Fatalf("expected one claim for the latest missed fire, got %+v", runs[0])
 	}
 }
 
@@ -1364,4 +1379,102 @@ func TestSchedulerIntegrationSignInAdmission(t *testing.T) {
 			t.Fatal("sign-in replayed a skipped occurrence or the one-shot")
 		}
 	})
+}
+
+// IT-010. A full dispatcher leaves the reading pending. A later claim cannot steal live work.
+func TestPrecheckCapacityAndCrashRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t)
+	db := openAutomationIntegrationDB(t, ctx)
+	job := testJob(AutomationScopeGlobal, "precheck-recovery", "")
+	job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
+	job.Precheck = &Precheck{Kind: "http", RunOnFirst: true, With: []byte(`{"url":"https://example.org"}`)}
+	job, err := db.CreateJob(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	reads := 0
+	checks := &SourceChecks{
+		Store:    db,
+		Now:      func() time.Time { return now },
+		Slots:    make(chan struct{}, 1),
+		Settings: config.DefaultAutomationPrechecks,
+		Read: func(context.Context, PrecheckOwner, jsontext.Value, bool) (source.Result, error) {
+			reads++
+			return source.Result{State: []byte("1"), Items: []source.Item{{Key: "one", Title: "original"}}}, nil
+		},
+	}
+	sink := &templateSink{}
+	d := newTestDispatcher(
+		t,
+		newRecordingSessionCreator(),
+		db,
+		WithPrechecker(checks),
+		WithDispatcherInstanceEvents(sink),
+		WithDispatcherMaxConcurrent(1),
+		WithDispatcherNow(checks.Now),
+	)
+	reserve := func() Run {
+		t.Helper()
+		run, err := db.CreateRun(ctx, Run{JobID: job.ID, ProfileID: job.ProfileID, Status: RunScheduled, Attempt: 1,
+			WorkspaceID: new(""), Attribution: "recorded", StartedAt: new(now), ScheduledAt: new(now)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	dispatch := func(run Run) (*Run, error) {
+		return d.Dispatch(ctx, DispatchRequest{Kind: DispatchKindSchedule, Job: &job, ReservedRun: &run})
+	}
+	first := reserve()
+	if !d.tryAcquire() {
+		t.Fatal("empty dispatcher refused the slot")
+	}
+	_, err = dispatch(first)
+	d.release()
+	if !errors.Is(err, ErrConcurrencyLimitReached) || reads != 1 {
+		t.Fatalf("capacity: %v reads=%d", err, reads)
+	}
+	if pending, err := checks.Poll(ctx, jobOwner(&job), "other"); err != nil || pending.Result != "pending" {
+		t.Fatalf("pending: %+v %v", pending, err)
+	}
+	m := &Manager{store: db, dispatcher: d, now: checks.Now, logger: d.logger}
+	if err := m.reconcileRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	second := reserve()
+	if run, err := dispatch(
+		second,
+	); err != nil || run.Status != RunCompleted || len(sink.delivered) != 1 ||
+		reads != 1 {
+		t.Fatalf("handover: %+v %v reads=%d deliveries=%d", run, err, reads, len(sink.delivered))
+	}
+	if err := m.reconcileRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatch(reserve()); err != nil || len(sink.delivered) != 1 {
+		t.Fatalf("repeat: %v events=%d", err, len(sink.delivered))
+	}
+	now = now.Add(time.Minute)
+	interrupted := reserve()
+	if _, err := checks.Poll(ctx, jobOwner(&job), interrupted.ID); err != nil {
+		t.Fatal(err)
+	}
+	interrupted.Status = RunRunning
+	interrupted.Metadata = map[string]any{"instance_event_id": "event-one"}
+	if _, err := db.UpdateRun(ctx, interrupted); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.reconcileRuns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := db.GetRun(ctx, interrupted.ID)
+	if err != nil || recovered.Status != RunCompleted {
+		t.Fatalf("receipt recovery: %+v %v", recovered, err)
+	}
+	pos, err := db.AutomationPosition(ctx, "job", job.ID)
+	if err != nil || pos.PendingRunID != "" || pos.PendingItems != "" {
+		t.Fatalf("position: %+v %v", pos, err)
+	}
 }

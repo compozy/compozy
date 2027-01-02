@@ -1,10 +1,22 @@
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
-import type { LucideIcon } from "@compozy/ui/icons";
-import { CircleDot, CircleStop, Clock3, Filter, Puzzle, Unplug, Webhook } from "@compozy/ui/icons";
-import type { ComponentProps, ReactNode } from "react";
+import {
+  CircleDot,
+  CircleStop,
+  Clock3,
+  FilePenLine,
+  Filter,
+  Puzzle,
+  Unplug,
+  Webhook,
+} from "@compozy/ui/icons";
+import { GithubLogo } from "@compozy/ui/logos";
+import type { ComponentProps } from "react";
 
 import { cn } from "@compozy/ui";
+
+import type { AutomationCheckTest } from "../../hooks/use-automation-checks";
+import type { LinkedActions } from "../../hooks/use-linked-actions";
 
 import { describeScheduleStarts } from "../../lib/automation-detail";
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
@@ -18,35 +30,23 @@ import type { EventIconKey } from "../../lib/trigger-catalog";
 import type { AutomationView } from "../../lib/automation-view";
 import type { AutomationJob, AutomationTrigger } from "../../types";
 import { AutomationNextRuns } from "./automation-next-runs";
+import { AutomationRuleCheck } from "./automation-rule-check";
 import { RuleRow } from "./automation-rule-row";
 import { AutomationRuleDoes } from "./automation-rule-does";
+import { AutomationRuleThenRun } from "./automation-rule-then-run";
+import { RuleCode, RuleHeadline, RuleSubLine, type RuleIcon } from "./automation-rule-text";
 import { AutomationValueBadge } from "./automation-value-badge";
 import { AutomationWebhookEndpoint } from "./automation-webhook-endpoint";
 
-const EVENT_ICONS: Record<EventIconKey, LucideIcon> = {
+const EVENT_ICONS: Record<EventIconKey, RuleIcon> = {
   "session-start": CircleDot,
   "session-stop": CircleStop,
   hook: Unplug,
   webhook: Webhook,
   extension: Puzzle,
+  file: FilePenLine,
+  github: GithubLogo,
 };
-
-function RuleHeadline({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-  return (
-    <span className="flex flex-wrap items-center gap-2">
-      <Icon aria-hidden="true" className="size-3.5 text-subtle" />
-      <b className="text-form-input font-medium text-fg-strong">{children}</b>
-    </span>
-  );
-}
-
-function RuleSubLine({ children }: { children: ReactNode }) {
-  return <span className="mt-1.5 text-eyebrow leading-normal text-subtle">{children}</span>;
-}
-
-function RuleCode({ children }: { children: ReactNode }) {
-  return <code className="font-mono text-mono-id text-faint">{children}</code>;
-}
 
 function ScheduleStarts({ job, ctx }: { job: AutomationJob; ctx: SentenceContext }) {
   const locale = useLocale();
@@ -104,26 +104,38 @@ function OnlyIfRow({ trigger }: { trigger: AutomationTrigger }) {
   const locale = useLocale();
 
   const condition = describeTriggerIf(trigger, locale);
-  if (condition.clauses.length === 0) return null;
+  const { clauses, rules, note } = condition;
+  if (clauses.length === 0 && rules.length === 0) return null;
+  const several = clauses.length + rules.length > 1;
   return (
     <RuleRow data-testid="automation-rule-only-if" label={m.automation_only_if({}, { locale })}>
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <Filter aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        {condition.clauses.map(clause => (
-          <span
-            className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-form-input font-medium text-fg-strong"
-            key={`${clause.lead}-${clause.value}`}
-          >
-            {clause.lead} <AutomationValueBadge value={clause.value} />
-          </span>
-        ))}
-      </span>
-      {condition.note ? (
+      {clauses.length > 0 ? (
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <Filter aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+          {clauses.map(clause => (
+            <span
+              className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-form-input font-medium text-fg-strong"
+              key={`${clause.lead}-${clause.value}`}
+            >
+              {clause.lead} <AutomationValueBadge value={clause.value} />
+            </span>
+          ))}
+        </span>
+      ) : null}
+      {rules.length > 0 ? (
+        <ul className="flex flex-col gap-1 text-form-input font-medium text-fg-strong">
+          {rules.map(rule => (
+            <li className="flex items-start gap-2" key={rule}>
+              <Filter aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+              <span className="min-w-0">{rule}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {several || note ? (
         <RuleSubLine>
-          {condition.clauses.length > 1
-            ? m.automation_all_must_match({}, { locale })
-            : `${condition.note.lead} `}
-          {condition.note.paths.map((path, index) => (
+          {several ? m.automation_all_must_match({}, { locale }) : `${note?.lead} `}
+          {note?.paths.map((path, index) => (
             <span key={path}>
               {index > 0 ? <span aria-hidden="true"> · </span> : null}
               <RuleCode>{path}</RuleCode>
@@ -141,12 +153,17 @@ interface AutomationRuleCardProps extends Omit<ComponentProps<"div">, "children"
   sentenceContext: SentenceContext;
   loopWorkspaceName: string | null;
   loopMissing: boolean;
+  /** Test now for the saved check. */
+  check?: AutomationCheckTest;
+  /** The action that the schedule runs when it finds something. */
+  linkedAction?: LinkedActions | null;
 }
 
 /**
  * "How it works": Starts / Only if / Does, top to bottom, in the operator's
  * language, with the runtime's own strings kept as faint sub-lines. Only the
- * Starts row changes with the start kind; Only if appears only with conditions.
+ * Starts row changes with the start kind; Only if appears only with conditions,
+ * Check first only on a schedule with a check, and Then run only with a linked action.
  */
 export function AutomationRuleCard({
   entity,
@@ -154,6 +171,8 @@ export function AutomationRuleCard({
   sentenceContext,
   loopWorkspaceName,
   loopMissing,
+  check,
+  linkedAction,
   className,
   ...props
 }: AutomationRuleCardProps) {
@@ -172,7 +191,11 @@ export function AutomationRuleCard({
           <ScheduleStarts ctx={sentenceContext} job={entity} />
         )}
       </RuleRow>
-      {isAutomationTrigger(entity) ? <OnlyIfRow trigger={entity} /> : null}
+      {isAutomationTrigger(entity) ? (
+        <OnlyIfRow trigger={entity} />
+      ) : entity.precheck ? (
+        <AutomationRuleCheck check={entity.precheck} test={check} />
+      ) : null}
       <RuleRow data-testid="automation-rule-does" label={m.automation_does({}, { locale })}>
         <AutomationRuleDoes
           entity={entity}
@@ -181,6 +204,9 @@ export function AutomationRuleCard({
           view={view}
         />
       </RuleRow>
+      {linkedAction && !isAutomationTrigger(entity) ? (
+        <AutomationRuleThenRun action={linkedAction} job={entity} />
+      ) : null}
     </div>
   );
 }

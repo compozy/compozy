@@ -34,7 +34,8 @@ func (h *Host) start(ctx context.Context, cfg config.RemoteConfig, requested boo
 	}
 	run.setIngressConfig(cfg)
 	link := &controlLink{
-		cloud: h.cloud, id: identity.ComputerID, key: keys.signing, verifier: verifier,
+		onConnected: h.opts.OnConnected,
+		cloud:       h.cloud, id: identity.ComputerID, key: keys.signing, verifier: verifier,
 		logger: h.opts.Logger, outgoing: make(chan remoteproto.ControlMessage, 256), minted: make(chan struct{}, 1),
 		unlink: func(ctx context.Context) error {
 			return h.retireUnlinkedRun(ctx, identity, run)

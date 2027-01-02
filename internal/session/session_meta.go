@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const unknownValue = "unknown"
+
 // Meta returns the current metadata snapshot for persistence.
 func (s *Session) Meta() store.SessionMeta {
 	if s == nil {
@@ -50,6 +52,7 @@ func (s *Session) metaLocked() store.SessionMeta {
 		Liveness:               store.CloneSessionLivenessMeta(s.Liveness),
 		RestartBoundary:        store.CloneSessionRestartCheckpoint(s.restartBoundary),
 		EarlyStopRetry:         s.earlyStopRetry.Clone(),
+		LimitFallback:          s.limitFallback.Clone(),
 		QuotaWaitTTL:           store.CloneSessionQuotaWaitTTL(s.quotaWaitTTL),
 		SidePromotion:          s.sidePromotion.Clone(),
 		Derivation:             store.CloneSessionDerivation(s.derivation),
@@ -68,6 +71,27 @@ func (s *Session) metaLocked() store.SessionMeta {
 		reason, detail := classifyStopReason(s.stopCause, nil, s.stopDetail)
 		meta.StopReason, meta.StopDetail = stopReasonPointer(reason), detail
 	}
+	s.setRuntimeMetaLocked(&meta)
+	meta.EffectiveWorkspaceAccess = s.EffectiveWorkspaceAccess
+	meta.EffectiveSessionApproval = s.EffectiveSessionApproval
+	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
+	meta.StartedBy, meta.CreatorLimits = s.creator.StartedBy, s.creator.Limits
+	meta.InitiatorKind, meta.InitiatorID = s.InitiatorKind, s.InitiatorID
+	meta.SpendInstanceID = s.spendInstanceID
+	meta.SetEffectivePermissions(s.EffectivePermissions)
+	meta.SetEffectiveProviderAuthMode(string(s.effectiveProviderAuthMode))
+	meta.SetWorktreeID(s.WorktreeID)
+	meta.SetCWD(s.CWD)
+	meta.SetAdvertisedCommands(s.AdvertisedCommands)
+	if identity != nil {
+		meta.CreationProfileRef = identity.CreationProfileRef
+		meta.PolicySpecDigest = identity.PolicySpecDigest
+		meta.CreationDigest = identity.CreationDigest
+	}
+	return meta
+}
+
+func (s *Session) setRuntimeMetaLocked(meta *store.SessionMeta) {
 	if s.process != nil {
 		caps := s.process.CapsSnapshot()
 		meta.SpeedResolution = s.speedResolutionForCapsLocked(caps)
@@ -84,22 +108,6 @@ func (s *Session) metaLocked() store.SessionMeta {
 	))
 	meta.SetACPOptions(storeOptionSelectionsFromACP(s.ACPOptions))
 	meta.SetRuntimeRecovery(s.RuntimeRecovery)
-	meta.EffectiveWorkspaceAccess = s.EffectiveWorkspaceAccess
-	meta.EffectiveSessionApproval = s.EffectiveSessionApproval
-	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
-	meta.StartedBy, meta.CreatorLimits = s.creator.StartedBy, s.creator.Limits
-	meta.InitiatorKind, meta.InitiatorID = s.InitiatorKind, s.InitiatorID
-	meta.SetEffectivePermissions(s.EffectivePermissions)
-	meta.SetEffectiveProviderAuthMode(string(s.effectiveProviderAuthMode))
-	meta.SetWorktreeID(s.WorktreeID)
-	meta.SetCWD(s.CWD)
-	meta.SetAdvertisedCommands(s.AdvertisedCommands)
-	if identity != nil {
-		meta.CreationProfileRef = identity.CreationProfileRef
-		meta.PolicySpecDigest = identity.PolicySpecDigest
-		meta.CreationDigest = identity.CreationDigest
-	}
-	return meta
 }
 
 func (s *Session) meta() store.SessionMeta {

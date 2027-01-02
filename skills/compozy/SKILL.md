@@ -51,7 +51,7 @@ Also read the applicable references below before the operation. Paths are relati
 - Config keys/defaults/scopes/apply lifecycle, including `runtime_mcp` and `external_default`; Automations and suggestions: references/configuration.md.
 - Provider config keys: adapters, usage, proxy, on/off and sign-in recovery: references/configuration-providers.md.
 - To message a session or run a command elsewhere, read `references/agent-reach.md`.
-- For Remote Computers cloud readiness, verification keys, sign-in policy, phones, and push notifications, read references/computers.md.
+- For Remote Computers cloud readiness, verification keys, and sign-in policy, read references/computers.md. For phones and push notifications, read references/computers-phone.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
 - Files that new worktrees share, and the `worktree checkout ready` log event: references/worktrees-shared-files.md.
 - Operator profile selection and lifecycle: references/profiles.md.

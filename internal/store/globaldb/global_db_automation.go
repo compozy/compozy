@@ -29,7 +29,7 @@ func (g *AutomationRepo) GetTriggerByWebhookID(ctx context.Context, webhookID st
 		}
 		return automation.Trigger{}, err
 	}
-	return automationTriggerFromGenerated(row)
+	return automationTriggerFromGenerated(&row)
 }
 
 // CreateRun stores a new automation run history row.
@@ -69,6 +69,9 @@ func (g *AutomationRepo) UpdateRun(ctx context.Context, run automation.Run) (aut
 	normalized, err := g.normalizeRunForUpdate(run)
 	if err != nil {
 		return automation.Run{}, err
+	}
+	if quietPrecheck(&normalized) {
+		return g.joinQuietRuns(ctx, normalized)
 	}
 	metadataJSON, err := encodeAutomationRunMetadata(normalized.Metadata)
 	if err != nil {

@@ -138,6 +138,91 @@ func reportTestMainError(format string, args ...any) {
 func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should store each day and its announcement keys independently", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		assertTableColumns(
+			t,
+			db.db,
+			"agent_instance_day_cards",
+			[]string{
+				"instance_id",
+				"day",
+				"time_zone",
+				"anchor_report_id",
+				"revision",
+				"sections_json",
+				"checked_at",
+				"updated_at",
+			},
+		)
+		assertTableColumns(
+			t,
+			db.db,
+			"agent_notices",
+			[]string{"notice_id", "instance_id", "producer", "day", "decision", "counted", "at"},
+		)
+		assertTableColumns(t, db.db, "notice_pushes", []string{
+			"notice_id", "collapse_id", "instance_id", "profile_id", "workspace_id", "session_id",
+			"kind", "title", "body", "urgent", "state", "reason", "event_id", "recipients_json",
+			"created_at", "claimed_at", "updated_at",
+		})
+		assertTableColumns(t, db.db, "agent_instances", []string{
+			"id",
+			"profile_id",
+			"agent_name",
+			"workspace_id",
+			"state",
+			"pause_reason",
+			"main_session_id",
+			"grant_ceiling",
+			"permission_ceiling",
+			"checks_enabled",
+			"depth",
+			"created_by_kind",
+			"created_by_id",
+			"created_at",
+			"updated_at",
+			"archived_at",
+			"skill_auto_approve",
+			"creator_limits",
+			"monthly_limit_tokens",
+			"monthly_limit_usd",
+			"follow_ups_enabled",
+			"auto_memory_enabled",
+			"ignore_after",
+			"owner_generation", "moved_to_computer_id", "moved_to_computer_name",
+		})
+		assertTableColumns(t, db.db, "agent_instance_day_card_keys", []string{"instance_id", "day", "key_digest"})
+		assertTableColumns(
+			t,
+			db.db,
+			"agent_instance_wake_state",
+			[]string{
+				"sources_asked",
+				"source_outcomes_failed",
+				"instance_id",
+				"next_wake_at",
+				"last_wake_at",
+				"last_digest",
+				"last_digest_at",
+				"automation_cursor",
+				"unattended_turns",
+				"engaged_at",
+				"events_omitted",
+				"quiet_streak",
+				"failure_streak",
+				"occurrence_id",
+				"triage_session_id",
+				"occurrence_started_at",
+				"rotation_due_session",
+				"occurrence_cancelled", //nolint:misspell // Persisted column name.
+				"occurrence_day",
+				"occurrence_zone",
+			},
+		)
+	})
+
 	t.Run("Should reject unknown delivery check states and retain the prior state", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
@@ -2992,6 +3077,7 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"started_by_workspace_id",
 				"started_by_profile_id",
 				"started_by_title",
+				"spend_instance_id",
 				"annotation_namespace",
 				"annotation_key",
 				"annotation_kind",

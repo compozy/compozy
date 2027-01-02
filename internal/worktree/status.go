@@ -31,6 +31,75 @@ func (s *Service) Status(ctx context.Context, workspaceID, id string, refresh bo
 	return s.refreshStatus(ctx, *item)
 }
 
+// ProjectMoveStatus reads the project checkout without creating a managed worktree or a status cache entry.
+// The owned files are paths below root that CompozyOS writes. They are not work of the project.
+func (s *Service) ProjectMoveStatus(ctx context.Context, root string, owned ...string) (*Status, error) {
+	if err := s.discoverMoveProject(ctx, root); err != nil {
+		return nil, err
+	}
+	paths := []string{"."}
+	for _, file := range owned {
+		paths = append(paths, ":(exclude,literal)"+file)
+	}
+	parsed, stderr, err := s.readCheckoutStatus(ctx, root, nil, paths...)
+	if err != nil {
+		return nil, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
+	}
+	status := &Status{DirtyFiles: &parsed.DirtyFiles, HasUpstream: &parsed.HasUpstream, Ahead: parsed.Ahead}
+	if parsed.HeadSHA == "" {
+		return status, nil
+	}
+	if parsed.HasUpstream && parsed.Ahead != nil {
+		ref, _, err := s.runner.Run(ctx, root, "rev-parse", "--symbolic-full-name", "@{upstream}")
+		if err != nil {
+			return nil, fmt.Errorf("worktree: resolve the project upstream: %w", err)
+		}
+		if strings.HasPrefix(string(ref), "refs/remotes/") {
+			return status, nil
+		}
+	}
+	// A branch can match a local upstream even when no remote contains its commits.
+	raw, _, err := s.runner.Run(ctx, root, "rev-list", "--count", parsed.HeadSHA, "--not", "--remotes")
+	if err != nil {
+		return nil, fmt.Errorf("worktree: count local project commits: %w", err)
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return nil, fmt.Errorf("worktree: read local project commit count: %w", err)
+	}
+	if parsed.HasUpstream {
+		status.Ahead = &count
+	} else {
+		status.AheadOfBase = &count
+	}
+	return status, nil
+}
+
+// Git can find a parent repository when the registered project is a subdirectory.
+func (s *Service) discoverMoveProject(ctx context.Context, root string) error {
+	var stderr []byte
+	var err error
+	if runner, ok := s.runner.(GitLocaleStreamRunner); ok {
+		_, stderr, err = runner.RunStreamingWithLocale(
+			ctx,
+			root,
+			GitLocaleMessages,
+			nil,
+			"rev-parse",
+			"--show-toplevel",
+		)
+	} else {
+		_, stderr, err = s.runner.Run(ctx, root, "rev-parse", "--show-toplevel")
+	}
+	if err == nil {
+		return nil
+	}
+	if gitExitedWithCode(err, 128) && strings.HasPrefix(string(stderr), "fatal: not a git repository (or any ") {
+		return ErrWorkspaceNotGitBacked
+	}
+	return fmt.Errorf("worktree: locate the project checkout: %w", err)
+}
+
 // statusTarget resolves the worktree a status read is about to run Git
 // against. A checkout that went missing is refused as ErrMissing before any
 // command touches its path or a status row is written for it.
@@ -134,12 +203,14 @@ func (s *Service) statusFromSnapshot(ctx context.Context, item Worktree, parsed 
 
 // Count every file in a single status stream. Only the exit plan needs names.
 func (s *Service) readCheckoutStatus(
-	ctx context.Context, path string, untracked func([]byte),
+	ctx context.Context, path string, untracked func([]byte), paths ...string,
 ) (GitStatus, []byte, error) {
 	decoder := statusV2Decoder{untracked: untracked}
-	stderr, err := s.readGitRecordsWithStderr(
-		ctx, path, decoder.record, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z",
-	)
+	args := []string{"status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"}
+	if len(paths) > 0 {
+		args = append(append(args, "--"), paths...)
+	}
+	stderr, err := s.readGitRecordsWithStderr(ctx, path, decoder.record, args...)
 	if err != nil {
 		return GitStatus{}, stderr, err
 	}

@@ -1,6 +1,9 @@
 import { agentFixtures } from "@/systems/agent/mocks";
+import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
+import { seedAgentInstanceMock } from "@/systems/agent/mocks/instance-handlers";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { http, HttpResponse } from "msw";
 import { userEvent, within } from "storybook/test";
 
 import {
@@ -8,13 +11,20 @@ import {
   storyWorkspaceIds,
   storyWorkspaceNames,
 } from "@/storybook/fintech-scenario";
+import { storybookMswParameters } from "@/storybook/msw";
 import type { AutomationEditorSection } from "@/systems/automation";
 import { AutomationEditorDialog } from "@/systems/automation/components/automation-editor-dialog";
+import { filterRuleRow } from "@/systems/automation/lib/automation-filter-rules";
 import {
   automationCondition,
+  automationJobToFormDraft,
   createAutomationFormDraft,
   type AutomationFormDraft,
 } from "@/systems/automation/lib/automation-form-draft";
+import {
+  heartbeatActionsFixture,
+  linkedActionJob,
+} from "@/systems/automation/mocks/linked-action-fixtures";
 
 const meta: Meta<typeof AutomationEditorDialog> = {
   title: "systems/automation/components/AutomationEditorDialog",
@@ -69,7 +79,21 @@ function readyLink(): AutomationFormDraft {
   };
 }
 
+function readyFileTrigger(): AutomationFormDraft {
+  return {
+    ...createAutomationFormDraft(ACTIVE_WORKSPACE_ID, { start: "event" }),
+    name: "removed-prices",
+    agent_name: storyAgentNames.product,
+    prompt: "Say which price list was removed: {{ .Data.path }}.",
+    event: "source.changed",
+    template_id: "file.changed",
+    template_config: { path: "prices/*.csv", every: "5m" },
+    rules: [filterRuleRow("change", "equals", "deleted")],
+  };
+}
+
 interface HarnessProps {
+  id?: string;
   initialDraft: () => AutomationFormDraft;
   mode?: "create" | "edit";
   lockedLoop?: string;
@@ -79,6 +103,7 @@ interface HarnessProps {
 }
 
 function AutomationEditorHarness({
+  id,
   initialDraft,
   mode = "create",
   lockedLoop,
@@ -93,6 +118,7 @@ function AutomationEditorHarness({
       agents={agentFixtures}
       activeWorkspaceId={ACTIVE_WORKSPACE_ID}
       editor={{
+        id,
         draft,
         isPending: false,
         lockedLoop,
@@ -119,6 +145,89 @@ export const NewSchedule: Story = {
 export const NewOnEvent: Story = {
   args: {},
   render: () => <AutomationEditorHarness initialDraft={readyEvent} />,
+};
+
+/** US-012: a saved schedule that reads a web address first. Test now is available. */
+export const CheckFirst: Story = {
+  args: {},
+  render: () => (
+    <AutomationEditorHarness
+      id="late-orders"
+      initialDraft={() => ({
+        ...readySchedule(),
+        precheck: { kind: "http", with: { url: "https://status.example.com/orders" } },
+      })}
+      mode="edit"
+    />
+  ),
+};
+
+function heartbeatHandlers(...args: Parameters<typeof heartbeatActionsFixture>) {
+  return storybookMswParameters({
+    agent: [
+      http.get("/api/agents/:name/heartbeat", () =>
+        HttpResponse.json(heartbeatActionsFixture(...args))
+      ),
+    ],
+  });
+}
+
+const thenRunJob = { ...linkedActionJob, workspace_id: ACTIVE_WORKSPACE_ID };
+
+/** The always-on agent that the schedule asks, in the project of the editor. */
+function seedThenRunAgent() {
+  seedAgentInstanceMock([
+    agentInstanceFixture({
+      agent_name: linkedActionJob.agent_name,
+      workspace_id: ACTIVE_WORKSPACE_ID,
+      scope: storyWorkspaceNames.hq,
+    }),
+  ]);
+}
+
+/** US-011: a quiet check runs one action of HEARTBEAT.md. */
+export const ThenRun: Story = {
+  args: {},
+  beforeEach: seedThenRunAgent,
+  parameters: heartbeatHandlers(),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() => automationJobToFormDraft(thenRunJob)}
+      mode="edit"
+    />
+  ),
+};
+
+/** US-011 EC-2: an agent linked the action, so the schedule only reports until a person allows it. */
+export const ThenRunNeedsPermission: Story = {
+  args: {},
+  beforeEach: seedThenRunAgent,
+  parameters: heartbeatHandlers(),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() => automationJobToFormDraft({ ...thenRunJob, action_linked_by: "agent" })}
+      mode="edit"
+    />
+  ),
+};
+
+/** US-011 EC-1: the action is not in HEARTBEAT.md anymore. */
+export const ThenRunMissing: Story = {
+  args: {},
+  beforeEach: seedThenRunAgent,
+  parameters: heartbeatHandlers("approved", []),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() => automationJobToFormDraft(thenRunJob)}
+      mode="edit"
+    />
+  ),
+};
+
+/** US-013: a ready trigger with a rule that stops the sample event. */
+export const ReadyTrigger: Story = {
+  args: {},
+  render: () => <AutomationEditorHarness initialDraft={readyFileTrigger} />,
 };
 
 /** editor VC-01: a link start, always in User. */

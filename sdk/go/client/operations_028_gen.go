@@ -6,37 +6,98 @@ import (
 	"context"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
-// ListCasesParams carries the path, query, and header parameters.
-type ListCasesParams struct {
-	Q            *string   `url:"q"`
-	SessionID    *string   `url:"session_id"`
-	Stage        *string   `url:"stage"`
-	Since        *string   `url:"since"`
-	Until        *string   `url:"until"`
-	Cursor       *string   `url:"cursor"`
-	Limit        *int      `url:"limit"`
-	State        *[]string `url:"state"`
-	Source       *[]string `url:"source"`
-	Agent        *[]string `url:"agent"`
-	Workspace    *[]string `url:"workspace"`
-	WorkspaceIds *[]string `url:"workspace_ids"`
-	Profile      *string   `url:"profile"`
+// ListAttentionNotificationsParams carries the path, query, and header parameters.
+type ListAttentionNotificationsParams struct {
+	ReceiptProfile *string `url:"receipt_profile"`
+	Workspace      *string `url:"workspace"`
+	AllWorkspaces  *bool   `url:"all_workspaces"`
+	Profile        *string `url:"profile"`
+	AllProfiles    *bool   `url:"all_profiles"`
+	BellPage       *int    `url:"bell_page"`
 }
 
-// ListCases Find cases by their signals and work
-func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*CasePage, error) {
-	path := "/api/cases"
+// ListAttentionNotifications List unread operator notifications across all workspaces and source profiles
+func (c *Client) ListAttentionNotifications(ctx context.Context, params ListAttentionNotificationsParams) (*AttentionNotificationsResponse, error) {
+	path := "/api/notifications/attention"
 	query := url.Values{}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
+	if params.ReceiptProfile != nil {
+		query.Set("receipt_profile", *params.ReceiptProfile)
 	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
+	if params.Workspace != nil {
+		query.Set("workspace", *params.Workspace)
 	}
-	if params.Stage != nil {
-		query.Set("stage", *params.Stage)
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if params.BellPage != nil {
+		query.Set("bell_page", strconv.Itoa(*params.BellPage))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AttentionNotificationsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationJobDiscardedEventsParams carries the path, query, and header parameters.
+type ListAutomationJobDiscardedEventsParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAutomationJobDiscardedEvents List discarded events for a job
+func (c *Client) ListAutomationJobDiscardedEvents(ctx context.Context, params ListAutomationJobDiscardedEventsParams) (*AutomationDiscardedEventsResponse, error) {
+	path := "/api/automation/jobs/{id}/discarded"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationDiscardedEventsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationJobRunsParams carries the path, query, and header parameters.
+type ListAutomationJobRunsParams struct {
+	ID          string  `url:"id"`
+	Status      *string `url:"status"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Cursor      *string `url:"cursor"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAutomationJobRuns List run history for one automation job
+func (c *Client) ListAutomationJobRuns(ctx context.Context, params ListAutomationJobRunsParams) (*RunsResponse, error) {
+	path := "/api/automation/jobs/{id}/runs"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
 	}
 	if params.Since != nil {
 		query.Set("since", *params.Since)
@@ -50,195 +111,72 @@ func (c *Client) ListCases(ctx context.Context, params ListCasesParams) (*CasePa
 	if params.Limit != nil {
 		query.Set("limit", strconv.Itoa(*params.Limit))
 	}
-	if params.State != nil {
-		for _, value := range *params.State {
-			query.Add("state", value)
-		}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
 	}
-	if params.Source != nil {
-		for _, value := range *params.Source {
-			query.Add("source", value)
-		}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
-	if params.Agent != nil {
-		for _, value := range *params.Agent {
-			query.Add("agent", value)
-		}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
 	}
-	if params.Workspace != nil {
-		for _, value := range *params.Workspace {
-			query.Add("workspace", value)
-		}
+	var out RunsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationJobsParams carries the path, query, and header parameters.
+type ListAutomationJobsParams struct {
+	Scope         *string   `url:"scope"`
+	WorkspaceID   *string   `url:"workspace_id"`
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceIds  *[]string `url:"workspace_ids"`
+	Source        *string   `url:"source"`
+	Target        *string   `url:"target"`
+	AgentName     *string   `url:"agent_name"`
+	Enabled       *bool     `url:"enabled"`
+	Q             *string   `url:"q"`
+	Cursor        *string   `url:"cursor"`
+	Limit         *int      `url:"limit"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
+	Loop          *string   `url:"loop"`
+}
+
+// ListAutomationJobs List automation jobs
+func (c *Client) ListAutomationJobs(ctx context.Context, params ListAutomationJobsParams) (*JobsResponse, error) {
+	path := "/api/automation/jobs"
+	query := url.Values{}
+	if params.Scope != nil {
+		query.Set("scope", *params.Scope)
+	}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
 	}
 	if params.WorkspaceIds != nil {
 		for _, value := range *params.WorkspaceIds {
 			query.Add("workspace_ids", value)
 		}
 	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
+	if params.Source != nil {
+		query.Set("source", *params.Source)
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
+	if params.Target != nil {
+		query.Set("target", *params.Target)
 	}
-	var out CasePage
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
+	if params.AgentName != nil {
+		query.Set("agent_name", *params.AgentName)
 	}
-	return &out, nil
-}
-
-// ListCmdPaletteClientsParams carries the path, query, and header parameters.
-type ListCmdPaletteClientsParams struct {
-	Workspace   string  `url:"workspace"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListCmdPaletteClients List attached command palette clients
-func (c *Client) ListCmdPaletteClients(ctx context.Context, params ListCmdPaletteClientsParams) (*[]CmdPaletteClient, error) {
-	path := "/api/cmd-palette/clients"
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
+	if params.Enabled != nil {
+		query.Set("enabled", strconv.FormatBool(*params.Enabled))
 	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []CmdPaletteClient
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCmdPaletteCommandsParams carries the path, query, and header parameters.
-type ListCmdPaletteCommandsParams struct {
-	Workspace   string  `url:"workspace"`
-	Client      *string `url:"client"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListCmdPaletteCommands List command palette commands
-func (c *Client) ListCmdPaletteCommands(ctx context.Context, params ListCmdPaletteCommandsParams) (*CmdPaletteCommandsResponse, error) {
-	path := "/api/cmd-palette/commands"
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.Client != nil {
-		query.Set("client", *params.Client)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CmdPaletteCommandsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListComputerMovesParams carries the path, query, and header parameters.
-type ListComputerMovesParams struct {
-	State *string `url:"state"`
-}
-
-// ListComputerMoves List session moves without driving them
-func (c *Client) ListComputerMoves(ctx context.Context, params ListComputerMovesParams) (*ComputerMoveListResponse, error) {
-	path := "/api/session-moves"
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ComputerMoveListResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListComputerSSHHosts Discover SSH hosts on the controller
-func (c *Client) ListComputerSSHHosts(ctx context.Context) (*ComputerSSHHostsResponse, error) {
-	path := "/api/computers/ssh-hosts"
-	var out ComputerSSHHostsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListComputers List computers added to this controller
-func (c *Client) ListComputers(ctx context.Context) (*ComputerListResponse, error) {
-	path := "/api/computers"
-	var out ComputerListResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialApprovers List approval devices
-func (c *Client) ListCredentialApprovers(ctx context.Context) (*CredentialApproversResponse, error) {
-	path := "/api/credentials/approvers"
-	var out CredentialApproversResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialFieldsParams carries the path, query, and header parameters.
-type ListCredentialFieldsParams struct {
-	Ref     string  `url:"ref"`
-	Profile *string `url:"profile"`
-}
-
-// ListCredentialFields List field names
-func (c *Client) ListCredentialFields(ctx context.Context, params ListCredentialFieldsParams) (*CredentialFieldsResponse, error) {
-	path := "/api/credentials/items/fields"
-	query := url.Values{}
-	query.Set("ref", params.Ref)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CredentialFieldsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListCredentialGrantsParams carries the path, query, and header parameters.
-type ListCredentialGrantsParams struct {
-	Session     *string `url:"session"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListCredentialGrants List active access
-func (c *Client) ListCredentialGrants(ctx context.Context, params ListCredentialGrantsParams) (*CredentialGrantsResponse, error) {
-	path := "/api/credentials/grants"
-	query := url.Values{}
-	if params.Session != nil {
-		query.Set("session", *params.Session)
+	if params.Q != nil {
+		query.Set("q", *params.Q)
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
@@ -252,64 +190,155 @@ func (c *Client) ListCredentialGrants(ctx context.Context, params ListCredential
 	if params.AllProfiles != nil {
 		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
+	if params.Loop != nil {
+		query.Set("loop", *params.Loop)
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out CredentialGrantsResponse
+	var out JobsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListCredentialItemsParams carries the path, query, and header parameters.
-type ListCredentialItemsParams struct {
-	Profile *string `url:"profile"`
+// ListAutomationRunsParams carries the path, query, and header parameters.
+type ListAutomationRunsParams struct {
+	WorkspaceID   *string   `url:"workspace_id"`
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceIds  *[]string `url:"workspace_ids"`
+	Cursor        *string   `url:"cursor"`
+	JobID         *string   `url:"job_id"`
+	TriggerID     *string   `url:"trigger_id"`
+	Status        *string   `url:"status"`
+	Since         *string   `url:"since"`
+	Until         *string   `url:"until"`
+	Limit         *int      `url:"limit"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
 }
 
-// ListCredentialItems List item names
-func (c *Client) ListCredentialItems(ctx context.Context, params ListCredentialItemsParams) (*CredentialItemsResponse, error) {
-	path := "/api/credentials/items"
+// ListAutomationRuns List automation runs
+func (c *Client) ListAutomationRuns(ctx context.Context, params ListAutomationRunsParams) (*RunsResponse, error) {
+	path := "/api/automation/runs"
 	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.WorkspaceIds != nil {
+		for _, value := range *params.WorkspaceIds {
+			query.Add("workspace_ids", value)
+		}
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.JobID != nil {
+		query.Set("job_id", *params.JobID)
+	}
+	if params.TriggerID != nil {
+		query.Set("trigger_id", *params.TriggerID)
+	}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out CredentialItemsResponse
+	var out RunsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListCredentialRequestsParams carries the path, query, and header parameters.
-type ListCredentialRequestsParams struct {
+// ListAutomationSuggestionsParams carries the path, query, and header parameters.
+type ListAutomationSuggestionsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
 	Status      *string `url:"status"`
-	Session     *string `url:"session"`
-	Cursor      *string `url:"cursor"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListCredentialRequests List credential requests
-func (c *Client) ListCredentialRequests(ctx context.Context, params ListCredentialRequestsParams) (*CredentialRequestsResponse, error) {
-	path := "/api/credentials/requests"
+// ListAutomationSuggestions List consent-first automation suggestions for one workspace
+func (c *Client) ListAutomationSuggestions(ctx context.Context, params ListAutomationSuggestionsParams) (*AutomationSuggestionsResponse, error) {
+	path := "/api/workspaces/{workspace_id}/automation/suggestions"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	query := url.Values{}
 	if params.Status != nil {
 		query.Set("status", *params.Status)
 	}
-	if params.Session != nil {
-		query.Set("session", *params.Session)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
 	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
+	var out AutomationSuggestionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
 	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
+	return &out, nil
+}
+
+// ListAutomationSuggestionsAggregateParams carries the path, query, and header parameters.
+type ListAutomationSuggestionsAggregateParams struct {
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceIds  *[]string `url:"workspace_ids"`
+	Status        *string   `url:"status"`
+}
+
+// ListAutomationSuggestionsAggregate List consent-first automation suggestions for one workspace
+func (c *Client) ListAutomationSuggestionsAggregate(ctx context.Context, params ListAutomationSuggestionsAggregateParams) (*AutomationSuggestionsResponse, error) {
+	path := "/api/automation/suggestions"
+	query := url.Values{}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
 	}
+	if params.WorkspaceIds != nil {
+		for _, value := range *params.WorkspaceIds {
+			query.Add("workspace_ids", value)
+		}
+	}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AutomationSuggestionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAutomationTriggerDiscardedEventsParams carries the path, query, and header parameters.
+type ListAutomationTriggerDiscardedEventsParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAutomationTriggerDiscardedEvents List discarded events for a trigger
+func (c *Client) ListAutomationTriggerDiscardedEvents(ctx context.Context, params ListAutomationTriggerDiscardedEventsParams) (*AutomationDiscardedEventsResponse, error) {
+	path := "/api/automation/triggers/{id}/discarded"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -319,32 +348,38 @@ func (c *Client) ListCredentialRequests(ctx context.Context, params ListCredenti
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out CredentialRequestsResponse
+	var out AutomationDiscardedEventsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListCredentialUsesParams carries the path, query, and header parameters.
-type ListCredentialUsesParams struct {
+// ListAutomationTriggerRunsParams carries the path, query, and header parameters.
+type ListAutomationTriggerRunsParams struct {
+	ID          string  `url:"id"`
+	Status      *string `url:"status"`
 	Since       *string `url:"since"`
-	Session     *string `url:"session"`
+	Until       *string `url:"until"`
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListCredentialUses Read the access history
-func (c *Client) ListCredentialUses(ctx context.Context, params ListCredentialUsesParams) (*CredentialUsesResponse, error) {
-	path := "/api/credentials/uses"
+// ListAutomationTriggerRuns List run history for one automation trigger
+func (c *Client) ListAutomationTriggerRuns(ctx context.Context, params ListAutomationTriggerRunsParams) (*RunsResponse, error) {
+	path := "/api/automation/triggers/{id}/runs"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
+	if params.Status != nil {
+		query.Set("status", *params.Status)
+	}
 	if params.Since != nil {
 		query.Set("since", *params.Since)
 	}
-	if params.Session != nil {
-		query.Set("session", *params.Session)
+	if params.Until != nil {
+		query.Set("until", *params.Until)
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
@@ -361,31 +396,23 @@ func (c *Client) ListCredentialUses(ctx context.Context, params ListCredentialUs
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out CredentialUsesResponse
+	var out RunsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListExtensionCommandsParams carries the path, query, and header parameters.
-type ListExtensionCommandsParams struct {
-	Extension   *string `url:"extension"`
-	Workspace   *string `url:"workspace"`
+// ListAutomationTriggerTemplatesParams carries the path, query, and header parameters.
+type ListAutomationTriggerTemplatesParams struct {
 	Profile     *string `url:"profile"`
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListExtensionCommands List active extension-contributed commands
-func (c *Client) ListExtensionCommands(ctx context.Context, params ListExtensionCommandsParams) (*ExtensionCommandsResponse, error) {
-	path := "/api/extensions/commands"
+// ListAutomationTriggerTemplates List trigger templates and their filter fields
+func (c *Client) ListAutomationTriggerTemplates(ctx context.Context, params ListAutomationTriggerTemplatesParams) (*AutomationTriggerTemplatesResponse, error) {
+	path := "/api/automation/trigger-templates"
 	query := url.Values{}
-	if params.Extension != nil {
-		query.Set("extension", *params.Extension)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -395,46 +422,28 @@ func (c *Client) ListExtensionCommands(ctx context.Context, params ListExtension
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out ExtensionCommandsResponse
+	var out AutomationTriggerTemplatesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListExtensionComponentsParams carries the path, query, and header parameters.
-type ListExtensionComponentsParams struct {
-	Extension *string `url:"extension"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// ListExtensionComponents List transcript component declarations and their status Experimental: pin the exact SDK version.
-func (c *Client) ListExtensionComponents(ctx context.Context, params ListExtensionComponentsParams) (*ExtensionComponentsResponse, error) {
-	path := "/api/extensions/components"
-	query := url.Values{}
-	if params.Extension != nil {
-		query.Set("extension", *params.Extension)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ExtensionComponentsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListExtensionEnablementParams carries the path, query, and header parameters.
-type ListExtensionEnablementParams struct {
-	Name        string  `url:"name"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
+// ListAutomationTriggersParams carries the path, query, and header parameters.
+type ListAutomationTriggersParams struct {
+	Scope         *string   `url:"scope"`
+	WorkspaceID   *string   `url:"workspace_id"`
+	AllWorkspaces *bool     `url:"all_workspaces"`
+	WorkspaceIds  *[]string `url:"workspace_ids"`
+	Source        *string   `url:"source"`
+	Target        *string   `url:"target"`
+	AgentName     *string   `url:"agent_name"`
+	Enabled       *bool     `url:"enabled"`
+	Event         *string   `url:"event"`
+	Q             *string   `url:"q"`
+	Cursor        *string   `url:"cursor"`
+	Limit         *int      `url:"limit"`
+	Profile       *string   `url:"profile"`
+	AllProfiles   *bool     `url:"all_profiles"`
+	Loop          *string   `url:"loop"`
 }

@@ -3,6 +3,8 @@
 // the engine/limit fields keep their config keys under the plain automation labels.
 // The timezone picker searches IANA choices, preserves unmatched input, uses the daemon host zone,
 // and clears an override so schedules inherit the CompozyOS time zone.
+// The "Check first" step has one switch on the page and its limits in the advanced group. A daemon
+// that does not send these keys shows no row for them.
 // Owning layer: Settings Automation route page. Boundary OUT: the settings page model (owned
 // by use-settings-automation-page.test.tsx) and the router.
 import { render, screen } from "@testing-library/react";
@@ -22,6 +24,11 @@ const envelope: SettingsAutomationSection = {
     timezone_inherited: false,
     max_concurrent_jobs: 4,
     default_fire_limit: { max: 5, window: "1m" },
+    prechecks_enabled: true,
+    prechecks_timeout: "30s",
+    prechecks_max_concurrent: 4,
+    prechecks_min_interval: "1m0s",
+    prechecks_failure_threshold: 3,
   },
   runtime: {
     host_timezone: "America/Sao_Paulo",
@@ -212,5 +219,76 @@ describe("AutomationSettingsPage", () => {
       await screen.findByText("How often a new automation can start work")
     ).toBeInTheDocument();
     expect(screen.getByText("automation.default_fire_limit")).toBeInTheDocument();
+  });
+
+  it("Should say what stops without checks, and keep their limits in the advanced group", async () => {
+    const user = userEvent.setup();
+    render(<AutomationSettingsPage />);
+
+    const enabled = screen.getByRole("switch", { name: "Use the “Check first” step" });
+    expect(enabled).toHaveAccessibleDescription(/do not start on their schedule/);
+    await user.click(enabled);
+    expect(enabled).not.toBeChecked();
+
+    await user.click(screen.getByText("Advanced — limits"));
+    const interval = screen.getByRole("combobox", { name: "Shortest time between checks" });
+    expect(interval).toHaveDisplayValue("1 minute");
+    await user.selectOptions(interval, "5 minutes");
+    expect(interval).toHaveDisplayValue("5 minutes");
+    expect(screen.getByRole("combobox", { name: "Time limit for a check" })).toHaveDisplayValue(
+      "30 seconds"
+    );
+
+    const atOnce = screen.getByRole("textbox", { name: "Checks at once" });
+    expect(atOnce).toHaveAccessibleDescription(/after CompozyOS restarts/);
+    await user.clear(atOnce);
+    await user.type(atOnce, "33");
+    expect(screen.getByText("Value must be 32 or less.")).toBeInTheDocument();
+    const failures = screen.getByRole("textbox", { name: "Failures before a notice" });
+    await user.clear(failures);
+    await user.type(failures, "0");
+    expect(screen.getByText("Value must be 1 or greater.")).toBeInTheDocument();
+  });
+
+  it("Should offer the whole range of a check and keep a time limit that is not a preset", async () => {
+    const user = userEvent.setup();
+    const { config } = envelope;
+    envelope.config = { ...config, prechecks_timeout: "1m30s" };
+    try {
+      render(<AutomationSettingsPage />);
+      await user.click(screen.getByText("Advanced — limits"));
+      const timeout = screen.getByRole("combobox", { name: "Time limit for a check" });
+      expect(timeout).toHaveDisplayValue("90 seconds");
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Shortest time between checks" }),
+        "5 minutes"
+      );
+      expect(timeout).toHaveDisplayValue("90 seconds");
+      for (const limit of ["1 second", "5 minutes"]) {
+        await user.selectOptions(timeout, limit);
+        expect(timeout).toHaveDisplayValue(limit);
+      }
+    } finally {
+      envelope.config = config;
+    }
+  });
+
+  it("Should show no row for checks when the daemon sends no value", async () => {
+    const user = userEvent.setup();
+    const { config } = envelope;
+    envelope.config = {
+      enabled: true,
+      timezone: "UTC",
+      max_concurrent_jobs: 4,
+      default_fire_limit: { max: 5, window: "1m" },
+    };
+    try {
+      render(<AutomationSettingsPage />);
+      await user.click(screen.getByText("Advanced — limits"));
+      expect(screen.getByTestId("settings-page-automation-max-concurrent")).toBeInTheDocument();
+      expect(screen.queryByTestId(/^settings-page-automation-checks-/)).toBeNull();
+    } finally {
+      envelope.config = config;
+    }
   });
 });

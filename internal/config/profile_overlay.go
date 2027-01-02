@@ -29,6 +29,7 @@ var profileOverlayDeniedRoots = []string{
 var profileOverlayDeniedPaths = [][]string{
 	{"window_manager", "global_shortcuts"},
 	{"terminal", "max_per_daemon"},
+	{nativeAppsConfigKey},
 	{browserConfigKey, "executable_path"},
 	{browserConfigKey, "sandbox"},
 	{browserConfigKey, "cookie_import_enabled"},
@@ -80,6 +81,9 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 	if err != nil {
 		return configOverlay{}, err
 	}
+	if overlay.NativeApps != nil {
+		return configOverlay{}, profileOverlayPathError([]string{nativeAppsConfigKey})
+	}
 	if key := overlay.Browser.globalKey(); key != "" {
 		denied := profileOverlayPathError([]string{browserConfigKey, key})
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
@@ -94,7 +98,7 @@ func loadProfileConfigOverlayBytes(contents []byte, source string) (configOverla
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}
 	if push := overlay.Remote.Push; push.Enabled != nil || push.Preview != nil || push.ReminderDelays != nil ||
-		push.QuietHours != nil {
+		push.Notices != nil || push.QuietHours != nil {
 		denied := profileOverlayPathError(remotePushSegments)
 		return configOverlay{}, fmt.Errorf("profile config %q: %w", source, denied)
 	}

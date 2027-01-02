@@ -3,6 +3,7 @@ import {
   isDeliveryCheckPayload,
   type DeliveryCheckAlert,
 } from "@compozy/client-core";
+import { reportDay } from "@compozy/client-core/always-on";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import * as web from "@compozy/i18n/messages/session_background";
@@ -222,12 +223,32 @@ function deliveryWords(payload: unknown, locale: Locale): Words | null {
   return { title: title({}, { locale }), text: text({}, { locale }) };
 }
 
-/** The report of an always-on agent. The phone shows it, and the computer keeps its choices. */
+/**
+ * The report of an always-on agent. The phone shows it, and the computer keeps its choices. A report
+ * of a day without words also gives a row, because the card of the day takes its place.
+ */
 export function reportRow(data: unknown, key: string, locale: Locale): ReportRow | null {
   if (!isRecord(data) || typeof data.report_id !== "string") return null;
   const payload = asRecord(data.payload);
-  const row = (words: Words | null, proposals: Proposal[] = []): ReportRow | null =>
-    words && { kind: "report", key, ...words, proposals };
+  const own = reportDay({ payload });
+  const day = own && { day: own.day, anchorId: own.anchorId };
+  const asks = data.kind === "proposal";
+  const content = reportContent(data.kind, payload, locale);
+  if (!content && !day) return null;
+  const { title, text, proposals } = content ?? { title: "", text: "", proposals: [] };
+  return { kind: "report", key, title, text, proposals, day, asks };
+}
+
+type ReportContent = Pick<ReportRow, "title" | "text" | "proposals">;
+
+/** What a report says. Null when the phone has nothing to show for it. */
+function reportContent(
+  kind: unknown,
+  payload: UnknownRecord,
+  locale: Locale
+): ReportContent | null {
+  const row = (words: Words | null, proposals: Proposal[] = []): ReportContent | null =>
+    words && { ...words, proposals };
   if (isDeliveryCheckPayload(payload)) return row(deliveryWords(payload, locale));
   if (textOf(payload.skill_review_id)) {
     return row({
@@ -244,10 +265,10 @@ export function reportRow(data: unknown, key: string, locale: Locale): ReportRow
     return row({ title: title ?? count, text: body ?? "" }, proposals);
   }
   if (!title && !body) {
-    const words = eventWords(data.kind, payload, locale);
+    const words = eventWords(kind, payload, locale);
     if (words) return row(words);
   }
   const text = body ?? firstText(payload, "detail", "reason");
-  if (!text) return null;
-  return row({ title: title ?? m.mobile_transcript_report({}, { locale }), text });
+  if (!title && !text) return null;
+  return row({ title: title ?? m.mobile_transcript_report({}, { locale }), text: text ?? "" });
 }

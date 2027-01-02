@@ -11,6 +11,7 @@ update_check_interval = "6h"
 
 # The first notice is immediate. These delays apply to unanswered requests.
 [remote.push]
+notices = true
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 
@@ -215,6 +216,8 @@ monthly_usd_limit = 0
 hold_timeout = "72h"
 delivery_check = true
 routine_suggestions = true
+memory_tidy = true
+notices_per_day = 6
 rotation_threshold = 0.8
 # Refuse this consecutive call if the previous results match. Set 0 to disable the check.
 repeat_limit = 4

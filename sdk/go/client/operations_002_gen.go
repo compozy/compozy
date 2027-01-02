@@ -4,10 +4,69 @@ package client
 
 import (
 	"context"
+	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 )
+
+// AdmitSessionComponentLiveEventParams carries the path, query, and header parameters.
+type AdmitSessionComponentLiveEventParams struct {
+	SessionID         string  `url:"session_id"`
+	BlockID           string  `url:"block_id"`
+	Profile           *string `url:"profile"`
+	ViewSession       string  `url:"view_session"`
+	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
+}
+
+// AdmitSessionComponentLiveEvent Dispatch a live component handler Experimental: pin the exact SDK version.
+func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params AdmitSessionComponentLiveEventParams, body SessionComponentLiveEventRequest) (*SessionComponentLiveEventResponse, error) {
+	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events"
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionComponentLiveEventResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdoptAgentInstanceParams carries the path, query, and header parameters.
+type AdoptAgentInstanceParams struct {
+	Profile *string `url:"profile"`
+}
+
+// AdoptAgentInstance Adopt a root session as an instance
+func (c *Client) AdoptAgentInstance(ctx context.Context, params AdoptAgentInstanceParams, body AgentInstanceAdoptRequest) (*AgentInstanceResponse, error) {
+	path := "/api/agent-instances/adopt"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AdoptWorktreeParams carries the path, query, and header parameters.
+type AdoptWorktreeParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
 
 // AdoptWorktree Adopt an existing linked worktree
 func (c *Client) AdoptWorktree(ctx context.Context, params AdoptWorktreeParams, body AdoptWorktreeRequest) (*WorktreeResponse, error) {
@@ -117,6 +176,30 @@ func (c *Client) AnswerTerminalInputRequest(ctx context.Context, params AnswerTe
 		path += "?" + query.Encode()
 	}
 	var out TerminalInputAnswerResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ApplyAgentImportParams carries the path, query, and header parameters.
+type ApplyAgentImportParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// ApplyAgentImport Import selected items with routines paused
+func (c *Client) ApplyAgentImport(ctx context.Context, params ApplyAgentImportParams, body ApplyAgentImportRequest) (*AgentImportResult, error) {
+	path := "/api/agent-imports/plans/{id}/apply"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentImportResult
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}
@@ -339,103 +422,4 @@ type ArchiveSessionParams struct {
 	Stop         *bool   `url:"stop"`
 	WithChildren *bool   `url:"with_children"`
 	Profile      *string `url:"profile"`
-}
-
-// ArchiveSession Archive a stopped session, or stop and archive a live session with stop=true
-func (c *Client) ArchiveSession(ctx context.Context, params ArchiveSessionParams) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/archive"
-	query := url.Values{}
-	if params.Processes != nil {
-		query.Set("processes", *params.Processes)
-	}
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	if params.Stop != nil {
-		query.Set("stop", strconv.FormatBool(*params.Stop))
-	}
-	if params.WithChildren != nil {
-		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ArchiveStoppedSessionsParams carries the path, query, and header parameters.
-type ArchiveStoppedSessionsParams struct {
-	Profile *string `url:"profile"`
-}
-
-// ArchiveStoppedSessions Archive every stopped thread of one workspace or all workspaces that is not running, waiting on the operator, holding queued input, pinned, in Later, or an always-on agent's main session; dry_run reports the same result without archiving
-func (c *Client) ArchiveStoppedSessions(ctx context.Context, params ArchiveStoppedSessionsParams, body SessionArchiveStoppedRequest) (*SessionArchiveStoppedResponse, error) {
-	path := "/api/sessions/archive-stopped"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionArchiveStoppedResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ArchiveSubagentParams carries the path, query, and header parameters.
-type ArchiveSubagentParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SubagentID  string  `url:"subagent_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ArchiveSubagent Archive a settled subagent
-func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentParams) (*SubagentPayload, error) {
-	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SubagentPayload
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ArchiveWorkspaceParams carries the path, query, and header parameters.
-type ArchiveWorkspaceParams struct {
-	ID string `url:"id"`
-}
-
-// ArchiveWorkspace archive a workspace without removing its data
-func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
-	path := "/api/workspaces/{id}/archive"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out WorkspaceResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AttachSessionParams carries the path, query, and header parameters.
-type AttachSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

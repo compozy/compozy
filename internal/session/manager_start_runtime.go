@@ -87,10 +87,7 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	if err := spec.applyDeniedToolsOverride(&resolved); err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: apply denied tools for %q: %w", spec.sessionID, err)
 	}
-	if err := m.applyInstanceCeiling(ctx, spec, &resolved); err != nil {
-		return sessionStartRuntime{}, err
-	}
-	if err := m.applyCreatorLimits(spec, &resolved); err != nil {
+	if err := m.applyStartLimits(ctx, spec, &resolved); err != nil {
 		return sessionStartRuntime{}, err
 	}
 	// An instance ceiling can lower the level after the agent layer was merged.

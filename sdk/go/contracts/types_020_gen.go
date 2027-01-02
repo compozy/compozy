@@ -7,6 +7,116 @@ import (
 	"time"
 )
 
+// PermissionDeniedPayload is delivered after a permission denial resolves.
+type PermissionDeniedPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
+}
+
+// PermissionOption carries one interactive permission option.
+type PermissionOption struct {
+	Decision string `json:"decision,omitempty"`
+	OptionID string `json:"option_id,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Label    string `json:"label,omitempty"`
+}
+
+// PermissionRequestPatch mutates or denies the permission-request surface.
+type PermissionRequestPatch struct {
+	Deny          bool    `json:"deny,omitempty"`
+	DenyReason    string  `json:"deny_reason,omitempty"`
+	Decision      *string `json:"decision,omitempty"`
+	DecisionClass *string `json:"decision_class,omitempty"`
+	Reason        *string `json:"reason,omitempty"`
+}
+
+// PermissionRequestPayload is delivered before a permission decision resolves.
+type PermissionRequestPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
+	Options         []PermissionOption `json:"options,omitempty"`
+}
+
+// PermissionResolutionPayload is shared by resolved and denied events.
+type PermissionResolutionPayload struct {
+	Event           HookEvent          `json:"event"`
+	Timestamp       time.Time          `json:"timestamp"`
+	LineageKind     string             `json:"lineage_kind,omitempty"`
+	ParentSessionID string             `json:"parent_session_id,omitempty"`
+	ProfileID       string             `json:"profile_id,omitempty"`
+	SessionID       string             `json:"session_id,omitempty"`
+	SessionName     string             `json:"session_name,omitempty"`
+	SessionType     string             `json:"session_type,omitempty"`
+	AgentName       string             `json:"agent_name,omitempty"`
+	WorkspaceID     string             `json:"workspace_id,omitempty"`
+	Workspace       string             `json:"workspace,omitempty"`
+	WorktreeID      string             `json:"worktree_id,omitempty"`
+	ACPSessionID    string             `json:"acp_session_id,omitempty"`
+	State           string             `json:"state,omitempty"`
+	SoulSnapshotID  string             `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string             `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+	TurnID          string             `json:"turn_id,omitempty"`
+	RequestID       string             `json:"request_id,omitempty"`
+	Action          string             `json:"action,omitempty"`
+	Resource        string             `json:"resource,omitempty"`
+	Decision        string             `json:"decision,omitempty"`
+	DecisionClass   string             `json:"decision_class,omitempty"`
+	ToolInput       json.RawMessage    `json:"tool_input,omitempty"`
+	ToolCall        PermissionToolCall `json:"tool_call"`
+}
+
+// PermissionResolvedPatch is the resolved patch surface.
+type PermissionResolvedPatch struct{}
+
 // PermissionResolvedPayload is shared by resolved and denied events.
 type PermissionResolvedPayload struct {
 	Event           HookEvent          `json:"event"`
@@ -100,6 +210,13 @@ type PickFilesEffect struct {
 	Directories bool `json:"directories,omitempty"`
 }
 
+type Precheck struct {
+	Kind       string          `json:"kind"`
+	With       json.RawMessage `json:"with,omitempty"`
+	Filter     []FilterRule    `json:"filter,omitempty"`
+	RunOnFirst bool            `json:"run_on_first,omitzero"`
+}
+
 // ProbeResult is the structured health output for one downstream agent command.
 type ProbeResult struct {
 	AgentName  string    `json:"agent_name,omitempty"`
@@ -185,65 +302,4 @@ type PromptRuntimeSelectionPayload struct {
 	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
 	Speed           Speed                     `json:"speed,omitempty"`
 	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-}
-
-type PromptWait string
-
-type PromptWhenBusy string
-
-/*
-ProviderModelConfigurationPayload is one public valid runtime-option combination.
-Provider transport identifiers remain daemon-private.
-*/
-type ProviderModelConfigurationPayload struct {
-	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
-	Fast            *bool   `json:"fast,omitempty"`
-	Thinking        *bool   `json:"thinking,omitempty"`
-}
-
-// ProviderModelListResponse is the native provider model catalog list payload.
-type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
-}
-
-// ProviderModelPayload is one merged provider model catalog projection.
-type ProviderModelPayload struct {
-	ProviderID             string                              `json:"provider_id"`
-	ModelID                string                              `json:"model_id"`
-	DisplayName            string                              `json:"display_name,omitempty"`
-	Sources                []ModelCatalogSourceRefPayload      `json:"sources"`
-	Available              *bool                               `json:"available"`
-	AvailabilityState      string                              `json:"availability_state"`
-	Stale                  bool                                `json:"stale"`
-	RefreshedAt            string                              `json:"refreshed_at,omitempty"`
-	ContextWindow          *int64                              `json:"context_window,omitempty"`
-	MaxInputTokens         *int64                              `json:"max_input_tokens,omitempty"`
-	MaxOutputTokens        *int64                              `json:"max_output_tokens,omitempty"`
-	SupportsTools          *bool                               `json:"supports_tools,omitempty"`
-	SupportsReasoning      *bool                               `json:"supports_reasoning,omitempty"`
-	ReasoningEfforts       []Effort                            `json:"reasoning_efforts,omitempty"`
-	DefaultReasoningEffort *Effort                             `json:"default_reasoning_effort,omitempty"`
-	ConfigOptions          []SessionConfigOptionPayload        `json:"config_options,omitempty"`
-	Configurations         []ProviderModelConfigurationPayload `json:"configurations,omitempty"`
-	Cost                   *ModelCatalogCostPayload            `json:"cost,omitempty"`
-	Curated                bool                                `json:"curated"`
-	Deprecated             bool                                `json:"deprecated"`
-	Hidden                 bool                                `json:"hidden"`
-	Featured               bool                                `json:"featured"`
-	ReleaseDate            string                              `json:"release_date,omitempty"`
-	ReasoningKnown         bool                                `json:"reasoning_known,omitempty"`
-	ReasoningApply         string                              `json:"reasoning_apply,omitempty"`
-	ReasoningSource        ReasoningSource                     `json:"reasoning_source,omitempty"`
-	LastError              string                              `json:"last_error,omitempty"`
-}
-
-// ProviderModelRefreshResponse reports provider model catalog refresh source status.
-type ProviderModelRefreshResponse struct {
-	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
-	Error   string                            `json:"error,omitempty"`
-}
-
-// ProviderModelStatusResponse reports provider model catalog source status.
-type ProviderModelStatusResponse struct {
-	Sources []ModelCatalogSourceStatusPayload `json:"sources"`
 }

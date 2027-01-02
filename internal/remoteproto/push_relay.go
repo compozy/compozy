@@ -6,6 +6,7 @@ import "time"
 const (
 	PushKindNeedsYou = "needs_you"
 	PushKindFinished = "finished"
+	PushKindNotice   = "notice"
 	PushKindReminder = "reminder"
 	PushKindResolved = "resolved"
 	PushKindTest     = "test"
@@ -28,16 +29,17 @@ const (
 
 // Drop reasons. NotEligible comes from the computer; the others come from the cloud.
 const (
-	PushReasonNotEligible    = "not_eligible"
-	PushReasonDeviceRevoked  = "device_revoked"
-	PushReasonNotRegistered  = "not_registered"
-	PushReasonKindDisabled   = "kind_disabled"
-	PushReasonComputerMuted  = "computer_muted"
-	PushReasonNotSameAccount = "not_same_account"
-	PushReasonPlanRequired   = "plan_required"
-	PushReasonSuperseded     = "superseded"
-	PushReasonResolved       = "resolved"
-	PushReasonExpired        = "expired"
+	PushReasonNotEligible     = "not_eligible"
+	PushReasonDeviceRevoked   = "device_revoked"
+	PushReasonNotRegistered   = "not_registered"
+	PushReasonKindDisabled    = "kind_disabled"
+	PushReasonComputerMuted   = "computer_muted"
+	PushReasonNotSameAccount  = "not_same_account"
+	PushReasonPlanRequired    = "plan_required"
+	PushReasonSuperseded      = "superseded"
+	PushReasonResolved        = "resolved"
+	PushReasonExpired         = "expired"
+	PushReasonDeliveryUnknown = "delivery_unknown"
 )
 
 // Push registration platforms and environments.
@@ -59,6 +61,9 @@ const (
 
 // PushDeliveryLifetime caps delivery at the provider independently of cloud payload retention.
 const PushDeliveryLifetime = 24 * time.Hour
+
+// PushNoticeRetention bounds the time a computer can reconcile a missing notice receipt.
+const PushNoticeRetention = 30 * 24 * time.Hour
 
 // PushRelayRequest is the body of POST /v1/computers/{id}/notifications.
 type PushRelayRequest struct {
@@ -107,16 +112,19 @@ type PushDeviceOutcome struct {
 
 // PushPayload is the plaintext sealed in each JWE.
 type PushPayload struct {
-	V     int    `json:"v"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	TS    int64  `json:"ts"`
+	NoticeID string `json:"notice_id,omitempty"`
+	Count    int    `json:"count,omitzero"`
+	V        int    `json:"v"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	TS       int64  `json:"ts"`
 }
 
 // PushPrefs are applied by the cloud at relay time. They never change the security epoch.
 type PushPrefs struct {
 	NeedsYou       bool         `json:"needs_you"`
 	Finished       bool         `json:"finished"`
+	Notices        bool         `json:"notices,omitzero"`
 	MutedComputers []ComputerID `json:"muted_computers"`
 }
 

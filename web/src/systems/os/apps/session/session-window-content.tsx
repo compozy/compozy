@@ -143,6 +143,7 @@ export function SessionWindowContent({
     successorId,
     alwaysOnMain,
     alwaysOnInstance,
+    agentMove,
     alwaysOnMainKnown,
     alwaysOnInstanceKnown,
     alwaysOnMainReadFailed,
@@ -155,6 +156,7 @@ export function SessionWindowContent({
     successorId,
     offlineComputerName: remoteOfflineComputerName,
     entitlementPausedComputerName: remoteEntitlementPausedComputerName,
+    agentMoving: agentMove.held,
     canPrompt: controls.canPrompt,
   });
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
@@ -236,6 +238,7 @@ export function SessionWindowContent({
                       companionPanel={
                         showCompanion ? (
                           <SessionWindowCompanionSlot
+                            agentMove={agentMove}
                             agentName={agentName}
                             alwaysOnInstance={alwaysOnInstance}
                             alwaysOnInstanceKnown={alwaysOnInstanceKnown}
@@ -300,7 +303,9 @@ export function SessionWindowContent({
                     </SessionWindowRightRegion>
                   </SessionPanelLinksContext>
                   <SessionWindowDialogs
+                    computerId={computerId}
                     focused={focused}
+                    openSession={panelLinks.onOpenSession}
                     page={page}
                     session={session}
                     sessionId={sessionId}

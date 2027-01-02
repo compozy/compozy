@@ -14,13 +14,18 @@ import {
   TopbarOverflowIcon,
 } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
-import type { ActivityDecision, CompanionActivity as Model } from "../../../lib/companion-activity";
+import type {
+  ActivityDecision,
+  CompanionActivity as Model,
+  Delivery,
+} from "../../../lib/companion-activity";
 
 const clock = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
-  hour: "numeric",
+  hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 });
 const states = {
   done: m.session_background_activity_done,
@@ -29,6 +34,14 @@ const states = {
   needs_you: m.session_background_needs_you,
   unchecked: m.session_background_activity_unchecked,
 };
+
+/** The gap and the next step. A delivery without them keeps the ID of its request. */
+function deliveryDetail(row: Delivery, locale: Locale) {
+  const next = row.nextAction
+    ? m.session_background_delivery_next({ action: row.nextAction }, { locale })
+    : undefined;
+  return [row.gap, next].filter(Boolean).join(" ") || row.request;
+}
 
 function DeliveryLog({ activity }: { activity: Model }) {
   const locale = useLocale();
@@ -45,7 +58,7 @@ function DeliveryLog({ activity }: { activity: Model }) {
             { number: activity.deliveries.length - index },
             { locale }
           ),
-        detail: row.request,
+        detail: deliveryDetail(row, locale),
         timeLabel: clock(locale).format(new Date(row.createdAt)),
       }))}
     />

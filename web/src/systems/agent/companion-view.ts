@@ -8,10 +8,16 @@ export {
   JobReadStatusPill,
   ReadEvidenceList,
 } from "./components/check-in-tool-calls";
+export { ProposalPace } from "./components/proposal-pace";
 export { checkInReason, proposalKindLabel } from "./lib/agent-check-in-activity";
-export { summarizeToolCalls } from "./lib/agent-check-in-tool-calls";
+export {
+  summarizeToolCalls,
+  unreadSources,
+  unsatisfiedReadRows,
+} from "./lib/agent-check-in-tool-calls";
 export {
   agentInstanceAvatarState,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentNextWakeLine,
   agentPauseCopy,
@@ -19,7 +25,10 @@ export {
 } from "./lib/agent-instance";
 export { formatRelativeClock } from "./lib/agent-time";
 export { formatSnoozedUntilLabel } from "./lib/proposal-snooze";
+export type { AgentMove, AgentMoveEndpoint, AgentMoveItem, AgentMovePeriodUsage } from "./types";
 export type {
+  AgentDayCard,
+  AgentDayCards,
   AgentInstanceCheckIn,
   AgentInstanceOccurrence,
   AgentInstancePayload,

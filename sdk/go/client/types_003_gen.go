@@ -4,6 +4,216 @@ package client
 
 import "time"
 
+// AgentInstanceMoveResponse is a daemon API value.
+type AgentInstanceMoveResponse struct {
+	MoveID            string                    `json:"move_id"`
+	InstanceID        string                    `json:"instance_id"`
+	AgentName         string                    `json:"agent_name"`
+	Source            AgentInstanceMoveEndpoint `json:"source"`
+	Target            AgentInstanceMoveEndpoint `json:"target"`
+	Generation        int64                     `json:"generation"`
+	CopyAt            string                    `json:"copy_at,omitempty"`
+	Role              string                    `json:"role"`
+	Phase             string                    `json:"phase"`
+	Eligible          bool                      `json:"eligible"`
+	CanCancel         bool                      `json:"can_cancel"`
+	CanRetry          bool                      `json:"can_retry"`
+	CanRestore        bool                      `json:"can_restore"`
+	OwnerComputerID   string                    `json:"owner_computer_id,omitempty"`
+	OwnerComputerName string                    `json:"owner_computer_name,omitempty"`
+	ErrorCode         string                    `json:"error_code,omitempty"`
+	Usage             *AgentInstanceMoveUsage   `json:"usage,omitempty"`
+	Moves             []AgentInstanceMoveItem   `json:"moves"`
+	Missing           []AgentInstanceMoveItem   `json:"missing"`
+	Stays             []AgentInstanceMoveItem   `json:"stays"`
+	Blockers          []AgentInstanceMoveItem   `json:"blockers"`
+}
+
+// AgentInstanceMoveUsage is a daemon API value.
+type AgentInstanceMoveUsage struct {
+	Day   AgentInstanceMovePeriodUsage `json:"day"`
+	Month AgentInstanceMovePeriodUsage `json:"month"`
+}
+
+// AgentInstanceNextWake is a daemon API value.
+type AgentInstanceNextWake struct {
+	Kind        string `json:"kind"`
+	At          string `json:"at,omitempty"`
+	Description string `json:"description"`
+}
+
+// AgentInstanceOccurrenceResponse is a daemon API value.
+type AgentInstanceOccurrenceResponse struct {
+	ReadStatus       string            `json:"read_status,omitempty"`
+	UnsatisfiedReads []UnsatisfiedRead `json:"unsatisfied_reads"`
+	ReadEvidence     []ReadEvidence    `json:"read_evidence"`
+	Preview          bool              `json:"preview,omitempty"`
+	PreviewProposals []PreviewProposal `json:"preview_proposals"`
+	PreviewSummary   *CheckSummary     `json:"preview_summary,omitempty"`
+	ToolCalls        []CheckInToolCall `json:"tool_calls"`
+	State            string            `json:"state"`
+	Result           string            `json:"result,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	ReportID         string            `json:"report_id,omitempty"`
+}
+
+// AgentInstanceOperationsResponse is a daemon API value.
+type AgentInstanceOperationsResponse struct {
+	Operations []ExternalOperation `json:"operations"`
+}
+
+// AgentInstancePayload is a daemon API value.
+type AgentInstancePayload struct {
+	LimitFallback        *LimitFallbackPayload           `json:"limit_fallback,omitempty"`
+	Team                 *AgentInstanceTeam              `json:"team,omitempty"`
+	MonthlyBudget        *AgentInstanceMonthlyBudget     `json:"monthly_budget,omitempty"`
+	GlobalMonthlyBudget  *AgentInstanceMonthlyBudget     `json:"global_monthly_budget,omitempty"`
+	AutoMemoryEnabled    bool                            `json:"auto_memory_enabled"`
+	FollowUpsEnabled     bool                            `json:"follow_ups_enabled"`
+	TriageRemediation    *TriageRemediation              `json:"triage_remediation,omitempty"`
+	DailyBudget          *AgentInstanceDailyBudgetLimits `json:"daily_budget,omitempty"`
+	DailyBudgetUsage     *AgentInstanceDailyBudgetUsage  `json:"daily_budget_usage,omitempty"`
+	AuthorityStatus      string                          `json:"authority_status"`
+	Sources              []HeartbeatSourceStatus         `json:"sources"`
+	UnattendedTurns      int64                           `json:"unattended_turns"`
+	UnattendedTurnLimit  int64                           `json:"unattended_turn_limit"`
+	HeldWakes            int64                           `json:"held_wakes"`
+	NextWake             *AgentInstanceNextWake          `json:"next_wake,omitempty"`
+	Created              bool                            `json:"created"`
+	ChecksEnabled        bool                            `json:"checks_enabled"`
+	SkillAutoApprove     bool                            `json:"skill_auto_approve"`
+	LastWakeAt           string                          `json:"last_wake_at"`
+	NextWakeAt           string                          `json:"next_wake_at"`
+	QuietStreak          int64                           `json:"quiet_streak"`
+	FailureStreak        int64                           `json:"failure_streak"`
+	FatigueLimit         int                             `json:"fatigue_limit"`
+	Label                string                          `json:"label"`
+	Provider             string                          `json:"provider"`
+	ResolvedAppearance   map[string]any                  `json:"resolved_appearance"`
+	Scope                string                          `json:"scope"`
+	Activity             string                          `json:"activity"`
+	Now                  string                          `json:"now"`
+	AttentionDismissible bool                            `json:"attention_dismissible"`
+	NeedsAttention       bool                            `json:"needs_attention"`
+	ID                   string                          `json:"id"`
+	ProfileID            string                          `json:"profile_id"`
+	ProfileName          string                          `json:"profile_name"`
+	AgentName            string                          `json:"agent_name"`
+	WorkspaceID          string                          `json:"workspace_id"`
+	State                string                          `json:"state"`
+	PauseReason          string                          `json:"pause_reason"`
+	OwnerGeneration      int64                           `json:"owner_generation,omitempty"`
+	MovedToComputerID    string                          `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName  string                          `json:"moved_to_computer_name,omitempty"`
+	MoveID               string                          `json:"move_id,omitempty"`
+	MainSessionID        string                          `json:"main_session_id"`
+	CreatedAt            time.Time                       `json:"created_at"`
+	UpdatedAt            time.Time                       `json:"updated_at"`
+}
+
+// AgentInstancePeer is a daemon API value.
+type AgentInstancePeer struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Scope       string   `json:"scope"`
+	State       string   `json:"state"`
+	Accepts     []string `json:"accepts,omitempty"`
+}
+
+// AgentInstancePickRequest is a daemon API value.
+type AgentInstancePickRequest struct {
+	Proposal *int `json:"proposal"`
+}
+
+// AgentInstancePickResponse is a daemon API value.
+type AgentInstancePickResponse struct {
+	Pick Pick `json:"pick"`
+}
+
+// AgentInstanceProposal is a daemon API value.
+type AgentInstanceProposal struct {
+	Kind             string                        `json:"kind,omitempty"`
+	Fact             string                        `json:"fact,omitempty"`
+	ActionText       string                        `json:"action_text,omitempty"`
+	NextStep         string                        `json:"next_step,omitempty"`
+	Confidence       string                        `json:"confidence,omitempty"`
+	HeldUntil        *time.Time                    `json:"held_until,omitempty"`
+	GroupKey         string                        `json:"group_key,omitempty"`
+	Action           *AgentInstanceProposalAction  `json:"action,omitempty"`
+	AutoAcceptStatus AutoAcceptStatus              `json:"auto_accept_status"`
+	Sources          []AgentInstanceProposalSource `json:"sources,omitempty"`
+	Title            string                        `json:"title"`
+	Body             string                        `json:"body"`
+	ItemKeys         []string                      `json:"item_keys"`
+}
+
+// AgentInstanceProposalAction is a daemon API value.
+type AgentInstanceProposalAction struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	AutoAccept bool   `json:"auto_accept"`
+}
+
+// AgentInstanceProposalKindsResponse is a daemon API value.
+type AgentInstanceProposalKindsResponse struct {
+	RoutineModel  *RoutineModel  `json:"routine_model,omitempty"`
+	NoticesToday  int            `json:"notices_today"`
+	NoticesPerDay int            `json:"notices_per_day"`
+	Kinds         []ProposalKind `json:"kinds"`
+}
+
+// AgentInstanceProposalSource is a daemon API value.
+type AgentInstanceProposalSource struct {
+	SourceID   string `json:"source_id,omitempty"`
+	SourceRef  string `json:"source_ref,omitempty"`
+	ItemKey    string `json:"item_key,omitempty"`
+	URL        string `json:"url,omitempty"`
+	Kind       string `json:"kind"`
+	EventID    string `json:"event_id"`
+	TriggerID  string `json:"trigger_id"`
+	RunID      string `json:"run_id"`
+	ReceivedAt string `json:"received_at"`
+}
+
+// AgentInstanceReportPayload is a daemon API value.
+type AgentInstanceReportPayload struct {
+	DayCard          *DayCard                   `json:"day_card,omitempty"`
+	DayCardRef       *DayCardRef                `json:"day_card_ref,omitempty"`
+	Items            []BriefingItem             `json:"items,omitempty"`
+	Gap              string                     `json:"gap,omitempty"`
+	NextAction       string                     `json:"next_action,omitempty"`
+	Evidence         []DeliveryEvidenceStep     `json:"evidence,omitempty"`
+	DeliveryState    string                     `json:"delivery_state,omitempty"`
+	RequestID        string                     `json:"request_id,omitempty"`
+	OriginSessionID  string                     `json:"origin_session_id,omitempty"`
+	ReadStatus       string                     `json:"read_status,omitempty"`
+	UnsatisfiedReads []UnsatisfiedRead          `json:"unsatisfied_reads"`
+	ReadEvidence     []ReadEvidence             `json:"read_evidence"`
+	Summary          *CheckSummary              `json:"summary,omitempty"`
+	Dispositions     []ProposalDisposition      `json:"dispositions"`
+	Diagnostics      []string                   `json:"diagnostics,omitempty"`
+	OccurrenceID     string                     `json:"occurrence_id,omitempty"`
+	PicksTracked     bool                       `json:"picks_tracked"`
+	Picks            []Pick                     `json:"picks"`
+	ToolCalls        CheckInToolSummary         `json:"tool_calls"`
+	Source           *AgentInstanceReportSource `json:"source,omitempty"`
+	Action           string                     `json:"action,omitempty"`
+	Resource         string                     `json:"resource,omitempty"`
+	SkillReviewID    string                     `json:"skill_review_id,omitempty"`
+	ID               string                     `json:"id"`
+	Kind             string                     `json:"kind"`
+	State            string                     `json:"state"`
+	Proposals        []AgentInstanceProposal    `json:"proposals,omitempty"`
+	Reason           string                     `json:"reason,omitempty"`
+	Detail           string                     `json:"detail,omitempty"`
+	SessionID        string                     `json:"session_id,omitempty"`
+	Tool             string                     `json:"tool,omitempty"`
+	ExpiredBy        string                     `json:"expired_by,omitempty"`
+	Cause            string                     `json:"cause,omitempty"`
+	Since            string                     `json:"since,omitempty"`
+	CreatedAt        time.Time                  `json:"created_at"`
+}
+
 // AgentInstanceReportSource is a daemon API value.
 type AgentInstanceReportSource struct {
 	SourceID    string `json:"source_id,omitempty"`
@@ -41,6 +251,15 @@ type AgentInstanceSeenResponse struct {
 type AgentInstanceSnoozeRequest struct {
 	Proposal *int   `json:"proposal"`
 	Until    string `json:"until"`
+}
+
+// AgentInstanceTeam is a daemon API value.
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 // AgentInstanceUnsnoozeResponse is a daemon API value.
@@ -159,6 +378,26 @@ type AgentMemoryBudget struct {
 	MaxBytes int `json:"max_bytes"`
 }
 
+// AgentMemoryChange is a daemon API value.
+type AgentMemoryChange struct {
+	ID            string   `json:"id"`
+	CreatedAt     int64    `json:"created_at"`
+	Author        string   `json:"author"`
+	Kind          string   `json:"kind"`
+	Before        []string `json:"before"`
+	After         []string `json:"after"`
+	ArchiveBefore []string `json:"archive_before"`
+	ArchiveAfter  []string `json:"archive_after"`
+	CanUndo       bool     `json:"can_undo"`
+	Undone        bool     `json:"undone"`
+	UndoReason    string   `json:"undo_reason,omitempty"`
+}
+
+// AgentMemoryChangesResponse is a daemon API value.
+type AgentMemoryChangesResponse struct {
+	Changes []AgentMemoryChange `json:"changes"`
+}
+
 // AgentMemoryDocument is a daemon API value.
 type AgentMemoryDocument struct {
 	SearchReady *bool              `json:"search_ready,omitempty"`
@@ -175,11 +414,12 @@ type AgentMemoryEditRequest struct {
 
 // AgentMemoryEntry is a daemon API value.
 type AgentMemoryEntry struct {
-	EntryDigest string `json:"entry_digest"`
-	Text        string `json:"text"`
-	Learned     bool   `json:"learned"`
-	SessionID   string `json:"session_id,omitempty"`
-	TurnID      string `json:"turn_id,omitempty"`
+	Sources     []AgentMemorySource `json:"sources,omitempty"`
+	EntryDigest string              `json:"entry_digest"`
+	Text        string              `json:"text"`
+	Learned     bool                `json:"learned"`
+	SessionID   string              `json:"session_id,omitempty"`
+	TurnID      string              `json:"turn_id,omitempty"`
 }
 
 // AgentMemoryHistoryResponse is a daemon API value.
@@ -202,247 +442,4 @@ type AgentMemoryRemoveResponse struct {
 type AgentMemoryReplaceRequest struct {
 	Match string `json:"match"`
 	Text  string `json:"text"`
-}
-
-// AgentMemoryRevision is a daemon API value.
-type AgentMemoryRevision struct {
-	ID     string `json:"id"`
-	Digest string `json:"digest"`
-}
-
-// AgentMemoryRollbackRequest is a daemon API value.
-type AgentMemoryRollbackRequest struct {
-	Revision string `json:"revision"`
-}
-
-// AgentMemorySearchRequest is a daemon API value.
-type AgentMemorySearchRequest struct {
-	Query           string `json:"query"`
-	IncludeSessions bool   `json:"include_sessions,omitempty"`
-}
-
-// AgentMemorySearchResponse is a daemon API value.
-type AgentMemorySearchResponse struct {
-	Results []AgentMemorySearchResult `json:"results"`
-}
-
-// AgentMemorySearchResult is a daemon API value.
-type AgentMemorySearchResult struct {
-	Source    string  `json:"source"`
-	Text      string  `json:"text"`
-	File      string  `json:"file,omitempty"`
-	Line      int     `json:"line,omitempty"`
-	Score     float64 `json:"score,omitempty"`
-	SessionID string  `json:"session_id,omitempty"`
-}
-
-// AgentMemoryValidateRequest is a daemon API value.
-type AgentMemoryValidateRequest struct {
-	Content string `json:"content"`
-}
-
-// AgentMemoryValidateResponse is a daemon API value.
-type AgentMemoryValidateResponse struct {
-	Valid       bool     `json:"valid"`
-	Diagnostics []string `json:"diagnostics"`
-}
-
-// AgentMemoryWriteRequest is a daemon API value.
-type AgentMemoryWriteRequest struct {
-	Content        string `json:"content"`
-	ExpectedDigest string `json:"expected_digest"`
-}
-
-// AgentNotifyRequest is a daemon API value.
-type AgentNotifyRequest struct {
-	Title           string `json:"title"`
-	Body            string `json:"body,omitempty"`
-	TargetSessionID string `json:"target_session_id,omitempty"`
-}
-
-// AgentNotifyResponse is a daemon API value.
-type AgentNotifyResponse struct {
-	Outcome      string `json:"outcome"`
-	RetryAfterMS int64  `json:"retry_after_ms,omitzero"`
-}
-
-// AgentOrigin is a daemon API value.
-type AgentOrigin string
-
-// AgentPayload is a daemon API value.
-type AgentPayload struct {
-	DisplayName         string                              `json:"display_name,omitempty"`
-	Description         string                              `json:"description,omitempty"`
-	Kind                string                              `json:"kind,omitempty"`
-	Appearance          map[string]any                      `json:"appearance,omitempty"`
-	Label               string                              `json:"label"`
-	ResolvedAppearance  map[string]any                      `json:"resolved_appearance"`
-	SessionEnv          map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	AutoCompactWindow   *int                                `json:"auto_compact_window,omitempty"`
-	LeanEnvironment     *bool                               `json:"lean_environment,omitempty"`
-	Name                string                              `json:"name"`
-	Provider            string                              `json:"provider"`
-	Command             string                              `json:"command,omitempty"`
-	Model               string                              `json:"model,omitempty"`
-	ReasoningEffort     Effort                              `json:"reasoning_effort,omitempty"`
-	Speed               Speed                               `json:"speed,omitempty"`
-	ACPOptions          []AgentACPOptionSelection           `json:"acp_options,omitempty"`
-	Tools               []string                            `json:"tools,omitempty"`
-	Toolsets            []string                            `json:"toolsets,omitempty"`
-	DenyTools           []string                            `json:"deny_tools,omitempty"`
-	SessionApproval     string                              `json:"session_approval,omitempty"`
-	PermissionRules     []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
-	WorkspaceAccess     string                              `json:"workspace_access,omitempty"`
-	Permissions         string                              `json:"permissions,omitempty"`
-	CategoryPath        []string                            `json:"category_path,omitempty"`
-	Accepts             []string                            `json:"accepts,omitempty"`
-	CanRemoveMCPServers bool                                `json:"can_remove_mcp_servers,omitempty"`
-	MCPServers          []AgentMCPServerJSON                `json:"mcp_servers,omitempty"`
-	Origin              AgentOrigin                         `json:"origin"`
-	PackageOwned        bool                                `json:"package_owned,omitempty"`
-	WorkspaceID         string                              `json:"workspace_id,omitempty"`
-	Layer               string                              `json:"layer,omitempty"`
-	Shadows             []AgentDefinitionShadowPayload      `json:"shadows,omitempty"`
-	Skills              *CreateAgentSkillsConfig            `json:"skills,omitzero"`
-	FallbackChain       []RoleFallbackStatus                `json:"fallback_chain,omitempty"`
-	DefinitionDigest    string                              `json:"definition_digest"`
-	Prompt              string                              `json:"prompt"`
-	Diagnostics         []AgentDiagnosticPayload            `json:"diagnostics,omitempty"`
-	EffectiveRuntime    *AgentEffectiveRuntimePayload       `json:"effective_runtime,omitzero"`
-}
-
-// AgentPermissionRulePayload is a daemon API value.
-type AgentPermissionRulePayload struct {
-	Kind     string `json:"kind,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Decision string `json:"decision"`
-}
-
-// AgentProbeHealthPayload is a daemon API value.
-type AgentProbeHealthPayload struct {
-	AgentName  string    `json:"agent_name,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	CheckedAt  time.Time `json:"checked_at"`
-	DurationMS int64     `json:"duration_ms"`
-}
-
-// AgentReachResponse is a daemon API value.
-type AgentReachResponse struct {
-	Protocol string `json:"protocol"`
-	Nonce    string `json:"nonce"`
-}
-
-// AgentRef is a daemon API value.
-type AgentRef struct {
-	SessionID string `json:"session_id"`
-	Label     string `json:"label"`
-}
-
-// AgentResponse is a daemon API value.
-type AgentResponse struct {
-	WarningCodes []string     `json:"warning_codes,omitempty"`
-	Warnings     []string     `json:"warnings,omitempty"`
-	Agent        AgentPayload `json:"agent"`
-}
-
-// AgentRuntimeValueSource is a daemon API value.
-type AgentRuntimeValueSource string
-
-// AgentSessionMetricsPayload is a daemon API value.
-type AgentSessionMetricsPayload struct {
-	Total          int        `json:"total"`
-	Active         int        `json:"active"`
-	Failed         int        `json:"failed"`
-	RuntimeSeconds int64      `json:"runtime_seconds"`
-	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
-}
-
-// AgentSessionPayload is a daemon API value.
-type AgentSessionPayload struct {
-	StartedBy *SessionStartedBy      `json:"started_by,omitempty"`
-	ID        string                 `json:"id"`
-	Name      string                 `json:"name,omitempty"`
-	Type      Type                   `json:"type,omitempty"`
-	State     SessionState           `json:"state"`
-	Lineage   *SessionLineagePayload `json:"lineage,omitzero"`
-	CreatedAt time.Time              `json:"created_at"`
-	UpdatedAt time.Time              `json:"updated_at"`
-}
-
-// AgentSkillAutomaticContents is a daemon API value.
-type AgentSkillAutomaticContents struct {
-	Hooks      int `json:"hooks"`
-	MCPServers int `json:"mcp_servers"`
-	Scripts    int `json:"scripts"`
-}
-
-// AgentSkillBaseFile is a daemon API value.
-type AgentSkillBaseFile struct {
-	Path     string `json:"path"`
-	Content  string `json:"content,omitempty"`
-	Redacted bool   `json:"redacted,omitzero"`
-	Binary   bool   `json:"binary,omitempty"`
-	Size     int64  `json:"size,omitempty"`
-}
-
-// AgentSkillDraftFile is a daemon API value.
-type AgentSkillDraftFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-}
-
-// AgentSkillFileChange is a daemon API value.
-type AgentSkillFileChange struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
-}
-
-// AgentSkillInstallConflictPayload is a daemon API value.
-type AgentSkillInstallConflictPayload struct {
-	OpID         string     `json:"op_id"`
-	Skill        string     `json:"skill"`
-	ReviewID     string     `json:"review_id,omitempty"`
-	Action       string     `json:"action"`
-	State        string     `json:"state"`
-	Keep         string     `json:"keep,omitempty"`
-	RetainedCopy string     `json:"retained_copy,omitempty"`
-	Since        *time.Time `json:"since,omitempty"`
-}
-
-// AgentSkillInstallConflictResolveRequest is a daemon API value.
-type AgentSkillInstallConflictResolveRequest struct {
-	Keep string `json:"keep"`
-}
-
-// AgentSkillInstallConflictResolveResponse is a daemon API value.
-type AgentSkillInstallConflictResolveResponse struct {
-	OpID            string `json:"op_id"`
-	Skill           string `json:"skill"`
-	Keep            string `json:"keep"`
-	KeptCopy        string `json:"kept_copy,omitempty"`
-	RetainedCopy    string `json:"retained_copy,omitempty"`
-	AlreadyResolved bool   `json:"already_resolved,omitempty"`
-}
-
-// AgentSkillInstallConflictsResponse is a daemon API value.
-type AgentSkillInstallConflictsResponse struct {
-	Conflicts []AgentSkillInstallConflictPayload `json:"conflicts"`
-}
-
-// AgentSkillLesson is a daemon API value.
-type AgentSkillLesson struct {
-	Cue        string `json:"cue"`
-	Lesson     string `json:"lesson"`
-	Evidence   string `json:"evidence"`
-	Confidence string `json:"confidence,omitempty"`
-}
-
-// AgentSkillRevertEligibility is a daemon API value.
-type AgentSkillRevertEligibility struct {
-	Allowed bool   `json:"allowed"`
-	Reason  string `json:"reason,omitempty"`
 }

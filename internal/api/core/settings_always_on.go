@@ -61,6 +61,8 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		MonthlyUSDLimit:      p.MonthlyUSDLimit,
 		DeliveryCheck:        p.DeliveryCheck,
 		RoutineSuggestions:   p.RoutineSuggestions,
+		MemoryTidy:           p.MemoryTidy,
+		NoticesPerDay:        p.NoticesPerDay,
 		AutoAcceptPerDay:     p.AutoAcceptPerDay,
 		CheckInTools:         p.CheckInTools,
 		CheckInMaxToolCalls:  p.CheckInMaxToolCalls,
@@ -70,6 +72,11 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		MaxProposals:         p.MaxProposals,
 		MaxActiveInstances:   p.MaxActiveInstances,
 		RepeatLimit:          p.RepeatLimit,
+		Move:                 compozyconfig.AlwaysOnMoveOverlay{MaxPayloadBytes: p.MoveMaxPayloadBytes},
+		Swarm: compozyconfig.AlwaysOnSwarmOverlay{
+			Enabled:        p.SwarmEnabled,
+			MaxLiveMembers: p.SwarmMaxLiveMembers,
+		},
 	}}
 	for _, field := range []struct {
 		raw  *string
@@ -77,6 +84,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		dst  **time.Duration
 	}{
 		{p.CheckInAuditRetention, "agents.always_on.check_in_audit_retention", &patch.Config.CheckInAuditRetention},
+		{p.MovePhaseTimeout, "agents.always_on.move.phase_timeout", &patch.Config.Move.PhaseTimeout},
 		{p.HoldTimeout, "agents.always_on.hold_timeout", &patch.Config.HoldTimeout},
 		{p.ApprovalTimeout, "agents.always_on.approval_timeout", &patch.Config.ApprovalTimeout},
 		{p.TriageTimeout, "agents.always_on.triage_timeout", &patch.Config.TriageTimeout},
@@ -90,6 +98,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		}
 		*field.dst = &value
 	}
+	patch.Notices = p.Notices
 	patch.ReminderDelays, patch.QuietHours = p.ReminderDelays, p.QuietHours
 	if p.Inspection != nil {
 		patch.Inspection = make([]compozyconfig.InspectionPattern, len(*p.Inspection))
@@ -112,6 +121,7 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 	return contract.SettingsAlwaysOnResponse{
 		SettingsUserSectionResponseMetaPayload: settingsUserSectionMetaPayload(envelope),
 		Config: contract.SettingsAlwaysOnConfigPayload{
+			Notices:               envelope.AlwaysOn.Push.Notices,
 			PushEnabled:           envelope.AlwaysOn.Push.Enabled,
 			ReminderDelays:        append([]string{}, envelope.AlwaysOn.Push.ReminderDelays...),
 			QuietHours:            envelope.AlwaysOn.Push.QuietHours,
@@ -120,6 +130,8 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			MonthlyUSDLimit:       c.MonthlyUSDLimit,
 			DeliveryCheck:         c.DeliveryCheck,
 			RoutineSuggestions:    c.RoutineSuggestions,
+			MemoryTidy:            c.MemoryTidy,
+			NoticesPerDay:         c.NoticesPerDay,
 			AutoAcceptPerDay:      c.AutoAcceptPerDay,
 			CheckInTools:          c.CheckInTools,
 			CheckInMaxToolCalls:   c.CheckInMaxToolCalls,
@@ -133,7 +145,10 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 			TriageTimeout:         c.TriageTimeout.String(),
 			MaxActiveInstances:    c.MaxActiveInstances,
 			RepeatLimit:           c.RepeatLimit,
-			Inspection:            patterns,
+			MoveMaxPayloadBytes:   c.Move.MaxPayloadBytes,
+			MovePhaseTimeout:      c.Move.PhaseTimeout.String(),
+			SwarmEnabled:          c.Swarm.Enabled, SwarmMaxLiveMembers: c.Swarm.MaxLiveMembers,
+			Inspection: patterns,
 		},
 	}, nil
 }

@@ -59,6 +59,7 @@ import {
 } from "./use-agent-instances";
 import { useSetAgentInstanceSkillAutoApprove } from "./use-agent-instance-skill-auto-approve";
 import { useAgentIdentityCatalog } from "./use-agent-identity";
+import { useAgentPlaceOpen } from "./use-agent-place-open";
 import { useAgentRuntimeEditor } from "./use-agent-runtime-editor";
 import { useAgentSessions } from "./use-agent-sessions";
 import { useAgentWindowScope } from "./use-agent-window-scope";
@@ -233,12 +234,7 @@ export function useAgentProfile(input: {
   };
   const openSessionById = (id: string) =>
     void navigate({ to: "/agents/$name/sessions/$id", params: { name: agent.name, id } });
-  const openSession = async (place: AgentTeamPlace) => {
-    const current = place.instance.main_session_id
-      ? place.instance
-      : await actions.ensureMain(place.instance).catch(() => null);
-    if (current?.main_session_id) openSessionById(current.main_session_id);
-  };
+  const placeOpen = useAgentPlaceOpen(places);
   const saveIdentity = useIdentitySave(agent);
   const model = useAgentRuntimeEditor({ agent });
   const autoApprove = useSetAgentInstanceSkillAutoApprove();
@@ -269,7 +265,7 @@ export function useAgentProfile(input: {
       permissions: agentPermissionSummary(agent, locale),
     },
     placeActions: {
-      onOpen: (place: AgentTeamPlace) => void openSession(place),
+      ...placeOpen,
       onToggle: (place: AgentTeamPlace) =>
         place.instance.state === "paused"
           ? actions.resume(place.instance)

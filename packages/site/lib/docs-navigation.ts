@@ -54,6 +54,7 @@ export const API_SECTIONS: ApiSection[] = [
       "extensions",
       "account",
       "computers",
+      "desktop-apps",
       "remote",
       "ingress",
       "migration-notices",

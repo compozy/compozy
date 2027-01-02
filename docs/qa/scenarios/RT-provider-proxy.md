@@ -109,6 +109,16 @@ keys and fictional account names.
     management key stays active, and the other accounts keep their usage.
 15. Repeat the Settings and Usage steps in `pt-BR`.
 
+### Temporary fallback during a long wait (IT-016, pending)
+
+1. Leave one free account. Confirm that the model stays unchanged. Then limit all accounts for 30 minutes.
+2. Limit the reserve for 20 minutes. Confirm `quota_wait.all_limited` and the earlier `next_selection_at`.
+3. Restart before either reset. Confirm one continuation on the reserve, then a return after the original reset.
+4. Repeat with a silent turn and a simultaneous refusal. Confirm one row for the source turn.
+   Repeat with a refusal after the reserve gets its permit. Confirm one reserve prompt before the probe timeout.
+5. Repeat with no account and no reset. Open the original pool and confirm return on the next turn.
+6. Stop a waiting session. Change the fallback list and open both pools. Confirm that no prompt starts.
+
 ## Part B: operator walk with the real server
 
 **Who:** only the operator, on the computer that runs CompozyOS.

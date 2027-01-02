@@ -32,6 +32,10 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentInstanceProposalPick, "proposal_pick", false},
 		{toolspkg.ToolIDAgentInstanceProposalSnooze, "proposal_snooze", false},
 		{toolspkg.ToolIDAgentInstanceProposalUnsnooze, "proposal_unsnooze", false},
+		{toolspkg.ToolIDAgentInstanceMovePropose, "move_propose", true},
+		{toolspkg.ToolIDAgentInstanceMoveStatus, "move_status", true},
+		{toolspkg.ToolIDAgentInstanceDayCards, "day_cards", true},
+		{toolspkg.ToolIDAgentInstanceGoals, "goals", true},
 		{toolspkg.ToolIDAgentInstanceReports, "reports", true},
 		{toolspkg.ToolIDAgentInstanceGet, "get", true},
 		{toolspkg.ToolIDAgentInstanceAway, "away", true},
@@ -65,6 +69,7 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 	}
 	result = append(
 		result,
+		agentDeliveriesDescriptor(),
 		nativeDescriptor(
 			toolspkg.ToolIDAgentActivity,
 			"agent_activity",
@@ -87,6 +92,21 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 	schema := agentInstanceInputSchema
 	required := ""
 	switch id {
+	case toolspkg.ToolIDAgentInstanceGoals:
+		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},` +
+			`"offset":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}`
+	case toolspkg.ToolIDAgentInstanceMovePropose:
+		return instanceInputStart + `"id":{"type":"string","minLength":1},` +
+			`"target_computer_id":{"type":"string","minLength":1},` +
+			`"target_profile_id":{"type":"string"},"target_workspace_id":{"type":"string"}},` +
+			`"required":["id","target_computer_id"],"additionalProperties":false}`
+	case toolspkg.ToolIDAgentInstanceMoveStatus:
+		return instanceInputStart + `"move_id":{"type":"string","minLength":1}},` +
+			`"required":["move_id"],"additionalProperties":false}`
+	case toolspkg.ToolIDAgentInstanceDayCards:
+		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":90,"default":14}},"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceDecisions:
 		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},"since":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100},"cursor":{"type":"string"}},"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds:
@@ -122,6 +142,14 @@ func agentInstanceDescription(name string) string {
 	case "occurrence":
 		return "Read a check or preview by occurrence_id. " +
 			"Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
+	case "goals":
+		return "List Goals from the main chat of an agent instance. Use next_offset as offset for the next page."
+	case "move_propose":
+		return "Prepare a move proposal for an always-on agent. Only the operator can start the move."
+	case "move_status":
+		return "Read the state and recovery options of an agent move by move_id."
+	case "day_cards":
+		return "Read daily briefings for this instance. The newest day comes first. Use limit to request 1 to 90 days."
 	case "decisions":
 		return "Read redacted action decisions for this instance. " +
 			"Use an RFC3339 timestamp for since and next_cursor for the next page."
@@ -211,3 +239,25 @@ const requiredReadsSchema = `{"type":"array","maxItems":64,"items":{
  "id":{"type":"string","minLength":1},"tool":{"type":"string","minLength":1},
  "expected_args":{"type":"object","x-compozy-free-form":true,"additionalProperties":{"type":"string"}},
  "require_complete":{"type":"boolean"}}}}`
+
+func agentDeliveriesDescriptor() toolspkg.Descriptor {
+	return nativeDescriptor(
+		toolspkg.ToolIDAgentDeliveries,
+		"agent_deliveries",
+		"Agent Deliveries",
+		"List the files and pull requests of an agent in an authorized project.",
+		instanceInputStart+`"agent":{"type":"string"},"workspace":{"type":"string"},`+
+			`"kind":{"type":"string","enum":["file","report","pull_request"]},`+
+			`"proof":{"type":"string","enum":["proven","declared"]},`+
+			`"since":{"type":"string"},"until":{"type":"string"},`+
+			`"limit":{"type":"integer","minimum":1,"maximum":100},`+
+			`"cursor":{"type":"string"}},"additionalProperties":false}`,
+		toolspkg.RiskRead,
+		true,
+		false,
+		false,
+		[]toolspkg.ToolsetID{toolspkg.ToolsetIDAuthoredContext},
+		[]string{descriptorKeywordAgents, "deliveries"},
+		[]string{"agent deliveries"},
+	)
+}

@@ -85,6 +85,7 @@ func (c *Config) validateSurfaces() error {
 		c.Shell.Validate,
 		c.Desktop.Validate,
 		c.WindowManager.Validate,
+		c.NativeApps.Validate,
 		c.Browser.Validate,
 		c.Terminal.Validate,
 	} {

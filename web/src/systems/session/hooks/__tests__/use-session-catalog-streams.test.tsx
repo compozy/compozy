@@ -29,6 +29,8 @@ import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
 import { credentialKeysFor } from "@/systems/credentials/lib/query-keys";
+import { nativeAppKeys } from "@/systems/native-apps/lib/query-keys";
+import { NATIVE_APP_STATUS_WAKE_MS } from "@/systems/native-apps/lib/status-reconciler";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogAllPagesOptions } from "../../lib/session-catalog-all-pages";
@@ -166,7 +168,11 @@ function useMountedSessionPage(factory: (url: string) => SessionCatalogEventSour
   useSessionCatalogStreams({ eventSourceFactory: factory });
   const detail = useQuery(sessionDetailOptions(WORKSPACE_ID, SESSION_ID));
   const transcript = useInfiniteQuery(sessionTranscriptOptions(WORKSPACE_ID, SESSION_ID));
-  return { detailState: detail.data?.state, transcript: transcript.data };
+  return {
+    detailState: detail.data?.state,
+    loadOlder: transcript.fetchNextPage,
+    transcript: transcript.data,
+  };
 }
 
 class FakeCatalogEventSource implements SessionCatalogEventSource {
@@ -432,11 +438,12 @@ describe("useSessionCatalogStreams", () => {
   });
 
   // UT-040: a pick, an auto pick or a finished check-in rereads that instance's report state.
-  it("Should mark an updated instance's reports and check-ins stale, and only that instance's", () => {
+  it("Should mark an updated instance's reports, check-ins and day cards stale, and only that instance's", () => {
     const queryClient = new QueryClient();
     const own = [
       agentKeys.instanceProjectedReports("ainst-1"),
       agentKeys.instanceCheckIns("ainst-1"),
+      agentKeys.dayCards("ainst-1", "default", 14),
     ];
     const other = agentKeys.instanceProjectedReports("ainst-2");
     for (const key of [...own, other]) queryClient.setQueryData(key, []);
@@ -536,6 +543,41 @@ describe("useSessionCatalogStreams", () => {
       source!.emit("session_catalog_changed", change);
     });
     await settle(CREDENTIAL_REQUESTS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    unmount();
+    client.clear();
+  });
+
+  // The daemon reports a start, a wait and an end of the desktop activity as a change of its session.
+  // The status asks the desktop app for its list, so the frequent progress events must not read it.
+  it("Should reread the desktop activity for a change of a session, and not for its progress", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const read = vi.fn().mockResolvedValue({ enabled: true });
+    let source: FakeCatalogEventSource | undefined;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    const { unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        useQuery({ queryKey: nativeAppKeys.status("default"), queryFn: read, staleTime: Infinity });
+      },
+      { wrapper: wrapper(client) }
+    );
+    const settle = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    await settle(1);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const change = { kind: "upserted", workspace_id: WORKSPACE_ID, session_id: SESSION_ID };
+    act(() => source!.emit("session_catalog_changed", { ...change, activity_only: true }));
+    await settle(NATIVE_APP_STATUS_WAKE_MS);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      source!.emit("session_catalog_changed", change);
+      source!.emit("session_catalog_changed", change);
+    });
+    await settle(NATIVE_APP_STATUS_WAKE_MS);
     expect(read).toHaveBeenCalledTimes(2);
 
     unmount();
@@ -2871,6 +2913,74 @@ describe("useSessionCatalogStreams", () => {
       expect(queryClient.getQueryData(otherWorkspaceTranscriptKey)).toBe(otherWorkspaceBefore);
     }
   );
+
+  it("Should keep an older page that loads when a stopped session's transcript is read again", async () => {
+    const queryClient = createQueryClient();
+    const transcriptKey = sessionKeys.transcript(WORKSPACE_ID, SESSION_ID);
+    const head = (messages: SessionMessage[]) => ({
+      ...transcriptResponse(messages),
+      entries: messages.map((message, index) => ({
+        message,
+        sequence: index + 2,
+        start_sequence: index + 2,
+      })),
+      has_older: true,
+      max_sequence: messages.length + 1,
+      next_before_sequence: 2,
+    });
+    const first = head([textMessage("m2", "Recent work")]);
+    queryClient.setQueryData(
+      sessionKeys.detail(WORKSPACE_ID, SESSION_ID),
+      sessionWithState("stopped")
+    );
+    queryClient.setQueryData<SessionTranscriptData>(transcriptKey, {
+      pages: [{ ...first, cursor: first.max_sequence }],
+      pageParams: [undefined],
+    });
+    vi.mocked(fetchSession).mockResolvedValue(sessionWithState("stopped"));
+    const older = createDeferred<NormalizedSessionTranscriptResponse>();
+    vi.mocked(fetchSessionTranscript).mockImplementation((_workspace, _id, request) =>
+      request?.before_sequence === undefined
+        ? Promise.resolve(head([textMessage("m2", "Recent work"), postStopMarkerMessage("late-1")]))
+        : older.promise
+    );
+    const source = new FakeCatalogEventSource("/events");
+    const factory = () => source;
+    const { result, unmount } = renderHook(() => useMountedSessionPage(factory), {
+      wrapper: wrapper(queryClient),
+    });
+    let load: ReturnType<typeof result.current.loadOlder> | undefined;
+    act(() => {
+      load = result.current.loadOlder();
+    });
+    await waitFor(() => expect(fetchSessionTranscript).toHaveBeenCalledTimes(1));
+    act(() =>
+      source.emit("session_catalog_changed", {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        session_id: SESSION_ID,
+      })
+    );
+    await waitFor(() => expect(fetchSession).toHaveBeenCalledTimes(1));
+    // The detail says stopped here. The reread must still wait for the older page.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(queryClient.isFetching()).toBe(1);
+    expect(fetchSessionTranscript).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      older.resolve(transcriptResponse([textMessage("m1", "Old message")]));
+      const loaded = await load;
+      expect(loaded?.data?.pages).toHaveLength(2);
+    });
+
+    await waitFor(() => expect(transcriptHasPostStopMarker(result.current.transcript)).toBe(true));
+    expect(result.current.transcript?.pages[1]?.entries.map(entry => entry.message.id)).toEqual([
+      "m1",
+    ]);
+    unmount();
+    queryClient.clear();
+  });
 
   it("Should finish shared reads but discard old profile followups after the stream closes", async () => {
     const queryClient = createQueryClient();

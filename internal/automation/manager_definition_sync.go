@@ -230,10 +230,16 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 		retry = DefaultRetryConfig()
 	}
 
+	check, err := raw.Precheck.Model()
+	if err != nil {
+		return Job{}, err
+	}
 	job := Job{
+		Precheck: check,
 		TargetInstanceScope: strings.TrimSpace(
 			raw.TargetInstanceScope,
 		),
+		ActionID:           raw.ActionID,
 		DeliveryMode:       raw.DeliveryMode,
 		RequiredReads:      raw.RequiredReads,
 		RespectQuietWindow: raw.RespectQuietWindow,
@@ -295,7 +301,13 @@ func (m *Manager) resolveConfigTrigger(ctx context.Context, raw compozyconfig.Au
 		retry = DefaultRetryConfig()
 	}
 
+	params, err := raw.TemplateParams()
+	if err != nil {
+		return Trigger{}, err
+	}
 	trigger := Trigger{
+		TemplateID: raw.TemplateID, TemplateConfig: params, FilterRules: cloneRules(raw.FilterRules),
+		ActionID:         raw.ActionID,
 		DeliveryMode:     raw.DeliveryMode,
 		ID:               configTriggerID(raw.Scope, workspaceID, raw.Name),
 		ProfileID:        storepkg.DefaultProfileID,

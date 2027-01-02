@@ -54,6 +54,8 @@ The app UI and the store listings exist in English (`en-US`) and Brazilian Portu
 
 ## Before submission
 
+The [release runbook](../../docs/runbooks/mobile-release.md) makes the build and sends it to testers. Complete this list before you move that build to production.
+
 The owner completes these items. They are not in this repository.
 
 1. Fill every `{{placeholder}}` in [`review-notes.md`](review-notes.md) in App Store Connect and

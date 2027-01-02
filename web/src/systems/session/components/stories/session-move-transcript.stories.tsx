@@ -88,7 +88,7 @@ export const ArrivalNotice: Story = {
       <SessionMoveDivider {...args} />
       <SessionMoveArrivalNotice
         capture={MOVE_CAPTURE}
-        cwd="/home/pedro/code/storefront"
+        cwd="/home/dev/code/storefront"
         lines={[
           {
             kind: "derived-branch",
@@ -113,7 +113,7 @@ export const ArrivalSetupFailed: Story = {
       <SessionMoveDivider {...args} />
       <SessionMoveArrivalNotice
         capture={MOVE_CAPTURE}
-        cwd="/home/pedro/code/storefront"
+        cwd="/home/dev/code/storefront"
         lines={[{ kind: "setup-failed", error: "npm ci exited with code 1." }]}
         source="MacBook"
         target="devbox"

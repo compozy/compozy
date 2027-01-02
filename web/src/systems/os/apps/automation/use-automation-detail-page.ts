@@ -27,7 +27,10 @@ import {
   automationRunProject,
   automationTimeZoneOf,
   toAutomationView,
+  useAutomationCheckTest,
+  useAutomationDiscarded,
   useAutomationEditor,
+  useAutomationLinkedAction,
 } from "@/systems/automation";
 import { useSettingsAutomation } from "@/systems/settings";
 import {
@@ -105,6 +108,16 @@ export function useAutomationDetailPage(
     entity ? (runsQuery.data ?? []) : [],
     kind === "job" ? queuedRun : null
   );
+  const check = useAutomationCheckTest({
+    id,
+    profile: entity?.profile_name ?? "",
+    check: savedCheckOf(entity),
+  });
+  const linkedAction = useAutomationLinkedAction(entity, liveDataEnabled);
+  const discarded = useAutomationDiscarded(entity, runs, {
+    enabled: liveDataEnabled,
+    profileScope: bellScope,
+  });
   const status = automationDetailStatus({
     accessError,
     entity,
@@ -129,6 +142,9 @@ export function useAutomationDetailPage(
       ...automationRunsState(entity !== undefined && entity !== null, runsQuery),
       // All projects: a run keeps the project it was recorded in, even after a retarget.
       runProject: breadthMode === "all" ? automationRunProjectResolver(workspaces) : undefined,
+      check,
+      linkedAction,
+      discarded,
       state: {
         isDeleting: mutations.remove.isPending,
         isTogglePending: mutations.update.isPending,
@@ -145,6 +161,11 @@ export function useAutomationDetailPage(
       onToggleEnabled: (enabled: boolean) => void actions.toggleEnabled(enabled),
     },
   };
+}
+
+/** Only a schedule has a check. */
+function savedCheckOf(entity: AutomationEntity | undefined) {
+  return entity && "schedule" in entity ? (entity.precheck ?? null) : null;
 }
 
 function readableProjectWorkspaceId(windowScope: ReturnType<typeof useWindowDataWorkspace>) {

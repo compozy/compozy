@@ -44,6 +44,9 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 		{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
 		{Label: automationUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 	}
+	if item.Precheck != nil {
+		values = append(values, keyValue{Label: "Precheck", Value: item.Precheck.Kind})
+	}
 	if item.Schedule != nil && item.Schedule.Timezone != "" {
 		values = append(values, keyValue{Label: "Time zone", Value: item.Schedule.Timezone})
 	}
@@ -57,6 +60,9 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 		values = append(
 			values, keyValue{Label: "Paused after failed runs", Value: OutputHuman.count(item.LastRun.FailureStreak)},
 		)
+	}
+	if item.ActionID != "" {
+		values = append(values, keyValue{Label: "Action", Value: item.ActionID})
 	}
 	for _, rule := range item.RequiredReads {
 		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})

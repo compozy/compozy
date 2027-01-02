@@ -310,9 +310,11 @@ export type AddCredentialApproverRequest = {
 export type AddFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
+  expects?: string;
   kind?: string;
   owner?: string;
   person?: string;
+  request_id?: string;
   source_account?: string;
   source_ref?: string;
   source_tool?: string;
@@ -444,6 +446,17 @@ export type AgentDefinitionShadowPayload = {
   path: string;
 };
 
+export type AgentDeliveriesResponse = {
+  confirmed: number;
+  declared: number;
+  files_since: string;
+  items: Array<Delivery>;
+  labels: DeliveryLabels;
+  limit: number;
+  next_cursor?: string;
+  total: number;
+};
+
 export type AgentDiagnosticPayload = {
   error_kind: string;
   message: string;
@@ -500,6 +513,70 @@ export type AgentIdentityPayload = {
   model?: string;
   provider: string;
   session_id: string;
+};
+
+export type AgentImportConflict = {
+  code: string;
+  error: string;
+  plan?: AgentImportPlan | null;
+};
+
+export type AgentImportItem = {
+  entered: boolean;
+  id: string;
+  kind: "instructions" | "note" | "routine" | "skill" | "heartbeat" | "excluded";
+  reason:
+    | "included"
+    | "secret"
+    | "suspicious"
+    | "critical"
+    | "memory_limit"
+    | "unsupported_schedule"
+    | "script"
+    | "chained"
+    | "bundled"
+    | "permissions"
+    | "channels"
+    | "credentials"
+    | "history"
+    | "settings"
+    | "unsupported"
+    | "too_large"
+    | "existing"
+    | "schedule_changed";
+  rule?: string;
+  schedule?: ScheduleSpec | null;
+  secret_lines: number;
+  selectable: boolean;
+  selected: boolean;
+  text?: string;
+  title: string;
+};
+
+export type AgentImportPlan = {
+  agent: string;
+  digest: string;
+  expires_at: string;
+  id: string;
+  items: Array<AgentImportItem>;
+  secret_lines: number;
+  source: Candidate;
+};
+
+export type AgentImportResult = {
+  agent: string;
+  catalog_pending?: boolean;
+  created: boolean;
+  failed_routines: Array<string>;
+  paused_routines: number;
+  provenance_pending?: boolean;
+  source_may_still_run: boolean;
+};
+
+export type AgentImportSources = {
+  computer: string;
+  sources: Array<Candidate>;
+  unreadable: Array<"hermes" | "openclaw" | "openbot">;
 };
 
 export type AgentInstanceAdoptRequest = {
@@ -593,6 +670,11 @@ export type AgentInstanceDailyBudgetUsage = {
   tokens: number;
 };
 
+export type AgentInstanceDayCardsResponse = {
+  day_cards: Array<DayCard>;
+  today?: string;
+};
+
 export type AgentInstanceDecisionsResponse = {
   decisions: Array<ActionDecision>;
   next_cursor: string;
@@ -600,6 +682,11 @@ export type AgentInstanceDecisionsResponse = {
 
 export type AgentInstanceDispositionResponse = {
   disposition: AgentInstanceProposalDisposition;
+};
+
+export type AgentInstanceGoalsResponse = {
+  goals: Array<GoalSnapshot>;
+  next_offset: number | null;
 };
 
 export type AgentInstanceListResponse = {
@@ -626,6 +713,112 @@ export type AgentInstanceMonthlyBudget = {
 export type AgentInstanceMonthlyBudgetInput = {
   tokens?: number;
   usd?: number;
+};
+
+export type AgentInstanceMoveDefinition = {
+  digest: string;
+  files?: {
+    [key: string]: string;
+  };
+  mcp_logins?: Array<string>;
+  vault_names?: Array<string>;
+};
+
+export type AgentInstanceMoveEndpoint = {
+  computer_id: string;
+  computer_name: string;
+  profile_id: string;
+  workspace_id: string;
+};
+
+export type AgentInstanceMoveItem = {
+  code: string;
+  count?: number;
+  detail?: string;
+  name?: string;
+  resource_id?: string;
+  session_id?: string;
+};
+
+export type AgentInstanceMoveMessage = {
+  account_id: string;
+  agent_name: string;
+  confirmation?: string;
+  copy_at?: string;
+  definition?: AgentInstanceMoveDefinition;
+  digest?: string;
+  generation: number;
+  instance_id: string;
+  max_payload_bytes: number;
+  move_id: string;
+  operation: string;
+  preparation?: string;
+  repository_key?: string;
+  signature?: string;
+  source: AgentInstanceMoveEndpoint;
+  target: AgentInstanceMoveEndpoint;
+  token: string;
+};
+
+export type AgentInstanceMovePeriodUsage = {
+  token_limit?: number | null;
+  tokens: number;
+  unpriced: boolean;
+  usd: string;
+  usd_limit?: string | null;
+};
+
+export type AgentInstanceMovePlan = {
+  blockers: Array<AgentInstanceMoveItem>;
+  definition?: AgentInstanceMoveDefinition;
+  missing: Array<AgentInstanceMoveItem>;
+  moves: Array<AgentInstanceMoveItem>;
+  stays: Array<AgentInstanceMoveItem>;
+  usage?: AgentInstanceMoveUsage | null;
+};
+
+export type AgentInstanceMoveReply = {
+  code?: string;
+  digest?: string;
+  max_payload_bytes: number;
+  phase: string;
+  plan: AgentInstanceMovePlan;
+  target: AgentInstanceMoveEndpoint;
+};
+
+export type AgentInstanceMoveRequest = {
+  target_computer_id: string;
+  target_profile_id?: string;
+  target_workspace_id?: string;
+};
+
+export type AgentInstanceMoveResponse = {
+  agent_name: string;
+  blockers: Array<AgentInstanceMoveItem>;
+  can_cancel: boolean;
+  can_restore: boolean;
+  can_retry: boolean;
+  copy_at?: string;
+  eligible: boolean;
+  error_code?: string;
+  generation: number;
+  instance_id: string;
+  missing: Array<AgentInstanceMoveItem>;
+  move_id: string;
+  moves: Array<AgentInstanceMoveItem>;
+  owner_computer_id?: string;
+  owner_computer_name?: string;
+  phase: string;
+  role: string;
+  source: AgentInstanceMoveEndpoint;
+  stays: Array<AgentInstanceMoveItem>;
+  target: AgentInstanceMoveEndpoint;
+  usage?: AgentInstanceMoveUsage | null;
+};
+
+export type AgentInstanceMoveUsage = {
+  day: AgentInstanceMovePeriodUsage;
+  month: AgentInstanceMovePeriodUsage;
 };
 
 export type AgentInstanceNextWake = {
@@ -671,12 +864,17 @@ export type AgentInstancePayload = {
   id: string;
   label: string;
   last_wake_at: string;
+  limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
+  move_id?: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
   now: string;
+  owner_generation?: number;
   pause_reason: string;
   profile_id: string;
   profile_name: string;
@@ -694,6 +892,7 @@ export type AgentInstancePayload = {
   skill_auto_approve: boolean;
   sources: Array<HeartbeatSourceStatus>;
   state: string;
+  team?: AgentInstanceTeam | null;
   triage_remediation?: TriageRemediation | null;
   unattended_turn_limit: number;
   unattended_turns: number;
@@ -758,6 +957,8 @@ export type AgentInstanceProposalDisposition = {
 
 export type AgentInstanceProposalKindsResponse = {
   kinds: Array<ProposalKind>;
+  notices_per_day: number;
+  notices_today: number;
   routine_model?: RoutineModel | null;
 };
 
@@ -777,13 +978,19 @@ export type AgentInstanceReportPayload = {
   action?: string;
   cause?: string;
   created_at: string;
+  day_card?: DayCard | null;
+  day_card_ref?: DayCardRef | null;
   delivery_state?: string;
   detail?: string;
   diagnostics?: Array<string>;
   dispositions: Array<AgentInstanceProposalDisposition>;
+  evidence?: Array<DeliveryEvidenceStep>;
   expired_by?: string;
+  gap?: string;
   id: string;
+  items?: Array<BriefingItem>;
   kind: string;
+  next_action?: string;
   occurrence_id?: string;
   origin_session_id?: string;
   picks: Array<Pick>;
@@ -836,6 +1043,14 @@ export type AgentInstanceSeenResponse = {
 export type AgentInstanceSnoozeRequest = {
   proposal: number | null;
   until: string;
+};
+
+export type AgentInstanceTeam = {
+  limit: number;
+  live: number;
+  reason?: string;
+  state: string;
+  swarm_id?: string;
 };
 
 export type AgentInstanceUnsnoozeResponse = {
@@ -1011,6 +1226,24 @@ export type AgentMemoryBudget = {
   max_lines: number;
 };
 
+export type AgentMemoryChange = {
+  after: Array<string>;
+  archive_after: Array<string>;
+  archive_before: Array<string>;
+  author: string;
+  before: Array<string>;
+  can_undo: boolean;
+  created_at: number;
+  id: string;
+  kind: string;
+  undo_reason?: string;
+  undone: boolean;
+};
+
+export type AgentMemoryChangesResponse = {
+  changes: Array<AgentMemoryChange>;
+};
+
 export type AgentMemoryDocument = {
   budget: AgentMemoryBudget;
   content: string;
@@ -1027,6 +1260,7 @@ export type AgentMemoryEntry = {
   entry_digest: string;
   learned: boolean;
   session_id?: string;
+  sources?: Array<AgentMemorySource>;
   text: string;
   turn_id?: string;
 };
@@ -1074,6 +1308,12 @@ export type AgentMemorySearchResult = {
   session_id?: string;
   source: string;
   text: string;
+};
+
+export type AgentMemorySource = {
+  import_id?: string;
+  session_id?: string;
+  turn_id?: string;
 };
 
 export type AgentMemoryValidateRequest = {
@@ -1515,6 +1755,11 @@ export type AppTokensResponse = {
   app_tokens: Array<AppTokenPayload>;
 };
 
+export type ApplyAgentImportRequest = {
+  digest: string;
+  selection: Array<string>;
+};
+
 export type Approval = {
   created_at: string;
   decided_at: string | null;
@@ -1653,23 +1898,53 @@ export type AuthoredContextLimitsPayload = {
   max_bytes?: number;
 };
 
+export type AutomationDiscardedEvent = {
+  at: string;
+  failed_rule: string;
+  id: string;
+  job_id?: string;
+  replay_run_id?: string;
+  rule_index: number;
+  summary: string;
+  title: string;
+  trigger_id?: string;
+};
+
+export type AutomationDiscardedEventsResponse = {
+  events: Array<AutomationDiscardedEvent>;
+};
+
 export type AutomationHealthPayload = {
   enabled: boolean;
+  failing_prechecks?: number;
   jobs: AutomationResourceStatusPayload;
   next_fire?: string | null;
+  precheck_results?: {
+    [key: string]: number;
+  };
   scheduled_jobs?: Array<AutomationSchedulerStatePayload>;
   scheduler_running: boolean;
   triggers: AutomationResourceStatusPayload;
 };
 
 export type AutomationLastRunPayload = {
+  change_count?: number;
   ended_at?: string | null;
   failure_streak?: number;
   id: string;
   paused_job?: boolean;
+  precheck_result?: string;
+  quiet_count?: number;
+  quiet_since?: string;
   skip_reason?: string;
   started_at?: string | null;
   status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
+};
+
+export type AutomationPrecheckResponse = {
+  change_count: number;
+  checked: string;
+  result: string;
 };
 
 export type AutomationResourceStatusPayload = {
@@ -1707,6 +1982,7 @@ export type AutomationSuggestionPayload = {
   evidence?: Array<SuggestionEvidence>;
   id: string;
   payload: JobPayload;
+  person_only?: boolean;
   profile_id: string;
   resolved_at?: string | null;
   source: string;
@@ -1720,6 +1996,19 @@ export type AutomationSuggestionResponse = {
 
 export type AutomationSuggestionsResponse = {
   suggestions: Array<AutomationSuggestionPayload>;
+};
+
+export type AutomationTriggerTemplate = {
+  fields: Array<string>;
+  id: string;
+  needs: string;
+  operators: Array<string>;
+  sample: unknown;
+  source: string;
+};
+
+export type AutomationTriggerTemplatesResponse = {
+  templates: Array<AutomationTriggerTemplate>;
 };
 
 export type AutonomyMatcher = {
@@ -1781,6 +2070,13 @@ export type Briefing = {
   status: string;
   tone: string;
   usage: RunUsage;
+};
+
+export type BriefingItem = {
+  key?: string;
+  resource_ref?: string;
+  state: string;
+  title: string;
 };
 
 export type BrowserAnnotationElementDetail = {
@@ -1979,6 +2275,12 @@ export type CancelComputerMoveResponse = {
 
 export type CancelWorktreeExitActionRequest = {
   op_id: string;
+};
+
+export type Candidate = {
+  id: string;
+  name: string;
+  product: "hermes" | "openclaw" | "openbot";
 };
 
 export type Case = {
@@ -2665,6 +2967,7 @@ export type ClientTimingSample = {
     | "/settings/browser"
     | "/settings/computers"
     | "/settings/defaults"
+    | "/settings/desktop-apps"
     | "/settings/extensions"
     | "/settings/gateway"
     | "/settings/general"
@@ -3657,6 +3960,7 @@ export type CreateCredentialResponse = {
 };
 
 export type CreateJobRequest = {
+  action_id?: string;
   agent_name: string;
   delivery_mode?: string;
   enabled?: boolean | null;
@@ -3665,6 +3969,7 @@ export type CreateJobRequest = {
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
+  precheck?: Precheck | null;
   prompt?: string;
   required_reads?: Array<RequiredReadSpec>;
   respect_quiet_window?: boolean | null;
@@ -3708,14 +4013,16 @@ export type CreateSupportBundleRequest = {
 };
 
 export type CreateTriggerRequest = {
+  action_id?: string;
   agent_name: string;
   delivery_mode?: string;
   enabled?: boolean | null;
   endpoint_slug?: string;
-  event: string;
+  event?: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -3724,6 +4031,8 @@ export type CreateTriggerRequest = {
   scope: "global" | "workspace" | "user" | "@user";
   target_instance_scope?: string;
   target_kind?: string;
+  template_config?: unknown;
+  template_id?: string;
   webhook_id?: string;
   webhook_secret_value?: string;
   workspace_id?: string;
@@ -3976,6 +4285,41 @@ export type DaemonStatusPayload = {
   version?: string;
 };
 
+export type DayCard = {
+  anchor_report_id: string;
+  checked_at: string;
+  day: string;
+  instance_id: string;
+  revision: number;
+  sections: Array<DayCardSection>;
+  time_zone: string;
+  updated_at: string;
+};
+
+export type DayCardItem = {
+  key: string;
+  new_at?: string;
+  new_revision?: number;
+  resource_ref?: string;
+  state: string;
+  title: string;
+};
+
+export type DayCardRef = {
+  anchor_report_id: string;
+  day: string;
+  revision: number;
+};
+
+export type DayCardSection = {
+  body: string;
+  incomplete: boolean;
+  items: Array<DayCardItem>;
+  job_id: string;
+  quiet: boolean;
+  title: string;
+};
+
 export type DecideRequest = {
   controller_computer_id: string;
   decision: string;
@@ -4038,6 +4382,47 @@ export type DeleteSideFamilyResponse = {
   deleted_predecessor_ids: Array<string>;
   deleted_session_id: string;
   deleted_subagent_ids: Array<string>;
+};
+
+export type Delivery = {
+  file_state?: string;
+  first_at: string;
+  id: string;
+  kind: string;
+  last_at: string;
+  observed_at?: string;
+  pr_state?: string;
+  proof: string;
+  ref: string;
+  session_count: number;
+  sources: Array<DeliverySource>;
+  title: string;
+};
+
+export type DeliveryEvidenceStep = {
+  status: string;
+  tool: string;
+};
+
+export type DeliveryLabels = {
+  declared: string;
+  proven: string;
+  unavailable: string;
+};
+
+export type DeliverySource = {
+  agent: string;
+  at: string;
+  forge_account?: string;
+  profile_id: string;
+  proof: string;
+  session_deleted: boolean;
+  session_id?: string;
+  session_title: string;
+  title: string;
+  turn_id?: string;
+  workspace_id: string;
+  workspace_name: string;
 };
 
 export type DesktopProcessSample = {
@@ -4978,6 +5363,12 @@ export type FileSearchTotals = {
   matches: number;
 };
 
+export type FilterRule = {
+  field: string;
+  op: string;
+  value?: Array<string>;
+};
+
 export type FindHighlight = {
   height: number;
   id: string;
@@ -5010,6 +5401,41 @@ export type FinishedSessionsSummaryResponse = {
 export type FireLimitConfig = {
   max: number;
   window: string;
+};
+
+export type FirstTaskCatalog = {
+  alternate_providers: Array<string>;
+  credit_notice: string;
+  file_bytes: number;
+  model: string;
+  provider: string;
+  read_only_supported: boolean;
+  tasks: Array<FirstTaskOption>;
+  workspace: string;
+};
+
+export type FirstTaskOption = {
+  goal: string;
+  goal_title: string;
+  id: string;
+  input: string;
+  notice?: string;
+  preview_id: string;
+  reads: Array<string>;
+  title: string;
+};
+
+export type FirstTaskRun = {
+  failure_code?: string;
+  id: string;
+  model: string;
+  profile_id: string;
+  provider: string;
+  reads: Array<string>;
+  result?: string;
+  state: string;
+  task_id: string;
+  workspace_id: string;
 };
 
 export type FollowUpResponse = {
@@ -5179,6 +5605,9 @@ export type GoalCommandResult = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -5237,6 +5666,7 @@ export type GoalPromptMeta = {
 
 export type GoalSnapshot = {
   bound_session_id: string;
+  branch?: string;
   cause:
     | "goal_not_active"
     | "goal_replace_required"
@@ -5273,12 +5703,18 @@ export type GoalSnapshot = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
   context: GoalContextSnapshot;
   contract_summary: string;
+  goal_session_id?: string;
+  instance_id?: string;
   last_verdict: GoalVerdictSummary | null;
+  link_state?: string;
   live: boolean;
   node_id: string;
   objective: string;
@@ -5298,6 +5734,7 @@ export type GoalSnapshot = {
     | "exhausted"
     | "stalled"
     | "canceled";
+  shared_folder?: boolean;
   status:
     | "active"
     | "paused"
@@ -5308,6 +5745,7 @@ export type GoalSnapshot = {
     | "waiting";
   turn_limit: number;
   turns_used: number;
+  worktree_id?: string;
 };
 
 export type GoalTurn = {
@@ -5361,6 +5799,9 @@ export type GoalTurn = {
     | "goal_runtime_invalid"
     | "goal_caller_unauthorized"
     | "goal_on_instance_main"
+    | "goal_request_conflict"
+    | "instance_paused"
+    | "instance_budget_exhausted"
     | "goal_wait_deferred"
     | "goal_wait_timeout"
     | "goal_wait_unavailable";
@@ -6369,11 +6810,16 @@ export type Inventory = {
 };
 
 export type Item = {
+  answer_at?: string | null;
+  answer_message_id?: string;
+  answer_text?: string;
+  answer_verdict?: string;
   closed_at?: string | null;
   closed_reason?: string;
   deadline_generation: number;
   due_at?: string | null;
   due_date_only: boolean;
+  expects: string;
   id: string;
   instance_id: string;
   kind: string;
@@ -6397,6 +6843,8 @@ export type Item = {
 };
 
 export type JobPayload = {
+  action_id?: string;
+  action_linked_by?: string;
   agent_name: string;
   author_level?: string;
   authored_by?: string;
@@ -6412,6 +6860,7 @@ export type JobPayload = {
   loop_target?: LoopTarget | null;
   name: string;
   next_run?: string | null;
+  precheck?: Precheck | null;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
@@ -6517,6 +6966,18 @@ export type KindDescriptor = {
   kind: string;
   params_schema?: unknown;
   title: string;
+};
+
+export type LimitFallbackPayload = {
+  from: LimitFallbackRoute;
+  reason: string;
+  to: LimitFallbackRoute;
+  until?: string | null;
+};
+
+export type LimitFallbackRoute = {
+  model: string;
+  provider: string;
 };
 
 export type LocalComputer = {
@@ -8556,6 +9017,128 @@ export type MoveWriter = {
   started_at?: string;
 };
 
+export type NativeAppActivity = {
+  agent_name: string;
+  app_id: string;
+  display_name: string;
+  session_id: string;
+  waiting: boolean;
+  workspace_id: string;
+};
+
+export type NativeAppApp = {
+  access?: string;
+  app_id: string;
+  display_name: string;
+  refusal?: string;
+};
+
+export type NativeAppElement = {
+  element_id: string;
+  label?: string;
+  role: string;
+  value?: string;
+};
+
+export type NativeAppError = {
+  code: string;
+  details?: NativeAppProgress | null;
+  effect_may_have_committed: boolean;
+  message: string;
+  reason?: string;
+  retryable: boolean;
+};
+
+export type NativeAppGrant = {
+  access?: string;
+  agent_name: string;
+  app_id: string;
+  created_at: number;
+  display_name: string;
+  refusal?: string;
+  workspace_id: string;
+};
+
+export type NativeAppInput = {
+  action?: string;
+  amount?: number;
+  app_id?: string;
+  direction?: string;
+  element_id?: string;
+  include_image?: boolean;
+  key?: string;
+  menu?: Array<string>;
+  snapshot_id?: string;
+  text?: string | null;
+  window_id?: string;
+};
+
+export type NativeAppPermission = {
+  granted: boolean;
+  name: string;
+};
+
+export type NativeAppPermissionRequest = {
+  access: string;
+  app_id: string;
+};
+
+export type NativeAppProgress = {
+  characters_sent: number;
+};
+
+export type NativeAppRelayClient = {
+  desktop_client_id: string;
+  product_wc_id: number;
+};
+
+export type NativeAppResult = {
+  effect?: string;
+  error?: NativeAppError | null;
+  grants?: Array<NativeAppGrant>;
+  snapshot?: NativeAppSnapshot | null;
+  status?: NativeAppStatus | null;
+  windows?: Array<NativeAppWindow>;
+};
+
+export type NativeAppSnapshot = {
+  app_id: string;
+  elements: Array<NativeAppElement>;
+  epoch: number;
+  image?: string;
+  pid: number;
+  process_started_at: string;
+  snapshot_id: string;
+  truncated?: boolean;
+  window_id: string;
+};
+
+export type NativeAppStatus = {
+  active?: NativeAppActivity | null;
+  apps?: Array<NativeAppApp>;
+  enabled: boolean;
+  permissions?: Array<NativeAppPermission>;
+  platform: string;
+  refusals?: number;
+  state: string;
+  stopped?: Array<NativeAppStoppedRun>;
+};
+
+export type NativeAppStoppedRun = {
+  agent_name: string;
+  session_id: string;
+  workspace_id: string;
+};
+
+export type NativeAppTicket = {
+  ticket: string;
+};
+
+export type NativeAppWindow = {
+  title: string;
+  window_id: string;
+};
+
 export type NavigateRequest = {
   direction: "" | "back" | "forward" | "stop";
   navigation_id?: number;
@@ -9658,6 +10241,18 @@ export type PickFilesEffect = {
   directories?: boolean;
 };
 
+export type PlanAgentImportRequest = {
+  name?: string;
+  source_id: string;
+};
+
+export type Precheck = {
+  filter?: Array<FilterRule>;
+  kind: string;
+  run_on_first?: boolean;
+  with?: unknown;
+};
+
 export type Predicate = {
   key: string;
   operator?: string;
@@ -9899,6 +10494,8 @@ export type PromptRuntimeSelectionPayload = {
 
 export type ProposalKind = {
   held_until?: string | null;
+  hold_reason?: string;
+  ignored: number;
   kind: string;
   pick_rate: number;
   picked: number;
@@ -11235,6 +11832,7 @@ export type RunOutcome = {
 export type RunPayload = {
   attempt: number;
   attribution: string;
+  change_count?: number;
   delivery_error?: string;
   delivery_error_at?: string | null;
   ended_at?: string | null;
@@ -11246,10 +11844,13 @@ export type RunPayload = {
   metadata?: {
     [key: string]: unknown;
   };
+  precheck_result?: string;
   profile_color?: string;
   profile_icon?: string;
   profile_id: string;
   profile_name: string;
+  quiet_count?: number;
+  quiet_since?: string;
   scheduled_at?: string | null;
   session_id?: string;
   started_at?: string | null;
@@ -12344,6 +12945,7 @@ export type SessionGoalCommandRequest = {
   expected_run_id?: string;
   objective?: string;
   operation: "set" | "replace" | "status" | "pause" | "resume" | "stop" | "clear";
+  request_id?: string;
   runtime?: PromptRuntimeSelectionPayload | null;
 };
 
@@ -12546,6 +13148,8 @@ export type SessionInstanceSummary = {
   instance_id: string;
   last_check_at: string | null;
   last_check_status: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   next_wake_at: string | null;
   pause_reason: string;
   pending_proposals_count: number;
@@ -12800,6 +13404,10 @@ export type SessionMonitorsResponse = {
 
 export type SessionMove = unknown;
 
+export type SessionNoticeSeenRequest = {
+  notice_id: string;
+};
+
 export type SessionOwner = {
   session_id: string;
   workspace_id: string;
@@ -12862,6 +13470,7 @@ export type SessionPayload = {
   label_root_id?: string;
   label_sort_key?: SessionLabelSortKey | null;
   later?: SessionLaterPayload | null;
+  limit_fallback?: LimitFallbackPayload | null;
   lineage?: SessionLineagePayload | null;
   linked_work?: SessionLinkedWorkSummary | null;
   mcp_summary?: MCPSummary | null;
@@ -13119,8 +13728,10 @@ export type SessionQuotaWaitCancelResponse = {
 };
 
 export type SessionQuotaWaitPayload = {
+  all_limited?: boolean;
   attempt: number;
   message_waiting: boolean;
+  next_selection_at?: string | null;
   provider: string;
   since: string;
   state: "waiting" | "resume_off" | "continuing" | "attempts_ended";
@@ -13467,6 +14078,7 @@ export type SessionStatusResponse = {
     | "session_health_dead"
     | "session_health_unknown";
   lifecycle_state?: "starting" | "active" | "stopping" | "stopped";
+  limit_fallback?: LimitFallbackPayload | null;
   lineage?: SessionLineagePayload | null;
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;
@@ -13677,14 +14289,21 @@ export type SettingsAlwaysOnConfigPayload = {
   inspection_builtins: Array<string>;
   max_active_instances: number;
   max_proposals: number;
+  memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
+  move_max_payload_bytes: number;
+  move_phase_timeout: string;
+  notices: boolean;
+  notices_per_day: number;
   push_enabled: boolean;
   quiet_hours: string;
   reminder_delays: Array<string>;
   repeat_limit: number;
   rotation_threshold: number;
   routine_suggestions: boolean;
+  swarm_enabled: boolean;
+  swarm_max_live_members: number;
   triage_timeout: string;
   unattended_turn_limit: number;
 };
@@ -13701,13 +14320,20 @@ export type SettingsAlwaysOnPatch = {
   inspection?: Array<SettingsInspectionPattern> | null;
   max_active_instances?: number | null;
   max_proposals?: number | null;
+  memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
+  move_max_payload_bytes?: number | null;
+  move_phase_timeout?: string | null;
+  notices?: boolean | null;
+  notices_per_day?: number | null;
   quiet_hours?: string | null;
   reminder_delays?: Array<string> | null;
   repeat_limit?: number | null;
   rotation_threshold?: number | null;
   routine_suggestions?: boolean | null;
+  swarm_enabled?: boolean | null;
+  swarm_max_live_members?: number | null;
   triage_timeout?: string | null;
   unattended_turn_limit?: number | null;
 };
@@ -13825,6 +14451,11 @@ export type SettingsAutomationConfigPayload = {
   default_fire_limit: FireLimitConfig;
   enabled: boolean;
   max_concurrent_jobs: number;
+  prechecks_enabled?: boolean | null;
+  prechecks_failure_threshold?: number | null;
+  prechecks_max_concurrent?: number | null;
+  prechecks_min_interval?: string | null;
+  prechecks_timeout?: string | null;
   timezone: string;
   timezone_inherited?: boolean;
 };
@@ -14039,7 +14670,12 @@ export type SettingsGeneralConfigPayload = {
    */
   idle_release_after?: string;
   limits: SettingsLimitsPayload;
+  native_apps_action_timeout?: string | null;
+  native_apps_enabled?: boolean | null;
+  native_apps_operator_quiet?: string | null;
   permissions: SettingsPermissionsPayload;
+  provider_fallback_min_wait?: string | null;
+  provider_fallback_on_limit?: boolean | null;
   redact: SettingsRedactPayload;
   /**
    * Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
@@ -14122,6 +14758,7 @@ export type SettingsHookDeclarationPayload = {
     | "event.pre_record"
     | "event.post_record"
     | "automation.job.pre_fire"
+    | "automation.job.prechecked"
     | "automation.job.post_fire"
     | "automation.trigger.pre_fire"
     | "automation.trigger.post_fire"
@@ -14215,7 +14852,8 @@ export type SettingsHookDeclarationPayload = {
     | "loop.execution.completed"
     | "loop.execution.failed"
     | "agent.instance.follow_up.changed"
-    | "agent.instance.content.held";
+    | "agent.instance.content.held"
+    | "agent_instance.moved";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -15869,6 +16507,17 @@ export type StartComputerMoveResponse = {
   status_url: string;
 };
 
+export type StartFirstTaskRequest = {
+  idempotency_key: string;
+  input?: string;
+  locale?: string;
+  model: string;
+  preview_id: string;
+  provider: string;
+  task_id: string;
+  workspace: string;
+};
+
 export type StatusPayload = {
   automation: AutomationHealthPayload;
   config: ConfigRuntimeStatusPayload;
@@ -16962,8 +17611,13 @@ export type ToolCallEventPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "native_app_not_allowed"
+    | "native_apps_unavailable"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "operator_active"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -16981,6 +17635,7 @@ export type ToolCallEventPayload = {
     | "session_later_stop_failed"
     | "session_worktree_conflict"
     | "slow_consumer"
+    | "stale_target"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
     | "terminal_activity_changed"
@@ -17232,8 +17887,13 @@ export type ToolErrorPayload = {
     | "message_hop_limit"
     | "message_rate_limited"
     | "model_not_found"
+    | "native_app_not_allowed"
+    | "native_apps_unavailable"
     | "operation_proof_required"
     | "operation_uncertain"
+    | "operator_active"
+    | "precheck_not_approved"
+    | "precheck_private_address"
     | "profile_archived"
     | "profile_selection_conflict"
     | "profile_session_conflict"
@@ -17251,6 +17911,7 @@ export type ToolErrorPayload = {
     | "session_later_stop_failed"
     | "session_worktree_conflict"
     | "slow_consumer"
+    | "stale_target"
     | "subagent_later_follows_parent"
     | "subscriber_limit_reached"
     | "terminal_activity_changed"
@@ -17862,12 +18523,14 @@ export type TriageRemediation = {
 export type TriggerPayload = {
   agent_name: string;
   created_at: string;
+  disabled_reason?: string;
   enabled: boolean;
   endpoint_slug?: string;
   event: string;
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule>;
   fire_limit: FireLimitConfig;
   id: string;
   ingress?: IngressPayload | null;
@@ -17884,6 +18547,8 @@ export type TriggerPayload = {
   source: "config" | "package" | "dynamic";
   target_instance_scope?: string;
   target_kind: string;
+  template_config?: unknown;
+  template_id?: string;
   updated_at: string;
   webhook_id?: string;
   webhook_secret_hash?: string;
@@ -17961,6 +18626,8 @@ export type UnarchiveProfileResponse = {
 };
 
 export type UnsatisfiedRead = {
+  call_seq?: number;
+  observed?: boolean;
   read_id: string;
   reason: string;
 };
@@ -18021,13 +18688,16 @@ export type UpdateFollowUpRequest = {
   due_at?: string | null;
   due_date_only?: boolean;
   evidence?: string;
+  expects?: string;
   snoozed_until?: string | null;
   state?: string;
   timezone?: string;
 };
 
 export type UpdateJobRequest = {
+  action_id?: string | null;
   clear_expires_at?: boolean;
+  clear_precheck?: boolean;
   delivery_mode?: string | null;
   enabled?: boolean | null;
   expires_at?: string | null;
@@ -18036,6 +18706,7 @@ export type UpdateJobRequest = {
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
+  precheck?: Precheck | null;
   prompt?: string | null;
   required_reads?: Array<RequiredReadSpec> | null;
   respect_quiet_window?: boolean | null;
@@ -18150,6 +18821,7 @@ export type UpdateTabRequest = {
 };
 
 export type UpdateTriggerRequest = {
+  action_id?: string | null;
   delivery_mode?: string | null;
   enabled?: boolean | null;
   endpoint_slug?: string | null;
@@ -18157,12 +18829,15 @@ export type UpdateTriggerRequest = {
   filter?: {
     [key: string]: string;
   };
+  filter_rules?: Array<FilterRule> | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name?: string | null;
   prompt?: string | null;
   retry?: RetryConfig | null;
   target_instance_scope?: string | null;
+  template_config?: unknown;
+  template_id?: string | null;
   webhook_id?: string | null;
   webhook_secret_value?: string | null;
 };
@@ -19959,6 +20634,968 @@ export type RevokeAccountTokenResponses = {
 export type RevokeAccountTokenResponse =
   RevokeAccountTokenResponses[keyof RevokeAccountTokenResponses];
 
+export type PlanAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: PlanAgentImportRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans";
+};
+
+export type PlanAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PlanAgentImportError = PlanAgentImportErrors[keyof PlanAgentImportErrors];
+
+export type PlanAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportPlan;
+};
+
+export type PlanAgentImportResponse = PlanAgentImportResponses[keyof PlanAgentImportResponses];
+
+export type ApplyAgentImportData = {
+  /**
+   * JSON request body
+   */
+  body: ApplyAgentImportRequest;
+  path: {
+    /**
+     * Agent import plan ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/plans/{id}/apply";
+};
+
+export type ApplyAgentImportErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ApplyAgentImportError = ApplyAgentImportErrors[keyof ApplyAgentImportErrors];
+
+export type ApplyAgentImportResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportResult;
+};
+
+export type ApplyAgentImportResponse = ApplyAgentImportResponses[keyof ApplyAgentImportResponses];
+
+export type ListAgentImportSourcesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-imports/sources";
+};
+
+export type ListAgentImportSourcesErrors = {
+  /**
+   * Invalid import selection
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can import agents
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown source or expired plan
+   */
+  404: ErrorPayload;
+  /**
+   * Agent name in use or source changed
+   */
+  409: AgentImportConflict;
+  /**
+   * Agent import unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentImportSourcesError =
+  ListAgentImportSourcesErrors[keyof ListAgentImportSourcesErrors];
+
+export type ListAgentImportSourcesResponses = {
+  /**
+   * OK
+   */
+  200: AgentImportSources;
+};
+
+export type ListAgentImportSourcesResponse =
+  ListAgentImportSourcesResponses[keyof ListAgentImportSourcesResponses];
+
+export type AbortPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/abort";
+};
+
+export type AbortPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AbortPeerAgentInstanceMoveError =
+  AbortPeerAgentInstanceMoveErrors[keyof AbortPeerAgentInstanceMoveErrors];
+
+export type AbortPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type AbortPeerAgentInstanceMoveResponse =
+  AbortPeerAgentInstanceMoveResponses[keyof AbortPeerAgentInstanceMoveResponses];
+
+export type ActivatePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/activate";
+};
+
+export type ActivatePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ActivatePeerAgentInstanceMoveError =
+  ActivatePeerAgentInstanceMoveErrors[keyof ActivatePeerAgentInstanceMoveErrors];
+
+export type ActivatePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type ActivatePeerAgentInstanceMoveResponse =
+  ActivatePeerAgentInstanceMoveResponses[keyof ActivatePeerAgentInstanceMoveResponses];
+
+export type AdmitPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/admit";
+};
+
+export type AdmitPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AdmitPeerAgentInstanceMoveError =
+  AdmitPeerAgentInstanceMoveErrors[keyof AdmitPeerAgentInstanceMoveErrors];
+
+export type AdmitPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type AdmitPeerAgentInstanceMoveResponse =
+  AdmitPeerAgentInstanceMoveResponses[keyof AdmitPeerAgentInstanceMoveResponses];
+
+export type CompletePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/complete";
+};
+
+export type CompletePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type CompletePeerAgentInstanceMoveError =
+  CompletePeerAgentInstanceMoveErrors[keyof CompletePeerAgentInstanceMoveErrors];
+
+export type CompletePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type CompletePeerAgentInstanceMoveResponse =
+  CompletePeerAgentInstanceMoveResponses[keyof CompletePeerAgentInstanceMoveResponses];
+
+export type DecidePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/decide";
+};
+
+export type DecidePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DecidePeerAgentInstanceMoveError =
+  DecidePeerAgentInstanceMoveErrors[keyof DecidePeerAgentInstanceMoveErrors];
+
+export type DecidePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type DecidePeerAgentInstanceMoveResponse =
+  DecidePeerAgentInstanceMoveResponses[keyof DecidePeerAgentInstanceMoveResponses];
+
+export type InspectPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/inspect";
+};
+
+export type InspectPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type InspectPeerAgentInstanceMoveError =
+  InspectPeerAgentInstanceMoveErrors[keyof InspectPeerAgentInstanceMoveErrors];
+
+export type InspectPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type InspectPeerAgentInstanceMoveResponse =
+  InspectPeerAgentInstanceMoveResponses[keyof InspectPeerAgentInstanceMoveResponses];
+
+export type PayloadPeerAgentInstanceMoveData = {
+  /**
+   * Binary agent data for the signed preparation
+   */
+  body: Blob | File;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/payload";
+};
+
+export type PayloadPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PayloadPeerAgentInstanceMoveError =
+  PayloadPeerAgentInstanceMoveErrors[keyof PayloadPeerAgentInstanceMoveErrors];
+
+export type PayloadPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type PayloadPeerAgentInstanceMoveResponse =
+  PayloadPeerAgentInstanceMoveResponses[keyof PayloadPeerAgentInstanceMoveResponses];
+
+export type PreparePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/prepare";
+};
+
+export type PreparePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreparePeerAgentInstanceMoveError =
+  PreparePeerAgentInstanceMoveErrors[keyof PreparePeerAgentInstanceMoveErrors];
+
+export type PreparePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type PreparePeerAgentInstanceMoveResponse =
+  PreparePeerAgentInstanceMoveResponses[keyof PreparePeerAgentInstanceMoveResponses];
+
+export type GetAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}";
+};
+
+export type GetAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type GetAgentInstanceMoveError =
+  GetAgentInstanceMoveErrors[keyof GetAgentInstanceMoveErrors];
+
+export type GetAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type GetAgentInstanceMoveResponse =
+  GetAgentInstanceMoveResponses[keyof GetAgentInstanceMoveResponses];
+
+export type CancelAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}/cancel";
+};
+
+export type CancelAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type CancelAgentInstanceMoveError =
+  CancelAgentInstanceMoveErrors[keyof CancelAgentInstanceMoveErrors];
+
+export type CancelAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type CancelAgentInstanceMoveResponse =
+  CancelAgentInstanceMoveResponses[keyof CancelAgentInstanceMoveResponses];
+
+export type RestoreAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}/restore-here";
+};
+
+export type RestoreAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type RestoreAgentInstanceMoveError =
+  RestoreAgentInstanceMoveErrors[keyof RestoreAgentInstanceMoveErrors];
+
+export type RestoreAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type RestoreAgentInstanceMoveResponse =
+  RestoreAgentInstanceMoveResponses[keyof RestoreAgentInstanceMoveResponses];
+
 export type ListAgentInstancesData = {
   body?: never;
   path?: never;
@@ -21039,6 +22676,215 @@ export type ListAgentInstanceCheckInsResponses = {
 export type ListAgentInstanceCheckInsResponse =
   ListAgentInstanceCheckInsResponses[keyof ListAgentInstanceCheckInsResponses];
 
+export type StartAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/computer-move";
+};
+
+export type StartAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type StartAgentInstanceMoveError =
+  StartAgentInstanceMoveErrors[keyof StartAgentInstanceMoveErrors];
+
+export type StartAgentInstanceMoveResponses = {
+  /**
+   * Accepted
+   */
+  202: AgentInstanceMoveResponse;
+};
+
+export type StartAgentInstanceMoveResponse =
+  StartAgentInstanceMoveResponses[keyof StartAgentInstanceMoveResponses];
+
+export type PreflightAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/computer-move/preflight";
+};
+
+export type PreflightAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type PreflightAgentInstanceMoveError =
+  PreflightAgentInstanceMoveErrors[keyof PreflightAgentInstanceMoveErrors];
+
+export type PreflightAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type PreflightAgentInstanceMoveResponse =
+  PreflightAgentInstanceMoveResponses[keyof PreflightAgentInstanceMoveResponses];
+
+export type ListAgentInstanceDayCardsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Number of day cards from 1 to 90. The default is 14.
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/day-cards";
+};
+
+export type ListAgentInstanceDayCardsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceDayCardsError =
+  ListAgentInstanceDayCardsErrors[keyof ListAgentInstanceDayCardsErrors];
+
+export type ListAgentInstanceDayCardsResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceDayCardsResponse;
+};
+
+export type ListAgentInstanceDayCardsResponse =
+  ListAgentInstanceDayCardsResponses[keyof ListAgentInstanceDayCardsResponses];
+
 export type ListAgentInstanceDecisionsData = {
   body?: never;
   path: {
@@ -21401,6 +23247,83 @@ export type UpdateAgentInstanceFollowUpResponses = {
 
 export type UpdateAgentInstanceFollowUpResponse =
   UpdateAgentInstanceFollowUpResponses[keyof UpdateAgentInstanceFollowUpResponses];
+
+export type ListAgentInstanceGoalsData = {
+  body?: never;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Page size from 1 to 100. The default is 50.
+     */
+    limit?: number;
+    /**
+     * Number of Goals to skip. The default is 0.
+     */
+    offset?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/agent-instances/{id}/goals";
+};
+
+export type ListAgentInstanceGoalsErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentInstanceGoalsError =
+  ListAgentInstanceGoalsErrors[keyof ListAgentInstanceGoalsErrors];
+
+export type ListAgentInstanceGoalsResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceGoalsResponse;
+};
+
+export type ListAgentInstanceGoalsResponse =
+  ListAgentInstanceGoalsResponses[keyof ListAgentInstanceGoalsResponses];
 
 export type GetAgentInstanceOccurrenceData = {
   body?: never;
@@ -23870,6 +25793,102 @@ export type GetAgentActivityResponses = {
 
 export type GetAgentActivityResponse = GetAgentActivityResponses[keyof GetAgentActivityResponses];
 
+export type ListAgentDeliveriesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Project ID or name
+     */
+    workspace?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * File type or pull_request
+     */
+    kind?: string;
+    /**
+     * proven or declared
+     */
+    proof?: string;
+    /**
+     * Start time in RFC 3339, 7d, 30d or all
+     */
+    since?: string;
+    /**
+     * Exclusive end time in RFC 3339
+     */
+    until?: string;
+    /**
+     * Cursor from the previous page
+     */
+    cursor?: string;
+    /**
+     * Number of deliveries per page (1 to 100, default 50)
+     */
+    limit?: number;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/deliveries";
+};
+
+export type ListAgentDeliveriesErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentDeliveriesError = ListAgentDeliveriesErrors[keyof ListAgentDeliveriesErrors];
+
+export type ListAgentDeliveriesResponses = {
+  /**
+   * Agent deliveries
+   */
+  200: AgentDeliveriesResponse;
+};
+
+export type ListAgentDeliveriesResponse =
+  ListAgentDeliveriesResponses[keyof ListAgentDeliveriesResponses];
+
 export type DuplicateAgentData = {
   /**
    * JSON request body
@@ -24973,6 +26992,148 @@ export type GetAgentMemoryArchiveResponses = {
 
 export type GetAgentMemoryArchiveResponse =
   GetAgentMemoryArchiveResponses[keyof GetAgentMemoryArchiveResponses];
+
+export type ListAgentMemoryChangesData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes";
+};
+
+export type ListAgentMemoryChangesErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListAgentMemoryChangesError =
+  ListAgentMemoryChangesErrors[keyof ListAgentMemoryChangesErrors];
+
+export type ListAgentMemoryChangesResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryChangesResponse;
+};
+
+export type ListAgentMemoryChangesResponse =
+  ListAgentMemoryChangesResponses[keyof ListAgentMemoryChangesResponses];
+
+export type UndoAgentMemoryChangeData = {
+  body?: never;
+  path: {
+    /**
+     * Agent name
+     */
+    name: string;
+    /**
+     * Memory change ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Workspace selecting the agent definition
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agents/{name}/memory/changes/{id}/undo";
+};
+
+export type UndoAgentMemoryChangeErrors = {
+  /**
+   * Invalid request or profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Caller identity is missing or stale
+   */
+  401: ErrorPayload;
+  /**
+   * Caller cannot access this agent memory
+   */
+  403: ErrorPayload;
+  /**
+   * Agent, workspace or revision not found
+   */
+  404: ErrorPayload;
+  /**
+   * agent_memory_conflict: reload the current digest
+   */
+  409: ErrorPayload;
+  /**
+   * agent_not_always_on, agent_memory_entry_too_large, agent_memory_budget_exceeded or invalid input
+   */
+  422: ErrorPayload;
+  /**
+   * Memory persistence failed
+   */
+  500: ErrorPayload;
+  /**
+   * Memory service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type UndoAgentMemoryChangeError =
+  UndoAgentMemoryChangeErrors[keyof UndoAgentMemoryChangeErrors];
+
+export type UndoAgentMemoryChangeResponses = {
+  /**
+   * OK
+   */
+  200: AgentMemoryDocument;
+};
+
+export type UndoAgentMemoryChangeResponse =
+  UndoAgentMemoryChangeResponses[keyof UndoAgentMemoryChangeResponses];
 
 export type RemoveAgentMemoryData = {
   /**
@@ -26135,6 +28296,67 @@ export type UpdateAppTokenResponses = {
 
 export type UpdateAppTokenResponse = UpdateAppTokenResponses[keyof UpdateAppTokenResponses];
 
+export type ReplayAutomationDiscardedEventData = {
+  body?: never;
+  path: {
+    /**
+     * Discarded event ID
+     */
+    event_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/discarded/{event_id}/run";
+};
+
+export type ReplayAutomationDiscardedEventErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ReplayAutomationDiscardedEventError =
+  ReplayAutomationDiscardedEventErrors[keyof ReplayAutomationDiscardedEventErrors];
+
+export type ReplayAutomationDiscardedEventResponses = {
+  /**
+   * OK
+   */
+  200: RunResponse;
+};
+
+export type ReplayAutomationDiscardedEventResponse =
+  ReplayAutomationDiscardedEventResponses[keyof ReplayAutomationDiscardedEventResponses];
+
 export type ListAutomationJobsData = {
   body?: never;
   path?: never;
@@ -26246,6 +28468,10 @@ export type CreateAutomationJobErrors = {
    * Invalid automation job request
    */
   400: ErrorPayload;
+  /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
   /**
    * Automation job conflict
    */
@@ -26397,6 +28623,10 @@ export type UpdateAutomationJobErrors = {
    */
   400: ErrorPayload;
   /**
+   * Precheck needs operator approval
+   */
+  403: ErrorPayload;
+  /**
    * Automation job not found
    */
   404: ErrorPayload;
@@ -26429,6 +28659,132 @@ export type UpdateAutomationJobResponses = {
 
 export type UpdateAutomationJobResponse =
   UpdateAutomationJobResponses[keyof UpdateAutomationJobResponses];
+
+export type ListAutomationJobDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/jobs/{id}/discarded";
+};
+
+export type ListAutomationJobDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationJobDiscardedEventsError =
+  ListAutomationJobDiscardedEventsErrors[keyof ListAutomationJobDiscardedEventsErrors];
+
+export type ListAutomationJobDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationJobDiscardedEventsResponse =
+  ListAutomationJobDiscardedEventsResponses[keyof ListAutomationJobDiscardedEventsResponses];
+
+export type TestAutomationPrecheckData = {
+  body?: never;
+  path: {
+    /**
+     * Job ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/automation/jobs/{id}/precheck/test";
+};
+
+export type TestAutomationPrecheckErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type TestAutomationPrecheckError =
+  TestAutomationPrecheckErrors[keyof TestAutomationPrecheckErrors];
+
+export type TestAutomationPrecheckResponses = {
+  /**
+   * OK
+   */
+  200: AutomationPrecheckResponse;
+};
+
+export type TestAutomationPrecheckResponse =
+  TestAutomationPrecheckResponses[keyof TestAutomationPrecheckResponses];
 
 export type ListAutomationJobRunsData = {
   body?: never;
@@ -26794,6 +29150,66 @@ export type ListAutomationSuggestionsAggregateResponses = {
 export type ListAutomationSuggestionsAggregateResponse =
   ListAutomationSuggestionsAggregateResponses[keyof ListAutomationSuggestionsAggregateResponses];
 
+export type ListAutomationTriggerTemplatesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/trigger-templates";
+};
+
+export type ListAutomationTriggerTemplatesErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerTemplatesError =
+  ListAutomationTriggerTemplatesErrors[keyof ListAutomationTriggerTemplatesErrors];
+
+export type ListAutomationTriggerTemplatesResponses = {
+  /**
+   * OK
+   */
+  200: AutomationTriggerTemplatesResponse;
+};
+
+export type ListAutomationTriggerTemplatesResponse =
+  ListAutomationTriggerTemplatesResponses[keyof ListAutomationTriggerTemplatesResponses];
+
 export type ListAutomationTriggersData = {
   body?: never;
   path?: never;
@@ -27098,6 +29514,71 @@ export type UpdateAutomationTriggerResponses = {
 
 export type UpdateAutomationTriggerResponse =
   UpdateAutomationTriggerResponses[keyof UpdateAutomationTriggerResponses];
+
+export type ListAutomationTriggerDiscardedEventsData = {
+  body?: never;
+  path: {
+    /**
+     * Trigger ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/automation/triggers/{id}/discarded";
+};
+
+export type ListAutomationTriggerDiscardedEventsErrors = {
+  /**
+   * Invalid automation request
+   */
+  400: ErrorPayload;
+  /**
+   * Access denied
+   */
+  403: ErrorPayload;
+  /**
+   * Automation or event not found
+   */
+  404: ErrorPayload;
+  /**
+   * Automation conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Invalid precheck
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Automation manager is not configured
+   */
+  503: ErrorPayload;
+};
+
+export type ListAutomationTriggerDiscardedEventsError =
+  ListAutomationTriggerDiscardedEventsErrors[keyof ListAutomationTriggerDiscardedEventsErrors];
+
+export type ListAutomationTriggerDiscardedEventsResponses = {
+  /**
+   * OK
+   */
+  200: AutomationDiscardedEventsResponse;
+};
+
+export type ListAutomationTriggerDiscardedEventsResponse =
+  ListAutomationTriggerDiscardedEventsResponses[keyof ListAutomationTriggerDiscardedEventsResponses];
 
 export type ListAutomationTriggerRunsData = {
   body?: never;
@@ -33571,6 +36052,305 @@ export type ReadFilePreviewResponses = {
 
 export type ReadFilePreviewResponse = ReadFilePreviewResponses[keyof ReadFilePreviewResponses];
 
+export type ListFirstTasksData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project ID, project name or @user for pasted text
+     */
+    workspace: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+    /**
+     * Configured provider
+     */
+    provider?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks";
+};
+
+export type ListFirstTasksErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListFirstTasksError = ListFirstTasksErrors[keyof ListFirstTasksErrors];
+
+export type ListFirstTasksResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskCatalog;
+};
+
+export type ListFirstTasksResponse = ListFirstTasksResponses[keyof ListFirstTasksResponses];
+
+export type StartFirstTaskData = {
+  /**
+   * JSON request body
+   */
+  body: StartFirstTaskRequest;
+  path?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs";
+};
+
+export type StartFirstTaskErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type StartFirstTaskError = StartFirstTaskErrors[keyof StartFirstTaskErrors];
+
+export type StartFirstTaskResponses = {
+  /**
+   * Accepted
+   */
+  202: FirstTaskRun;
+};
+
+export type StartFirstTaskResponse = StartFirstTaskResponses[keyof StartFirstTaskResponses];
+
+export type GetFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID, project name or @user for pasted text
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}";
+};
+
+export type GetFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetFirstTaskRunError = GetFirstTaskRunErrors[keyof GetFirstTaskRunErrors];
+
+export type GetFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type GetFirstTaskRunResponse = GetFirstTaskRunResponses[keyof GetFirstTaskRunResponses];
+
+export type CancelFirstTaskRunData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID, project name or @user for pasted text
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/cancel";
+};
+
+export type CancelFirstTaskRunErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type CancelFirstTaskRunError = CancelFirstTaskRunErrors[keyof CancelFirstTaskRunErrors];
+
+export type CancelFirstTaskRunResponses = {
+  /**
+   * OK
+   */
+  200: FirstTaskRun;
+};
+
+export type CancelFirstTaskRunResponse =
+  CancelFirstTaskRunResponses[keyof CancelFirstTaskRunResponses];
+
+export type SuggestFirstTaskRoutineData = {
+  body?: never;
+  path: {
+    /**
+     * First task run ID
+     */
+    id: string;
+  };
+  query: {
+    /**
+     * Project ID, project name or @user for pasted text
+     */
+    workspace: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+    /**
+     * Catalog language (en or pt-BR)
+     */
+    locale?: string;
+  };
+  url: "/api/first-tasks/runs/{id}/routine";
+};
+
+export type SuggestFirstTaskRoutineErrors = {
+  /**
+   * Invalid task or input
+   */
+  400: ErrorPayload;
+  /**
+   * Only a person can use first tasks
+   */
+  403: ErrorPayload;
+  /**
+   * Unknown project or run
+   */
+  404: ErrorPayload;
+  /**
+   * Active run, changed preview or pending limit
+   */
+  409: ErrorPayload;
+  /**
+   * The provider cannot enforce read-only access
+   */
+  422: ErrorPayload;
+  /**
+   * First tasks are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type SuggestFirstTaskRoutineError =
+  SuggestFirstTaskRoutineErrors[keyof SuggestFirstTaskRoutineErrors];
+
+export type SuggestFirstTaskRoutineResponses = {
+  /**
+   * OK
+   */
+  200: AutomationSuggestionResponse;
+};
+
+export type SuggestFirstTaskRoutineResponse =
+  SuggestFirstTaskRoutineResponses[keyof SuggestFirstTaskRoutineResponses];
+
 export type BrowseDirectoryData = {
   body?: never;
   path?: never;
@@ -33658,6 +36438,7 @@ export type GetHookCatalogData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"
@@ -33751,7 +36532,8 @@ export type GetHookCatalogData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "agent_instance.moved";
     /**
      * Hook source
      */
@@ -35611,6 +38393,521 @@ export type GetProviderModelStatusResponses = {
 
 export type GetProviderModelStatusResponse =
   GetProviderModelStatusResponses[keyof GetProviderModelStatusResponses];
+
+export type NativeAppActData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/act";
+};
+
+export type NativeAppActErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppActError = NativeAppActErrors[keyof NativeAppActErrors];
+
+export type NativeAppActResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppActResponse = NativeAppActResponses[keyof NativeAppActResponses];
+
+export type NativeAppRelayTicketData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppRelayClient;
+  path?: never;
+  query?: never;
+  url: "/api/native-apps/desktop-relay/ticket";
+};
+
+export type NativeAppRelayTicketResponses = {
+  /**
+   * Local desktop relay
+   */
+  201: NativeAppTicket;
+};
+
+export type NativeAppRelayTicketResponse =
+  NativeAppRelayTicketResponses[keyof NativeAppRelayTicketResponses];
+
+export type NativeAppRevokeData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * App bundle ID
+     */
+    app_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppRevokeErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppRevokeError = NativeAppRevokeErrors[keyof NativeAppRevokeErrors];
+
+export type NativeAppRevokeResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppRevokeResponse = NativeAppRevokeResponses[keyof NativeAppRevokeResponses];
+
+export type NativeAppGrantsData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppGrantsErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppGrantsError = NativeAppGrantsErrors[keyof NativeAppGrantsErrors];
+
+export type NativeAppGrantsResponses = {
+  /**
+   * Omit agent_name and workspace_id to list all permissions in the selected profile as the operator. Each agent can see only its own permissions.
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppGrantsResponse = NativeAppGrantsResponses[keyof NativeAppGrantsResponses];
+
+export type NativeAppAllowData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppPermissionRequest;
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/grants";
+};
+
+export type NativeAppAllowErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppAllowError = NativeAppAllowErrors[keyof NativeAppAllowErrors];
+
+export type NativeAppAllowResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppAllowResponse = NativeAppAllowResponses[keyof NativeAppAllowResponses];
+
+export type NativeAppOpenData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/open";
+};
+
+export type NativeAppOpenErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppOpenError = NativeAppOpenErrors[keyof NativeAppOpenErrors];
+
+export type NativeAppOpenResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppOpenResponse = NativeAppOpenResponses[keyof NativeAppOpenResponses];
+
+export type NativeAppSnapshotData = {
+  /**
+   * JSON request body
+   */
+  body: NativeAppInput;
+  headers: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID": string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent": string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/snapshot";
+};
+
+export type NativeAppSnapshotErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppSnapshotError = NativeAppSnapshotErrors[keyof NativeAppSnapshotErrors];
+
+export type NativeAppSnapshotResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppSnapshotResponse =
+  NativeAppSnapshotResponses[keyof NativeAppSnapshotResponses];
+
+export type NativeAppStatusData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/status";
+};
+
+export type NativeAppStatusErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppStatusError = NativeAppStatusErrors[keyof NativeAppStatusErrors];
+
+export type NativeAppStatusResponses = {
+  /**
+   * Each status.permissions item has a name and a granted flag. macOS reports accessibility, screen_recording and input_monitoring. Only the operator can see active and stopped sessions.
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppStatusResponse = NativeAppStatusResponses[keyof NativeAppStatusResponses];
+
+export type NativeAppStopData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/stop";
+};
+
+export type NativeAppStopErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppStopError = NativeAppStopErrors[keyof NativeAppStopErrors];
+
+export type NativeAppStopResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppStopResponse = NativeAppStopResponses[keyof NativeAppStopResponses];
+
+export type NativeAppWindowsData = {
+  body?: never;
+  headers?: {
+    /**
+     * Daemon-issued active session id
+     */
+    "X-Compozy-Session-ID"?: string;
+    /**
+     * Daemon-issued session agent name
+     */
+    "X-Compozy-Agent"?: string;
+  };
+  path?: never;
+  query: {
+    /**
+     * Project ID or @user
+     */
+    workspace_id?: string;
+    /**
+     * Agent name
+     */
+    agent_name?: string;
+    /**
+     * App bundle ID
+     */
+    app_id: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/native-apps/windows";
+};
+
+export type NativeAppWindowsErrors = {
+  /**
+   * Permission required
+   */
+  403: NativeAppResult;
+  /**
+   * Input interrupted
+   */
+  409: NativeAppResult;
+  /**
+   * Desktop app unavailable
+   */
+  503: NativeAppResult;
+};
+
+export type NativeAppWindowsError = NativeAppWindowsErrors[keyof NativeAppWindowsErrors];
+
+export type NativeAppWindowsResponses = {
+  /**
+   * Desktop app result
+   */
+  200: NativeAppResult;
+};
+
+export type NativeAppWindowsResponse = NativeAppWindowsResponses[keyof NativeAppWindowsResponses];
 
 export type ListAttentionNotificationsData = {
   body?: never;
@@ -53118,6 +56415,7 @@ export type GetHookRunsData = {
       | "event.pre_record"
       | "event.post_record"
       | "automation.job.pre_fire"
+      | "automation.job.prechecked"
       | "automation.job.post_fire"
       | "automation.trigger.pre_fire"
       | "automation.trigger.post_fire"
@@ -53211,7 +56509,8 @@ export type GetHookRunsData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "agent_instance.moved";
     /**
      * Hook execution outcome
      */
@@ -60228,6 +63527,66 @@ export type MoveSessionToProfileResponses = {
 
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
+
+export type MarkSessionNoticeSeenData = {
+  /**
+   * JSON request body
+   */
+  body: SessionNoticeSeenRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen";
+};
+
+export type MarkSessionNoticeSeenErrors = {
+  /**
+   * Invalid notice receipt
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session attention is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type MarkSessionNoticeSeenError =
+  MarkSessionNoticeSeenErrors[keyof MarkSessionNoticeSeenErrors];
+
+export type MarkSessionNoticeSeenResponses = {
+  /**
+   * Notice receipt recorded
+   */
+  204: void;
+};
+
+export type MarkSessionNoticeSeenResponse =
+  MarkSessionNoticeSeenResponses[keyof MarkSessionNoticeSeenResponses];
 
 export type ListSessionPanelsData = {
   body?: never;

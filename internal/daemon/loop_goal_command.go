@@ -77,7 +77,7 @@ func (s *daemonLoopAPIService) Handle(
 	if goalCommandChangesToolState(verb) {
 		defer s.notifyGoalToolsChanged()
 	}
-	return s.dispatchSessionGoalControl(ctx, workspaceID, sessionID, command, runtime, actor)
+	return s.routeInstanceGoal(ctx, workspaceID, sessionID, caller, command, runtime, actor)
 }
 
 func (s *daemonLoopAPIService) dispatchSessionGoalControl(
@@ -86,7 +86,7 @@ func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 ) (session.GoalDispatchDecision, error) {
 	switch strings.TrimSpace(command.Verb) {
 	case session.GoalCommandVerbSet:
-		return s.startSessionGoal(ctx, workspaceID, sessionID, command.Objective, runtime, actor)
+		return s.startSessionGoal(ctx, workspaceID, sessionID, command.Objective, runtime, actor, nil)
 	case session.GoalCommandVerbReplace:
 		return s.replaceSessionGoal(
 			ctx,
@@ -95,16 +95,16 @@ func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 			command.ExpectedRunID,
 			command.Objective,
 			runtime,
-			actor,
+			actor, nil,
 		)
 	case session.GoalCommandVerbStatus:
 		return s.statusSessionGoal(ctx, workspaceID, sessionID)
 	case session.GoalCommandVerbPause:
-		return s.pauseSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.pauseSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbResume:
-		return s.resumeSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.resumeSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbStop:
-		return s.stopSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.stopSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbClear:
 		return s.clearSessionGoal(ctx, workspaceID, sessionID, actor)
 	default:

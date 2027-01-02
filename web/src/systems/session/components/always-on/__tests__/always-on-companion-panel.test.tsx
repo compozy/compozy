@@ -31,7 +31,14 @@ import { agentInstanceFixture } from "@/systems/agent/mocks";
 import type { AutomationJob } from "@/systems/automation";
 import { sessionRightRegion, sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { settingsAutomationSectionFixture } from "@/systems/settings/mocks";
+import { personAtScreen } from "@/test/person-at-screen";
 
+import { agentMoveNotice, agentMoveRow } from "../../../lib/agent-move-copy";
+import {
+  AGENT_MOVE_DONE,
+  AGENT_MOVE_NAME,
+  AGENT_MOVE_NO_ANSWER,
+} from "../../../mocks/agent-move-fixtures";
 import { companionPanelFixture, companionPanelState } from "../../../mocks/companion-panel";
 import * as budgetApi from "../../../adapters/companion-budget-api";
 import { useCompanionBudget } from "../../../hooks/use-companion-budget";
@@ -43,17 +50,29 @@ import {
 } from "../companion/always-on-companion-types";
 import { UncertainActionDock, UncertainActionRow } from "../../uncertain-action-row";
 import { companionUncertainFixture, uncertainMail } from "../../../mocks/companion-uncertain";
+import { CompanionFollowUpsSection } from "../companion/always-on-companion-follow-ups";
+import { FollowUpRow } from "../companion/follow-up-row";
 import {
-  CompanionFollowUpsSection,
-  FollowUpRow,
-} from "../companion/always-on-companion-follow-ups";
-import { companionFollowUpsFixture } from "../../../mocks/companion-follow-ups";
+  companionFollowUpsFixture,
+  companionWaitsFixture,
+} from "../../../mocks/companion-follow-ups";
 import {
   followUpDate,
   partitionFollowUps,
   type CompanionFollowUps,
 } from "../../../lib/companion-follow-ups";
 import { companionNeedsFixture } from "../../../mocks/companion-needs";
+import {
+  companionTodayFixture,
+  dayCardFixture,
+  incompleteDayCardFixture,
+  noticesDayCardFixture,
+  quietDayCardFixture,
+} from "../../../mocks/companion-day-card";
+import { useCompanionToday } from "../../../hooks/use-companion-today";
+import { presentDayCard } from "../../../lib/day-card";
+import { reportClock } from "../../../lib/session-away";
+import { CompanionTodaySection } from "../companion/companion-today";
 import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
 import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
@@ -91,6 +110,9 @@ const containerMocks = vi.hoisted(() => ({
   })),
   updateJob: vi.fn(),
   automationSettings: vi.fn(),
+  dayCards: vi.fn(),
+  noticeSeen: vi.fn(async () => "sent" as const),
+  proposalKinds: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } })),
@@ -140,6 +162,18 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   pauseAgentInstance: containerMocks.pause,
   resumeAgentInstance: containerMocks.resume,
   runAgentInstanceCheck: containerMocks.checkNow,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
+  fetchAgentDayCards: containerMocks.dayCards,
+}));
+
+vi.mock("@/systems/session/adapters/session-notice-seen-api", () => ({
+  markSessionNoticeSeen: containerMocks.noticeSeen,
+}));
+vi.mock("@/systems/agent/adapters/agent-check-in-controls", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-check-in-controls")>()),
+  fetchProposalKinds: containerMocks.proposalKinds,
 }));
 
 vi.mock("@/systems/agent/adapters/agent-memory-api", async importOriginal => ({
@@ -297,6 +331,27 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(within(skillsBlock).queryByRole("button", { name: /Pick|Run/ })).toBeNull();
     expect(within(skillsBlock).queryByRole("button", { name: /Snooze/ })).toBeNull();
     expect(within(skillsBlock).queryByRole("button", { name: /Dismiss/ })).toBeNull();
+  });
+
+  // Invariant: the panel shows the open team of the agent and why it stands still; no team, no row.
+  it("Should show the team with its count and open the Swarm panel", async () => {
+    const onOpenTeam = vi.fn();
+    const { rerender } = render(
+      <AlwaysOnCompanionPanelView {...companionPanelState("team")} onOpenTeam={onOpenTeam} />,
+      { wrapper: Wrapper }
+    );
+    const team = screen.getByTestId("companion-team");
+    expect(team).toHaveTextContent("Team: 3 of 4 working");
+    await userEvent.click(within(team).getByRole("button", { name: "Open team" }));
+    expect(onOpenTeam).toHaveBeenCalledOnce();
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("team-limit")} />);
+    expect(screen.getByTestId("companion-team")).toHaveTextContent(
+      "Paused. This agent reached its daily limit."
+    );
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("empty")} />);
+    expect(screen.queryByTestId("companion-team")).not.toBeInTheDocument();
   });
 
   it("Should hide 'Later today' snooze preset at/after 17:00 local and show it before 17:00", async () => {
@@ -550,6 +605,42 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
   });
 });
 
+describe("Companion of an agent that a move holds [UT-043]", () => {
+  it.each([
+    { move: AGENT_MOVE_DONE, badge: "Moved", title: "Assistant moved to devbox", help: false },
+    { move: AGENT_MOVE_NO_ANSWER, badge: "Stopped", title: "Assistant is stopped", help: true },
+  ])("Should read $badge, say where the agent is and start no work", ({ move, ...expected }) => {
+    const row = agentMoveRow(move, AGENT_MOVE_NAME, "en");
+    render(
+      <AlwaysOnCompanionPanelView
+        checkIns={[]}
+        instance={agentInstanceFixture({ state: "paused", pause_reason: "moving" })}
+        jobs={[]}
+        mcpServers={[]}
+        memoryNotesCount={0}
+        memoryRulesCount={0}
+        moveNotice={row && agentMoveNotice(row, AGENT_MOVE_NAME, "en")}
+        onCheckNow={vi.fn()}
+        onClose={vi.fn()}
+        onDismissPreview={vi.fn()}
+        onPreviewRead={vi.fn()}
+        onTogglePause={vi.fn()}
+        preview={{ phase: "idle" }}
+        proposalHandlers={BASE_HANDLERS}
+        proposals={[TRACKED_PROPOSAL]}
+        readOnly
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getByText(expected.badge)).toBeInTheDocument();
+    expect(screen.getByTestId("companion-move-alert")).toHaveTextContent(expected.title);
+    expect(screen.queryByRole("button", { name: "About the stop" }) !== null).toBe(expected.help);
+    for (const name of ["Check now", "Resume", "Pick Draft follow-up to Ana"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+});
+
 describe("AlwaysOnCompanionPanel container Preview read flow [IT-007]", () => {
   beforeEach(() => {
     containerMocks.runReadPreview.mockReset();
@@ -767,6 +858,7 @@ describe("Companion panel composition [UT-024]", () => {
     expect(screen.getAllByTestId("companion-follow-up-overdue")).toHaveLength(1);
     const ordered = [
       ...groups,
+      screen.getByTestId("companion-today"),
       screen.getByTestId("companion-follow-ups"),
       screen.getByRole("region", { name: "Schedules and watches" }),
     ];
@@ -1079,6 +1171,256 @@ describe("Uncertain operations in the companion and the dock [UT-024]", () => {
   });
 });
 
+describe("Companion day card [UT-031]", () => {
+  it("Should count the new items, lead with them and fold the finished ones", async () => {
+    const user = userEvent.setup();
+    render(<CompanionTodaySection today={companionTodayFixture} />, { wrapper: Wrapper });
+    const today = within(screen.getByRole("region", { name: "Today" }));
+    expect(today.getByText("1 new")).toBeVisible();
+    expect(today.getAllByRole("heading").map(heading => heading.textContent)).toEqual([
+      "Inbox and calendar",
+      "Morning brief",
+    ]);
+    const inbox = within(today.getByRole("region", { name: "Inbox and calendar" }));
+    expect(inbox.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
+      "Lucas moved the roadmap call to 16:30 and asks you to confirm New",
+      "Two support threads from Northwind have no answer since Friday",
+    ]);
+    expect(today.getByRole("link", { name: /purchase order 1182/ })).toHaveAttribute(
+      "href",
+      "https://example.com/orders/1182"
+    );
+    expect(today.queryByText("Confirm the room for Wednesday")).toBeNull();
+    await user.click(today.getByRole("button", { name: "2 done" }));
+    expect(today.getByText("Confirm the room for Wednesday")).toBeVisible();
+    expect(today.getByText(`Checked at ${reportClock(dayCardFixture.checked_at)}`)).toBeVisible();
+  });
+
+  it("Should keep the items of a schedule that missed a source and mark only that schedule", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionTodaySection
+            today={{ ...companionTodayFixture, card: incompleteDayCardFixture }}
+          />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    const warning = "A última verificação ficou incompleta. Isto é da última verificação completa.";
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    const inbox = within(screen.getByRole("region", { name: "Inbox and calendar" }));
+    expect(inbox.getByText(warning)).toBeVisible();
+    expect(inbox.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it.each([
+    ["day-unread", "No check was complete yet today."],
+    ["day-quiet", "Nothing to report so far."],
+    ["empty", "No card yet today. The first scheduled briefing opens it."],
+  ])("Should say what the day has without items: %s", (state, text) => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelState(state)} />, { wrapper: Wrapper });
+    const today = within(screen.getByTestId("companion-today"));
+    expect(today.getByText(text)).toBeVisible();
+    expect(today.queryByText("No items matched for this briefing.")).toBeNull();
+    expect(today.queryByText(/ new$/)).toBeNull();
+  });
+
+  it("Should say that nothing is open after a day that had items", () => {
+    const card = { ...quietDayCardFixture, revision: 2 };
+    render(<CompanionTodaySection today={{ ...companionTodayFixture, card }} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Nothing is open at the moment.")).toBeVisible();
+    expect(screen.queryByText("No items matched for this briefing.")).toBeNull();
+    expect(screen.queryByText("Nothing to report so far.")).toBeNull();
+  });
+
+  it("Should offer another try after a failed read and keep a card that it has", async () => {
+    const onRetry = vi.fn();
+    const view = render(
+      <CompanionTodaySection
+        today={{ ...companionTodayFixture, card: null, failed: true, onRetry }}
+      />,
+      { wrapper: Wrapper }
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/No card yet/)).toBeNull();
+    view.rerender(<CompanionTodaySection today={{ ...companionTodayFixture, failed: true }} />);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText("Inbox and calendar")).toBeVisible();
+  });
+
+  it("Should read the day in the zone of the computer and never show an earlier day as today", () => {
+    const lastMinute = Date.parse("2026-12-29T02:59:00Z");
+    expect(presentDayCard({ day_cards: [dayCardFixture] }, lastMinute)).toBe(dayCardFixture);
+    expect(presentDayCard({ day_cards: [dayCardFixture] }, lastMinute + 60_000)).toBeNull();
+    const noon = new Date(2026, 11, 28, 12).getTime();
+    const local = { ...dayCardFixture, time_zone: "Local" };
+    expect(presentDayCard({ day_cards: [local] }, noon)).toBe(local);
+  });
+
+  it("Should show the day that the computer gives, also after a change of the time zone", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-28T20:40:00Z") });
+    try {
+      const earlier = { ...dayCardFixture, time_zone: "Asia/Tokyo" };
+      const next = { ...dayCardFixture, day: "2026-12-29", anchor_report_id: "arpt-day-2" };
+      containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
+      containerMocks.dayCards.mockResolvedValue({ today: "2026-12-28", day_cards: [earlier] });
+      const instance = agentInstanceFixture();
+      const scope = { instance, computerId: LOCAL_COMPUTER_ID, readOnly: false, archived: false };
+      const { result } = renderHook(() => useCompanionToday(scope), { wrapper: Wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      // In Tokyo it is already December 29, but the agent now has its own zone.
+      expect(result.current?.card).toEqual(earlier);
+
+      // The day of the computer ends at 20:45 here, and nothing else tells this window.
+      containerMocks.dayCards.mockResolvedValue({ today: "2026-12-29", day_cards: [earlier] });
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000));
+      expect(result.current?.card).toBeNull();
+
+      containerMocks.dayCards.mockResolvedValue({
+        today: "2026-12-29",
+        day_cards: [next, earlier],
+      });
+      await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
+      expect(result.current?.card).toEqual(next);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should stop the phone alert of the card when the person sees it in the panel", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(dayCardFixture.updated_at) });
+    const person = personAtScreen();
+    try {
+      containerMocks.dayCards.mockResolvedValue({ day_cards: [dayCardFixture] });
+      containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
+      const instance = agentInstanceFixture();
+      const scope = { instance, computerId: LOCAL_COMPUTER_ID, readOnly: false, archived: false };
+      function Today() {
+        const today = useCompanionToday(scope);
+        return today ? <CompanionTodaySection today={today} /> : null;
+      }
+      render(<Today />, { wrapper: Wrapper });
+      const shown = await screen.findByRole("region", { name: "Inbox and calendar" });
+      person.show(shown);
+      expect(containerMocks.noticeSeen).not.toHaveBeenCalled();
+      person.input(shown, new MouseEvent("pointerdown", { bubbles: true }));
+      expect(containerMocks.noticeSeen).toHaveBeenCalledExactlyOnceWith({
+        workspaceId: instance.workspace_id,
+        sessionId: instance.main_session_id,
+        noticeId: "card:arpt-day-1:2",
+        computerId: LOCAL_COMPUTER_ID,
+      });
+    } finally {
+      person.leave();
+      vi.useRealTimers();
+    }
+  });
+
+  it("Should leave the block out for a computer that has no day cards", async () => {
+    containerMocks.dayCards.mockResolvedValue(null);
+    containerMocks.proposalKinds.mockResolvedValue({
+      kinds: [],
+      notices_today: 1,
+      notices_per_day: 6,
+    });
+    const instance = agentInstanceFixture();
+    const { result } = renderHook(
+      () =>
+        useCompanionToday({
+          instance,
+          computerId: LOCAL_COMPUTER_ID,
+          readOnly: false,
+          archived: false,
+        }),
+      { wrapper: Wrapper }
+    );
+    expect(result.current?.loading).toBe(true);
+    await waitFor(() => expect(result.current).toBeUndefined());
+  });
+
+  it("Should show the notices above the limit on a day without a report", async () => {
+    const onChangeLimit = vi.fn();
+    const noon = Date.parse("2026-12-28T15:00:00Z");
+    const card = presentDayCard({ day_cards: [noticesDayCardFixture] }, noon);
+    expect(card).toBe(noticesDayCardFixture);
+    render(
+      <CompanionTodaySection
+        today={{ ...companionTodayFixture, card, notices: { used: 6, limit: 6, onChangeLimit } }}
+      />,
+      { wrapper: Wrapper }
+    );
+    const notices = within(screen.getByRole("region", { name: "Notices without an alert" }));
+    expect(notices.getByRole("heading")).toHaveTextContent("Notices without an alert");
+    expect(notices.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
+      "The staging build is ready",
+      "Bruno answered the checkout thread",
+    ]);
+    expect(screen.getByText("6 of 6 notices today")).toBeVisible();
+    expect(screen.getByText(/stay here, without an alert, until tomorrow/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Change limit" }));
+    expect(onChangeLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ used: 4, limit: 6 }, "4 de 6 avisos hoje"],
+    [{ used: 1, limit: 0 }, "1 aviso hoje"],
+    [{ used: 9, limit: 0 }, "9 avisos hoje"],
+  ])("Should count the notices below the limit or without one: %o", (notices, text) => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionTodaySection today={{ ...companionTodayFixture, card: null, notices }} />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.queryByText(/até amanhã/)).toBeNull();
+  });
+
+  it.each([
+    ["this computer", LOCAL_COMPUTER_ID, { notices_today: 2, notices_per_day: 6 }, [2, 6, true]],
+    ["another computer", "cmp_studio", { notices_today: 2, notices_per_day: 6 }, [2, 6, false]],
+    ["an older computer", "cmp_studio", {}, null],
+  ])("Should read the daily count of %s", async (_, computerId, counts, expected) => {
+    containerMocks.dayCards.mockResolvedValue({ day_cards: [] });
+    containerMocks.proposalKinds.mockReset().mockResolvedValue({ kinds: [], ...counts });
+    const instance = agentInstanceFixture();
+    const { result } = renderHook(
+      () => useCompanionToday({ instance, computerId, readOnly: false, archived: false }),
+      { wrapper: Wrapper }
+    );
+    await waitFor(() => expect(result.current?.loading).toBe(false));
+    if (!expected) {
+      await waitFor(() => expect(containerMocks.proposalKinds).toHaveBeenCalled());
+      expect(result.current?.notices).toBeUndefined();
+      return;
+    }
+    await waitFor(() => expect(result.current?.notices).toBeDefined());
+    const { used, limit, onChangeLimit } = result.current!.notices!;
+    expect([used, limit, onChangeLimit !== undefined]).toEqual(expected);
+  });
+});
+
+describe("Companion check that missed a source [UT-031]", () => {
+  it("Should name the source in words, once, with the next check and no claim of silence", () => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelState("incomplete")} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("I could not read sentry.")).toBeVisible();
+    expect(screen.queryByText(/mcp__sentry/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^The next check at \d\d:\d\d tries again\.$/)).toBeVisible();
+    for (const alert of screen.getAllByTestId("incomplete-read-alert")) {
+      expect(alert).toHaveTextContent("This check is incomplete");
+      expect(within(alert).getAllByRole("listitem")).toHaveLength(1);
+      expect(alert).toHaveTextContent("search issues sentry — The tool did not finish the call");
+    }
+    expect(screen.queryByText(/All clear/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("Companion follow-ups (UT-024)", () => {
   function show(overrides: Partial<CompanionFollowUps> = {}) {
     const onAction = vi.fn<CompanionFollowUps["onAction"]>().mockResolvedValue(true);
@@ -1136,7 +1478,11 @@ describe("Companion follow-ups (UT-024)", () => {
   it("Should keep the local hour for a legacy Local zone", () => {
     const at = "2026-12-21T01:00:00Z";
     expect(followUpDate(at, "en", false, "Local")).toBe(
-      new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short" }).format(new Date(at))
+      new Intl.DateTimeFormat("en", {
+        dateStyle: "long",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(at))
     );
   });
 
@@ -1192,7 +1538,7 @@ describe("Companion follow-ups (UT-024)", () => {
     const user = userEvent.setup();
     show();
     const reply = within(screen.getByTestId("companion-follow-up-contract"));
-    expect(reply.getByText("Bruno")).toBeVisible();
+    expect(reply.getByText("Reply from Bruno")).toBeVisible();
     expect(reply.getByText("December 21, 2026")).toBeVisible();
     expect(reply.getByText(/I could not read Gmail. I will try again at \d\d:\d\d/)).toBeVisible();
     expect(reply.getByRole("link", { name: "Open message" })).toHaveAttribute(
@@ -1232,7 +1578,7 @@ describe("Companion follow-ups (UT-024)", () => {
     const onAction = show();
     const options = screen.getByRole("button", { name: /Options for Send/ });
     await user.click(options);
-    await user.click(await screen.findByRole("menuitem", { name: "Change date" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Change" }));
     await user.click(await screen.findByRole("switch", { name: "Date without a time" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onAction).toHaveBeenCalledWith({
@@ -1241,12 +1587,104 @@ describe("Companion follow-ups (UT-024)", () => {
       body: expect.objectContaining({ due_date_only: true }),
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await user.click(options);
-    await user.click(await screen.findByRole("menuitem", { name: "Dismiss" }));
+    await user.click(screen.getByRole("button", { name: /Dismiss Send/ }));
     expect(onAction).toHaveBeenCalledWith({
       type: "update",
       id: "overdue",
       body: { state: "dismissed" },
+    });
+  });
+
+  it.each([
+    ["acknowledged", "Ana wrote “Got it, thanks”. This is not a clear approval."],
+    ["refused", "Marta wrote “I cannot approve this price”."],
+    ["unreadable", "Jonas answered, but this connection does not give the text of the answer."],
+    ["missingFile", "Bruno answered, but the expected file is not in the message."],
+  ] as const)(
+    "Should show the last message of a wait that stays open: %s [UT-031]",
+    (state, message) => {
+      const item = companionWaitsFixture[state];
+      show({ items: [item], due: [] });
+      const row = within(screen.getByTestId(`companion-follow-up-${item.id}`));
+      expect(row.getByText(message)).toBeVisible();
+      expect(row.getByText("Still waiting")).toBeVisible();
+      expect(row.queryAllByText("Refused")).toHaveLength(state === "refused" ? 1 : 0);
+      expect(row.queryByText(/I could not read/)).not.toBeInTheDocument();
+      expect(row.queryByText("No answer yet")).not.toBeInTheDocument();
+    }
+  );
+
+  it("Should say why an unnamed approval closes none of two waits, and keep its text plain [UT-031]", () => {
+    const first = {
+      ...companionWaitsFixture.acknowledged,
+      answer_text: '<a href="https://example.org">Approved</a>',
+    };
+    const second = { ...companionWaitsFixture.acknowledged, id: "banner", subject: "Banner" };
+    show({ items: [first], due: [second] });
+    const row = within(screen.getByTestId("companion-follow-up-order"));
+    expect(row.getByText(/The answer must name one of them/)).toHaveTextContent(first.answer_text);
+    expect(row.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("Should separate a wait without an answer from a failed source [UT-031]", () => {
+    show({ items: [companionWaitsFixture.unanswered], due: [] });
+    const row = within(screen.getByTestId("companion-follow-up-interview"));
+    expect(row.getByText("Reply from Clara")).toBeVisible();
+    expect(row.getByText("No answer yet")).toBeVisible();
+    expect(row.queryByTestId("companion-follow-up-answer")).not.toBeInTheDocument();
+  });
+
+  it("Should let a person approve by hand or change the wait to a weaker type [UT-031]", async () => {
+    const user = userEvent.setup();
+    const onAction = show({ items: [companionWaitsFixture.acknowledged], due: [] });
+    const row = within(screen.getByTestId("companion-follow-up-order"));
+    expect(row.getByText("Approval from Ana")).toBeVisible();
+    expect(row.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: "Mark as approved" }));
+    expect(onAction).toHaveBeenLastCalledWith({
+      type: "update",
+      id: "order",
+      body: { state: "done" },
+    });
+    await user.click(row.getByRole("button", { name: /Options for Purchase order/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Change" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Approval" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "Reply" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(onAction).toHaveBeenLastCalledWith({
+      type: "update",
+      id: "order",
+      body: { expects: "reply" },
+    });
+  });
+
+  it("Should add an approval with the person and the subject that it needs", async () => {
+    const user = userEvent.setup();
+    const onAction = show({ items: [], due: [], pendingCount: 0 });
+    await user.click(screen.getByRole("button", { name: "Follow-up options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Title" }), "Budget");
+    await user.click(dialog.getByRole("button", { name: "Approval" }));
+    expect(dialog.getByRole("button", { name: "Add" })).toBeDisabled();
+    await user.type(dialog.getByRole("textbox", { name: "Person" }), "Ana");
+    await user.type(dialog.getByRole("textbox", { name: "Subject" }), "Budget 2027");
+    await user.click(dialog.getByRole("button", { name: "Add" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "add",
+      body: {
+        title: "Budget",
+        kind: "reply",
+        owner: "third_party",
+        person: "Ana",
+        subject: "Budget 2027",
+        expects: "approval",
+      },
     });
   });
 
@@ -1324,19 +1762,25 @@ describe("Needs you decisions [UT-024]", () => {
     const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith("mail-28", "dismiss");
-    expect(screen.getByText("Stale sessions: paused until")).toBeVisible();
+    expect(screen.getByText("Stale sessions")).toBeVisible();
+    expect(
+      screen.getByText(/^Slower, because you did not answer the last 2\. Until/)
+    ).toBeVisible();
     expect(screen.getByTestId("companion-held-kinds").querySelector("time")).toHaveAttribute(
       "datetime",
       "2027-01-01T12:00:00Z"
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Return to normal pace" }));
     expect(props.needs.onReleaseKind).toHaveBeenCalledWith("stale_sessions");
     view.rerender(
       <LocaleProvider locale="pt-BR">
         <CompanionNeedsYouSection {...props} readOnly />
       </LocaleProvider>
     );
-    expect(screen.getByText("Sessões inativas em pausa até")).toBeVisible();
+    expect(screen.getByText("Sessões inativas")).toBeVisible();
+    expect(
+      screen.getByText(/^Mais devagar, porque você não respondeu às últimas 2\. Até/)
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
   });
 
@@ -1509,7 +1953,14 @@ describe("Companion activity [UT-024]", () => {
         request_id: "two",
         delivery_state: "unchecked",
       },
-      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+      {
+        ...earlier,
+        id: "other",
+        origin_session_id: "other",
+        delivery_state: "blocked",
+        gap: "No test ran after the change.",
+        next_action: "Run the tests.",
+      },
       { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
     ]);
     expect(withRequestQuotes(transcript, reports, "unrelated")).toBe(reports);
@@ -1523,9 +1974,15 @@ describe("Companion activity [UT-024]", () => {
     );
     expect(screen.getAllByText("Prepare the report")).toHaveLength(1);
     expect(screen.getAllByText(/^Request [0-9]/)).toHaveLength(3);
+    // The panel has one time format: a 24-hour clock.
+    expect(screen.getAllByText(/^\w{3} \d{1,2}, \d{2}:\d{2}$/)).not.toHaveLength(0);
+    expect(document.body).not.toHaveTextContent(/\d:\d{2}\s?[AP]M/);
     expect(screen.getByText("Reviewing")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Blocked"));
+    expect(
+      screen.getByText("No test ran after the change. Next: Run the tests.")
+    ).toBeInTheDocument();
     expect(screen.getByText("Needs you")).toBeInTheDocument();
     expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
     expect(screen.getByText("Delivery not checked").closest('[role="alert"]')).toBeNull();

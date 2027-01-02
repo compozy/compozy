@@ -389,6 +389,30 @@ func TestPromptResponseFromSessionShouldEnforceClosedGoalOutcomeMatrix(t *testin
 			wantStatus: http.StatusConflict,
 		},
 		{
+			name: "Should return a conflict when a request ID identifies a different objective",
+			result: &session.GoalCommandResult{
+				Outcome:    session.GoalOutcomeError,
+				ReasonCode: new(session.GoalReasonCode(contract.GoalReasonRequestConflict)),
+			},
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name: "Should return a conflict when the agent is paused",
+			result: &session.GoalCommandResult{
+				Outcome:    session.GoalOutcomeError,
+				ReasonCode: new(session.GoalReasonCode(contract.GoalReasonInstancePaused)),
+			},
+			wantStatus: http.StatusConflict,
+		},
+		{
+			name: "Should return a conflict when the agent reaches its budget",
+			result: &session.GoalCommandResult{
+				Outcome:    session.GoalOutcomeError,
+				ReasonCode: new(session.GoalReasonCode(contract.GoalReasonInstanceBudgetExhausted)),
+			},
+			wantStatus: http.StatusConflict,
+		},
+		{
 			name:       "Should map invalid command to unprocessable content",
 			result:     &session.GoalCommandResult{Outcome: session.GoalOutcomeError, ReasonCode: &invalid},
 			wantStatus: http.StatusUnprocessableEntity,

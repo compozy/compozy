@@ -117,6 +117,8 @@ func WithSDKVersion(version string) Option {
 }
 
 // NewExtension creates a public Go extension runtime.
+//
+//nolint:gocritic // Extension authors pass the definition by value, and a pointer breaks their code.
 func NewExtension(definition ExtensionDefinition, options ...Option) *Extension {
 	extension := &Extension{
 		definition:        definition,

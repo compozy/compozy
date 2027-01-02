@@ -20,6 +20,7 @@ type InstanceWakeState struct {
 	Deferred                                                                       bool
 }
 type AdmitRequest struct {
+	Day, TimeZone            string
 	SourcesAsked             int
 	Scheduled                bool
 	ExpectedDue              string
@@ -39,10 +40,15 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
-	FollowUps      []followups.Check
-	DigestItemKeys map[string]bool
-	SourceFailure  *agentinstance.ReportInput
-	Duration       time.Duration
+	NoticesPerDay       int
+	HasWrites           bool
+	Day, TimeZone       string
+	Schedule            *agentinstance.PickSchedule
+	ObservedReadFailure bool
+	FollowUps           []followups.Check
+	DigestItemKeys      map[string]bool
+	SourceFailure       *agentinstance.ReportInput
+	Duration            time.Duration
 	agentinstance.ReadAudit
 	Preview                                                  bool
 	Preferences                                              Preferences

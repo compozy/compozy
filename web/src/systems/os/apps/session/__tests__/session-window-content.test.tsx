@@ -8,7 +8,7 @@
 // composer's context meter is the one toggle for the Context rail (#1487): pressed while open.
 // Owning layer: the session-window recovery and stop-attention actions.
 import type { ThreadMessage } from "@assistant-ui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -19,7 +19,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
 import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
-import { SessionWindowPresentationContext, type SessionPayload } from "@/systems/session";
+import {
+  SessionReportJumpContext,
+  SessionWindowPresentationContext,
+  type SessionPayload,
+} from "@/systems/session";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { sessionFindRequestStore } from "@/systems/session/lib/session-find-request";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 
 // The real drawer consumes the application query/UI providers even when closed.
@@ -61,6 +67,8 @@ const mocks = vi.hoisted(() => ({
   sessionThreadProps: vi.fn(),
   sessionThreadMounts: 0,
   sessionThreadDrawerContext: null as unknown,
+  reportJump: null as ((reportId: string) => void) | null,
+  queryClient: null as QueryClient | null,
   questionnaireTalkRequestId: null as string | null,
   toastError: vi.fn(),
   toastInfo: vi.fn(),
@@ -70,6 +78,8 @@ vi.mock("../session-window-module-loader", () => ({
   loadSessionThread: async () => ({
     SessionThread: (props: Record<string, unknown>) => {
       mocks.sessionThreadDrawerContext = use(AgentMessagesDrawerContext);
+      mocks.reportJump = use(SessionReportJumpContext);
+      mocks.queryClient = useQueryClient();
       useEffect(() => {
         mocks.sessionThreadMounts += 1;
       }, []);
@@ -102,6 +112,7 @@ vi.mock("../use-session-window-controller", async () => {
     }) => ({
       alwaysOnMain: mocks.alwaysOnMain,
       alwaysOnInstance: mocks.alwaysOnInstance,
+      agentMove: { instance: null, held: false, move: null, row: null, notice: null },
       alwaysOnMainKnown: true,
       alwaysOnInstanceKnown: true,
       clearDialog: { open: false },
@@ -215,6 +226,8 @@ import { SessionDeriveContext } from "@/systems/session/contexts/session-derive-
 import { codexPoolTarget } from "@/systems/provider-usage/mocks/proxy-fixtures";
 import { usageEnvelope } from "@/systems/provider-usage/mocks/fixtures";
 import { providerUsageHandlers } from "@/systems/provider-usage/mocks/handlers";
+import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
+import { primaryAgentFixture } from "@/systems/agent/mocks";
 import { handlers as agentHandlers } from "@/systems/agent/mocks/handlers";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks/handlers";
 import { handlers as runtimeHandlers } from "@/systems/runtime/mocks/handlers";
@@ -328,6 +341,7 @@ describe("SessionWindowContent", () => {
     mocks.controls.handleStop.mockReset();
     mocks.sessionThreadMounts = 0;
     mocks.sessionThreadDrawerContext = null;
+    mocks.reportJump = null;
     mocks.questionnaireTalkRequestId = null;
     mocks.controls.isStopping = false;
     mocks.controls.isStopRetrying = false;
@@ -811,6 +825,67 @@ describe("SessionWindowContent", () => {
       expect(mocks.toastError).not.toHaveBeenCalled();
     });
 
+    it("Should open the agent page for a reserve model only when a list can help", async () => {
+      const userOpen = vi.fn().mockResolvedValue(null);
+      const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+      const reads = vi.fn();
+      const answerAgent = (overrides: Partial<typeof primaryAgentFixture>) =>
+        server.use(
+          http.get("*/api/agents", () => {
+            reads();
+            return HttpResponse.json({
+              agents: [{ ...primaryAgentFixture, name: "codex-agent", ...overrides }],
+            });
+          })
+        );
+      const shown = (session: SessionPayload) => (
+        <OsShellContext value={shell}>{renderContent(session)}</OsShellContext>
+      );
+      const withoutList = { fallback_chain: undefined, effective_runtime: undefined };
+      answerAgent(withoutList);
+      const first = render(shown(waitingSession));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a reserve model" }));
+      expect(userOpen).toHaveBeenCalledWith({
+        app: "agents",
+        route: {
+          pathname: "/agents/codex-agent",
+          search: expect.objectContaining({ workspace: "ws-alpha" }),
+        },
+      });
+      first.unmount();
+
+      // The app cannot edit the file of an extension, so the docs show the other place.
+      answerAgent({ ...withoutList, package_owned: true });
+      const owned = render(shown(waitingSession));
+      expect(await screen.findByTestId("session-quota-wait-reserve-docs")).toHaveAttribute(
+        "href",
+        "https://compozy.com/docs/agents/definitions#fallback-chain"
+      );
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
+      owned.unmount();
+
+      // The daemon keeps a model that the person selected, so a list has no effect there.
+      const chosen = render(
+        shown({
+          ...waitingSession,
+          runtime: {
+            ...waitingSession.runtime,
+            selected: { provider: "codex", model: "gpt-6" },
+          },
+        })
+      );
+      expect(await screen.findByTestId("session-quota-wait-cancel")).toBeInTheDocument();
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
+      chosen.unmount();
+
+      reads.mockClear();
+      answerAgent({ ...withoutList, fallback_chain: [{ provider: "claude", model: "opus" }] });
+      render(shown(waitingSession));
+      expect(await screen.findByTestId("session-quota-wait-cancel")).toBeInTheDocument();
+      await waitFor(() => expect(reads).toHaveBeenCalled());
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
+    });
+
     it("Should keep the notice and say why when the wait could not stop", async () => {
       answerCancel(500, { error: "session store is unavailable" });
       render(renderContent(waitingSession));
@@ -1020,6 +1095,32 @@ describe("SessionWindowContent", () => {
     });
     expect(mocks.sessionThreadDrawerContext).toBeNull();
     expect(mocks.sessionThreadMounts).toBe(1);
+  });
+
+  // US-014: a later check of the day goes to its card, so the window must give the thread the jump.
+  it("Should let a report of the thread move this conversation to another report [UT-032]", async () => {
+    render(renderContent(quietSession));
+    await waitFor(() => expect(mocks.reportJump).not.toBeNull());
+    const report = { report_id: "arpt-day-1", instance_id: "ainst-1", kind: "activity" };
+    mocks.queryClient?.setQueryData(sessionKeys.transcript("ws-alpha", quietSession.id), {
+      pageParams: [],
+      pages: [
+        {
+          entries: [
+            {
+              start_sequence: 41,
+              message: { id: "m-1", parts: [{ type: "data-compozy-report", data: report }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    act(() => mocks.reportJump?.("arpt-day-1"));
+
+    const { request } = sessionFindRequestStore.getSnapshot().context;
+    expect(request).toMatchObject({ sequence: 41, text: "" });
+    if (request) act(() => sessionFindRequestStore.trigger.settled({ key: request.key }));
   });
 
   // CodeRabbit 5099856068: "See the talk" closes Questions when Questions is, or becomes, an

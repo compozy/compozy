@@ -14,6 +14,7 @@ import (
 // ExtensionJob is one package-authored scheduled automation definition.
 type ExtensionJob struct {
 	TargetKind   automationpkg.TargetKind      `toml:"target_kind,omitempty"`
+	ActionID     string                        `toml:"action_id,omitempty"`
 	DeliveryMode string                        `toml:"delivery_mode,omitempty"`
 	Name         string                        `toml:"name"`
 	Agent        string                        `toml:"agent"`
@@ -27,6 +28,7 @@ type ExtensionJob struct {
 
 // ExtensionTrigger is one package-authored event automation definition.
 type ExtensionTrigger struct {
+	ActionID     string                        `toml:"action_id,omitempty"`
 	DeliveryMode string                        `toml:"delivery_mode,omitempty"`
 	Name         string                        `toml:"name"`
 	Agent        string                        `toml:"agent"`
@@ -192,6 +194,7 @@ func projectExtensionJob(extensionName string, value ExtensionJob) automationpkg
 	namespace := strings.TrimSpace(extensionName)
 	name := namespace + "/" + value.Name
 	return automationpkg.Job{
+		ActionID:     value.ActionID,
 		DeliveryMode: value.DeliveryMode, TargetKind: value.TargetKind,
 		ID:        "extension/" + namespace + "/automation.job/" + value.Name,
 		Scope:     automationpkg.AutomationScopeGlobal,
@@ -211,6 +214,7 @@ func projectExtensionTrigger(extensionName string, value ExtensionTrigger) autom
 	namespace := strings.TrimSpace(extensionName)
 	name := namespace + "/" + value.Name
 	return automationpkg.Trigger{
+		ActionID:     value.ActionID,
 		DeliveryMode: value.DeliveryMode,
 		ID:           "extension/" + namespace + "/automation.trigger/" + value.Name,
 		Scope:        automationpkg.AutomationScopeGlobal,

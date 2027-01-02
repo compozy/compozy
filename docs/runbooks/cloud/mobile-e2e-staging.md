@@ -69,7 +69,7 @@ The cloud returns to the app through `https://app.compozy.com/auth/callback`. Bo
 - `https://app.compozy.com/.well-known/apple-app-site-association` lists `<TEAM_ID>.com.compozy.app` and `<TEAM_ID>.com.compozy.app.preview` in `webcredentials.apps`. It lists them in `applinks.details` for the path `/auth/*` too. iOS reads `webcredentials` for the sign-in callback.
 - `https://app.compozy.com/.well-known/assetlinks.json` lists `com.compozy.app` and `com.compozy.app.preview`, each with the SHA-256 fingerprint of its EAS signing certificate.
 
-Serve both files as `application/json`, with no redirect.
+Serve both files as `application/json`, with no redirect. The files are in [`infra/app-links`](../../../infra/app-links/README.md), and the edge Worker serves them.
 
 ## 4. Demo computer
 

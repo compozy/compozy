@@ -52,7 +52,7 @@ func (options agentInstanceOptions) updateBudget(
 	if err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, result, instanceText(result.Instance))
+	return writeInstanceOutput(cmd, result, instanceText(&result.Instance))
 }
 
 func instanceBudgetText(

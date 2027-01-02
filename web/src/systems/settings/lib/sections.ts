@@ -2,6 +2,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_nav";
 import {
   Activity,
+  AppWindow,
   Bell,
   Cable,
   Command,
@@ -138,6 +139,13 @@ const sectionDefinitions = [
     icon: Laptop,
     group: "system",
     keywords: m.settings_nav_computers_keywords,
+  },
+  {
+    slug: "desktop-apps",
+    label: m.settings_nav_desktop_apps,
+    icon: AppWindow,
+    group: "system",
+    keywords: m.settings_nav_desktop_apps_keywords,
   },
   {
     slug: "account",

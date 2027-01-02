@@ -7,7 +7,9 @@ import { Icon, type AgentAvatarState } from "@compozy/ui";
 
 import { AgentIdentityMark } from "@/systems/agent/components/agent-identity-mark";
 import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-identity-view";
+import { SeenNotice } from "@/systems/session/components/seen-notice";
 import { SessionBadgeGlyph } from "@/systems/session/components/session-badge-mark";
+import { alertsPhone } from "@/systems/session/lib/session-notice";
 
 import type { AttentionDelivery } from "../lib/attention-delivery";
 import { liveOperatorNoticeText } from "../lib/attention-notice-text";
@@ -82,30 +84,39 @@ function NeedsYouToast({ delivery, identityOf, onActivate }: DeliveryToastProps<
 function AgentNoticeToast({ delivery, identityOf, onActivate }: DeliveryToastProps<"agent">) {
   const { target } = delivery;
   const notification = liveOperatorNoticeText(delivery.notification, useLocale());
+  const { notification_id, session_id, workspace_id, at } = delivery.notification;
+  const notice = alertsPhone(delivery.notification)
+    ? { id: notification_id, sessionId: session_id, workspaceId: workspace_id, at }
+    : undefined;
   return (
-    <ToastFrame
-      testId="os-attention-toast-agent"
-      mark={
-        <AttentionAgentMark
-          fallback={
-            <span
-              aria-hidden="true"
-              className="grid size-4.5 shrink-0 place-items-center rounded-full bg-info-tint text-info"
-            >
-              <Icon as={Megaphone} size="xs" />
-            </span>
-          }
-          target={{ agentName: target?.agentName ?? "", workspaceId: target?.workspaceId }}
-        />
-      }
-      title={notification.title}
-      {...(notification.body ? { body: notification.body } : {})}
-      // Unresolved targets omit the missing half rather than print raw IDs.
-      meta={[target?.workspaceLabel, target?.agentName ? identityOf(target.agentName).label : null]
-        .filter(Boolean)
-        .join(" · ")}
-      onActivate={onActivate}
-    />
+    <SeenNotice className="w-full" notice={notice}>
+      <ToastFrame
+        testId="os-attention-toast-agent"
+        mark={
+          <AttentionAgentMark
+            fallback={
+              <span
+                aria-hidden="true"
+                className="grid size-4.5 shrink-0 place-items-center rounded-full bg-info-tint text-info"
+              >
+                <Icon as={Megaphone} size="xs" />
+              </span>
+            }
+            target={{ agentName: target?.agentName ?? "", workspaceId: target?.workspaceId }}
+          />
+        }
+        title={notification.title}
+        {...(notification.body ? { body: notification.body } : {})}
+        // Unresolved targets omit the missing half rather than print raw IDs.
+        meta={[
+          target?.workspaceLabel,
+          target?.agentName ? identityOf(target.agentName).label : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        onActivate={onActivate}
+      />
+    </SeenNotice>
   );
 }
 

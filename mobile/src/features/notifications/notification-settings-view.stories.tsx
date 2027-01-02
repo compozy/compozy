@@ -67,6 +67,11 @@ export const FinishedOn: Story = {
   args: { prefs: { ...DEFAULT_NOTIFICATION_PREFS, finished: true } },
 };
 
+/** The agents send their own messages to this phone. */
+export const AgentNoticesOn: Story = {
+  args: { prefs: { ...DEFAULT_NOTIFICATION_PREFS, notices: true } },
+};
+
 export const ComputerMuted: Story = {
   args: {
     prefs: {

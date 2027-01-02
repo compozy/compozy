@@ -17,12 +17,19 @@ func (api *AgentInstanceAPI) ProposalKinds(
 	id string,
 ) (contract.AgentInstanceProposalKindsResponse, error) {
 	var result contract.AgentInstanceProposalKindsResponse
-	repo, ok := api.Store.(agentinstance.ProposalPaceStore)
+	repo, ok := api.Store.(interface {
+		agentinstance.ProposalPaceStore
+		NoticeUsage(context.Context, string) (int, int, error)
+	})
 	if !ok {
 		return result, errPaceUnavailable
 	}
 	kinds, err := repo.ProposalKinds(ctx, id)
+	if err != nil {
+		return result, err
+	}
 	result.Kinds = kinds
+	result.NoticesToday, result.NoticesPerDay, err = repo.NoticeUsage(ctx, id)
 	return result, err
 }
 

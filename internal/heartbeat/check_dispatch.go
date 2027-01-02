@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
@@ -67,6 +68,7 @@ func (s *CheckService) dispatch(
 	outcome = s.auditReads(settleCtx, target, occurrence, outcome)
 	outcome = digest.alertReport(outcome)
 	req := &FinishRequest{
+		ObservedReadFailure: len(outcome.UnsatisfiedReads) > 0 && outcome.UnsatisfiedReads[0].Observed,
 		FollowUps:           s.followUpChecks(settleCtx, target, occurrence, digest.FollowUps, outcome),
 		DigestItemKeys:      digest.itemKeys(),
 		SourceFailure:       digest.sourceFailureReport(),
@@ -231,6 +233,13 @@ func (s *CheckService) admitCheck(
 	occurrence, err := store.NewID(source)
 	if err != nil {
 		return CheckResult{}, err
+	}
+	if request.Day == "" {
+		loc, err := target.Policy.Preferences.DayLocation()
+		if err != nil {
+			return CheckResult{}, err
+		}
+		request.Day, request.TimeZone = request.Now.In(loc).Format(time.DateOnly), loc.String()
 	}
 	request.OccurrenceID = occurrence
 	request.ExpiresAt = request.Now.Add(s.config.Retention)

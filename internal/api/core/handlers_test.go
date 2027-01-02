@@ -36,15 +36,20 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/backgroundmodel"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/operations"
 	profilepkg "github.com/compozy/compozy/internal/profile"
@@ -11010,8 +11015,151 @@ func (s doctorOperationStore) List(
 	return rows, nil
 }
 
+type doctorDesktopDriver struct{}
+
+func (doctorDesktopDriver) Stop() {}
+func (doctorDesktopDriver) Exchange(context.Context, nativeapps.Command) (nativeapps.Result, error) {
+	return nativeapps.Result{Status: &nativeapps.Status{
+		State: "permission_missing",
+		Permissions: []nativeapps.Permission{
+			{Name: "accessibility", Granted: true},
+			{Name: "screen_recording"}, {Name: "input_monitoring", Granted: true},
+			{Name: "private-app"},
+		},
+		Apps: []nativeapps.App{{DisplayName: "private-app"}},
+	}}, nil
+}
+
+type doctorMoveHistory struct {
+	agentinstance.InstanceStore
+	rows    map[string]*instancemove.Journal
+	reads   int
+	readErr error
+}
+
+func (s *doctorMoveHistory) OpenMoves(context.Context) ([]string, error) {
+	s.reads++
+	return []string{"im_late", "im_fresh", "im_gone", "im_finished"}, nil
+}
+
+func (s *doctorMoveHistory) ReadMove(_ context.Context, id string) (*instancemove.Journal, error) {
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	if row := s.rows[id]; row != nil {
+		return row, nil
+	}
+	return nil, instancemove.ErrMissing
+}
+
+func testDoctorUnfinishedMove(t *testing.T) {
+	t.Parallel()
+	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, okStatusObserver(), testutil.StubWorkspaceService{})
+	now := fixture.Handlers.Now()
+	const secret = "private-decision-token"
+	const lateID = "im_late"
+	history := &doctorMoveHistory{rows: map[string]*instancemove.Journal{
+		lateID:        {Phase: instancemove.Activate, Deadline: now.Add(-time.Minute), Token: secret},
+		"im_fresh":    {Phase: instancemove.Freeze, Deadline: now.Add(time.Minute)},
+		"im_finished": {Phase: instancemove.Completed, Deadline: now.Add(-time.Hour)},
+	}}
+	fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: history}
+	report := func(scoped bool) []contract.DiagnosticItem {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/doctor?only=runtime.agent_moves&quiet=true", http.NoBody)
+		if scoped {
+			req.Header.Set(agentidentity.HeaderShellSession, "caller")
+		}
+		res := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(res, req)
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), secret) {
+			t.Fatalf("move report status = %d or private data present", res.Code)
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, res.Body.Bytes(), &payload)
+		return payload.Items
+	}
+	if items := report(true); len(items) != 0 || history.reads != 0 {
+		t.Fatalf("scoped caller read the journal: %d reads, %d items", history.reads, len(items))
+	}
+	items := report(false)
+	if len(items) != 1 || items[0].Code != contract.CodeAgentMoveUnfinished ||
+		items[0].Severity != contract.SeverityWarn || items[0].Evidence["phase"] != instancemove.Activate ||
+		items[0].Evidence["move_id"] != lateID ||
+		items[0].SuggestedCommand != "compozy agent instance move-to-computer status "+lateID {
+		t.Fatalf("overdue move = %+v", items)
+	}
+	row := history.rows[lateID]
+	row.Phase, row.CleanupPending = instancemove.Canceled, true
+	if items := report(false); len(items) != 1 || items[0].Evidence["phase"] != instancemove.Canceled {
+		t.Fatalf("pending cleanup = %+v", items)
+	}
+	row.CleanupPending = false
+	if items := report(false); len(items) != 0 {
+		t.Fatalf("after cleanup = %+v", items)
+	}
+	history.readErr = errors.New(secret)
+	if items := report(false); len(items) != 1 || items[0].Code != contract.CodeProbeFailed {
+		t.Fatalf("move history error = %+v", items)
+	}
+}
+
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
+	t.Run("Should show only overdue moves to the operator without private journal data", testDoctorUnfinishedMove)
+	t.Run("Should report live permissions and retain a failure while the scheduler is paused", func(t *testing.T) {
+		t.Parallel()
+		failures := 2
+		fixture := newHandlerFixtureWithAutomation(t, &testutil.StubSessionManager{}, okStatusObserver(),
+			testutil.StubAutomationManager{StatusFn: func(context.Context) (automation.ManagerStatus, error) {
+				return automation.ManagerStatus{FailingPrechecks: failures}, nil
+			}}, testutil.StubWorkspaceService{})
+		desktop := nativeapps.New(nil, "darwin", func() nativeapps.Config {
+			return nativeapps.Config{Enabled: true, ActionTimeout: time.Second}
+		}, nil)
+		fixture.Handlers.NativeApps = desktop
+		t.Cleanup(desktop.Attach(doctorDesktopDriver{}))
+		report := func(selector string) []contract.DiagnosticItem {
+			t.Helper()
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/doctor?quiet=true&only="+selector,
+				http.NoBody,
+			)
+			res := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(res, req)
+			if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "private-app") {
+				t.Fatal(res.Body.String())
+			}
+			var payload contract.DoctorPayload
+			decodeJSON(t, res.Body.Bytes(), &payload)
+			return payload.Items
+		}
+		items := report("runtime.native_apps")
+		if len(items) != 1 || items[0].Code != contract.CodeNativeAppPermission ||
+			items[0].Severity != contract.SeverityWarn || items[0].Evidence["state"] != "permission_missing" ||
+			items[0].Evidence["accessibility"] != true || items[0].Evidence["screen_recording"] != false ||
+			items[0].Evidence["input_monitoring"] != true ||
+			items[0].SuggestedCommand != "compozy native-apps status" {
+			t.Fatalf("desktop permissions = %+v", items)
+		}
+		hasFailure := func(item contract.DiagnosticItem) bool {
+			return item.Code == contract.CodeAutomationPrecheckFailed
+		}
+		items = report(contract.CategoryTask)
+		i := slices.IndexFunc(items, hasFailure)
+		if i < 0 || items[i].Severity != contract.SeverityWarn ||
+			items[i].Evidence["failing_prechecks"] != float64(2) ||
+			items[i].SuggestedCommand != "compozy automation runs" {
+			t.Fatalf("precheck failure = %+v", items)
+		}
+		failures = 0
+		if items = report(contract.CategoryTask); slices.ContainsFunc(items, hasFailure) {
+			t.Fatalf("after recovery = %+v", items)
+		}
+	})
 	t.Run("Should report pending shared limits only to the operator until recovery", func(t *testing.T) {
 		t.Parallel()
 		fixture := newHandlerFixture(
@@ -11230,4 +11378,451 @@ func testInstanceDoctorIsolation(t *testing.T) {
 			t.Fatalf("missing warning for %s in %+v", id, items)
 		}
 	}
+}
+
+type firstTaskStore struct {
+	firsttask.Store
+	finished chan error
+}
+
+func (s *firstTaskStore) Finish(ctx context.Context, run *firsttask.Run) error {
+	err := s.Store.Finish(ctx, run)
+	s.finished <- err
+	return err
+}
+
+type firstTaskRunner struct {
+	release chan struct{}
+	model   chan string
+}
+
+func (r *firstTaskRunner) RunFirstTask(ctx context.Context, _, _ string, agent *compozyconfig.ResolvedAgent,
+	reads *acp.FirstTaskScope, prompt string, ready func() error) (string, error) {
+	if reads.Root != "" || len(reads.Paths) != 0 || !strings.Contains(prompt, "sample input") {
+		return "", errors.New("unexpected input")
+	}
+	if err := ready(); err != nil {
+		return "", err
+	}
+	select {
+	case r.model <- agent.Model:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	select {
+	case <-r.release:
+		return "A short summary.", nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// IT-027. The scoped store admits a single provider call and one routine per task.
+func TestFirstTaskHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preview deep notes and freeze numbered excerpts from only 24 matching files", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		git := worktree.NewDeferredGitRunner(5 * time.Second)
+		if _, _, err := git.Run(ctx, root, "init"); err != nil {
+			t.Fatal(err)
+		}
+		write := func(name, body string) {
+			t.Helper()
+			path := filepath.Join(root, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		preview := func() firsttask.Option {
+			t.Helper()
+			if _, _, err := git.Run(ctx, root, "add", "--", "."); err != nil {
+				t.Fatal(err)
+			}
+			catalog := firsttask.Preview(ctx, &firsttask.Scope{Workspace: "ws", Root: root}, "en")
+			for _, opt := range catalog.Tasks {
+				if opt.ID == "project-open-notes" {
+					return opt
+				}
+			}
+			t.Fatal("missing notes task")
+			return firsttask.Option{}
+		}
+		for i := range 30 {
+			write(fmt.Sprintf("plain%d.go", i), "package plain")
+		}
+		if task := preview(); task.PreviewID != "" || task.Notice == "" {
+			t.Fatal(task)
+		}
+		// A tracked data dump with an oversized line must not hide the next file.
+		write("dump.txt", strings.Repeat("x", (8<<20)+1))
+		const deep = "a/b/c/d/notes.go"
+		write(deep, strings.Repeat("line\n", 1000)+"// TODO repair\n")
+		one := preview()
+		if !slices.Equal(one.Reads, []string{deep}) || one.PreviewID == "" {
+			t.Fatal(one)
+		}
+		reads := acp.FirstTaskScope{Root: root}
+		files, count, err := reads.CaptureNotes(ctx, one.Reads, 24)
+		if err != nil || count != 1 || !strings.Contains(files[deep], "1001: // TODO repair") {
+			t.Fatal(files, count, err)
+		}
+		write(deep, "// FIXME changed")
+		if text, err := reads.Read(deep); err != nil || text != files[deep] || preview().PreviewID == one.PreviewID {
+			t.Fatal(text, err)
+		}
+		for i := range 24 {
+			write(fmt.Sprintf("note%d.go", i), "// FIXME another")
+		}
+		if task := preview(); len(task.Reads) != 24 || !strings.Contains(task.Notice, "24 of 25") {
+			t.Fatal(task)
+		}
+	})
+	runTask := func(t *testing.T, ref string, cancel bool) {
+		t.Helper()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "compozy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		workspaceID := ""
+		if ref != workspaceaccess.UserSelector {
+			workspaceID = ref
+			ws := workspacepkg.Workspace{ID: ref, Name: "project", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := "?workspace=" + ref
+		fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, testutil.StubObserver{},
+			testutil.StubWorkspaceService{GetFn: db.GetWorkspace})
+		h := fixture.Handlers
+		h.Config.Defaults.Provider = "claude"
+		h.Config.Defaults.Model = "claude-sonnet-5"
+		h.Config.Providers = map[string]compozyconfig.ProviderConfig{
+			"codex": {Command: "codex-acp @agentclientprotocol/claude-agent-acp"},
+		}
+		h.Config.Automation.Enabled = true
+		runner := &firstTaskRunner{release: make(chan struct{}), model: make(chan string, 1)}
+		repo := &firstTaskStore{Store: db.FirstTasks(), finished: make(chan error, 1)}
+		h.FirstTasks = firsttask.New(repo, runner, db)
+		t.Cleanup(func() {
+			if err := h.FirstTasks.Shutdown(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		core.RegisterFirstTaskRoutes(fixture.Engine.Group("/api"), h)
+		request := func(method, path string, body any, status int, result any) {
+			t.Helper()
+			var data []byte
+			if body != nil {
+				encoded, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = encoded
+			}
+			rec := performRequest(t, fixture.Engine, method, "/api/first-tasks"+path, data)
+			if rec.Code != status {
+				t.Fatalf("%s status=%d body=%s", path, rec.Code, rec.Body)
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), result); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, route := range []string{"GET /api/first-tasks", "POST /api/first-tasks/runs", "GET /api/first-tasks/runs/1",
+			"POST /api/first-tasks/runs/1/routine", "POST /api/first-tasks/runs/1/cancel"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(ctx, method, path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "sess-agent")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("%s status=%d", route, rec.Code)
+			}
+		}
+		var preview contract.FirstTaskCatalog
+		request("GET", query+"&locale=pt-BR", nil, 200, &preview)
+		if slices.Contains(preview.AlternateProviders, "codex") {
+			t.Fatal("the catalog offered a different bridge with a Claude package argument")
+		}
+		if preview.Workspace != ref || !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" ||
+			len(preview.Tasks) != 6 ||
+			preview.Tasks[1].Title != "Resumir texto" {
+			t.Fatalf("preview=%+v", preview)
+		}
+		task := preview.Tasks[1]
+		start := contract.StartFirstTaskRequest{Workspace: preview.Workspace, TaskID: task.ID,
+			Provider: preview.Provider, Model: preview.Model,
+			PreviewID: task.PreviewID, Locale: "pt-BR", Key: "one", Input: "sample input"}
+		var failure contract.ErrorPayload
+		if ref == workspaceaccess.UserSelector {
+			for _, item := range preview.Tasks {
+				if item.Goal == "project" || item.Input != "text" {
+					t.Fatalf("unexpected User task: %+v", item)
+				}
+			}
+			for _, id := range []string{"project-overview", "project-next-steps", "project-open-notes"} {
+				forged := start
+				forged.TaskID, forged.Input = id, ""
+				request("POST", "/runs", forged, 400, &failure)
+				if failure.Code != firsttask.ErrInvalid.Error() {
+					t.Fatal(failure)
+				}
+			}
+		}
+		request("POST", "/runs", map[string]string{"prompt": "client instruction"}, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		var unsupported contract.FirstTaskCatalog
+		request("GET", query+"&provider=codex", nil, 200, &unsupported)
+		if unsupported.ReadOnlySupported || !slices.Contains(unsupported.AlternateProviders, "claude") {
+			t.Fatalf("provider options=%+v", unsupported)
+		}
+		unsafe := start
+		unsafe.Provider = "codex"
+		request("POST", "/runs", unsafe, 422, &failure)
+		if failure.Code != "read_only_unsupported" {
+			t.Fatal(failure)
+		}
+		stale := start
+		stale.Model = "other"
+		request("POST", "/runs", stale, 409, &failure)
+		if failure.Code != "first_task_preview_changed" {
+			t.Fatal(failure)
+		}
+		oversized := start
+		oversized.Input = strings.Repeat("á", 20001)
+		request("POST", "/runs", oversized, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		var run, repeated contract.FirstTaskRun
+		request("POST", "/runs", start, 202, &run)
+		if run.ID == "" || run.Model != preview.Model || run.State != "running" ||
+			run.Workspace != workspaceID || len(run.Reads) != 0 {
+			t.Fatalf("run=%+v", run)
+		}
+		if got := <-runner.model; got != preview.Model {
+			t.Fatal(got)
+		}
+		request("POST", "/runs", start, 202, &repeated)
+		if repeated.ID != run.ID {
+			t.Fatal(repeated)
+		}
+		start.Key = "two"
+		request("POST", "/runs", start, 409, &failure)
+		if failure.Details["run_id"] != run.ID {
+			t.Fatal(failure)
+		}
+		path := "/runs/" + run.ID
+		request("POST", path+"/routine"+query, nil, 400, &failure)
+		if failure.Code != "invalid_first_task" {
+			t.Fatal(failure)
+		}
+		if workspaceID != "" {
+			request("GET", path+"?workspace=@user", nil, 404, &failure)
+			other := start
+			other.Workspace = workspaceaccess.UserSelector
+			var conflict contract.ErrorPayload
+			request("POST", "/runs", other, 409, &conflict)
+			if conflict.Code != firsttask.ErrActive.Error() || conflict.Details["run_id"] != "" {
+				t.Fatalf("cross-scope conflict = %+v", conflict)
+			}
+		}
+		if cancel {
+			request("POST", path+"/cancel"+query, nil, 200, &run)
+			if run.State != "canceled" || run.Workspace != "" {
+				t.Fatal(run)
+			}
+			request("POST", path+"/routine"+query, nil, 400, &failure)
+			return
+		}
+		close(runner.release)
+		select {
+		case err := <-repo.finished:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("first task did not finish")
+		}
+		request("GET", path+query, nil, 200, &run)
+		if run.State != "done" || run.Result != "A short summary." {
+			t.Fatalf("result=%+v", run)
+		}
+		var a, b contract.AutomationSuggestionResponse
+		request("POST", path+"/routine"+query, nil, 200, &a)
+		request("POST", path+"/routine"+query, nil, 200, &b)
+		if a.Suggestion.ID == "" || a.Suggestion.ID != b.Suggestion.ID || !a.Suggestion.PersonOnly ||
+			a.Suggestion.DedupKey != "first-task:v1:text-to-summary" || a.Suggestion.Status != "pending" {
+			t.Fatal(a, b)
+		}
+		if a.Suggestion.WorkspaceID != workspaceID || a.Suggestion.Payload.WorkspaceID != workspaceID ||
+			workspaceID == "" && a.Suggestion.Payload.Scope != "global" ||
+			strings.Contains(a.Suggestion.Payload.Prompt, start.Input) {
+			t.Fatal("routine has the wrong scope or includes the pasted text")
+		}
+	}
+	t.Run("Should use the preview model once and open the same routine", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, "ws", false)
+	})
+	t.Run("Should run pasted text once without a project and suggest a global routine", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, workspaceaccess.UserSelector, false)
+	})
+	t.Run("Should cancel a User run without a project", func(t *testing.T) {
+		t.Parallel()
+		runTask(t, workspaceaccess.UserSelector, true)
+	})
+}
+
+// IT-030. Reject callers before inspecting local assistant folders.
+func TestAgentImportHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a session on every import route", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		core.RegisterAgentImportRoutes(fixture.Engine.Group("/api"), fixture.Handlers)
+		for _, route := range []string{"GET /sources", "POST /plans", "POST /plans/preview/apply"} {
+			method, path, _ := strings.Cut(route, " ")
+			r := httptest.NewRequestWithContext(t.Context(), method, "/api/agent-imports"+path, nil)
+			r.Header.Set(agentidentity.HeaderShellSession, "S16")
+			rec := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(rec, r)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "person_only") {
+				t.Fatalf("%s status=%d body=%s", route, rec.Code, rec.Body)
+			}
+		}
+	})
+}
+
+// IT-028. Project and profile restrictions apply before the page and its counts.
+func TestAgentDeliveryHandlers(t *testing.T) {
+	t.Parallel()
+	t.Run("Should omit invisible sources and bind each page to one profile and filter", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(t.TempDir(), "deliveries.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		const foreign = "ffffffffffffffffffffffffff"
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO profiles(id,name,color,icon,state,created_at)
+      VALUES (?, 'foreign', '#8E8EB5', 'circle', 'active', '2026-01-01')`, foreign); err != nil {
+			t.Fatal(err)
+		}
+		ws := workspacepkg.Workspace{ID: "visible", Name: "project", RootDir: t.TempDir()}
+		for _, w := range []workspacepkg.Workspace{ws, {ID: "hidden", Name: "private", RootDir: t.TempDir()}} {
+			if err := db.InsertWorkspace(ctx, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
+		for _, s := range []struct {
+			id, profile, project string
+			number               int
+		}{
+			{"first", store.DefaultProfileID, ws.ID, 1}, {"second", store.DefaultProfileID, ws.ID, 2},
+			{"private", store.DefaultProfileID, "hidden", 2}, {"foreign", foreign, ws.ID, 3},
+		} {
+			info := store.SessionInfo{
+				ID:            s.id,
+				Name:          s.id,
+				ProfileID:     s.profile,
+				WorkspaceID:   s.project,
+				AgentName:     "assistant",
+				RuntimeStatus: store.SessionRuntimeUnbound,
+				SessionType:   "user",
+				State:         "stopped",
+				CreatedAt:     at,
+				UpdatedAt:     at,
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.SaveSessionWorkLink(ctx, store.SessionWorkLink{
+				SessionID:   s.id,
+				WorkspaceID: s.project,
+				Repository:  "github.com/example/repo",
+				Branch:      s.id,
+				PRNumber:    s.number,
+				Provenance:  "user",
+			}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{
+				ListFn: func(context.Context) ([]workspacepkg.Workspace, error) { return []workspacepkg.Workspace{ws}, nil },
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{Workspace: ws}, nil
+				},
+			},
+		)
+		fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: db.Instances()}
+		fixture.Engine.GET("/api/agents/:name/deliveries", fixture.Handlers.ListAgentDeliveries)
+		const endpoint = "/api/agents/assistant/deliveries?"
+		get := func(query string, status int) agentoutput.Page {
+			t.Helper()
+			rec := performRequest(t, fixture.Engine, "GET", endpoint+query, nil)
+			if rec.Code != status || rec.Body.Len() == 0 || strings.Contains(rec.Body.String(), "private") ||
+				strings.Contains(rec.Body.String(), "foreign") {
+				t.Fatalf("%d %s", rec.Code, rec.Body.String())
+			}
+			var page agentoutput.Page
+			if status == 200 {
+				decodeJSON(t, rec.Body.Bytes(), &page)
+			}
+			return page
+		}
+		page := get("limit=1&locale=pt-BR", 200)
+		if page.Labels.Proven != "Confirmado" || page.Labels.Declared != "Declarado pelo agente" ||
+			page.Labels.Unavailable != "Não foi possível verificar o arquivo." {
+			t.Fatal(page.Labels)
+		}
+		if page.Total != 2 || page.Declared != 2 || len(page.Items) != 1 || page.Items[0].SessionCount != 1 ||
+			page.NextCursor == "" ||
+			page.FilesSince == "" {
+			t.Fatal(page)
+		}
+		cursor := url.QueryEscape(page.NextCursor)
+		next := get("limit=1&cursor="+cursor, 200)
+		if next.Total != 2 || len(next.Items) != 1 || next.Items[0].ID == page.Items[0].ID || next.NextCursor != "" {
+			t.Fatal(next)
+		}
+		get("limit=1&kind=file&cursor="+cursor, 422)
+		get("limit=101", 422)
+		get("all_profiles=true", 400)
+		if got := get("kind=report", 200); got.Total != 0 || len(got.Items) != 0 {
+			t.Fatal(got)
+		}
+	})
 }

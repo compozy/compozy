@@ -1827,6 +1827,18 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 		}
 	})
 
+	// UT-007. Clients that omit the field keep the link.
+	t.Run("Should preserve a link until the patch explicitly removes it", func(t *testing.T) {
+		current := automationpkg.Job{ActionID: "sort", ActionLinkedBy: "operator"}
+		next, err := contract.ApplyAutomationJobPatch(current, contract.UpdateJobRequest{Name: new("new")})
+		if err != nil || next.ActionID != "sort" || next.ActionLinkedBy != "operator" {
+			t.Fatalf("rename = %#v, %v", next, err)
+		}
+		next, err = contract.ApplyAutomationJobPatch(next, contract.UpdateJobRequest{ActionID: new("")})
+		if err != nil || next.ActionID != "" || next.ActionLinkedBy != "" {
+			t.Fatalf("remove = %#v, %v", next, err)
+		}
+	})
 	t.Run("Should give only a new job the default failure limit", func(t *testing.T) {
 		created := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{})
 		if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {
@@ -2417,6 +2429,11 @@ func newAutomationCoreTestRouter(
 	handlers := NewBaseHandlers(config)
 
 	engine := gin.New()
+	engine.POST("/automation/jobs/:id/precheck/test", handlers.TestAutomationPrecheck)
+	engine.GET("/automation/jobs/:id/discarded", handlers.ListAutomationJobDiscardedEvents)
+	engine.GET("/automation/triggers/:id/discarded", handlers.ListAutomationTriggerDiscardedEvents)
+	engine.GET("/automation/trigger-templates", handlers.ListAutomationTriggerTemplates)
+	engine.POST("/automation/discarded/:event_id/run", handlers.ReplayAutomationDiscardedEvent)
 	engine.GET("/automation/jobs", handlers.ListAutomationJobs)
 	engine.POST("/automation/jobs", handlers.CreateAutomationJob)
 	engine.GET("/automation/jobs/:id", handlers.GetAutomationJob)
@@ -2488,6 +2505,7 @@ func decodeAutomationCoreJSON(t *testing.T, recorder *httptest.ResponseRecorder,
 }
 
 type stubAutomationManager struct {
+	AutomationChecks
 	LatestRunsByOwnerFn func(context.Context, automationpkg.RunOwnerKind, []string) (map[string]automationpkg.Run, error)
 	ListSuggestionsFn   func(
 		context.Context,

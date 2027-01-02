@@ -7,7 +7,9 @@ import (
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/followups"
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/tools"
+	"go.opentelemetry.io/otel/metric"
 )
 
 type FollowUpToolCatalog interface {
@@ -126,8 +128,8 @@ func (r *FollowUpReads) check(
 	i followups.Item,
 	calls []agentinstance.CheckInToolCall,
 	evidence []ReadEvidence,
-) followups.Check {
-	c := followups.Check{Item: i}
+) *followups.Check {
+	c := &followups.Check{Item: i}
 	if !i.Bound() {
 		return c
 	}
@@ -193,7 +195,28 @@ func (s *CheckService) followUpChecks(
 	}
 	checks := make([]followups.Check, 0, len(items))
 	for _, i := range items {
-		checks = append(checks, target.FollowUpReads.check(i, calls, out.ReadEvidence))
+		checks = append(checks, *target.FollowUpReads.check(i, calls, out.ReadEvidence))
 	}
 	return checks
+}
+
+// Count new answers only after commit. A repeated read or a status change is not another answer.
+func recordFollowUpAnswers(ctx context.Context, checks []followups.Check, changed []followups.Item) {
+	if len(changed) == 0 {
+		return
+	}
+	counter, err := telemetry.Meter(telemetry.ScopeObserve).Int64Counter(telemetry.MetricFollowUpAnswers)
+	if err != nil || !counter.Enabled(ctx) {
+		return
+	}
+	previous := make(map[string]string, len(checks))
+	for index := range checks {
+		item := &checks[index].Item
+		previous[item.ID] = item.AnswerMessageID
+	}
+	for _, item := range changed {
+		if item.AnswerMessageID != "" && item.AnswerMessageID != previous[item.ID] {
+			counter.Add(ctx, 1, metric.WithAttributes(telemetry.AttrOutcome.String(item.AnswerVerdict)))
+		}
+	}
 }

@@ -67,6 +67,12 @@ CREATE TABLE agent_follow_ups (
     last_check_error TEXT NOT NULL DEFAULT '',
     closed_reason TEXT NOT NULL DEFAULT '',
     closed_at INTEGER,
+    expects TEXT NOT NULL DEFAULT 'reply' CHECK (expects IN ('reply', 'approval', 'item')),
+    answer_message_id TEXT NOT NULL DEFAULT '',
+    answer_text TEXT NOT NULL DEFAULT '',
+    answer_at INTEGER,
+    answer_verdict TEXT NOT NULL DEFAULT '',
+    name_required_until INTEGER,
     CHECK ((origin = 'manual' AND quote IS NULL AND quote_digest IS NULL)
         OR (origin = 'conversation' AND quote IS NOT NULL AND quote <> ''
             AND quote_digest IS NOT NULL AND quote_digest <> ''
@@ -144,6 +150,9 @@ CREATE TABLE turn_checks (
     checked_turn_id TEXT NOT NULL,
     published_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
+    gap TEXT NOT NULL DEFAULT '',
+    next_action TEXT NOT NULL DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(evidence_json)),
     PRIMARY KEY (origin_session_id, request_id)
 );
 

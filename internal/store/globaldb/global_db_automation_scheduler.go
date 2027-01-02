@@ -100,6 +100,13 @@ func (g *AutomationRepo) ClaimScheduledRun(
 	}
 
 	err = g.withImmediateTransaction(ctx, "claim automation scheduled run", func(tx globalSQLExecutor) error {
+		held, err := moveAutomationHeld(ctx, tx, normalized.JobID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return automation.ErrScheduledFireAlreadyClaimed
+		}
 		existing, err := getSchedulerStateTx(ctx, tx, normalized.JobID)
 		if err != nil && !errors.Is(err, automation.ErrSchedulerStateNotFound) {
 			return err
@@ -119,6 +126,10 @@ func (g *AutomationRepo) ClaimScheduledRun(
 			)
 		}
 
+		if existing.ScheduleHash == normalized.ScheduleHash && existing.LastScheduledAt != nil &&
+			!normalized.ScheduledAt.After(*existing.LastScheduledAt) {
+			return automation.ErrScheduledFireAlreadyClaimed
+		}
 		skipReason, activeRunID, err := schedulerClaimSkipTx(ctx, tx, normalized)
 		if err != nil {
 			return err
@@ -358,6 +369,9 @@ func scheduledRunAfterClaim(
 		Attempt:     1,
 		ScheduledAt: automationTimePointer(claim.ScheduledAt),
 		StartedAt:   automationTimePointer(claim.ClaimedAt),
+	}
+	if claim.ActionRevision != "" {
+		run.Metadata = map[string]any{"action_id": claim.ActionID, "action_revision": claim.ActionRevision}
 	}
 	if claim.ActRevision != "" {
 		run.Metadata = map[string]any{"act_revision": claim.ActRevision}

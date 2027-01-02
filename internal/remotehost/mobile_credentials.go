@@ -12,7 +12,7 @@ const (
 	credentialJWSField   = "jws"
 )
 
-var credentialListQuery = []string{"all_profiles", "session", "cursor", "limit"}
+var credentialListQuery = []string{"all_profiles", "session", "cursor", fieldLimit}
 var mobileCredentialOperations = []MobileOperation{
 	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/requests", Query: credentialListQuery},
 	{Method: http.MethodGet, Fields: []string{}, Route: "/api/credentials/requests/:id", Query: []string{}},

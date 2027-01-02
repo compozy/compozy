@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentmemory"
+	"github.com/compozy/compozy/internal/firsttask"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
@@ -444,4 +446,345 @@ func assertLegacyApprovalRecovery(t *testing.T, db *GlobalDB, now time.Time) {
 			}
 		}
 	}
+}
+
+func TestDeliveryGapMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a pending delivery without a finding", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00298_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace := registerPrefixWorkspace(t, prefix, "delivery", t.TempDir())
+		stamp := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, prefix, "sessions", map[string]any{
+			"id":           "main",
+			"profile_id":   store.DefaultProfileID,
+			"workspace_id": workspace,
+			"agent_name":   "coder",
+			"provider":     "claude",
+			"state":        "active",
+			"created_at":   stamp,
+			"updated_at":   stamp,
+		})
+		insertPrefixRow(t, prefix, "turn_checks", map[string]any{"origin_session_id": "main", "request_id": "request",
+			"checked_turn_id": "turn", "state": "due", "updated_at": 123})
+		ctx := globalMigrationTestContext(t)
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeGlobalDBForTest(t, db) })
+		assertTableColumns(t, db.DB(), "turn_checks", []string{
+			"origin_session_id", "request_id", "state", "correction_session_id", "correction_message_id",
+			"checked_turn_id", "published_at", "updated_at", "gap", "next_action", "evidence_json",
+		})
+		got, err := db.DeliveryCheck(t.Context(), "main", "request")
+		want := store.DeliveryCheck{
+			OriginSessionID: "main",
+			RequestID:       "request",
+			CheckedTurnID:   "turn",
+			State:           "due",
+			UpdatedAt:       123,
+		}
+		if err != nil || got != want {
+			t.Fatalf("migrated delivery=%+v error=%v", got, err)
+		}
+		status, err := store.Status(t.Context(), db.DB(), MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+}
+
+// IT-027. Migration 00303 allows a User run without changing project ownership.
+func TestFirstTaskScopeMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain project results and protect User runs when the project is deleted", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00303_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		_, err = prefix.ExecContext(ctx, `INSERT INTO workspaces(id,root_dir,name,created_at,updated_at)
+			VALUES ('p','/project','project','2026-01-01','2026-01-01');
+			INSERT INTO first_task_runs(id,profile_id,workspace_id,task_id,state,provider,model,
+				reads_json,result,idempotency_key,created_at,finished_at)
+			VALUES ('old','00000000000000000000000000','p','project-overview','done','claude','model',
+				'["README.md"]','saved','previous','2026-01-01','2026-01-02')`)
+		if err = errors.Join(err, bindGlobalMigrationFixtureTelemetry(ctx, prefix, path), prefix.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db, err = reopenGlobalMigrationDB(ctx, t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := db.FirstTasks()
+		old, err := repo.Find(ctx, store.DefaultProfileID, "p", "previous")
+		if err != nil || old.ID != "old" || old.State != "done" || old.Result != "saved" ||
+			len(old.Reads) != 1 || old.Reads[0] != "README.md" {
+			t.Fatal(old, err)
+		}
+		user := firsttask.Run{
+			ID:       "new",
+			Profile:  old.Profile,
+			TaskID:   "text-to-summary",
+			Provider: "claude",
+			Model:    "model",
+		}
+		if err := repo.Insert(ctx, &user, "previous"); !errors.Is(err, firsttask.ErrActive) {
+			t.Fatalf("duplicate key across scopes: %v", err)
+		}
+		if err := repo.Insert(ctx, &user, "next"); err != nil {
+			t.Fatal(err)
+		}
+		old.ID = "another"
+		if err := repo.Insert(ctx, &old, "another"); !errors.Is(err, firsttask.ErrActive) {
+			t.Fatalf("concurrent run across scopes: %v", err)
+		}
+		if err := db.DeleteWorkspace(ctx, "p"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Get(ctx, old.Profile, "p", "old"); !errors.Is(err, firsttask.ErrNotFound) {
+			t.Fatalf("deleted project run: %v", err)
+		}
+		if got, err := repo.Get(ctx, user.Profile, "", user.ID); err != nil || got.State != "running" {
+			t.Fatal(got, err)
+		}
+		assertGlobalMigrationIntegrity(ctx, t, db.db)
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+}
+
+func TestNoticeMigration(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should preserve earlier decisions and count only new impressions across two restarts [IT-009]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00306_schema.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().UTC().Add(-26 * time.Hour)
+			stamp := store.FormatTimestamp(old)
+			insertPrefixRow(
+				t,
+				db,
+				"agent_instances",
+				map[string]any{"id": "agent", "profile_id": store.DefaultProfileID,
+					"agent_name": "coder", "state": "active", "created_by_kind": "human", "created_by_id": "operator",
+					"created_at": stamp, "updated_at": stamp},
+			)
+			insertPrefixRow(
+				t,
+				db,
+				"agent_proposal_outcomes",
+				map[string]any{"report_id": "earlier", "proposal_index": 0,
+					"instance_id": "agent", "kind": "mail", "outcome": "seen", "at": old.UnixMicro()},
+			)
+			insertPrefixRow(t, db, "agent_instance_reports", map[string]any{
+				"id":               "earlier",
+				"instance_id":      "agent",
+				"source_key":       "occ:earlier",
+				"kind":             "proposal",
+				"created_at":       stamp,
+				"event_session_id": "prior",
+				"event_seq":        1,
+				"payload":          `{"proposals":[{"kind":"mail","title":"Review","body":"Read"}]}`,
+			})
+			if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now().Add(-time.Second)
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx = globalMigrationTestContext(t) // Each upgrade can use most of one deadline.
+			after, err := upgraded.Instances().IgnoreAfter(ctx, "agent")
+			if err != nil || after.Before(start) || after.After(time.Now()) {
+				t.Fatal(after, err)
+			}
+			if _, err := upgraded.DB().ExecContext(ctx, `INSERT INTO agent_proposal_outcomes
+   (report_id,proposal_index,instance_id,kind,outcome,at) VALUES('later',0,'agent','mail','seen',?)`,
+				after.UnixMicro()+1); err != nil {
+				t.Fatal(err)
+			}
+			closeGlobalDBForTest(t, upgraded)
+			for range 2 {
+				current, err := openGlobalMigrationUpgrade(t, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx = globalMigrationTestContext(t)
+				repo := current.Instances()
+				repo.now = func() time.Time { return after.Add(25 * time.Hour) }
+				got, err := repo.IgnoreAfter(ctx, "agent")
+				if err != nil || !got.Equal(after) {
+					t.Fatal(got, err)
+				}
+				kinds, err := repo.ProposalKinds(ctx, "agent")
+				if err != nil || len(kinds) != 1 || kinds[0].Seen != 2 || kinds[0].Ignored != 1 ||
+					kinds[0].HeldUntil == nil {
+					t.Fatal(kinds, err)
+				}
+				var n int
+				if err := current.DB().QueryRowContext(ctx, `SELECT count(*) FROM agent_instance_reports
+    WHERE id='earlier' AND event_seq=1 AND NOT EXISTS(SELECT 1 FROM agent_notices)`).Scan(&n); err != nil || n != 1 {
+					t.Fatal(n, err)
+				}
+				closeGlobalDBForTest(t, current)
+			}
+		},
+	)
+}
+
+// IT-017. Existing agents start at generation one. A move receipt outlives its agent.
+func TestAgentInstanceMoveMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a paused agent and retain its move after deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00308_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, db, "agent_instances", map[string]any{
+			"id":              "existing",
+			"profile_id":      store.DefaultProfileID,
+			"agent_name":      "coder",
+			"state":           "paused",
+			"pause_reason":    "manual",
+			"created_by_kind": "human",
+			"created_by_id":   "operator",
+			"created_at":      now,
+			"updated_at":      now,
+		})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+			t.Fatal(err)
+		}
+		next, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = globalMigrationTestContext(t)
+		a, err := next.Instances().Get(ctx, "existing")
+		if err != nil || a.OwnerGeneration != 1 || a.MovedToComputerID != "" || a.MovedToComputerName != "" ||
+			a.State != "paused" || a.PauseReason != "manual" {
+			t.Fatal("migration changed ownership or pause", err)
+		}
+		j := &instancemove.Journal{
+			MoveID: "im_receipt", InstanceID: a.ID, Generation: 2,
+			Source: instancemove.Endpoint{ComputerID: "first"},
+			Target: instancemove.Endpoint{ComputerID: "second", ProfileID: a.ProfileID},
+			Role:   instancemove.Target, Phase: instancemove.Archive, Stopping: true,
+			Token: "test", Timeout: time.Minute, Deadline: time.Now(),
+		}
+		if err := next.Instances().InsertMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		// The generation in the journal advances before the local archive commits.
+		pending, err := next.Instances().OwnedMove(ctx, a.ID)
+		if err != nil || !pending.Stopping || pending.Generation != 2 || pending.Timeout != time.Minute {
+			t.Fatal("lost the pending archive", err)
+		}
+		pending.Phase, pending.Stopping = instancemove.Superseded, false
+		if err := next.Instances().SaveMove(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := next.DB().ExecContext(ctx, "DELETE FROM agent_instances WHERE id='existing'"); err != nil {
+			t.Fatal(err)
+		}
+		closeGlobalDBForTest(t, next)
+		reopened, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeGlobalDBForTest(t, reopened)
+		if queryString(
+			ctx,
+			t,
+			reopened.DB(),
+			"SELECT phase FROM agent_instance_moves WHERE move_id='im_receipt'",
+		) != instancemove.Superseded {
+			t.Fatal("lost journal after restart")
+		}
+	})
+}
+
+// IT-026. A hold belongs to the local session until the person sends a message or deletes it.
+func TestNativeAppStopMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the session and cascade its desktop hold on deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00311_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, db, "sessions", map[string]any{
+			"id": "local", "profile_id": store.DefaultProfileID, "scope": "global", "workspace_id": "",
+			"agent_name": "coder", "state": "stopped", "created_at": stamp, "updated_at": stamp,
+		})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = globalMigrationTestContext(t)
+		assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+		if err := upgraded.StopNativeApps(ctx, []string{"local"}); err != nil {
+			t.Fatal(err)
+		}
+		closeGlobalDBForTest(t, upgraded)
+		current, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeGlobalDBForTest(t, current)
+		ctx = globalMigrationTestContext(t)
+		stops, err := current.NativeAppStops(ctx, store.DefaultProfileID)
+		if err != nil || len(stops) != 1 || stops[0].SessionID != "local" || stops[0].AgentName != "coder" {
+			t.Fatalf("stops after reopen = %+v, %v", stops, err)
+		}
+		if err := current.DeleteSession(ctx, "local"); err != nil {
+			t.Fatal(err)
+		}
+		if held, err := current.NativeAppStopped(ctx, "local"); err != nil || held {
+			t.Fatalf("stop after deletion = %t, %v", held, err)
+		}
+	})
 }

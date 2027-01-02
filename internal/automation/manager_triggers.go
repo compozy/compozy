@@ -21,7 +21,16 @@ func (m *Manager) ListTriggers(ctx context.Context, query TriggerListQuery) (Tri
 	if ctx == nil {
 		return TriggerListPage{}, errors.New("automation: list triggers context is required")
 	}
-	return m.loadEffectiveTriggerPage(ctx, modelpkg.TriggerListQueryWithDefaultLimit(query))
+	page, err := m.loadEffectiveTriggerPage(ctx, modelpkg.TriggerListQueryWithDefaultLimit(query))
+	if err != nil {
+		return TriggerListPage{}, err
+	}
+	for i := range page.Triggers {
+		if err := m.templateDisabledReason(ctx, &page.Triggers[i]); err != nil {
+			return TriggerListPage{}, err
+		}
+	}
+	return page, nil
 }
 
 // GetTrigger returns one overlay-aware trigger definition by id.
@@ -29,7 +38,14 @@ func (m *Manager) GetTrigger(ctx context.Context, id string) (Trigger, error) {
 	if ctx == nil {
 		return Trigger{}, errors.New("automation: get trigger context is required")
 	}
-	return m.effectiveTrigger(ctx, strings.TrimSpace(id))
+	t, err := m.effectiveTrigger(ctx, strings.TrimSpace(id))
+	if err != nil {
+		return Trigger{}, err
+	}
+	if err := m.templateDisabledReason(ctx, &t); err != nil {
+		return Trigger{}, err
+	}
+	return t, nil
 }
 
 // CreateTrigger stores a new dynamic trigger definition plus its write-only
@@ -49,6 +65,11 @@ func (m *Manager) CreateTrigger(
 	trigger.ProfileID = strings.TrimSpace(trigger.ProfileID)
 	if trigger.ProfileID == "" {
 		trigger.ProfileID = store.DefaultProfileID
+	}
+	if trigger.TemplateID != "" {
+		if _, err := m.templateOwner(ctx, &trigger); err != nil {
+			return Trigger{}, err
+		}
 	}
 	if m.resourceDefinitionsEnabled() {
 		return m.createTriggerResource(ctx, trigger, webhookSecret)
@@ -73,16 +94,7 @@ func (m *Manager) CreateTrigger(
 		next.ID = generatedID
 	}
 	next = applyWebhookSecretRef(next, nil, &webhookSecret)
-	if err := requireWebhookSecretRef(next); err != nil {
-		return Trigger{}, err
-	}
-	if err := next.Validate("trigger"); err != nil {
-		return Trigger{}, err
-	}
-	if err := ValidateTriggerAgentName(next, "trigger"); err != nil {
-		return Trigger{}, err
-	}
-	if err := m.validateTriggerLoopTarget(ctx, next); err != nil {
+	if err := m.validateStoredTrigger(ctx, next); err != nil {
 		return Trigger{}, err
 	}
 
@@ -120,6 +132,11 @@ func (m *Manager) UpdateTrigger(
 	}
 	if err := ValidateTriggerEvent(trigger.Event, "trigger"); err != nil {
 		return Trigger{}, err
+	}
+	if trigger.TemplateID != "" && trigger.Enabled {
+		if _, err := m.templateOwner(ctx, &trigger); err != nil {
+			return Trigger{}, err
+		}
 	}
 	if m.resourceDefinitionsEnabled() {
 		return m.updateTriggerResource(ctx, trigger, webhookSecret)
@@ -171,6 +188,13 @@ func (m *Manager) UpdateTrigger(
 		return Trigger{}, err
 	}
 
+	return m.activateUpdatedTrigger(ctx, updatedStored, currentStored, previousEffective)
+}
+
+func (m *Manager) activateUpdatedTrigger(
+	ctx context.Context,
+	updatedStored, currentStored, previousEffective Trigger,
+) (Trigger, error) {
 	currentEffective, err := m.effectiveTriggerFromStored(ctx, updatedStored)
 	if err != nil {
 		if _, rollbackErr := m.store.UpdateTrigger(ctx, currentStored); rollbackErr != nil {
@@ -195,6 +219,10 @@ func (m *Manager) validateTriggerUpdate(ctx context.Context, current Trigger, ne
 	if err := ValidateImmutableTriggerTarget(current, next); err != nil {
 		return err
 	}
+	return m.validateStoredTrigger(ctx, next)
+}
+
+func (m *Manager) validateStoredTrigger(ctx context.Context, next Trigger) error {
 	if err := requireWebhookSecretRef(next); err != nil {
 		return err
 	}

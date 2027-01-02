@@ -303,3 +303,134 @@ func registerTriageReceiptSessions(t *testing.T, db *GlobalDB, workspace, main s
 		}
 	}
 }
+
+// IT-012 uses one session tree for receipts, reconciliation, admission and queue dispatch.
+func checkStoredSpendOwners(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	at := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
+	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+	copyCurrentSchemaGlobalDBSeed(t, path)
+	db, err := OpenGlobalDB(ctx, path, WithClock(func() time.Time { return at }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	setupDailyBudgetBellFixture(t, db, at)
+	const owner = "receipt-bell"
+	const main = "receipt-bell-main"
+	project := registerWorkspaceForGlobalTests(t, db, "member-project", t.TempDir())
+	limits := agentinstance.MonthlyBudgetLimits{Tokens: 1000, USD: 100}
+	if err := db.SetGlobalMonthlyBudget(ctx, limits); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Instances().SetMonthlyBudget(ctx, store.DefaultProfileID, owner, limits); err != nil {
+		t.Fatal(err)
+	}
+	peer, _, err := db.Instances().AdmitCreate(ctx, agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, AgentName: "peer", CreatedByKind: "human", PermissionCeiling: "{}",
+	}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerStoredSpendSessions(t, db, main, owner, peer.ID, project, at)
+	owned := []string{"goal", "leaf", "member", main, "spawn"}
+	checkStoredSpendReconciliation(t, db, owner, peer.ID, owned)
+	for _, id := range owned {
+		checkStoredSpendReceipt(t, db, id, owner, project, at)
+	}
+	checkStoredSpendReceipt(t, db, "old", "", project, at)
+	checkMemberSpendTelemetry(t, db, project, at)
+	usage, err := db.Instances().ReadDailyBudgetUsage(ctx, owner, at)
+	if err != nil || usage.Tokens != 100 || usage.USD == nil || usage.USD.FloatString(2) != "6.25" {
+		t.Fatalf("daily usage = %+v, %v", usage, err)
+	}
+	for _, scope := range []string{owner, agentinstance.GlobalBudgetScope} {
+		status, err := db.Instances().MonthlyBudget(ctx, store.DefaultProfileID, scope)
+		if err != nil || status.UsedTokens != 100 || status.UsedUSD != 6.25 {
+			t.Fatalf("monthly scope %q = %+v, %v", scope, status, err)
+		}
+	}
+	checkStoredSpendQueue(t, db, owner, owned, at)
+}
+
+func registerStoredSpendSessions(t *testing.T, db *GlobalDB, main, owner, peer, project string, at time.Time) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := db.db.ExecContext(ctx, "UPDATE sessions SET spend_instance_id=? WHERE id=?", peer, main); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		id, parent, spend string
+		kind              store.LineageKind
+	}{
+		{"spawn", main, "", store.LineageKindSpawn},
+		{"goal", main, owner, store.LineageKindProvenance},
+		{"member", main, owner, store.LineageKindProvenance},
+		{"old", main, "", store.LineageKindProvenance},
+		{"deleted", main, owner, store.LineageKindProvenance},
+		{"leaf", "deleted", "", store.LineageKindSpawn},
+	} {
+		session := store.SessionInfo{
+			ID:              row.id,
+			ProfileID:       store.DefaultProfileID,
+			AgentName:       "writer",
+			State:           "active",
+			SessionType:     "user",
+			RuntimeStatus:   store.SessionRuntimeUnbound,
+			SpendInstanceID: row.spend,
+			Lineage: &store.SessionLineage{
+				Kind:            row.kind,
+				ParentSessionID: row.parent,
+				RootSessionID:   main,
+				SpawnDepth:      1,
+			},
+			CreatedAt: at,
+			UpdatedAt: at,
+		}
+		if row.id == "member" {
+			session.AgentName, session.WorkspaceID = "reviewer", project
+		}
+		if row.kind == store.LineageKindSpawn {
+			session.SessionType = "spawned"
+		}
+		if row.parent != main {
+			session.Lineage.SpawnDepth = 2
+		}
+		if err := db.RegisterSession(ctx, &session); err != nil {
+			t.Fatal(err)
+		}
+		session.SpendInstanceID = peer
+		if err := db.RegisterSession(ctx, &session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.DeleteSession(ctx, "deleted"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkStoredSpendReconciliation(t *testing.T, db *GlobalDB, owner, peer string, owned []string) {
+	t.Helper()
+	ctx := t.Context()
+	for _, scope := range []string{"", owner, peer} {
+		rows, err := db.ListDailyBudgetReconcileSessions(ctx, scope)
+		want := owned
+		if scope == peer {
+			want = nil
+		}
+		if err != nil || len(rows) != len(want) {
+			t.Fatalf("reconcile scope %q = %+v, %v", scope, rows, err)
+		}
+		for i := range rows {
+			row := &rows[i]
+			if row.ID != want[i] || row.InstanceID != owner || row.UnresolvedOwner {
+				t.Fatalf("reconcile scope %q row %d = %+v", scope, i, *row)
+			}
+		}
+	}
+}

@@ -1,6 +1,18 @@
 -- name: GetAgentInstance :one
 SELECT * FROM agent_instances WHERE id = ?;
 
+-- name: GetAgentInstanceWithMove :one
+SELECT sqlc.embed(agent_instances), CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE id = ?;
+
+-- name: FindOccupiedAgentInstance :one
+SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ?
+AND (archived_at IS NULL OR moved_to_computer_id <> '')
+ORDER BY archived_at IS NULL DESC, owner_generation DESC, id DESC LIMIT 1;
+
 -- name: FindLiveAgentInstance :one
 SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL;
 
@@ -8,8 +20,8 @@ SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND worksp
 SELECT count(*) FROM agent_instances WHERE profile_id = ? AND archived_at IS NULL AND state IN ('starting', 'active');
 
 -- name: InsertAgentInstance :exec
-INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at, ignore_after)
+VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: BindAgentInstanceMain :execrows
 UPDATE agent_instances SET main_session_id = sqlc.arg(session_id), state = 'active', updated_at = sqlc.arg(updated_at)
@@ -63,7 +75,8 @@ ON CONFLICT(instance_id, day) DO NOTHING;
 
 -- name: ResumeAgentInstance :execrows
 UPDATE agent_instances SET state = 'active', pause_reason = '', updated_at = ?
-WHERE id = ? AND state = 'paused' AND archived_at IS NULL;
+WHERE id = ? AND state = 'paused' AND archived_at IS NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = '';
 
 -- name: ArchiveAgentInstance :one
 UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
@@ -75,7 +88,8 @@ WHERE id = sqlc.arg(session_id) AND state = 'stopped';
 
 -- name: UnarchiveAgentInstance :exec
 UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
-WHERE id = ? AND archived_at IS NOT NULL;
+WHERE id = ? AND archived_at IS NOT NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = '';
 
 -- name: UnarchiveInstanceMain :exec
 UPDATE sessions SET archived_at = NULL
@@ -90,8 +104,12 @@ DELETE FROM agent_instances WHERE agent_instances.id = ? AND state = 'starting' 
 AND NOT EXISTS (SELECT 1 FROM sessions WHERE instance_id = agent_instances.id);
 
 -- name: ListAgentInstances :many
-SELECT * FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR profile_id = sqlc.arg(profile_id))
-AND (sqlc.arg(all_workspaces) = 1 OR workspace_id = sqlc.arg(workspace_id))
+SELECT sqlc.embed(agent_instances), CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR agent_instances.profile_id = sqlc.arg(profile_id))
+AND (sqlc.arg(all_workspaces) = 1 OR agent_instances.workspace_id = sqlc.arg(workspace_id))
 AND (sqlc.arg(agent_name) = '' OR agent_name = sqlc.arg(agent_name))
 AND ((sqlc.arg(state) = 'archived' AND sqlc.arg(include_archived) = 1 AND archived_at IS NOT NULL)
  OR ((sqlc.arg(state) = '' OR state = sqlc.arg(state))
@@ -183,14 +201,23 @@ WITH RECURSIVE releasable_instance(id, profile_id, budget_held) AS (
  JOIN deleted_session_budget_lineage d ON d.instance_id = i.id AND d.profile_id = i.profile_id
  WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
  UNION
+ SELECT s.id, s.profile_id FROM releasable_instance i
+ JOIN sessions s ON s.spend_instance_id = i.id AND s.profile_id = i.profile_id
+ WHERE s.spend_instance_id <> '' AND NULLIF(s.instance_id, '') IS NULL
+ UNION
+ SELECT d.id, d.profile_id FROM releasable_instance i
+ JOIN deleted_session_budget_lineage d ON d.spend_instance_id = i.id AND d.profile_id = i.profile_id
+ WHERE d.spend_instance_id <> '' AND NULLIF(d.instance_id, '') IS NULL
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
+ UNION
  SELECT s.id, s.profile_id FROM budget_sessions parent
  JOIN sessions s ON s.parent_session_id = parent.id AND s.profile_id = parent.profile_id
- WHERE COALESCE(NULLIF(s.instance_id, ''), sqlc.arg(instance_id)) = sqlc.arg(instance_id)
+ WHERE NULLIF(s.instance_id, '') IS NULL AND s.spend_instance_id = ''
  AND s.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  UNION
  SELECT d.id, d.profile_id FROM budget_sessions parent
  JOIN deleted_session_budget_lineage d ON d.parent_session_id = parent.id AND d.profile_id = parent.profile_id
- WHERE COALESCE(NULLIF(d.instance_id, ''), sqlc.arg(instance_id)) = sqlc.arg(instance_id)
+ WHERE NULLIF(d.instance_id, '') IS NULL AND d.spend_instance_id = ''
  AND d.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
 ), held_budget_sessions(id) AS (
@@ -264,18 +291,27 @@ WITH RECURSIVE scoped_instances AS (
  FROM paused_instances i JOIN deleted_session_budget_lineage d ON d.instance_id = i.id AND d.profile_id = i.profile_id
  WHERE i.budget_hold = 1 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
  UNION
+ SELECT s.id, s.profile_id, i.id, i.budget_hold FROM paused_instances i
+ JOIN sessions s ON s.spend_instance_id = i.id AND s.profile_id = i.profile_id
+ WHERE s.spend_instance_id <> '' AND NULLIF(s.instance_id, '') IS NULL AND i.budget_hold = 1
+ UNION
+ SELECT d.id, d.profile_id, i.id, i.budget_hold FROM paused_instances i
+ JOIN deleted_session_budget_lineage d ON d.spend_instance_id = i.id AND d.profile_id = i.profile_id
+ WHERE d.spend_instance_id <> '' AND NULLIF(d.instance_id, '') IS NULL AND i.budget_hold = 1
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
+ UNION
  -- The unary + keeps the child lookup on the parent index instead of a profile-wide read.
  SELECT s.id, s.profile_id, parent.instance_id, parent.budget_hold
  FROM instance_sessions parent JOIN sessions s ON s.parent_session_id = parent.id AND +s.profile_id = parent.profile_id
  WHERE parent.budget_hold = 0 OR (
-   COALESCE(NULLIF(s.instance_id, ''), parent.instance_id) = parent.instance_id
+   NULLIF(s.instance_id, '') IS NULL AND s.spend_instance_id = ''
    AND s.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  )
  UNION
  SELECT d.id, d.profile_id, parent.instance_id, parent.budget_hold
  FROM instance_sessions parent
  JOIN deleted_session_budget_lineage d ON d.parent_session_id = parent.id AND d.profile_id = parent.profile_id
- WHERE parent.budget_hold = 1 AND COALESCE(NULLIF(d.instance_id, ''), parent.instance_id) = parent.instance_id
+ WHERE parent.budget_hold = 1 AND NULLIF(d.instance_id, '') IS NULL AND d.spend_instance_id = ''
  AND d.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
 ), held_rows AS (
@@ -305,11 +341,13 @@ AND (state = 'active' OR (state = 'paused' AND pause_reason IN ('definition_miss
 
 -- name: GetSessionInputHold :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = sqlc.arg(session_id)
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -318,12 +356,13 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_pause AS (
   SELECT instance.id,
     CAST(CASE WHEN instance.pause_reason = 'daily_budget_recovery'
       THEN 'daily_budget_recovery' ELSE 'daily_budget' END AS TEXT) AS pause_reason
   FROM budget_owner owner JOIN agent_instances instance ON instance.id = owner.instance_id
+    AND instance.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = instance.id
   WHERE instance.archived_at IS NULL AND
     ((instance.state = 'paused' AND instance.pause_reason IN ('daily_budget', 'daily_budget_recovery'))
@@ -350,11 +389,13 @@ SELECT h.id, h.pause_reason FROM holds h ORDER BY h.budget DESC LIMIT 1;
 
 -- name: GetHeldSessionInput :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = sqlc.arg(session_id)
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -363,12 +404,13 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_pause AS (
   SELECT instance.id,
     CAST(CASE WHEN instance.pause_reason = 'daily_budget_recovery'
       THEN 'daily_budget_recovery' ELSE 'daily_budget' END AS TEXT) AS pause_reason
   FROM budget_owner owner JOIN agent_instances instance ON instance.id = owner.instance_id
+    AND instance.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = instance.id
   WHERE instance.archived_at IS NULL AND
     ((instance.state = 'paused' AND instance.pause_reason IN ('daily_budget', 'daily_budget_recovery'))

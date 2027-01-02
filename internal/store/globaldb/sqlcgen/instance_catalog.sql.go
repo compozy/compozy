@@ -12,7 +12,7 @@ import (
 
 const readInstanceCatalog = `-- name: ReadInstanceCatalog :many
 WITH RECURSIVE authorized AS (
- SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled FROM agent_instances i
+ SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled, i.ignore_after, i.owner_generation, i.moved_to_computer_id, i.moved_to_computer_name FROM agent_instances i
  WHERE i.id IN (SELECT value FROM json_each(?4))
 ), lineage(instance_id, session_id, profile_id) AS (
  SELECT a.id, s.id, a.profile_id FROM authorized a
@@ -21,7 +21,7 @@ WITH RECURSIVE authorized AS (
  SELECT parent.instance_id, s.id, parent.profile_id FROM lineage parent
  JOIN sessions s ON s.parent_session_id = parent.session_id AND s.profile_id = parent.profile_id
 )
-SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
+SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.moved_to_computer_id, i.moved_to_computer_name,
  CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
@@ -47,13 +47,15 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
@@ -76,13 +78,15 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
@@ -132,26 +136,28 @@ type ReadInstanceCatalogParams struct {
 }
 
 type ReadInstanceCatalogRow struct {
-	ID              string `json:"id"`
-	ProfileID       string `json:"profile_id"`
-	WorkspaceID     string `json:"workspace_id"`
-	AgentName       string `json:"agent_name"`
-	State           string `json:"state"`
-	PauseReason     string `json:"pause_reason"`
-	ChecksEnabled   int64  `json:"checks_enabled"`
-	MainID          string `json:"main_id"`
-	Checking        int64  `json:"checking"`
-	InteractionKind string `json:"interaction_kind"`
-	PendingUnseen   int64  `json:"pending_unseen"`
-	PauseUnseen     int64  `json:"pause_unseen"`
-	Proposals       int64  `json:"proposals"`
-	Reviews         int64  `json:"reviews"`
-	Failures        int64  `json:"failures"`
-	Schedules       int64  `json:"schedules"`
-	ReportAt        string `json:"report_at"`
-	NextWake        string `json:"next_wake"`
-	LastStatus      string `json:"last_status"`
-	LastCheck       string `json:"last_check"`
+	ID                  string `json:"id"`
+	ProfileID           string `json:"profile_id"`
+	WorkspaceID         string `json:"workspace_id"`
+	AgentName           string `json:"agent_name"`
+	MovedToComputerID   string `json:"moved_to_computer_id"`
+	MovedToComputerName string `json:"moved_to_computer_name"`
+	State               string `json:"state"`
+	PauseReason         string `json:"pause_reason"`
+	ChecksEnabled       int64  `json:"checks_enabled"`
+	MainID              string `json:"main_id"`
+	Checking            int64  `json:"checking"`
+	InteractionKind     string `json:"interaction_kind"`
+	PendingUnseen       int64  `json:"pending_unseen"`
+	PauseUnseen         int64  `json:"pause_unseen"`
+	Proposals           int64  `json:"proposals"`
+	Reviews             int64  `json:"reviews"`
+	Failures            int64  `json:"failures"`
+	Schedules           int64  `json:"schedules"`
+	ReportAt            string `json:"report_at"`
+	NextWake            string `json:"next_wake"`
+	LastStatus          string `json:"last_status"`
+	LastCheck           string `json:"last_check"`
 }
 
 // A page needs exact counts. Before the page cut, one match per signal suffices.
@@ -174,6 +180,8 @@ func (q *Queries) ReadInstanceCatalog(ctx context.Context, arg ReadInstanceCatal
 			&i.ProfileID,
 			&i.WorkspaceID,
 			&i.AgentName,
+			&i.MovedToComputerID,
+			&i.MovedToComputerName,
 			&i.State,
 			&i.PauseReason,
 			&i.ChecksEnabled,

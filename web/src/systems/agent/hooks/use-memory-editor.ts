@@ -31,6 +31,7 @@ import {
   useValidateAgentMemory,
 } from "./use-agent-memory";
 import { useEditorDocument } from "./use-editor-document";
+import { useMemoryChanges } from "./use-memory-changes";
 import { useMemoryControls } from "./use-memory-controls";
 import { useMinuteClock } from "./use-minute-clock";
 
@@ -51,13 +52,15 @@ function countChanges(a: MemoryFile, b: MemoryFile) {
 export function useMemoryEditor(
   agent: AgentPayload,
   workspace: string | null,
-  payload: AgentMemoryDocument
+  payload: AgentMemoryDocument,
+  locked = false
 ) {
   const locale = useLocale();
 
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const controls = useMemoryControls(agent, workspace, destination);
+  const changes = useMemoryChanges(agent.name, { workspace, profile: destination });
   const put = usePutAgentMemory();
   const validate = useValidateAgentMemory();
   const rollback = useRollbackAgentMemory();
@@ -102,8 +105,11 @@ export function useMemoryEditor(
   const newestFirst = [...(history.data?.revisions ?? [])].reverse();
 
   return {
+    /** The notes stay readable, and no control changes them. */
+    locked,
     document,
     controls,
+    changes,
     searchReady: payload.search_ready !== false,
     budget: payload.budget,
     today,

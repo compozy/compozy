@@ -28,8 +28,10 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 	}
 	schedule := req.Schedule
 	return automationpkg.Job{
+		Precheck:            req.Precheck,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		ExpiresAt:           req.ExpiresAt,
+		ActionID:            req.ActionID,
 		DeliveryMode:        req.DeliveryMode,
 		RequiredReads:       req.RequiredReads,
 		RespectQuietWindow:  req.RespectQuietWindow,
@@ -53,6 +55,12 @@ func AutomationJobFromCreateRequest(req CreateJobRequest) automationpkg.Job {
 // ApplyAutomationJobPatch applies the shared patch payload to an automation job model.
 func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (automationpkg.Job, error) {
 	next := current
+	if req.ClearPrecheck && req.Precheck != nil {
+		return automationpkg.Job{}, errors.New("use either precheck or clear_precheck")
+	}
+	if req.ClearPrecheck || req.Precheck != nil {
+		next.Precheck = req.Precheck
+	}
 	if req.TargetInstanceScope != nil {
 		next.TargetInstanceScope = strings.TrimSpace(*req.TargetInstanceScope)
 	}
@@ -62,15 +70,7 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 	if req.ClearExpiresAt || req.ExpiresAt != nil {
 		next.ExpiresAt = req.ExpiresAt
 	}
-	if req.DeliveryMode != nil {
-		next.DeliveryMode = *req.DeliveryMode
-	}
-	if req.RequiredReads != nil {
-		next.RequiredReads = *req.RequiredReads
-	}
-	if req.RespectQuietWindow != nil {
-		next.RespectQuietWindow = req.RespectQuietWindow
-	}
+	applyAutomationDeliveryPatch(&next, &req)
 	if req.Name != nil {
 		next.Name = strings.TrimSpace(*req.Name)
 	}
@@ -100,6 +100,22 @@ func ApplyAutomationJobPatch(current automationpkg.Job, req UpdateJobRequest) (a
 		return automationpkg.Job{}, err
 	}
 	return next, nil
+}
+
+func applyAutomationDeliveryPatch(next *automationpkg.Job, req *UpdateJobRequest) {
+	if req.ActionID != nil {
+		next.ActionID = *req.ActionID
+		next.ActionLinkedBy = ""
+	}
+	if req.DeliveryMode != nil {
+		next.DeliveryMode = *req.DeliveryMode
+	}
+	if req.RequiredReads != nil {
+		next.RequiredReads = *req.RequiredReads
+	}
+	if req.RespectQuietWindow != nil {
+		next.RespectQuietWindow = req.RespectQuietWindow
+	}
 }
 
 func applyAutomationJobPolicyPatch(next *automationpkg.Job, req *UpdateJobRequest) {
@@ -143,7 +159,14 @@ func AutomationTriggerFromCreateRequest(req CreateTriggerRequest) automationpkg.
 	if req.FireLimit != nil {
 		fireLimit = *req.FireLimit
 	}
+	if req.TemplateID != "" && req.Event == "" {
+		req.Event = "source.changed"
+	}
 	return automationpkg.Trigger{
+		FilterRules:         req.FilterRules,
+		TemplateID:          req.TemplateID,
+		TemplateConfig:      req.TemplateConfig,
+		ActionID:            req.ActionID,
 		DeliveryMode:        req.DeliveryMode,
 		TargetInstanceScope: strings.TrimSpace(req.TargetInstanceScope),
 		Scope:               req.Scope.Normalize(),
@@ -169,6 +192,9 @@ func ApplyAutomationTriggerPatch(
 	current automationpkg.Trigger,
 	req UpdateTriggerRequest,
 ) (automationpkg.Trigger, error) {
+	if req.ActionID != nil && *req.ActionID != "" {
+		return automationpkg.Trigger{}, automationpkg.ErrActionNeedsCheckMode
+	}
 	if req.DeliveryMode != nil {
 		if err := automationpkg.ValidateTriggerDeliveryMode(*req.DeliveryMode); err != nil {
 			return automationpkg.Trigger{}, err
@@ -184,12 +210,7 @@ func ApplyAutomationTriggerPatch(
 	if req.Prompt != nil {
 		next.Prompt = strings.TrimSpace(*req.Prompt)
 	}
-	if req.Event != nil {
-		next.Event = *req.Event
-	}
-	if req.Filter != nil {
-		next.Filter = cloneTriggerFilter(req.Filter)
-	}
+	applyTriggerSourcePatch(&next, req)
 	if req.LoopTarget != nil {
 		next.LoopTarget = cloneLoopTarget(req.LoopTarget)
 	}
@@ -210,6 +231,30 @@ func ApplyAutomationTriggerPatch(
 	}
 	applyTriggerWebhookPatch(&next, req)
 	return next, nil
+}
+
+func applyTriggerSourcePatch(next *automationpkg.Trigger, req UpdateTriggerRequest) {
+	if req.FilterRules != nil {
+		next.FilterRules = *req.FilterRules
+	}
+	if req.TemplateID != nil {
+		if next.TemplateID != *req.TemplateID {
+			next.TemplateConfig = nil
+		}
+		next.TemplateID = *req.TemplateID
+		if next.TemplateID != "" && req.Event == nil {
+			next.Event = "source.changed"
+		}
+	}
+	if len(req.TemplateConfig) > 0 {
+		next.TemplateConfig = req.TemplateConfig
+	}
+	if req.Event != nil {
+		next.Event = *req.Event
+	}
+	if req.Filter != nil {
+		next.Filter = cloneTriggerFilter(req.Filter)
+	}
 }
 
 // applyTriggerWebhookPatch drops the webhook identity when the trigger listens to another event.

@@ -76,14 +76,15 @@ function mint(
   socketPath: string,
   product: number,
   capabilities: readonly string[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  endpoint = route
 ): Promise<RelayTicket> {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify({ desktop_client_id: desktopClientID, product_wc_id: product });
     const req = request({
       socketPath,
       method: "POST",
-      path: route + "/ticket",
+      path: endpoint + "/ticket",
       agent: false,
       signal,
       headers: {
@@ -242,7 +243,12 @@ export function relayStream(socket: Duplex, head: Buffer): Duplex {
   return stream;
 }
 
-function upgrade(socketPath: string, ticket: string, signal: AbortSignal): Promise<Duplex> {
+function upgrade(
+  socketPath: string,
+  ticket: string,
+  signal: AbortSignal,
+  endpoint = route
+): Promise<Duplex> {
   return new Promise((resolve, reject) => {
     const key = randomBytes(16).toString("base64");
     const accept = createHash("sha1")
@@ -252,7 +258,7 @@ function upgrade(socketPath: string, ticket: string, signal: AbortSignal): Promi
       socketPath,
       method: "GET",
       agent: false,
-      path: route + "?ticket=" + encodeURIComponent(ticket),
+      path: endpoint + "?ticket=" + encodeURIComponent(ticket),
       headers: {
         Connection: "Upgrade",
         Upgrade: "websocket",
@@ -321,4 +327,12 @@ export async function openBrowserTransport(product: number, closed: AbortSignal)
     origins: result.protected_origins ?? [],
     capabilities: result.capabilities,
   };
+}
+
+export async function openNativeAppTransport(product: number, closed: AbortSignal) {
+  const endpoint = "/api/native-apps/desktop-relay";
+  const signal = AbortSignal.any([closed, AbortSignal.timeout(handshakeTimeout)]);
+  const socketPath = await daemonSocket(resolveDesktopPaths().home, signal);
+  const result = await mint(socketPath, product, [], signal, endpoint);
+  return upgrade(socketPath, result.ticket, signal, endpoint);
 }

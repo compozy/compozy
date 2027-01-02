@@ -77,6 +77,8 @@ type SyncStats struct {
 // ManagerStatus exposes automation lifecycle, count, and next-fire metadata
 // without transport-specific wrappers.
 type ManagerStatus struct {
+	FailingPrechecks int                 `json:"failing_prechecks,omitzero"`
+	PrecheckResults  map[string]int64    `json:"precheck_results,omitempty"`
 	Running          bool                `json:"running"`
 	SchedulerRunning bool                `json:"scheduler_running"`
 	Jobs             ResourceStatus      `json:"jobs"`
@@ -196,6 +198,7 @@ func managerDispatcherOptions(options *managerOptions) []DispatcherOption {
 // status into one daemon-owned automation subsystem.
 type Manager struct {
 	actWaiters        sync.Map // run ID to chan struct{} for manual calls with a deadline.
+	pendingLinked     []Run
 	pendingActs       []string
 	store             Store
 	sessions          SessionManager

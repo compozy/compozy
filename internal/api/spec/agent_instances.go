@@ -8,12 +8,24 @@ import (
 
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
+	operations = append(operations, agentMoveOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, suspiciousContentOperations()...)
 	operations = append(operations, agentInstanceDecisionOperations()...)
 	operations = append(operations, externalOperationRoutes()...)
 	operations = append(operations, agentInstanceFollowUpOperations()...)
 	operations = append(operations, OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/agent-instances/{id}/goals",
+		OperationID: "listAgentInstanceGoals",
+		Summary:     "List Goals from the main chat of an always-on agent",
+		Parameters: []ParameterSpec{
+			pathParam("id", "Instance ID"),
+			intQueryParam("limit", "Page size from 1 to 100. The default is 50."),
+			intQueryParam("offset", "Number of Goals to skip. The default is 0."),
+		},
+		Responses: []ResponseSpec{ok(contract.AgentInstanceGoalsResponse{})},
+	}, OperationSpec{
 		Method:      httpMethodGet,
 		Path:        "/api/agent-instances/{id}/proposal-kinds",
 		OperationID: "listAgentInstanceProposalKinds",
@@ -44,7 +56,7 @@ func agentInstanceOperations() []OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}},
 		},
-	})
+	}, agentDeliveriesOperation())
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -60,23 +72,7 @@ func agentInstanceOperations() []OperationSpec {
 			Body:        contract.ProfileErrorPayload{},
 		})
 		for _, status := range []int{403, 404, 409, 422, 429, 500, 503} {
-			description := "Request failed"
-			if operations[i].OperationID == "releaseAgentInstanceSuspiciousContent" {
-				switch status {
-				case 403:
-					description = "Only the operator can decide (person_only)."
-				case 404:
-					description = "The instance or item does not exist (suspicious_content_not_found)."
-				case 409:
-					description = "The item is no longer on hold (suspicious_content_conflict)."
-				case 422:
-					description = "Specify release or dismiss (invalid_content_decision)."
-				}
-			}
-			if operations[i].OperationID == "unarchiveAgentInstance" && status == 409 {
-				description = "Another live instance occupies the same profile, agent and workspace " +
-					"(agent_instance_conflict), or activation is blocked."
-			}
+			description := agentInstanceErrorDescription(operations[i].OperationID, status)
 			operations[i].Responses = append(
 				operations[i].Responses,
 				ResponseSpec{Status: status, Description: description, Body: contract.ErrorPayload{}},
@@ -84,6 +80,27 @@ func agentInstanceOperations() []OperationSpec {
 		}
 	}
 	return operations
+}
+
+func agentInstanceErrorDescription(operationID string, status int) string {
+	description := "Request failed"
+	if operationID == "releaseAgentInstanceSuspiciousContent" {
+		switch status {
+		case 403:
+			description = "Only the operator can decide (person_only)."
+		case 404:
+			description = "The instance or item does not exist (suspicious_content_not_found)."
+		case 409:
+			description = "The item is no longer on hold (suspicious_content_conflict)."
+		case 422:
+			description = "Specify release or dismiss (invalid_content_decision)."
+		}
+	}
+	if operationID == "unarchiveAgentInstance" && status == 409 {
+		description = "Another live instance occupies the same profile, agent and workspace " +
+			"(agent_instance_conflict), or activation is blocked."
+	}
+	return description
 }
 
 // agentInstanceProfileParameters offers the owner-labeled aggregate on instance reads.
@@ -246,6 +263,7 @@ func agentInstanceDetailOperations() []OperationSpec {
 		{httpMethodPost, "/ensure-main", "ensureAgentInstanceMain", "Ensure the main session exists"},
 		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance and its main session"},
 		{httpMethodPost, "/unarchive", "unarchiveAgentInstance", "Restore an agent instance and its main session"},
+		{httpMethodGet, "/day-cards", "listAgentInstanceDayCards", "List daily briefings for an agent instance"},
 		{httpMethodGet, "/reports", "listAgentInstanceReports", "List durable instance reports"},
 		{httpMethodGet, agentInstanceAwaySuffix, "getAgentInstanceAway", "Read the operator's instance away digest"},
 		{httpMethodPost, agentInstanceAwaySuffix, "markAgentInstanceSeen", "Mark the instance seen by the local operator"},
@@ -261,6 +279,15 @@ func agentInstanceDetailOperations() []OperationSpec {
 		}
 		if verb.method == httpMethodDelete {
 			operation.Responses = []ResponseSpec{{Status: 204, Description: "Archived"}}
+		}
+		if verb.path == "/day-cards" {
+			operation.Parameters = append(
+				operation.Parameters,
+				intQueryParam("limit", "Number of day cards from 1 to 90. The default is 14."),
+			)
+			operation.Responses = []ResponseSpec{
+				{Status: 200, Description: "OK", Body: contract.AgentInstanceDayCardsResponse{}},
+			}
 		}
 		if verb.path == "/reports" {
 			operation.Parameters = append(
@@ -284,31 +311,66 @@ func agentInstanceDetailOperations() []OperationSpec {
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}
 		}
 		if verb.path == "/check-ins" {
-			filters := []string{
-				"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until",
-			}
-			for _, name := range filters {
-				operation.Parameters = append(
-					operation.Parameters,
-					queryParam(name, "Filter recorded check-ins by "+name, false),
-				)
-			}
-			operation.Parameters = append(
-				operation.Parameters,
-				queryParam("cursor", "Pagination cursor", false),
-				intQueryParam("limit", "Page size from 1 to 100; defaults to 50"),
-			)
-			operation.Responses = []ResponseSpec{
-				{
-					Status:      200,
-					Description: "Wake events, empty when instance wakes are unavailable",
-					Body:        contract.AgentInstanceCheckInsResponse{},
-				},
-			}
+			setAgentInstanceCheckInFilters(&operation)
 		}
 		operations = append(operations, operation)
 	}
 	return operations
 }
 
+func setAgentInstanceCheckInFilters(operation *OperationSpec) {
+	filters := []string{
+		"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until",
+	}
+	for _, name := range filters {
+		operation.Parameters = append(
+			operation.Parameters,
+			queryParam(name, "Filter recorded check-ins by "+name, false),
+		)
+	}
+	operation.Parameters = append(
+		operation.Parameters,
+		queryParam("cursor", "Pagination cursor", false),
+		intQueryParam("limit", "Page size from 1 to 100; defaults to 50"),
+	)
+	operation.Responses = []ResponseSpec{
+		{
+			Status:      200,
+			Description: "Wake events, empty when instance wakes are unavailable",
+			Body:        contract.AgentInstanceCheckInsResponse{},
+		},
+	}
+}
+
 const agentInstanceAwaySuffix = "/away"
+
+func agentDeliveriesOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/agents/{name}/deliveries",
+		OperationID: "listAgentDeliveries",
+		Summary:     "List agent deliveries across authorized projects",
+		Parameters: []ParameterSpec{
+			pathParam("name", "Agent name"),
+			queryParam(specWorkspaceKey, "Project ID or name", false),
+			queryParam(
+				"locale",
+				"Catalog language (en or pt-BR)",
+				false,
+			),
+			queryParam(specKindKey, "File type or pull_request", false),
+			queryParam("proof", "proven or declared", false),
+			queryParam("since", "Start time in RFC 3339, 7d, 30d or all", false),
+			queryParam("until", "Exclusive end time in RFC 3339", false),
+			queryParam(
+				"cursor",
+				"Cursor from the previous page",
+				false,
+			),
+			intQueryParam("limit", "Number of deliveries per page (1 to 100, default 50)"),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Agent deliveries", Body: contract.AgentDeliveriesResponse{}},
+		},
+	}
+}

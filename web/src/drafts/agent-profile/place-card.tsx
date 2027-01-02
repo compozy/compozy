@@ -12,7 +12,7 @@ import {
   type StatusDotTone,
 } from "@compozy/ui";
 
-import { AgentPlaceMenu } from "@/systems/agent/components/agent-profile/agent-place-card";
+import { AgentPlaceMenu } from "@/systems/agent/components/agent-profile/agent-place-menu";
 
 import { ProjectMark } from "../always-on-agents-shared/add-pickers";
 import type { AgentState } from "../always-on-agents-shared/agent-state";

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/session"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -39,6 +40,7 @@ func (d *Daemon) bootSessionRuntime(
 		return d.shutdownSessionManager(cleanupCtx, sessions)
 	})
 	state.sessions = sessions
+	attachNativeAppActivity(ctx, state, cleanup)
 	d.bootKeepAwake(ctx, state, cleanup)
 	d.bootTranscriptComponents(ctx, state, cleanup)
 	if state.providerUsage != nil && !state.providerUsage.setAuthRecovery(sessions) {
@@ -76,6 +78,9 @@ func (d *Daemon) bootSessionRuntime(
 		return err
 	}
 	state.deps = d.runtimeDeps(ctx, state, sessions)
+	if err := bootFirstTasks(ctx, state, cleanup); err != nil {
+		return err
+	}
 	resourceService, err := d.buildResourceService(state)
 	if err != nil {
 		return err
@@ -102,6 +107,11 @@ func configureSessionObservers(state *bootState, sessions SessionManager) {
 		state.harnessRecorder.SetProfileResolver(
 			daemonSessionProfileResolver(sessions, "daemon: harness session profile is unavailable"),
 		)
+	}
+	if manager, ok := sessions.(*session.Manager); ok {
+		if index, ok := state.registry.(agentoutput.Index); ok {
+			manager.EnableAgentOutput(index)
+		}
 	}
 }
 

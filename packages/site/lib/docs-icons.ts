@@ -129,6 +129,7 @@ export const API_TAG_ICONS: Record<string, string> = {
   "cmd-palette": "Search",
   computers: "Monitor",
   daemon: "Activity",
+  "desktop-apps": "AppWindow",
   diagnostics: "Gauge",
   extensions: "Puzzle",
   filesystem: "Folder",

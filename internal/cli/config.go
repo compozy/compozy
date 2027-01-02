@@ -171,8 +171,12 @@ const (
 )
 
 var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetValueKind{
+	"native_apps.enabled":                             configSetBool,
+	"native_apps.operator_quiet":                      configSetDuration,
+	"native_apps.action_timeout":                      configSetDuration,
 	"provider_usage.providers.agy.keychain_access":    configSetBool,
 	"provider_usage.providers.claude.keychain_access": configSetBool,
+	"agents.always_on.notices_per_day":                configSetInt,
 	"agents.always_on.monthly_token_limit":            configSetInt64,
 	"agents.always_on.monthly_usd_limit":              configSetFloat,
 	"daemon.keep_awake":                               configSetString,
@@ -232,6 +236,11 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"model_catalog.sources.models_dev.timeout":          configSetDuration,
 	"automation.enabled":                                configSetBool,
 	"automation.timezone":                               configSetString,
+	"automation.prechecks.enabled":                      configSetBool,
+	"automation.prechecks.timeout":                      configSetString,
+	"automation.prechecks.min_interval":                 configSetString,
+	"automation.prechecks.max_concurrent":               configSetInt,
+	"automation.prechecks.failure_threshold":            configSetInt,
 	"automation.max_concurrent_jobs":                    configSetInt,
 	"agents.soul.enabled":                               configSetBool,
 	"agents.soul.max_body_bytes":                        configSetInt64,

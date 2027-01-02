@@ -20,12 +20,17 @@ type SettingsGeneralConfigPayload struct {
 	SessionTimeout string `json:"session_timeout"`
 	// IdleReleaseAfter mirrors session.supervision.idle_release_after. Omitted on
 	// update to keep the current value.
-	IdleReleaseAfter string                  `json:"idle_release_after,omitempty"`
-	HTTP             SettingsHTTPPayload     `json:"http"`
-	Daemon           SettingsDaemonPayload   `json:"daemon"`
-	Redact           SettingsRedactPayload   `json:"redact"`
-	Terminal         SettingsTerminalPayload `json:"terminal"`
-	Browser          *SettingsBrowserPayload `json:"browser,omitzero"`
+	IdleReleaseAfter        string                  `json:"idle_release_after,omitempty"`
+	HTTP                    SettingsHTTPPayload     `json:"http"`
+	Daemon                  SettingsDaemonPayload   `json:"daemon"`
+	Redact                  SettingsRedactPayload   `json:"redact"`
+	Terminal                SettingsTerminalPayload `json:"terminal"`
+	ProviderFallbackOnLimit *bool                   `json:"provider_fallback_on_limit,omitzero"`
+	ProviderFallbackMinWait *string                 `json:"provider_fallback_min_wait,omitzero"`
+	NativeAppsOperatorQuiet *string                 `json:"native_apps_operator_quiet,omitzero"`
+	NativeAppsActionTimeout *string                 `json:"native_apps_action_timeout,omitzero"`
+	NativeAppsEnabled       *bool                   `json:"native_apps_enabled,omitzero"`
+	Browser                 *SettingsBrowserPayload `json:"browser,omitzero"`
 	// Desktop mirrors the machine-only [desktop] block. Omitted on update to keep the current value.
 	Desktop *SettingsDesktopPayload `json:"desktop,omitzero"`
 	// Timezone mirrors defaults.timezone, the user's IANA zone. Omitted on update to keep the
@@ -190,9 +195,14 @@ type SettingsAutomationConfigPayload struct {
 	Timezone string `json:"timezone"`
 	// TimezoneInherited reports that automation.timezone is unset and follows defaults.timezone.
 	// On update, true removes the override.
-	TimezoneInherited bool                            `json:"timezone_inherited,omitempty"`
-	MaxConcurrentJobs int                             `json:"max_concurrent_jobs"`
-	DefaultFireLimit  automationmodel.FireLimitConfig `json:"default_fire_limit"`
+	TimezoneInherited         bool                            `json:"timezone_inherited,omitempty"`
+	PrechecksEnabled          *bool                           `json:"prechecks_enabled,omitzero"`
+	PrechecksTimeout          *string                         `json:"prechecks_timeout,omitzero"`
+	PrechecksMaxConcurrent    *int                            `json:"prechecks_max_concurrent,omitzero"`
+	PrechecksMinInterval      *string                         `json:"prechecks_min_interval,omitzero"`
+	PrechecksFailureThreshold *int                            `json:"prechecks_failure_threshold,omitzero"`
+	MaxConcurrentJobs         int                             `json:"max_concurrent_jobs"`
+	DefaultFireLimit          automationmodel.FireLimitConfig `json:"default_fire_limit"`
 }
 
 type SettingsObservabilityConfigPayload struct {

@@ -924,6 +924,9 @@ func assertLoopRunStateSchema(t *testing.T, globalDB *GlobalDB) {
 		"loop_effect_outbox",
 	)
 	assertTableColumns(t, globalDB.db, "loop_runs", []string{
+		"goal_link_id",
+		"goal_request_key",
+		"goal_objective_digest",
 		"grant_ceiling",
 		"id",
 		"profile_id",

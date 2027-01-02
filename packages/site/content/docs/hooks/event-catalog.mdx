@@ -109,6 +109,7 @@ stored event record from that patch.
 | Event                          | Sync       | Payload                            | Patch                        | Fires when                                               |
 | ------------------------------ | ---------- | ---------------------------------- | ---------------------------- | -------------------------------------------------------- |
 | `automation.job.pre_fire`      | yes        | `AutomationJobPreFirePayload`      | `AutomationFirePatch`        | Before a scheduled or manually triggered job dispatches. |
+| `automation.job.prechecked`    | async only | `AutomationJobPrecheckedPayload`   | `AutomationObservationPatch` | After a check, with the result and item counts.          |
 | `automation.job.post_fire`     | async only | `AutomationJobPostFirePayload`     | `AutomationObservationPatch` | After a job hands work to a session or run.              |
 | `automation.trigger.pre_fire`  | yes        | `AutomationTriggerPreFirePayload`  | `AutomationFirePatch`        | Before a trigger dispatches an automation run.           |
 | `automation.trigger.post_fire` | async only | `AutomationTriggerPostFirePayload` | `AutomationObservationPatch` | After a trigger hands work to a session or run.          |
@@ -247,9 +248,12 @@ These payloads carry ids, digests, and redacted actor data. They never contain t
 | `agent.instance.paused`            | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is paused.                                       |
 | `agent.instance.resumed`           | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a paused always-on agent resumes.                                   |
 | `agent.instance.archived`          | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After an always-on agent is archived.                                     |
+| `agent_instance.moved`             | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After confirmation of an agent move to another computer.                  |
 | `agent.instance.proposal.picked`   | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | After a person picks a proposal from a check-in report.                   |
 | `agent.instance.follow_up.changed` | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When a follow-up changes state.                                           |
 | `agent.instance.content.held`      | async only | `AgentInstancePayload` | `AgentInstanceObservationPatch` | When the daemon holds suspicious content for an always-on agent.          |
+
+For `agent_instance.moved`, `action_id` identifies the move and `reason` contains the destination computer ID.
 
 Use `follow_up_id` to identify the follow-up. For held content, use `content_id` and `reason`. The event excludes the suspicious text.
 

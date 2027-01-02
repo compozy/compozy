@@ -516,7 +516,7 @@ Capture the item ID, deadline, source read and nudge count for each step.
 7. For a different open item, fail the source read. Verify the reason and retry time. Restart and restore the source.
 8. Return no evidence in two checks for the same deadline. Expect one nudge, even after another restart.
 9. Select **Snooze follow-up** during a read. Expect no late nudge for the previous deadline.
-10. Select **Change date** on an open item. At the new deadline, expect a fresh read before any new reminder.
+10. Select **Change** on an open item and move its date. At the new deadline, expect a fresh read before any new reminder.
 11. Add a manual item without a quote. Set a deadline without a source. Expect **I cannot check this one**, **Done** and **Snooze follow-up**.
 12. Try to dismiss the item as the agent. Try to mark it done without evidence. Both attempts must leave the item open.
 13. Select **Done** as the operator. Compare the `open` and `done` filters with the IDs in the panel.
@@ -525,11 +525,48 @@ Capture the item ID, deadline, source read and nudge count for each step.
 16. Enable follow-ups. On Friday morning, promise to send a contract this Friday at 5pm. Expect today at 17:00 local time.
 17. Promise to send a proposal in the same thread. Send “Thanks” with the same subject. Both promises must remain open.
 18. Return a sent message with `attachments: [{"filename": "contract.pdf"}]`. Only the contract should close. Check its message ID.
+19. Wait for an approval from Ana and answer “Got it, thanks”. In the panel, expect the quote, its time and **Still waiting**.
+20. Answer “not approved”. Expect the quote with the neutral mark **Refused**. Then return a message without text.
+    Expect a line that says that the connection does not give the text of the answer. The wait stays open.
+21. Answer “Approved” while two approvals wait in the same thread. Each row must say that the answer must name one of them.
+22. Select **Change**, then **Reply**. Expect the quote to disappear. Change it back and select **Mark as approved**. Expect the item in `done`.
+23. Repeat steps 19 to 22 in Portuguese at 390 px, with the keyboard only. Expect no cut text and no lost focus.
+24. Set `FOLLOW_UP_ID` to the ID of an open reply with a source and a deadline.
+25. Run `compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --expects approval`.
+26. List open items again. Expect `approval` with the same ID, source and deadline.
+27. Use a daemon without `follow_up_request_id.v1`. Run `follow-ups add` with a title and `--request-id retry-1`.
+28. Expect a nonzero exit and no POST. Create a different follow-up without a request ID. Expect one POST.
+29. On a daemon that ignores `expects`, repeat steps 24 and 25 with `--due 2027-01-06`.
+30. Expect a nonzero exit and the saved deadline. Confirm that the item still expects a reply.
 
 ```sh
 compozy agent instance follow-ups list issue-watch --workspace . --state open -o json
 compozy agent instance follow-ups list issue-watch --workspace . --state done -o json
 ```
+
+### Expected answers
+
+SC-002 uses 200 synthetic replies in English and Portuguese.
+The release lab runs `TestFollowUpAnswerScore` in `internal/daemon` with the `integration` and `release_score` tags.
+Set `COMPOZY_SCORE_REPORT` to a new absolute file path.
+Require zero false approvals and at least 85 correct approvals from the 100 positive cases.
+
+1. Add two approvals for the same account, person and thread. Use the subjects Budget and Contract.
+2. Return “Recebi”, “Não aprovado”, “Approved?” and a quoted “Approved” in separate checks. Both approvals must stay open.
+3. Check the message ID, time, redacted text and verdict after each read. Expect a live update without another reminder.
+4. Return “Approved” without a subject. Dismiss Contract, restart the daemon and repeat the read. Budget must stay open.
+5. Return a new “Budget approved” and then “I withdraw my approval” in one read. Expect `refused`.
+   Repeat with “I withdraw my approval. Can we discuss this?” and “Retiro minha aprovação. Podemos conversar?”.
+   Verify that the wait stays open and records the second message ID. Repeat with a quotation before the withdrawal.
+   In a separate wait, put the withdrawal inside a quoted reply. Verify that the approval closes the wait.
+6. Return only a snippet for a new approval. Expect `answer_unreadable` and one reminder at the deadline.
+7. As the agent, try completion with evidence and a change to `reply`. Expect `follow_up_needs_person` for each request.
+8. Return a new “Aprovado” for Budget. Verify the stored answer and completion after restart.
+9. Change a reply to an approval during a read. An old “Recebi” must not close the approval.
+10. Request a file with `expects: item`. Supply a different attachment, then the expected file. Only the second closes the request.
+11. Check the answer counter by verdict. A repeated read must not increment the counter.
+12. Use the subject “Go/No-Go”. Send “Go/No-Go: not approved.” and then “Go/No-Go: approved.” in separate reads.
+    Only the second reply closes the wait. Repeat with “Sim/Não: não aprovado.” and “Sim/Não: aprovado.”
 
 ## Proposal evidence and visibility
 
@@ -545,7 +582,7 @@ Use fresh item keys for each check. Keep the same source ID for proposals of one
 8. Dismiss two visible proposals in sequence. Expect a 24-hour hold for their kind. Restart the daemon and compare `held_until`.
 9. During the hold, submit new items, a login failure, an approval request and an overdue follow-up.
 10. Expect the last three to stay visible. Other proposal kinds remain available. The paused kind adds no pending count.
-11. Select **Show again**. Check the group of still valid proposals. A dismissed duplicate must remain suppressed for seven days.
+11. Select **Return to normal pace**. Check the group of still valid proposals. A dismissed duplicate must remain suppressed for seven days.
 12. Repeat with successive dismissals after each hold ends. Expect intervals of one, two, four and seven days at most.
 13. Pick a proposal of the same kind. Confirm the next single dismissal creates no hold. Compare the pick rate with visible proposals.
 14. Repeat the release through the CLI as an operator. An agent must not release a kind or change another instance.

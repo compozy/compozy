@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -14,6 +15,15 @@ func registerSessionMoveRoutes(api operatorRouteGroups, handlers *Handlers) {
 	core.RegisterSessionMoveRoutes(routes, handlers.BaseHandlers)
 	if !api.remote {
 		return
+	}
+	agentPeer := api.group("/agent-instance-moves/peer/:id", remoteproto.ScopeSessions)
+	for _, op := range instancemove.PeerOperations {
+		agentPeer.POST(
+			"/"+op,
+			RequireScope(remoteproto.ScopeSettings),
+			RequireScope(remoteproto.ScopeFilesW),
+			handlers.AgentMovePeer(op),
+		)
 	}
 	peer := routes.Group("/peer")
 	for _, route := range sessionmove.PeerRoutes() {

@@ -25,11 +25,13 @@ import {
   type MemoryKind,
   type MemoryNote,
 } from "../../lib/agent-memory-notes";
+import { isImportedEntry } from "../../lib/agent-memory-changes";
 import { agentEditorMark } from "../../lib/agent-editor-mark";
 import { agentScopeLabel } from "../../lib/agent-instance";
 import type { AgentPayload } from "../../types";
 import type { MemoryEditorModel } from "../../hooks/use-memory-editor";
-import { MemorySourceLink, NoteActions, NoteDeleteDialog } from "./memory-entry-actions";
+import { NoteActions, NoteDeleteDialog } from "./memory-entry-actions";
+import { MemorySources } from "./memory-sources";
 import { AgentMark } from "../agent-mark";
 import { InlineCodeText } from "../inline-code-text";
 
@@ -80,6 +82,8 @@ function Source({
             { scope_label: String(scopeLabel(note.learnedIn)) },
             { locale }
           )
+        ) : isImportedEntry(note.entry) ? (
+          m.agent_editors_memory_source_imported({}, { locale })
         ) : (
           m.agent_editors_you_wrote_this({}, { locale })
         )}
@@ -293,7 +297,8 @@ function noteActionState(note: MemoryNote, model: MemoryEditorModel) {
   const { controls, document } = model;
   const direct = Boolean(note.entry?.learned || controls.archived);
   const disabled =
-    direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving);
+    model.locked ||
+    (direct && (!note.entry || controls.savingEntry || document.changes > 0 || document.saving));
   return { direct, disabled };
 }
 
@@ -357,8 +362,8 @@ export function NoteCard({
           <>
             <NoteText expired={expired} text={note.text} />
             <div className="mt-auto flex flex-col gap-1.5 pt-1">
-              {note.entry?.learned ? (
-                <MemorySourceLink name={agent.name} entry={note.entry} controls={controls} />
+              {note.entry ? (
+                <MemorySources name={agent.name} entry={note.entry} controls={controls} />
               ) : null}
               <Forgets note={note} today={today} />
               <div className="flex min-h-6 items-center gap-1 pr-3">

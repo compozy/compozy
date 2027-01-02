@@ -1,4 +1,5 @@
 import { createMemoryStore } from "@/data/key-value-store";
+import { ALL_PROJECTS_ID } from "@/data/session-summary";
 
 import {
   PendingOpens,
@@ -58,13 +59,36 @@ describe("the target of a notification (US-020.AC-2)", () => {
       readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target
     ).toEqual(target);
   });
+  it("Should open a session of All projects, which has an empty workspace ID, on both platforms", () => {
+    const fields = { ...FIELDS, workspace_id: "", request_id: "apr_12" };
+    const target = { ...CARD, workspaceId: ALL_PROJECTS_ID, requestId: "apr_12" };
+    expect(readNotificationOpen(fields)?.target).toEqual(target);
+    expect(
+      readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target
+    ).toEqual(target);
+  });
   it("Should read the same target from the Android link", () => {
     const query = new URLSearchParams(FIELDS).toString();
     expect(readNotificationLink(`compozy://notification?${query}`)?.target).toEqual(CARD);
     expect(readNotificationLink(`compozy://sessions?${query}`)).toBeNull();
   });
 
-  it.each(["needs_you_list", "finished_list"])(
+  // UT-046
+  it("Should open the session of an agent notice, with no request, on both platforms", () => {
+    const { request_id: _request, ...fields } = { ...FIELDS, kind: "notice" };
+    const target = {
+      kind: "notice",
+      computerId: "cmp_1",
+      workspaceId: "ws_1",
+      sessionId: "sess-1",
+    };
+    expect(readNotificationOpen(fields)?.target).toEqual(target);
+    expect(
+      readNotificationLink(`compozy://notification?${new URLSearchParams(fields)}`)?.target
+    ).toEqual(target);
+  });
+
+  it.each(["needs_you_list", "finished_list", "notice_list"])(
     "Should read the list from the Android link of a group: %s",
     kind => {
       const query = new URLSearchParams({ event_id: "list:evt_1", kind }).toString();
@@ -82,6 +106,7 @@ describe("the target of a notification (US-020.AC-2)", () => {
     ["a missing workspace", { workspace_id: undefined }],
     ["a missing request", { request_id: undefined }],
     ["an unknown kind", { kind: "approve" }],
+    ["a notice without a session", { kind: "notice", session_id: undefined }],
     ["a long ID", { computer_id: "c".repeat(129) }],
   ])("Should open no screen for %s", (_name, patch) => {
     expect(readNotificationOpen({ ...FIELDS, ...patch })).toEqual({
@@ -111,5 +136,29 @@ describe("PendingOpens", () => {
     expect(relaunched.take()).toBeNull();
     relaunched.receive(readNotificationOpen({ ...FIELDS, event_id: "evt_2" }));
     expect(relaunched.take()).toEqual(CARD);
+  });
+
+  // UT-046
+  it("Should keep the notice of a cold start, and announce the notice of an open app", () => {
+    const notice = { ...FIELDS, kind: "notice", request_id: "" };
+    const target = {
+      kind: "notice",
+      computerId: "cmp_1",
+      workspaceId: "ws_1",
+      sessionId: "sess-1",
+    };
+    const opens = new PendingOpens(createMemoryStore());
+    // The system gives the tap before any screen listens.
+    opens.receive(readNotificationOpen(notice));
+    const listener = jest.fn();
+    const stop = opens.subscribe(listener);
+    expect(opens.hasPending()).toBe(true);
+    expect(opens.take()).toEqual(target);
+
+    listener.mockClear();
+    opens.receive(readNotificationOpen({ ...notice, event_id: "evt_2" }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(opens.take()).toEqual(target);
+    stop();
   });
 });

@@ -3,13 +3,16 @@ import { useState, type RefObject } from "react";
 import { EntityDialogBody } from "@compozy/ui";
 
 import { useAutomationComputerStep } from "../../hooks/use-automation-computer-step";
+import { useAutomationTemplates } from "../../hooks/use-automation-checks";
 import { useAutomationForm, type AutomationFormModel } from "../../hooks/use-automation-form";
 import { useAutomationOptionsFold } from "../../hooks/use-automation-options-fold";
+import { useGithubTriggerMissing } from "../../hooks/use-github-trigger-source";
 import {
   automationFormEntity,
   type AutomationEditorSection,
   type AutomationFormDraft,
 } from "../../lib/automation-form-draft";
+import { isCheckObject } from "../../lib/automation-precheck";
 import type { WorkspaceOption } from "../../lib/trigger-preview";
 import { AutomationEditorSentenceBar } from "./automation-editor-sentence-bar";
 import {
@@ -18,6 +21,7 @@ import {
   AutomationNameSection,
 } from "./automation-form-parts";
 import { AutomationOptions } from "./automation-options";
+import { CheckFirstSection } from "./check-first/check-first-section";
 import { DoesSection } from "./does/does-section";
 import { OnlyIfSection } from "./only-if/only-if-section";
 import { AutomationPreview } from "./preview/automation-preview";
@@ -26,6 +30,8 @@ import { WhereSection } from "./where-section";
 import type { AgentPayload } from "@/systems/agent";
 
 export interface AutomationFormProps {
+  /** The saved automation that the form edits. */
+  automationId?: string;
   activeWorkspaceId?: string | null;
   agents?: AgentPayload[];
   agentsError?: string | null;
@@ -60,7 +66,7 @@ function splitSubmitError(
     : { nameError: null, dialogError: error };
 }
 
-/** Name → Where → Starts → Only if → Does → Options, with the live sentence and the preview swap. */
+/** Name → Where → Starts → Check first or Only if → Does → Options, with the live sentence and the preview swap. */
 export function AutomationForm(props: AutomationFormProps) {
   const { draft, isPending, mode, section } = props;
   const form = useAutomationForm({
@@ -90,7 +96,11 @@ export function AutomationForm(props: AutomationFormProps) {
       data-testid="automation-form"
       onSubmit={form.handleSubmit}
     >
-      <AutomationEditorSentenceBar ready={form.ready} sentence={form.sentence} />
+      <AutomationEditorSentenceBar
+        onlyReports={Boolean(form.thenRun?.block)}
+        ready={form.ready}
+        sentence={form.sentence}
+      />
       <EntityDialogBody className="@container/automation" data-testid="automation-form-body">
         {previewing ? (
           <AutomationPreview
@@ -127,6 +137,25 @@ export function AutomationForm(props: AutomationFormProps) {
   );
 }
 
+/** The step between Starts and Does: conditions for an event, or a check for a schedule. */
+function middleStep(
+  draft: AutomationFormDraft,
+  checksSupported: boolean
+): "only-if" | "check-first" | null {
+  if (draft.start !== "schedule") return "only-if";
+  return checksSupported || draft.precheck ? "check-first" : null;
+}
+
+/** The example event that CompozyOS gives for the source of a ready trigger. */
+function templateSample(
+  draft: AutomationFormDraft,
+  templates: ReturnType<typeof useAutomationTemplates>["templates"]
+) {
+  const templateId = draft.start === "event" ? draft.template_id : undefined;
+  const sample = templates.find(template => template.id === templateId)?.sample;
+  return isCheckObject(sample) ? sample : undefined;
+}
+
 function AutomationFormFields({
   form,
   formProps,
@@ -144,8 +173,16 @@ function AutomationFormFields({
 }) {
   const { draft, mode } = formProps;
   const hasComputerStep = useAutomationComputerStep();
-  const hasConditions = draft.start !== "schedule";
-  const showWhere = !formProps.suggestionID && hasComputerStep && draft.start === "schedule";
+  const checks = useAutomationTemplates({
+    workspaceId: form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
+    profile: form.profile,
+    computerId: draft.computerId,
+  });
+  const githubMissing = useGithubTriggerMissing(draft.start === "event", draft.computerId);
+  const { suggestionID } = formProps;
+  const showWhere = !suggestionID && hasComputerStep && draft.start === "schedule";
+  const startsNumber = showWhere ? 3 : 2;
+  const step = middleStep(draft, checks.supported);
   return (
     <>
       <AutomationNameSection error={nameError} name={draft.name} onName={form.onName} />
@@ -159,13 +196,31 @@ function AutomationFormFields({
         />
       ) : null}
       <StartsSection
-        routine={Boolean(formProps.suggestionID)}
+        routine={Boolean(suggestionID)}
         draft={draft}
         form={form}
         mode={mode}
-        number={showWhere ? 3 : 2}
+        number={startsNumber}
+        githubMissing={githubMissing}
+        readyTriggers={checks.supported}
       />
-      {hasConditions ? <OnlyIfSection conditions={draft.conditions} form={form} /> : null}
+      {step === "only-if" ? (
+        <OnlyIfSection
+          draft={draft}
+          form={form}
+          number={startsNumber + 1}
+          operators={checks.supported}
+          templateData={templateSample(draft, checks.templates)}
+        />
+      ) : null}
+      {step === "check-first" ? (
+        <CheckFirstSection
+          automationId={formProps.automationId}
+          draft={draft}
+          form={form}
+          number={startsNumber + 1}
+        />
+      ) : null}
       <DoesSection
         agents={formProps.agents ?? EMPTY_AGENTS}
         agentsError={formProps.agentsError ?? null}
@@ -173,8 +228,8 @@ function AutomationFormFields({
         draft={draft}
         form={form}
         lockedLoop={formProps.lockedLoop}
-        mode={formProps.suggestionID ? "edit" : mode}
-        number={hasConditions || showWhere ? 4 : 3}
+        mode={suggestionID ? "edit" : mode}
+        number={startsNumber + (step ? 2 : 1)}
       />
       <AutomationOptions
         draft={draft}

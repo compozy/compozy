@@ -15,7 +15,10 @@ import (
 
 var _ heartbeat.InstanceWakeStore = (*InstanceRepo)(nil)
 
-const instanceManualCheckSource = "instance_check"
+const (
+	instanceManualCheckSource = "instance_check"
+	instanceResultSkipped     = "skipped"
+)
 
 func (r *InstanceRepo) WakeState(ctx context.Context, id string) (heartbeat.InstanceWakeState, error) {
 	row, err := r.readQueries.GetInstanceWakeState(ctx, id)
@@ -86,6 +89,9 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 				return nil
 			}
 			if err != nil {
+				return err
+			}
+			if err := agentinstance.MoveError(owner.PauseReason, owner.MovedToComputerID); err != nil {
 				return err
 			}
 			if ok, err := monthlyAdmission(ctx, q, owner.ProfileID, owner.ID, req.Now); err != nil || !ok {
@@ -206,8 +212,8 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 					ID:               id,
 					InstanceID:       req.InstanceID,
 					Source:           source,
-					Result:           "skipped",
-					ReadStatus:       "skipped",
+					Result:           instanceResultSkipped,
+					ReadStatus:       instanceResultSkipped,
 					UnsatisfiedReads: "[]",
 					ReadEvidence:     "[]",
 					Reason:           req.Reason,
@@ -268,6 +274,7 @@ func wakeAdmissionParams(req *heartbeat.AdmitRequest) sqlcgen.AdmitInstanceWakeP
 		manual = 1
 	}
 	return sqlcgen.AdmitInstanceWakeParams{
+		OccurrenceDay: req.Day, OccurrenceZone: req.TimeZone,
 		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
 		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
 		ExpectedDue:          req.ExpectedDue,

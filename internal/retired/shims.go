@@ -74,6 +74,9 @@ func publicShims() []Shim {
 
 func publicShimsForV010() []Shim {
 	return []Shim{
+		public("goal_on_instance_main", "v0.10.0", "Use the linked Goal",
+			"internal/api/contract/goals.go",
+			"web/src/systems/session/lib/session-goal-chat-transport.ts"),
 		public("worktree-clone-child-checkouts", "v0.10.0", "Use worktrees.clone_checkouts.",
 			"internal/config/tool_surface.go", "internal/config/tool_surface_worktrees.go",
 			"internal/cli/config_daemon_mutation.go", "internal/cli/config_value_commands.go",

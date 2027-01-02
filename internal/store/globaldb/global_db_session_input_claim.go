@@ -77,17 +77,13 @@ func (g *SessionRepo) claimNextSessionInput(
 		if scanErr != nil {
 			return scanErr
 		}
-		if !claimed.HumanIngress || claimed.AppIngress {
-			allowed, trip, admissionErr := admitDailyBudgetTurnTx(ctx, queries, target, now)
-			if admissionErr != nil {
-				return admissionErr
-			}
-			if !allowed {
-				// Commit the pause, but preserve the queue head, generation and
-				// admission receipt untouched for an operator-authorized retry.
-				entry.PausedInstance = trip
-				return nil
-			}
+		allowed, trip, admissionErr := admitClaimedInput(ctx, queries, target, &claimed, now)
+		if admissionErr != nil {
+			return admissionErr
+		}
+		if !allowed {
+			entry.PausedInstance = trip
+			return nil
 		}
 		if err := freezeGoalInputBatch(ctx, queries, target); err != nil {
 			return err
@@ -114,6 +110,25 @@ func (g *SessionRepo) claimNextSessionInput(
 		observeReleasedInstanceInput(ctx, &entry)
 	}
 	return entry, ok, nil
+}
+
+func admitClaimedInput(
+	ctx context.Context, q *sqlcgen.Queries, target string, claimed *store.SessionInputQueueEntry, now time.Time,
+) (bool, *store.InstancePauseTrip, error) {
+	if claimed.HumanIngress && !claimed.AppIngress {
+		return true, nil, nil
+	}
+	allowed, trip, err := admitDailyBudgetTurnTx(ctx, q, target, now)
+	if err != nil || allowed {
+		return allowed, trip, err
+	}
+	// An automatic action needs a new decision after a spending refusal.
+	if claimed.OwnerKind == store.SessionInputOwnerSynthetic {
+		if err := refuseQueuedPick(ctx, q, claimed.ID, pickReasonLimit, now); err != nil {
+			return false, nil, err
+		}
+	}
+	return false, trip, nil
 }
 
 func freezeGoalInputBatch(ctx context.Context, queries *sqlcgen.Queries, sessionID string) error {

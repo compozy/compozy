@@ -14,6 +14,7 @@ const (
 	ToolIDAgentInstanceSkillAutoApprove ToolID = "compozy__agent_instance_skill_auto_approve"
 	ToolIDAgentInstanceOccurrence       ToolID = "compozy__agent_instance_occurrence"
 	ToolIDAgentActivity                 ToolID = "compozy__agent_activity"
+	ToolIDAgentDeliveries               ToolID = "compozy__agent_deliveries"
 	ToolIDAgentInstanceGet              ToolID = "compozy__agent_instance_get"
 	ToolIDAgentInstanceAway             ToolID = "compozy__agent_instance_away"
 	ToolIDAgentInstanceSeen             ToolID = "compozy__agent_instance_mark_seen"
@@ -33,6 +34,10 @@ const (
 	ToolIDAgentInstanceProposalPick     ToolID = "compozy__agent_instance_proposal_pick"
 	ToolIDAgentInstanceProposalSnooze   ToolID = "compozy__agent_instance_proposal_snooze"
 	ToolIDAgentInstanceProposalUnsnooze ToolID = "compozy__agent_instance_proposal_unsnooze"
+	ToolIDAgentInstanceMovePropose      ToolID = "compozy__agent_instance_move_propose"
+	ToolIDAgentInstanceMoveStatus       ToolID = "compozy__agent_instance_move_status"
+	ToolIDAgentInstanceDayCards         ToolID = "compozy__agent_instance_day_cards"
+	ToolIDAgentInstanceGoals            ToolID = "compozy__agent_instance_goals"
 	ToolIDAgentInstanceReports          ToolID = "compozy__agent_instance_reports"
 )
 

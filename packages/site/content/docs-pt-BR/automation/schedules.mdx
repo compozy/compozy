@@ -70,6 +70,44 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 | `fire_limit`                 | Não                      | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar.                                                                                                                                              |
 | `failure_limit`              | Não                      | Falhas seguidas de execuções agendadas que pausam o job. `0` nunca pausa. Consulte [Limite de falhas](#failure-limit).                                                                                                          |
 
+## Inicie um job só quando a fonte mudar
+
+Salve esta verificação em `watch.json`. Substitua a URL e o ponteiro JSON pelos valores da sua fonte.
+
+```json
+{
+  "kind": "http",
+  "with": { "url": "https://docs.example.com/changelog.json", "pointer": "/latest/id" }
+}
+```
+
+Use `--precheck-file` em um job novo ou atualize um job dinâmico. Substitua `job_31` pelo ID do job.
+
+```bash
+compozy automation jobs update job_31 --precheck-file ./watch.json
+compozy automation jobs precheck test job_31
+compozy automation jobs history job_31
+```
+
+O teste lê a fonte sem alterar a posição salva nem iniciar o job.
+A primeira leitura agendada com sucesso estabelece a referência. Defina `run_on_first` como `true` para iniciar o job nessa leitura.
+Depois, o agendamento só inicia o destino quando uma mudança atende a todas as regras de `precheck.filter`.
+Execuções manuais dispensam a verificação. Novas tentativas usam as mudanças salvas até o destino confirmar a entrega.
+Um job do tipo Act recebe só a contagem de mudanças.
+
+O histórico agrupa verificações consecutivas sem mudanças em uma linha. Consulte a quantidade em `quiet_count` e o início em `quiet_since`.
+A execução e `last_run` incluem `precheck_result` e `change_count` quando aplicáveis.
+Se a última leitura de uma fonte falhou, `compozy doctor --only task` informa `automation_precheck_failed`.
+Consulte [regras de filtro e eventos descartados](/docs/automation/events#filter-rules-and-discarded-events).
+
+Use `file` para um caminho ou padrão do projeto, `http` para HTTPS público ou `extension/kind` para um leitor de extensão.
+Só o operador pode salvar scripts com `approved_digest`, ferramentas MCP com argumentos fixos e `read_only: true` ou `vault_ref` para HTTP.
+Use uma referência do Vault para cada segredo. Endereços privados retornam `precheck_private_address`.
+Se o script mudar, revise o novo conteúdo antes de aprovar outro digest.
+
+HTTP, UDS e ferramentas nativas aceitam o objeto JSON em `precheck`. Omitir o campo na atualização preserva a verificação.
+Use `--clear-precheck` ou envie `"clear_precheck": true` para removê-la.
+
 ## Agende uma verificação de um agente sempre ativo
 
 Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.
@@ -90,6 +128,17 @@ Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, seleci
 | `check`         | **Verificar em silêncio**      | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
 | `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
 
+No app, escolha a ação em **Depois, executar**. Ela aparece só em **Verificar em silêncio**.
+Para vincular uma ação aprovada do `HEARTBEAT.md`, use `--delivery-mode check --action label-new-bugs`.
+Na API e nas ferramentas, use `"action_id": "label-new-bugs"`. Só agendamentos de agentes sempre ativos aceitam esse campo.
+O PATCH preserva o vínculo quando você omite o campo. Use `"action_id": ""` ou `--action ""` para removê-lo.
+
+A triagem só lê. Cada ocorrência pode executar a ação uma vez.
+Se o operador criar o vínculo, a ação dispensa `auto_accept` nesse agendamento.
+Vínculos de agentes, pacotes e arquivos exigem `auto_accept: true`. O daemon registra a origem em `action_linked_by`.
+O histórico mostra `action_state` (`queued`, `skipped` ou `refused`) e `action_reason` nos metadados.
+Uma ação inexistente gera `action_not_found`. Um destino ou modo incompatível gera `action_needs_check_mode`.
+
 Se você omitir o modo na criação, o CompozyOS usa `check` e avisa. O padrão muda para `act` na v0.10.0.
 Defina o modo em `config.toml`, scripts, chamadas de API e ferramentas de agente para manter o comportamento desejado.
 
@@ -105,6 +154,39 @@ Use `--ignore-quiet-window` apenas se o job precisar rodar fora dos dias e horá
 Use `--expires-at` com um horário RFC3339 posterior à criação e a qualquer disparo único. No prazo indicado, o CompozyOS desativa o job e ignora os eventos pendentes já expirados. Um disparo manual passa a retornar HTTP 409 com `automation_job_expired`. Use `jobs update <id> --clear-expires-at` para remover o prazo de um job dinâmico. Use `--clear-timezone` para voltar a herdar o fuso compartilhado.
 
 Em `check` e `report_always`, uma execução concluída confirma a entrega. A lista mostra o resultado da verificação em `last_read_status`. HTTP, UDS e ferramentas nativas aplicam `target=agent_instance` e o `agent_name` exato antes da paginação. Cada instância aceita 100 verificações agendadas pendentes. Uma fila cheia recusa o próximo evento com `instance_event_queue_full`. Após três tentativas sem sucesso, o CompozyOS consome o evento e registra uma falha.
+
+### Consulte o cartão do dia
+
+Cada job com `report_always` tem uma seção no cartão do dia do agente.
+O início da verificação determina o dia local, mesmo quando ela termina depois da meia-noite.
+O primeiro relatório ancora o cartão. Cada relatório posterior inclui `day_card_ref`.
+A sessão principal recebe todos os relatórios.
+
+No app, **Hoje** no painel do agente mostra o cartão do dia atual.
+Os itens novos vêm primeiro, depois os pendentes. Os concluídos ficam recolhidos.
+A marca **Novo** permanece até você ver o cartão. Abrir a conversa não remove a marca.
+Na resposta JSON, `today` indica a data atual no fuso horário do agente, mesmo quando `time_zone` contém `Local`.
+
+A conversa mostra um cartão por dia, sempre com os itens atuais.
+Cada verificação posterior é uma linha com **Ir para o cartão**. **Versões anteriores** abre as verificações do dia.
+Se uma fonte não responde, a seção dela mantém os itens da última verificação completa e avisa.
+
+```bash
+compozy agent instance day-cards assistant --global --limit 1
+```
+
+Por padrão, o comando retorna os 14 cartões mais recentes. Use um limite de 1 a 90.
+O CompozyOS mantém os cartões e as chaves dos itens por 90 dias.
+A primeira leitura útil e cada leitura com novas pendências aumentam a revisão.
+Uma mudança no texto atualiza o cartão sem outro aviso.
+Uma leitura incompleta preserva os itens anteriores. Se um item voltar no mesmo dia, ele não gera outro aviso.
+
+O resumo pode incluir `items` ao lado de `summary`. Cada item tem um título e um estado `pending`, `info` ou `done`.
+O daemon usa primeiro uma `resource_ref` que a evidência de leitura confirma.
+Depois, tenta uma `key` conhecida para o job naquele dia e, por fim, o título normalizado para o job.
+Sem `items`, ele compara o texto do resumo. Uma lista vazia indica que nenhum item correspondeu aos critérios.
+Cada seção aceita 20 itens com até 200 caracteres por título.
+O cartão comporta 64 KiB. Seções antigas podem sair do cartão e manter seus relatórios no histórico.
 
 ### Exija evidências de uma leitura agendada
 

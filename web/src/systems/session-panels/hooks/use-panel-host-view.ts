@@ -6,6 +6,7 @@ import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-a
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { swarmBlockArgs } from "../lib/panel-events";
 import { FEED_EVENT, FEED_RANGE_PAGE } from "../lib/panel-feed";
+import { SWARM_PANEL_ID } from "../lib/swarm-panel";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
 import type { PanelAttachmentSource } from "./use-panel-connection";
 import { usePanelHostSession } from "./use-panel-host-session";
@@ -85,7 +86,7 @@ export function usePanelHostView({
   });
 
   const tree = connection.state.snapshot?.tree;
-  const isSwarm = descriptor.id === "ext.swarm.swarm";
+  const isSwarm = descriptor.id === SWARM_PANEL_ID;
   const swarmId = isSwarm ? tree?.header?.id : undefined;
   const events = blockEvents(connection, swarmId);
   const feedCitation = citation?.swarmId === swarmId ? citation?.target : undefined;

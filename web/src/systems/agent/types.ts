@@ -66,6 +66,7 @@ export type AgentHeartbeatSourceDecl = NonNullable<
 
 export type AgentMemoryDocument = OperationResponse<"getAgentMemory", 200>;
 export type AgentMemoryEntry = NonNullable<AgentMemoryDocument["entries"]>[number];
+export type AgentMemorySource = NonNullable<AgentMemoryEntry["sources"]>[number];
 export type AgentMemoryBudget = AgentMemoryDocument["budget"];
 export type PutAgentMemoryParams = OperationRequestBody<"putAgentMemory">;
 export type AddAgentMemoryParams = OperationRequestBody<"addAgentMemory">;
@@ -77,6 +78,7 @@ export type SearchAgentMemoryResponse = OperationResponse<"searchAgentMemory", 2
 export type ValidateAgentMemoryParams = OperationRequestBody<"validateAgentMemory">;
 export type ValidateAgentMemoryResponse = OperationResponse<"validateAgentMemory", 200>;
 export type AgentMemoryHistoryResponse = OperationResponse<"listAgentMemoryHistory", 200>;
+export type AgentMemoryChange = OperationResponse<"listAgentMemoryChanges", 200>["changes"][number];
 export type RollbackAgentMemoryParams = OperationRequestBody<"rollbackAgentMemory">;
 
 /** The stored or resolved identity block of `_dx.md`. */
@@ -93,7 +95,18 @@ export type AgentInstancePauseReason =
   | "daily_budget"
   | "daily_budget_recovery"
   | "definition_not_always_on"
-  | "definition_missing";
+  | "definition_missing"
+  | "moving"
+  | "arriving";
+
+type AgentInstanceMoveFields = OperationResponse<"listAgentInstances", 200>["instances"][number];
+
+/** One move of an always-on agent between two computers, or the plan for it. */
+export type AgentMove = OperationResponse<"getAgentInstanceMove", 200>;
+export type AgentMoveRequest = OperationRequestBody<"startAgentInstanceMove">;
+export type AgentMoveEndpoint = AgentMove["source"];
+export type AgentMoveItem = AgentMove["blockers"][number];
+export type AgentMovePeriodUsage = NonNullable<AgentMove["usage"]>["day"];
 
 /**
  * `_dx.md` Instances. Hand-typed until the instance routes land in the OpenAPI document; then this
@@ -122,6 +135,13 @@ export interface AgentInstancePayload {
     200
   >["instances"][number]["attention_dismissible"];
   pause_reason: AgentInstancePauseReason;
+  /** Absent from a daemon that cannot move agents between computers. */
+  owner_generation?: AgentInstanceMoveFields["owner_generation"];
+  /** The last move of the agent that this computer knows. */
+  move_id?: AgentInstanceMoveFields["move_id"];
+  /** Where the agent is now, when it moved away from this computer. */
+  moved_to_computer_id?: AgentInstanceMoveFields["moved_to_computer_id"];
+  moved_to_computer_name?: AgentInstanceMoveFields["moved_to_computer_name"];
   /** Empty until the main session exists. */
   main_session_id: string;
   auto_memory_enabled?: OperationResponse<
@@ -143,6 +163,8 @@ export interface AgentInstancePayload {
     "listAgentInstances",
     200
   >["instances"][number]["global_monthly_budget"];
+  /** The Swarm that the agent leads; absent without an open one. */
+  team?: OperationResponse<"listAgentInstances", 200>["instances"][number]["team"];
   daily_budget?: { tokens?: number; usd?: number };
   daily_budget_usage?: {
     day: string;
@@ -231,6 +253,29 @@ export type AgentInstanceProposalDisposition = OperationResponse<
 export type DraftAgentInstructionsParams = OperationRequestBody<"draftAgentInstructions">;
 export type DraftAgentInstructionsResponse = OperationResponse<"draftAgentInstructions", 200>;
 
+/** One page of what the agent delivered, with the counts of the full list. */
+export type AgentDeliveriesResponse = OperationResponse<"listAgentDeliveries", 200>;
+export type AgentDelivery = AgentDeliveriesResponse["items"][number];
+export type AgentDeliverySource = AgentDelivery["sources"][number];
+export interface AgentDeliveriesRead {
+  workspace: string | null;
+  profile: string;
+  kind?: string;
+  proof?: string;
+  since?: string;
+  locale?: string;
+  limit: number;
+}
+
+/** Agents of other apps on the computer of the daemon. */
+export type AgentImportSources = OperationResponse<"listAgentImportSources", 200>;
+export type AgentImportSource = AgentImportSources["sources"][number];
+export type PlanAgentImportParams = OperationRequestBody<"planAgentImport">;
+export type AgentImportPlan = OperationResponse<"planAgentImport", 200>;
+export type AgentImportItem = AgentImportPlan["items"][number];
+export type ApplyAgentImportParams = OperationRequestBody<"applyAgentImport">;
+export type AgentImportResult = OperationResponse<"applyAgentImport", 200>;
+
 export type AgentActivityPayload = OperationResponse<"getAgentActivity", 200>;
 
 export type AgentInstanceReportKind =
@@ -261,8 +306,23 @@ export interface AgentInstanceReportProposal extends Pick<
   auto_accept_status?: AutoAcceptStatus;
 }
 
+/** The newest day first. `today` is absent on a computer from before it gave its own day. */
+export type AgentDayCards = OperationResponse<"listAgentInstanceDayCards", 200>;
+export type AgentDayCard = AgentDayCards["day_cards"][number];
+type AgentDayCardRef = NonNullable<
+  OperationResponse<"listAgentInstanceReports", 200>["reports"][number]["day_card_ref"]
+>;
+
+type AgentInstanceReportWire = OperationResponse<
+  "listAgentInstanceReports",
+  200
+>["reports"][number];
+
 export interface AgentInstanceReport {
   delivery_state?: string;
+  /** What the delivery check found missing, and the next step that it names. */
+  gap?: AgentInstanceReportWire["gap"];
+  next_action?: AgentInstanceReportWire["next_action"];
   request_id?: string;
   origin_session_id?: string;
   id: string;
@@ -303,6 +363,10 @@ export interface AgentInstanceReport {
   expired_by?: string;
   cause?: string;
   since?: string;
+  /** The first report of a day keeps the card as it was then. */
+  day_card?: AgentDayCard | null;
+  /** A later report of the same day points to that card. */
+  day_card_ref?: AgentDayCardRef | null;
 }
 
 export interface AgentInstanceReportsResponse {

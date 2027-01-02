@@ -4,7 +4,7 @@ import * as list from "@compozy/i18n/messages/session_list";
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { Archive, Bot, HeartPulse, Pause, Play, RefreshCw } from "@compozy/ui/icons";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   agentAvatarStateLabels,
@@ -29,6 +29,8 @@ import {
   agentAvatarAppearance,
   agentInstanceAvatarState,
   agentInstanceDefinitionGone,
+  agentInstanceHeldWithoutMain,
+  agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentInstancesByUrgency,
   agentScopeLabel,
@@ -38,6 +40,7 @@ import {
 import { useAlwaysOnCurrentId } from "../../hooks/use-always-on-current";
 import { useAlwaysOnRowActions, type AlwaysOnRowActions } from "../../hooks/use-always-on-row";
 import type { SessionListTarget } from "../../types";
+import { LazyHeldAgentDialog } from "../agent-move/agent-move-on-demand";
 import { AlwaysOnCrewPopover } from "./always-on-crew-popover";
 import { AlwaysOnHoverCardContent } from "./always-on-hover-card";
 
@@ -67,6 +70,7 @@ function SeatMenu({
   const locale = useLocale();
   const markSeen = useMarkAgentInstanceSeen(computerId);
   const paused = instance.state === "paused";
+  const moving = agentInstanceMoving(instance);
   const reason = agentPauseCopy(instance, locale);
   const authority = agentAuthorityCopy(instance, locale);
   return (
@@ -85,7 +89,7 @@ function SeatMenu({
         </ContextMenuItem>
       ) : null}
       {actions.canManage ? (
-        <ContextMenuItem onClick={() => actions.checkNow(instance)}>
+        <ContextMenuItem disabled={moving} onClick={() => actions.checkNow(instance)}>
           <RefreshCw aria-hidden="true" />
           {list.session_list_check_now({}, { locale })}
         </ContextMenuItem>
@@ -114,7 +118,7 @@ function SeatMenu({
         </>
       ) : null}
       {actions.canManage ? (
-        <ContextMenuItem onClick={() => actions.archive(instance)}>
+        <ContextMenuItem disabled={moving} onClick={() => actions.archive(instance)}>
           <Archive aria-hidden="true" />
           {background.session_background_archive({}, { locale })}
         </ContextMenuItem>
@@ -129,12 +133,14 @@ function Seat({
   current,
   actions,
   computerId,
+  onOpen,
 }: {
   instance: AgentInstancePayload;
   surface: string;
   current: boolean;
   actions: AlwaysOnRowActions;
   computerId?: ComputerId;
+  onOpen: (instance: AgentInstancePayload) => void;
 }) {
   const locale = useLocale();
   return (
@@ -149,7 +155,7 @@ function Seat({
                   aria-label={spoken(instance, locale)}
                   className={cn(SEAT, current && "bg-selected hover:bg-selected")}
                   data-testid={`always-on-seat-${instance.id}`}
-                  onClick={() => void actions.open(instance)}
+                  onClick={() => onOpen(instance)}
                   type="button"
                 />
               }
@@ -172,7 +178,7 @@ function Seat({
           computerId={computerId}
           canManage={actions.canManage}
           canOpen={actions.canOpen}
-          onOpen={() => void actions.open(instance)}
+          onOpen={() => onOpen(instance)}
           onTogglePause={() => actions.togglePause(instance)}
         />
       </HoverCard>
@@ -221,6 +227,13 @@ function AlwaysOnSeats({
   const actions = useAlwaysOnRowActions(onOpenSession, computerId);
   // The agent whose session is open, through its main session or a side chat or child under it.
   const currentId = useAlwaysOnCurrentId(instances, currentSessionId, computerId);
+  const [heldId, setHeldId] = useState<string | null>(null);
+  const held = instances.find(row => row.id === heldId && agentInstanceHeldWithoutMain(row));
+  // A copy that a move holds has no conversation to open, so its face opens the move.
+  const open = (instance: AgentInstancePayload) => {
+    if (!agentInstanceHeldWithoutMain(instance)) void actions.open(instance);
+    else if (actions.canManage) setHeldId(instance.id);
+  };
   const ordered = agentInstancesByUrgency(instances);
   const shown = ordered.slice(0, limit);
   const hidden = ordered.length - shown.length;
@@ -240,6 +253,7 @@ function AlwaysOnSeats({
           current={instance.id === currentId}
           instance={instance}
           key={instance.id}
+          onOpen={open}
           surface={surface}
         />
       ))}
@@ -251,8 +265,16 @@ function AlwaysOnSeats({
           computerId={computerId}
           canManage={actions.canManage}
           instances={instances}
-          onOpen={instance => void actions.open(instance)}
+          onOpen={open}
           scopeName={scopeName ?? m.session_sidebar_always_on_this_list({}, { locale })}
+        />
+      ) : null}
+      {held ? (
+        <LazyHeldAgentDialog
+          computerId={computerId}
+          instance={held}
+          onClose={() => setHeldId(null)}
+          onOpenSession={onOpenSession}
         />
       ) : null}
     </div>

@@ -25,6 +25,8 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 		"finish instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			req := *input
+			req.NoticesPerDay = r.sessions.noticeLimit()
+			req.Schedule = nil
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
 			row, err := q.GetInstanceWakeState(ctx, req.InstanceID)
@@ -48,6 +50,9 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			if err != nil {
 				return err
 			}
+			if err := setWakeReportDay(&req, &row); err != nil {
+				return err
+			}
 			if err := prepareWakeReport(ctx, q, &req, &instance, row.OccurrenceCancelled != 0); err != nil {
 				return err
 			}
@@ -62,14 +67,9 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 				return err
 			}
 
-			if err := countFinishedCheck(ctx, q, &req); err != nil {
+			if err := applyFinishedCheckLimits(ctx, q, &req, failures); err != nil {
 				return err
 			}
-
-			if err := pauseFatiguedInstance(ctx, q, &req, failures); err != nil {
-				return err
-			}
-
 			quiet, err = finalizeCheckInActivity(ctx, q, &req, quiet)
 			if err != nil {
 				return err
@@ -95,6 +95,18 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 	return result, nil
 }
 
+func setWakeReportDay(req *heartbeat.FinishRequest, row *sqlcgen.AgentInstanceWakeState) error {
+	req.Day, req.TimeZone = row.OccurrenceDay, row.OccurrenceZone
+	if req.Day == "" && row.OccurrenceStartedAt != "" {
+		started, err := store.ParseTimestamp(row.OccurrenceStartedAt)
+		if err != nil {
+			return err
+		}
+		req.Day, req.TimeZone = started.In(time.Local).Format(time.DateOnly), time.Local.String()
+	}
+	return nil
+}
+
 func validateInstanceWakeFinish(req *heartbeat.FinishRequest) error {
 	if req.InstanceID == "" || req.OccurrenceID == "" || req.Now.IsZero() || !req.ExpiresAt.After(req.Now) ||
 		req.DeniedCalls < 0 || req.UnattendedTurnLimit < 0 {
@@ -107,6 +119,12 @@ func validateInstanceWakeFinish(req *heartbeat.FinishRequest) error {
 }
 
 func instanceWakeStreaks(req *heartbeat.FinishRequest, quiet, failures int64) (int, int64, int64, error) {
+	if req.ObservedReadFailure {
+		if req.Result == instanceWakeReportedResult {
+			return 1, 0, failures, nil
+		}
+		return 0, quiet, failures, nil
+	}
 	if req.Result == loopNodeOutputFailed && !countsAsCheckFailure(req) {
 		return 0, quiet, failures, nil
 	}
@@ -144,6 +162,9 @@ func nextInstanceWake(req *heartbeat.FinishRequest, quiet, failures int64) time.
 	}
 	if req.Result == loopNodeOutputFailed {
 		streak = failures
+		if req.ObservedReadFailure {
+			streak++
+		}
 	}
 	maximum := req.MaxInterval
 	if req.Result == instanceWakeQuietResult && req.QuietBackoffCap > 0 {
@@ -175,7 +196,7 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 	if err != nil {
 		return err
 	}
-	if err := q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+	inserted, err := q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
 		ID:         reportID,
 		InstanceID: req.InstanceID,
 		SourceKey:  report.SourceKey,
@@ -185,10 +206,17 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 		),
 		Fingerprint: report.Fingerprint,
 		CreatedAt:   store.FormatTimestamp(req.Now),
-	}); err != nil {
+	})
+	if err != nil || inserted == 0 {
 		return err
 	}
-	return nil
+	card, changed, err := mergeBriefingReport(ctx, q, req, reportID, report.Payload)
+	if err != nil {
+		return err
+	}
+	n := noticeRequest{id: "report:" + reportID, instance: req.InstanceID, producer: noticeProducerReport, at: req.Now,
+		day: req.Day, zone: req.TimeZone, limit: req.NoticesPerDay, card: card, requested: changed || req.HasWrites}
+	return reserveReport(ctx, q, &n, report.Kind, report.SourceKey, report.Payload)
 }
 
 const instanceWakeCanceledResult = "cancelled" //nolint:misspell // Matches the persisted wake result.
@@ -211,14 +239,7 @@ func pauseFatiguedInstance(
 		} else if changed == 0 {
 			return nil
 		}
-		if err := q.CancelInstanceAutoPicks(
-			ctx,
-			sqlcgen.CancelInstanceAutoPicksParams{
-				CanceledAt: sql.NullString{String: store.FormatTimestamp(req.Now), Valid: true},
-				UpdatedAt:  store.FormatTimestamp(req.Now),
-				InstanceID: req.InstanceID,
-			},
-		); err != nil {
+		if err := cancelQueuedAutoPicks(ctx, q, req.InstanceID, req.Now); err != nil {
 			return err
 		}
 		if req.Reason == heartbeat.ReasonIncompleteRead {
@@ -299,6 +320,21 @@ func recordFinishedWakeEvent(
 
 const instanceWakeReportedResult = "reported"
 
+func applyFinishedCheckLimits(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	req *heartbeat.FinishRequest,
+	failures int64,
+) error {
+	if req.ObservedReadFailure {
+		return nil
+	}
+	if err := countFinishedCheck(ctx, q, req); err != nil {
+		return err
+	}
+	return pauseFatiguedInstance(ctx, q, req, failures)
+}
+
 func countFinishedCheck(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest) error {
 	if req.Result != instanceWakeReportedResult && !countsAsCheckFailure(req) {
 		return nil
@@ -326,10 +362,13 @@ func finishInstanceWakeState(
 		next = store.FormatTimestamp(req.NextWakeAt)
 	}
 	return q.FinishInstanceWake(ctx, sqlcgen.FinishInstanceWakeParams{
-		InstanceID: req.InstanceID, OccurrenceID: req.OccurrenceID, Now: store.FormatTimestamp(req.Now),
-		Completed: completed, Digest: req.Digest, AutomationCursor: req.AutomationCursor,
+		InstanceID:   req.InstanceID,
+		OccurrenceID: sql.NullString{String: req.OccurrenceID, Valid: true},
+		Now:          store.FormatTimestamp(req.Now),
+		Completed:    completed, Digest: req.Digest, AutomationCursor: req.AutomationCursor,
 		QuietStreak: quiet, FailureStreak: failures, NextWakeAt: next,
-		HoldForEvents: holdForPendingEvents(req),
+		HoldForEvents:       holdForPendingEvents(req),
+		ObservedReadFailure: boolInt64(req.ObservedReadFailure),
 	})
 }
 
@@ -353,11 +392,12 @@ func finalizeCheckInActivity(
 	if err != nil {
 		return quiet, err
 	}
-	if req.Report == nil && summary.WritesDone+summary.WritesMaybe > 0 {
+	req.HasWrites = summary.WritesDone+summary.WritesMaybe > 0
+	if req.Report == nil && req.HasWrites {
 		payload, err := json.Marshal(
 			map[string]any{
 				loopRunEventPayloadKeyReason: "check_in_activity",
-				"detail":                     checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
+				eventDetailKey:               checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
 			},
 		)
 		if err != nil {
@@ -381,6 +421,11 @@ func finishInstanceOccurrence(
 ) (bool, error) {
 	if err := settleScheduledEvent(ctx, q, req, completed); err != nil {
 		return false, err
+	}
+	if !req.Scheduled {
+		if err := suppressRepeatedReadFailure(ctx, q, req, ""); err != nil {
+			return false, err
+		}
 	}
 	if err := insertInstanceWakeReport(ctx, q, req); err != nil {
 		return false, err
@@ -425,10 +470,19 @@ func prepareWakeReport(
 	if canceled || instance.State != instanceStateActive || instance.ArchivedAt.Valid {
 		req.Result, req.Reason, req.Report = instanceWakeCanceledResult, instanceWakeCanceledResult, nil
 		req.NextWakeAt = time.Time{}
+		req.ObservedReadFailure = false
 		req.ReadAudit = agentinstance.ReadAudit{ReadStatus: string(heartbeat.WakeResultFailed)}
 	}
 	if err := deduplicateInstanceProposals(ctx, q, req); err != nil {
 		return err
+	}
+	if req.ObservedReadFailure && req.Result == instanceWakeQuietResult {
+		req.Result, req.Reason = loopNodeOutputFailed, heartbeat.ReasonIncompleteRead
+		var err error
+		req.Detail, req.Report, err = heartbeat.ObservedFailureReport(req.UnsatisfiedReads)
+		if err != nil {
+			return err
+		}
 	}
 	if req.SourceFailure == nil || req.Result == instanceWakeCanceledResult {
 		return nil

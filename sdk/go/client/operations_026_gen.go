@@ -9,247 +9,28 @@ import (
 	"strings"
 )
 
-// ListAgentInstanceQuietCheckIns Read quiet groups and failed sources across recorded check-ins
-func (c *Client) ListAgentInstanceQuietCheckIns(ctx context.Context, params ListAgentInstanceQuietCheckInsParams) (*QuietCheckInsResponse, error) {
-	path := "/api/agent-instances/quiet-check-ins"
+// ListAgentDeliveries List agent deliveries across authorized projects
+func (c *Client) ListAgentDeliveries(ctx context.Context, params ListAgentDeliveriesParams) (*AgentDeliveriesResponse, error) {
+	path := "/api/agents/{name}/deliveries"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
-	if params.Instance != nil {
-		query.Set("instance", *params.Instance)
-	}
 	if params.Workspace != nil {
 		query.Set("workspace", *params.Workspace)
+	}
+	if params.Locale != nil {
+		query.Set("locale", *params.Locale)
+	}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.Proof != nil {
+		query.Set("proof", *params.Proof)
 	}
 	if params.Since != nil {
 		query.Set("since", *params.Since)
 	}
 	if params.Until != nil {
 		query.Set("until", *params.Until)
-	}
-	if params.Reason != nil {
-		query.Set("reason", *params.Reason)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out QuietCheckInsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceReportsParams carries the path, query, and header parameters.
-type ListAgentInstanceReportsParams struct {
-	ID          string  `url:"id"`
-	State       *string `url:"state"`
-	Cursor      *string `url:"cursor"`
-	Limit       *string `url:"limit"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceReports List durable instance reports
-func (c *Client) ListAgentInstanceReports(ctx context.Context, params ListAgentInstanceReportsParams) (*AgentInstanceReportsResponse, error) {
-	path := "/api/agent-instances/{id}/reports"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", *params.Limit)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceReportsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstanceSuspiciousContentParams carries the path, query, and header parameters.
-type ListAgentInstanceSuspiciousContentParams struct {
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstanceSuspiciousContent List held items. Only the operator receives the redacted text.
-func (c *Client) ListAgentInstanceSuspiciousContent(ctx context.Context, params ListAgentInstanceSuspiciousContentParams) (*SuspiciousContentListResponse, error) {
-	path := "/api/agent-instances/{id}/suspicious-content"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SuspiciousContentListResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentInstancesParams carries the path, query, and header parameters.
-type ListAgentInstancesParams struct {
-	Workspace     *string `url:"workspace"`
-	AllWorkspaces *string `url:"all_workspaces"`
-	Peers         *string `url:"peers"`
-	Agent         *string `url:"agent"`
-	State         *string `url:"state"`
-	Cursor        *string `url:"cursor"`
-	Limit         *string `url:"limit"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
-}
-
-// ListAgentInstances List agent instances
-func (c *Client) ListAgentInstances(ctx context.Context, params ListAgentInstancesParams) (*AgentInstanceListResponse, error) {
-	path := "/api/agent-instances"
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", *params.AllWorkspaces)
-	}
-	if params.Peers != nil {
-		query.Set("peers", *params.Peers)
-	}
-	if params.Agent != nil {
-		query.Set("agent", *params.Agent)
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", *params.Limit)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceListResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentMemoryHistoryParams carries the path, query, and header parameters.
-type ListAgentMemoryHistoryParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// ListAgentMemoryHistory List the last fifty memory revisions (experimental) Experimental: pin the exact SDK version.
-func (c *Client) ListAgentMemoryHistory(ctx context.Context, params ListAgentMemoryHistoryParams) (*AgentMemoryHistoryResponse, error) {
-	path := "/api/agents/{name}/memory/history"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentMemoryHistoryResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentSkillInstallConflictsParams carries the path, query, and header parameters.
-type ListAgentSkillInstallConflictsParams struct {
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
-}
-
-// ListAgentSkillInstallConflicts List skills left with two versions by an external edit (experimental)
-func (c *Client) ListAgentSkillInstallConflicts(ctx context.Context, params ListAgentSkillInstallConflictsParams) (*AgentSkillInstallConflictsResponse, error) {
-	path := "/api/agent-skill-install-conflicts"
-	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSkillInstallConflictsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAgentSkillReviewsParams carries the path, query, and header parameters.
-type ListAgentSkillReviewsParams struct {
-	InstanceID *string `url:"instance_id"`
-	Workspace  *string `url:"workspace"`
-	State      *string `url:"state"`
-	Kind       *string `url:"kind"`
-	DecidedVia *string `url:"decided_via"`
-	Cursor     *string `url:"cursor"`
-	Limit      *int    `url:"limit"`
-	Profile    *string `url:"profile"`
-}
-
-// ListAgentSkillReviews List agent skill reviews (experimental)
-func (c *Client) ListAgentSkillReviews(ctx context.Context, params ListAgentSkillReviewsParams) (*AgentSkillReviewsResponse, error) {
-	path := "/api/agent-skill-reviews"
-	query := url.Values{}
-	if params.InstanceID != nil {
-		query.Set("instance_id", *params.InstanceID)
-	}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
-	if params.State != nil {
-		query.Set("state", *params.State)
-	}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.DecidedVia != nil {
-		query.Set("decided_via", *params.DecidedVia)
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
@@ -263,15 +44,15 @@ func (c *Client) ListAgentSkillReviews(ctx context.Context, params ListAgentSkil
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentSkillReviewsResponse
+	var out AgentDeliveriesResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAgentSoulHistoryParams carries the path, query, and header parameters.
-type ListAgentSoulHistoryParams struct {
+// ListAgentHeartbeatHistoryParams carries the path, query, and header parameters.
+type ListAgentHeartbeatHistoryParams struct {
 	Name        string  `url:"name"`
 	WorkspaceID *string `url:"workspace_id"`
 	Limit       *int    `url:"limit"`
@@ -279,9 +60,9 @@ type ListAgentSoulHistoryParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// ListAgentSoulHistory List managed SOUL.md authoring revisions
-func (c *Client) ListAgentSoulHistory(ctx context.Context, params ListAgentSoulHistoryParams) (*AgentSoulHistoryResponse, error) {
-	path := "/api/agents/{name}/soul/history"
+// ListAgentHeartbeatHistory List managed HEARTBEAT.md authoring revisions
+func (c *Client) ListAgentHeartbeatHistory(ctx context.Context, params ListAgentHeartbeatHistoryParams) (*HeartbeatHistoryResponse, error) {
+	path := "/api/agents/{name}/heartbeat/history"
 	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
 	query := url.Values{}
 	if params.WorkspaceID != nil {
@@ -299,79 +80,104 @@ func (c *Client) ListAgentSoulHistory(ctx context.Context, params ListAgentSoulH
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentSoulHistoryResponse
+	var out HeartbeatHistoryResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAgentsParams carries the path, query, and header parameters.
-type ListAgentsParams struct {
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
+// ListAgentImportSourcesParams carries the path, query, and header parameters.
+type ListAgentImportSourcesParams struct {
+	Profile *string `url:"profile"`
 }
 
-// ListAgents List all readable agent definitions, optionally resolved for a workspace
-func (c *Client) ListAgents(ctx context.Context, params ListAgentsParams) (*AgentsResponse, error) {
-	path := "/api/agents"
+// ListAgentImportSources List local agents available for import
+func (c *Client) ListAgentImportSources(ctx context.Context, params ListAgentImportSourcesParams) (*AgentImportSources, error) {
+	path := "/api/agent-imports/sources"
 	query := url.Values{}
-	if params.Workspace != nil {
-		query.Set("workspace", *params.Workspace)
-	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentsResponse
+	var out AgentImportSources
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAgentsAggregateParams carries the path, query, and header parameters.
-type ListAgentsAggregateParams struct {
-	AllWorkspaces *bool     `url:"all_workspaces"`
-	WorkspaceIds  *[]string `url:"workspace_ids"`
-	Group         *string   `url:"group"`
-	Name          *string   `url:"name"`
-	Q             *string   `url:"q"`
-	Category      *string   `url:"category"`
-	Status        *string   `url:"status"`
-	Cursor        *string   `url:"cursor"`
-	Limit         *int      `url:"limit"`
-	Profile       *string   `url:"profile"`
+// ListAgentInstanceAlwaysAskParams carries the path, query, and header parameters.
+type ListAgentInstanceAlwaysAskParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListAgentsAggregate List a filtered agent fleet with exact session metrics
-func (c *Client) ListAgentsAggregate(ctx context.Context, params ListAgentsAggregateParams) (*AgentCatalogResponse, error) {
-	path := "/api/agents/aggregate"
+// ListAgentInstanceAlwaysAsk List subjects that require an operator decision
+func (c *Client) ListAgentInstanceAlwaysAsk(ctx context.Context, params ListAgentInstanceAlwaysAskParams) (*AgentInstanceAlwaysAskResponse, error) {
+	path := "/api/agent-instances/{id}/always-ask"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
 	}
-	if params.WorkspaceIds != nil {
-		for _, value := range *params.WorkspaceIds {
-			query.Add("workspace_ids", value)
-		}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
 	}
-	if params.Group != nil {
-		query.Set("group", *params.Group)
+	if len(query) > 0 {
+		path += "?" + query.Encode()
 	}
-	if params.Name != nil {
-		query.Set("name", *params.Name)
+	var out AgentInstanceAlwaysAskResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
 	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
+	return &out, nil
+}
+
+// ListAgentInstanceCheckInsParams carries the path, query, and header parameters.
+type ListAgentInstanceCheckInsParams struct {
+	ID           string  `url:"id"`
+	Occurrence   *string `url:"occurrence"`
+	QuietReason  *string `url:"quiet_reason"`
+	RawReason    *string `url:"raw_reason"`
+	Evidence     *string `url:"evidence"`
+	FailedSource *string `url:"failed_source"`
+	Since        *string `url:"since"`
+	Until        *string `url:"until"`
+	Cursor       *string `url:"cursor"`
+	Limit        *int    `url:"limit"`
+	Profile      *string `url:"profile"`
+	AllProfiles  *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceCheckIns List instance wake events
+func (c *Client) ListAgentInstanceCheckIns(ctx context.Context, params ListAgentInstanceCheckInsParams) (*AgentInstanceCheckInsResponse, error) {
+	path := "/api/agent-instances/{id}/check-ins"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Occurrence != nil {
+		query.Set("occurrence", *params.Occurrence)
 	}
-	if params.Category != nil {
-		query.Set("category", *params.Category)
+	if params.QuietReason != nil {
+		query.Set("quiet_reason", *params.QuietReason)
 	}
-	if params.Status != nil {
-		query.Set("status", *params.Status)
+	if params.RawReason != nil {
+		query.Set("raw_reason", *params.RawReason)
+	}
+	if params.Evidence != nil {
+		query.Set("evidence", *params.Evidence)
+	}
+	if params.FailedSource != nil {
+		query.Set("failed_source", *params.FailedSource)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
 	}
 	if params.Cursor != nil {
 		query.Set("cursor", *params.Cursor)
@@ -382,44 +188,230 @@ func (c *Client) ListAgentsAggregate(ctx context.Context, params ListAgentsAggre
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AgentCatalogResponse
+	var out AgentInstanceCheckInsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAppTokensParams carries the path, query, and header parameters.
-type ListAppTokensParams struct {
-	State *string `url:"state"`
+// ListAgentInstanceDayCardsParams carries the path, query, and header parameters.
+type ListAgentInstanceDayCardsParams struct {
+	ID          string  `url:"id"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// ListAppTokens List app tokens without their bearer secrets Experimental: pin the exact SDK version.
-func (c *Client) ListAppTokens(ctx context.Context, params ListAppTokensParams) (*AppTokensResponse, error) {
-	path := "/api/app-tokens"
+// ListAgentInstanceDayCards List daily briefings for an agent instance
+func (c *Client) ListAgentInstanceDayCards(ctx context.Context, params ListAgentInstanceDayCardsParams) (*AgentInstanceDayCardsResponse, error) {
+	path := "/api/agent-instances/{id}/day-cards"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceDayCardsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceDecisionsParams carries the path, query, and header parameters.
+type ListAgentInstanceDecisionsParams struct {
+	ID              string  `url:"id"`
+	Since           *string `url:"since"`
+	Cursor          *string `url:"cursor"`
+	WithoutQuestion *bool   `url:"without_question"`
+	Limit           *int    `url:"limit"`
+	Profile         *string `url:"profile"`
+	AllProfiles     *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceDecisions List redacted action decisions in reverse time order
+func (c *Client) ListAgentInstanceDecisions(ctx context.Context, params ListAgentInstanceDecisionsParams) (*AgentInstanceDecisionsResponse, error) {
+	path := "/api/agent-instances/{id}/decisions"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.WithoutQuestion != nil {
+		query.Set("without_question", strconv.FormatBool(*params.WithoutQuestion))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceDecisionsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceFollowUpsParams carries the path, query, and header parameters.
+type ListAgentInstanceFollowUpsParams struct {
+	ID          string  `url:"id"`
+	State       *string `url:"state"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceFollowUps List commitments and expected replies
+func (c *Client) ListAgentInstanceFollowUps(ctx context.Context, params ListAgentInstanceFollowUpsParams) (*FollowUpsResponse, error) {
+	path := "/api/agent-instances/{id}/follow-ups"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
 	query := url.Values{}
 	if params.State != nil {
 		query.Set("state", *params.State)
 	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
-	var out AppTokensResponse
+	var out FollowUpsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// ListAttentionNotificationsParams carries the path, query, and header parameters.
-type ListAttentionNotificationsParams struct {
-	ReceiptProfile *string `url:"receipt_profile"`
-	Workspace      *string `url:"workspace"`
-	AllWorkspaces  *bool   `url:"all_workspaces"`
-	Profile        *string `url:"profile"`
-	AllProfiles    *bool   `url:"all_profiles"`
-	BellPage       *int    `url:"bell_page"`
+// ListAgentInstanceGoalsParams carries the path, query, and header parameters.
+type ListAgentInstanceGoalsParams struct {
+	ID          string  `url:"id"`
+	Limit       *int    `url:"limit"`
+	Offset      *int    `url:"offset"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceGoals List Goals from the main chat of an always-on agent
+func (c *Client) ListAgentInstanceGoals(ctx context.Context, params ListAgentInstanceGoalsParams) (*AgentInstanceGoalsResponse, error) {
+	path := "/api/agent-instances/{id}/goals"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.Offset != nil {
+		query.Set("offset", strconv.Itoa(*params.Offset))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceGoalsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceOperationsParams carries the path, query, and header parameters.
+type ListAgentInstanceOperationsParams struct {
+	ID          string  `url:"id"`
+	State       *string `url:"state"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceOperations List external actions for an agent instance
+func (c *Client) ListAgentInstanceOperations(ctx context.Context, params ListAgentInstanceOperationsParams) (*AgentInstanceOperationsResponse, error) {
+	path := "/api/agent-instances/{id}/operations"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceOperationsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceProposalKindsParams carries the path, query, and header parameters.
+type ListAgentInstanceProposalKindsParams struct {
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
+// ListAgentInstanceProposalKinds List pick rates and active holds for each proposal kind
+func (c *Client) ListAgentInstanceProposalKinds(ctx context.Context, params ListAgentInstanceProposalKindsParams) (*AgentInstanceProposalKindsResponse, error) {
+	path := "/api/agent-instances/{id}/proposal-kinds"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceProposalKindsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListAgentInstanceQuietCheckInsParams carries the path, query, and header parameters.
+type ListAgentInstanceQuietCheckInsParams struct {
+	Instance    *string `url:"instance"`
+	Workspace   *string `url:"workspace"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	Reason      *string `url:"reason"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
 }

@@ -13,6 +13,7 @@ const labels: Record<string, string> = {
   "cmd-palette": "Paleta de comandos",
   computers: "Computadores",
   credentials: "Credenciais",
+  "desktop-apps": "Apps do computador",
   diagnostics: "Diagnósticos",
   extensions: "Extensões",
   filesystem: "Sistema de arquivos",

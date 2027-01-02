@@ -21,7 +21,11 @@ CREATE TABLE agent_instances (
     monthly_limit_tokens INTEGER CHECK (monthly_limit_tokens IS NULL OR monthly_limit_tokens >= 0),
     monthly_limit_usd TEXT CHECK (monthly_limit_usd IS NULL OR length(trim(monthly_limit_usd)) > 0),
     follow_ups_enabled INTEGER NOT NULL DEFAULT 1 CHECK (follow_ups_enabled IN (0, 1)),
-    auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1))
+    auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1)),
+    ignore_after INTEGER NOT NULL DEFAULT 0,
+    owner_generation INTEGER NOT NULL DEFAULT 1,
+    moved_to_computer_id TEXT NOT NULL DEFAULT '',
+    moved_to_computer_name TEXT NOT NULL DEFAULT ''
 );
 
 CREATE UNIQUE INDEX idx_agent_instances_live_identity
@@ -132,7 +136,9 @@ CREATE TABLE agent_instance_wake_state (
     triage_session_id TEXT NOT NULL DEFAULT '',
     occurrence_started_at TEXT NOT NULL DEFAULT '',
     rotation_due_session TEXT NOT NULL DEFAULT '',
-    occurrence_cancelled INTEGER NOT NULL DEFAULT 0 CHECK (occurrence_cancelled IN (0, 1))
+    occurrence_cancelled INTEGER NOT NULL DEFAULT 0 CHECK (occurrence_cancelled IN (0, 1)),
+    occurrence_day TEXT NOT NULL DEFAULT '',
+    occurrence_zone TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_agent_instance_wake_state_due ON agent_instance_wake_state(next_wake_at, instance_id);
@@ -208,7 +214,10 @@ CREATE TABLE agent_instance_events (
     delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
     respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
     required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
-    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    action_id TEXT NOT NULL DEFAULT '',
+    action_linked_by TEXT NOT NULL DEFAULT '',
+    action_revision TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_agent_instance_events_quiet_override
@@ -268,6 +277,7 @@ CREATE TABLE agent_instance_check_tool_calls (
  created_at TEXT NOT NULL,
  updated_at TEXT NOT NULL,
  matched_read_ids TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(matched_read_ids) AND json_type(matched_read_ids) = 'array'),
+ input_digest TEXT NOT NULL DEFAULT '',
  PRIMARY KEY (occurrence_id,seq)
 );
 CREATE INDEX idx_agent_instance_check_tool_calls_history ON agent_instance_check_tool_calls(instance_id,created_at);
@@ -281,8 +291,11 @@ CREATE TABLE agent_instance_proposal_picks (
  target_session_id TEXT NOT NULL,
  queue_entry_id TEXT REFERENCES session_input_queue(id) ON DELETE SET NULL,
  picked_at TEXT NOT NULL,
+ event_id TEXT NOT NULL DEFAULT '',
  PRIMARY KEY (report_id,proposal_index)
 );
+CREATE UNIQUE INDEX idx_agent_instance_proposal_picks_event
+ ON agent_instance_proposal_picks(event_id) WHERE event_id <> '';
 CREATE INDEX idx_agent_instance_proposal_picks_daily ON agent_instance_proposal_picks(instance_id,actor,picked_at);
 
 CREATE TABLE heartbeat_authority_approvals (
@@ -370,3 +383,81 @@ CREATE TABLE agent_instance_job_read_status (
 );
 CREATE INDEX idx_agent_instance_job_read_status_instance
     ON agent_instance_job_read_status(instance_id, updated_at DESC);
+
+CREATE TABLE agent_instance_goals (
+    id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    request_key TEXT NOT NULL CHECK (length(request_key) > 0),
+    session_id TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL DEFAULT '',
+    objective_digest TEXT NOT NULL,
+    start_json TEXT NOT NULL DEFAULT '' CHECK (start_json = '' OR json_valid(start_json)),
+    start_attempts INTEGER NOT NULL DEFAULT 0 CHECK (start_attempts >= 0),
+    cleared INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0,1)),
+    worktree_id TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK (state IN ('reserved', 'active', 'settled', 'failed')),
+    result_report_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    settled_at TEXT NOT NULL DEFAULT '',
+    UNIQUE (instance_id, request_key)
+);
+CREATE UNIQUE INDEX uq_instance_open_goal ON agent_instance_goals(instance_id)
+    WHERE state IN ('reserved', 'active');
+CREATE INDEX idx_instance_goal_history ON agent_instance_goals(instance_id, created_at, id);
+
+CREATE TABLE agent_instance_day_cards (
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    day TEXT NOT NULL CHECK (length(day) = 10),
+    time_zone TEXT NOT NULL,
+    anchor_report_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 0),
+    sections_json TEXT NOT NULL CHECK (json_valid(sections_json) AND json_type(sections_json) = 'array'),
+    checked_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (instance_id, day)
+);
+
+CREATE INDEX idx_agent_instance_day_cards_day ON agent_instance_day_cards(day);
+
+CREATE TABLE agent_instance_day_card_keys (
+    instance_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    key_digest TEXT NOT NULL,
+    PRIMARY KEY (instance_id, day, key_digest),
+    FOREIGN KEY (instance_id, day) REFERENCES agent_instance_day_cards(instance_id, day) ON DELETE CASCADE
+);
+
+CREATE TABLE agent_notices (
+    notice_id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    producer TEXT NOT NULL CHECK (producer IN ('report', 'direct')),
+    day TEXT NOT NULL CHECK (length(day) = 10),
+    decision TEXT NOT NULL CHECK (decision IN ('sent', 'held_kind', 'held_daily', 'none')),
+    counted INTEGER NOT NULL CHECK (counted IN (0, 1)),
+    at INTEGER NOT NULL
+);
+
+CREATE INDEX idx_agent_notices_daily ON agent_notices(instance_id, day, counted);
+
+CREATE TABLE notice_pushes (
+    notice_id TEXT PRIMARY KEY,
+    collapse_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('direct', 'report', 'card', 'summary')),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    urgent INTEGER NOT NULL CHECK (urgent IN (0, 1)),
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')),
+    reason TEXT NOT NULL DEFAULT '',
+    event_id TEXT NOT NULL DEFAULT '',
+    recipients_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(recipients_json)),
+    created_at INTEGER NOT NULL,
+    claimed_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_notice_pushes_pending ON notice_pushes(profile_id, state, created_at);
+CREATE INDEX idx_notice_pushes_instance ON notice_pushes(instance_id, collapse_id);

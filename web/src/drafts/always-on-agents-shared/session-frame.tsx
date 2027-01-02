@@ -387,6 +387,8 @@ export interface SessionsWindowProps {
   overlay?: ReactNode;
   /** Starts with the sessions rail closed, as a narrow window does. */
   railClosed?: boolean;
+  /** Leaves the List/Kanban/Map switch out, for a phone head that needs the room. */
+  hideViewToggle?: boolean;
   /** Optional sizing override passed to `DraftShell` (e.g. `h-full` inside a flex wrapper). */
   className?: string;
   children: ReactNode;
@@ -403,6 +405,7 @@ export function SessionsWindow({
   sessionBadge,
   overlay,
   railClosed = false,
+  hideViewToggle = false,
   className,
   children,
 }: SessionsWindowProps) {
@@ -411,6 +414,7 @@ export function SessionsWindow({
     <DraftShell
       activeTabId={activeTabId}
       app="sessions"
+      scope={project}
       className={className}
       glyph={glyph ?? <MessageSquare />}
       leading={<WorkspaceBadge identity={{ kind: "project", name: project }} variant="chrome" />}
@@ -431,7 +435,7 @@ export function SessionsWindow({
             <SessionPanelToggle onToggle={() => undefined} open={false} panel="inspector" />
           </>
         ),
-        overflow: <DraftViewToggle value="list" />,
+        overflow: hideViewToggle ? undefined : <DraftViewToggle value="list" />,
       }}
     >
       <div className="flex min-h-0 min-w-0 flex-1">

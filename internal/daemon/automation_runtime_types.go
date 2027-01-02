@@ -32,6 +32,7 @@ type automationRuntime interface {
 }
 
 type automationManagerDeps struct {
+	Prechecker        automationpkg.Prechecker
 	InstanceEvents    automationpkg.InstanceEventSink
 	Store             automationpkg.Store
 	Sessions          SessionManager

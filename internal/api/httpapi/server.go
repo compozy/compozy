@@ -6,7 +6,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
 
@@ -94,6 +96,8 @@ type Server struct {
 	worktrees             core.WorktreeService
 	workspaceAccess       workspaceaccess.Policy
 	onboarding            core.OnboardingStore
+	agentImports          *agentimport.Service
+	firstTasks            *firsttask.Service
 	agentCatalog          core.AgentCatalog
 	agentSync             core.AgentDefinitionSync
 	contextWindowResolver core.ContextWindowResolver
@@ -215,6 +219,13 @@ func WithWorkspaceAccessPolicy(policy workspaceaccess.Policy) Option {
 	}
 }
 
+func WithAgentImports(service *agentimport.Service) Option {
+	return func(server *Server) { server.agentImports = service }
+}
+func WithFirstTasks(service *firsttask.Service) Option {
+	return func(server *Server) { server.firstTasks = service }
+}
+
 // WithOnboardingStore injects the first-run onboarding completion store.
 func WithOnboardingStore(store core.OnboardingStore) Option {
 	return func(server *Server) {
@@ -317,6 +328,7 @@ func New(opts ...Option) (*Server, error) {
 	server.ensureEngine()
 	server.staticSource = staticSource.source
 	server.handlers = newHandlers(server.handlerConfig(staticSource.fs))
+	server.handlers.NativeApps = server.nativeApps
 	server.handlers.Browser = server.browser
 	server.handlers.BrowserLogins = server.browserLogins
 	ginutil.QuietDebug(func() {

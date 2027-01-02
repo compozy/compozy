@@ -370,6 +370,67 @@ func TestDoctorCheckpointLanguage(t *testing.T) {
 }
 
 func TestDoctorAlwaysOnLanguage(t *testing.T) {
+	for _, tc := range []struct{ name, locale, action string }{
+		{"Should explain a delayed move in English", "en", "Reconnect both computers"},
+		{"Should explain a delayed move in Portuguese", cliPortuguese, "Reconecte os dois computadores"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			const selector = "runtime.agent_moves"
+			move := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+				ID: selector + ".im_late", Code: contract.CodeAgentMoveUnfinished, Category: contract.CategoryDaemon,
+				Title: "Unfinished agent move", Message: "Reconnect both computers and check the move status.",
+				Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
+			}, diagnosticspkg.WithEvidence(map[string]any{doctorMovePhaseKey: "activate"}))
+			deps, _ := newDoctorTestDeps(t, move)
+			out, _, err := executeRootCommand(t, deps, "doctor", "--only", selector, "-o", "human")
+			if err != nil || !strings.Contains(out, tc.action) || !strings.Contains(out, "(activate)") {
+				t.Fatalf("doctor = %q, %v", out, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", selector)
+			item := doctorTestItem(t, &report, move.ID)
+			if err != nil || item.Evidence[doctorMovePhaseKey] != "activate" || item.Message != move.Message {
+				t.Fatalf("doctor JSON = %+v, %v", item, err)
+			}
+		})
+	}
+
+	for _, tc := range []struct{ name, locale, precheck, desktop string }{
+		{"Should explain precheck and permission failures in English", "en", "Review the source", "Check Accessibility"},
+		{"Should explain precheck and permission failures in Portuguese", cliPortuguese, "Verifique a fonte", "Verifique as permissões"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			precheck := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+				ID:            "runtime.automation_prechecks",
+				Code:          contract.CodeAutomationPrecheckFailed,
+				Category:      contract.CategoryTask,
+				Title:         "Automation precheck failed",
+				Message:       "Review the source and the last error in automation history.",
+				Severity:      contract.SeverityWarn,
+				DataFreshness: contract.FreshnessLive,
+			})
+			desktop := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+				ID:            "runtime.native_apps",
+				Code:          contract.CodeNativeAppPermission,
+				Category:      contract.CategoryDaemon,
+				Title:         "Desktop app permissions",
+				Message:       "Check Accessibility, Screen Recording and Input Monitoring in System Settings.",
+				Severity:      contract.SeverityWarn,
+				DataFreshness: contract.FreshnessLive,
+			}, diagnosticspkg.WithEvidence(map[string]any{"state": "permission_missing"}))
+			deps, _ := newDoctorTestDeps(t, precheck, desktop)
+			out, _, err := executeRootCommand(t, deps, "doctor", "--only", "task,runtime.native_apps", "-o", "human")
+			if err != nil || !strings.Contains(out, tc.precheck) || !strings.Contains(out, tc.desktop) {
+				t.Fatalf("doctor = %q, %v", out, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", "task,runtime.native_apps")
+			if err != nil || doctorTestItem(t, &report, desktop.ID).Evidence["state"] != "permission_missing" ||
+				doctorTestItem(t, &report, precheck.ID).Message != precheck.Message {
+				t.Fatalf("doctor JSON = %+v, %v", report, err)
+			}
+		})
+	}
 	t.Run("Should translate the pending shared limit without an agent name", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		title, message := humanDoctorText(&contract.DiagnosticItem{

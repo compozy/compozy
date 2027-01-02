@@ -106,6 +106,13 @@ const codesWithoutSentence: readonly string[] = [
   "host_unreachable",
   "ref_not_found",
   "repository_not_found",
+  // The move dialog has its own text for each item of the plan and each thing that stops a move.
+  "browser_logins",
+  "definition_conflict",
+  "follow_ups",
+  "instance_conflict",
+  "static_jobs",
+  "webhook_addresses",
   // Only the command line shows a request timeout.
   "daemon_request_timeout",
   // These values name a field, a state or a notice.
@@ -116,7 +123,6 @@ const codesWithoutSentence: readonly string[] = [
   "reason_code",
   "retained_changed",
   "retained_matching",
-  "tool_error",
   "turn_failed",
   "window_manager_surface_deprecated",
 ];

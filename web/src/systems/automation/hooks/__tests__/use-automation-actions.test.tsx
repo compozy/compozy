@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useCreateAutomationJob,
@@ -12,6 +14,10 @@ import {
   useUpdateAutomationJob,
   useUpdateAutomationTrigger,
 } from "@/systems/automation/hooks/use-automation-actions";
+import {
+  useAutomationCheckTest,
+  useAutomationDiscarded,
+} from "@/systems/automation/hooks/use-automation-checks";
 import {
   useAcceptAutomationSuggestion,
   useDismissAutomationSuggestion,
@@ -48,6 +54,14 @@ vi.mock("@/systems/automation/adapters/automation-api", () => ({
   deleteAutomationTrigger: vi.fn(),
 }));
 
+vi.mock("@/systems/automation/adapters/automation-checks-api", () => ({
+  getAutomationRun: vi.fn(),
+  listAutomationDiscardedEvents: vi.fn(),
+  listAutomationTriggerTemplates: vi.fn(),
+  replayAutomationDiscardedEvent: vi.fn(),
+  testAutomationPrecheck: vi.fn(),
+}));
+
 vi.mock("@/systems/automation/adapters/automation-suggestions-api", () => ({
   acceptAutomationSuggestion: vi.fn(),
   dismissAutomationSuggestion: vi.fn(),
@@ -62,10 +76,24 @@ import {
   updateAutomationJob,
   updateAutomationTrigger,
 } from "@/systems/automation/adapters/automation-api";
+import { AutomationApiError } from "@/systems/automation/adapters/automation-api-error";
+import {
+  getAutomationRun,
+  listAutomationDiscardedEvents,
+  replayAutomationDiscardedEvent,
+  testAutomationPrecheck,
+} from "@/systems/automation/adapters/automation-checks-api";
 import {
   acceptAutomationSuggestion,
   dismissAutomationSuggestion,
 } from "@/systems/automation/adapters/automation-suggestions-api";
+import {
+  checkTestFixture,
+  discardedEventFixtures,
+  lateOrdersJob,
+  removedPricesTrigger,
+  replayedRun,
+} from "@/systems/automation/mocks/check-fixtures";
 
 function createWrapper(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -463,6 +491,142 @@ describe("automation mutation hooks", () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: ["computer", "local", "automation", "suggestions", "list", "all"],
+    });
+  });
+
+  it("Should test a saved check without a change to a cached state (US-012)", async () => {
+    vi.mocked(testAutomationPrecheck).mockResolvedValue(checkTestFixture);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const check = lateOrdersJob.precheck ?? null;
+
+    const { result, rerender } = renderHook(
+      ({ saved }) =>
+        useAutomationCheckTest({ id: "late-orders", profile: "default", check: saved }),
+      { initialProps: { saved: check }, wrapper: createWrapper(queryClient) }
+    );
+    act(() => result.current.run());
+
+    await waitFor(() => expect(result.current.outcome?.kind).toBe("start"));
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+
+    // The result is for the check that was tested, not for the one that replaced it.
+    rerender({ saved: { kind: "http", with: { url: "https://status.example.com/late" } } });
+    expect(result.current.outcome).toBeNull();
+  });
+
+  it("Should replay a discarded event and read its automation again (US-013)", async () => {
+    vi.mocked(listAutomationDiscardedEvents).mockResolvedValue(discardedEventFixtures);
+    vi.mocked(getAutomationRun).mockResolvedValue(replayedRun);
+    vi.mocked(replayAutomationDiscardedEvent).mockResolvedValue(replayedRun);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(
+      () => useAutomationDiscarded(removedPricesTrigger, [], { enabled: true }),
+      { wrapper: createWrapper(queryClient) }
+    );
+    // The run of an older event is not in the list of runs, so the hook reads it for the link.
+    await waitFor(() =>
+      expect(result.current?.rows.map(row => row.link?.id ?? null)).toEqual([null, "sess_replayed"])
+    );
+
+    act(() => result.current?.onRun("dsc_2"));
+
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["computer", "local", "automation", "triggers"],
+      })
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["computer", "local", "automation", "runs", "list"],
+    });
+    expect(vi.mocked(replayAutomationDiscardedEvent).mock.calls).toEqual([
+      ["dsc_2", removedPricesTrigger.profile_name],
+    ]);
+  });
+
+  describe("discarded events of an automation without a filter (US-013)", () => {
+    const server = setupServer();
+    const noFilter = { ...removedPricesTrigger, filter: undefined, filter_rules: undefined };
+    const path = "*/api/automation/triggers/:id/discarded";
+
+    beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+    beforeEach(async () => {
+      // These cases go through the real adapter to the route of the daemon.
+      const adapter = await vi.importActual<
+        typeof import("@/systems/automation/adapters/automation-checks-api")
+      >("@/systems/automation/adapters/automation-checks-api");
+      vi.mocked(listAutomationDiscardedEvents).mockImplementation(
+        adapter.listAutomationDiscardedEvents
+      );
+      vi.mocked(replayAutomationDiscardedEvent).mockImplementation(
+        adapter.replayAutomationDiscardedEvent
+      );
+      vi.mocked(getAutomationRun).mockImplementation(adapter.getAutomationRun);
+    });
+    afterEach(() => server.resetHandlers());
+    afterAll(() => server.close());
+
+    function renderDiscarded(trigger: typeof removedPricesTrigger) {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderHook(() => useAutomationDiscarded(trigger, [], { enabled: true }), {
+        wrapper: createWrapper(queryClient),
+      });
+      const settled = () =>
+        waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+          expect(queryClient.getQueryCache().getAll()[0]?.state.fetchStatus).toBe("idle");
+          expect(queryClient.getQueryCache().getAll()[0]?.state.status).not.toBe("pending");
+        });
+      return { ...view, settled };
+    }
+
+    it("Should keep the events after the last filter is removed, and run one of them", async () => {
+      const started: string[] = [];
+      server.use(
+        http.get(path, () => HttpResponse.json({ events: discardedEventFixtures })),
+        http.get("*/api/automation/runs/:id", () => HttpResponse.json({ run: replayedRun })),
+        http.post("*/api/automation/discarded/:event/run", ({ params }) => {
+          started.push(String(params.event));
+          return HttpResponse.json({ run: replayedRun });
+        })
+      );
+      const { result } = renderDiscarded(noFilter);
+
+      await waitFor(() =>
+        expect(result.current?.rows.map(row => [row.id, row.started])).toEqual([
+          ["dsc_2", false],
+          ["dsc_1", true],
+        ])
+      );
+      act(() => result.current?.onRun("dsc_2"));
+      await waitFor(() => expect(started).toEqual(["dsc_2"]));
+    });
+
+    it("Should show nothing when there is no filter and no event", async () => {
+      server.use(http.get(path, () => HttpResponse.json({ events: [] })));
+      const { result, settled } = renderDiscarded(noFilter);
+
+      expect(result.current).toBeUndefined();
+      await settled();
+      expect(result.current).toBeUndefined();
+    });
+
+    it("Should say that the events did not load", async () => {
+      server.use(http.get(path, () => HttpResponse.json({ error: "disk" }, { status: 500 })));
+      const { result } = renderDiscarded(noFilter);
+
+      await waitFor(() => expect(result.current?.error).toBeInstanceOf(AutomationApiError));
+    });
+
+    it.each([404, 405])("Should show nothing when the route answers %i", async status => {
+      server.use(http.get(path, () => HttpResponse.json({ error: "no route" }, { status })));
+      const { result, settled } = renderDiscarded(removedPricesTrigger);
+
+      await settled();
+      expect(result.current).toBeUndefined();
     });
   });
 });

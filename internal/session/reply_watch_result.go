@@ -76,10 +76,13 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	return m.applyReplyAttemptLimit(ctx, sessionID, turnID, result)
 }
 
+// errTurnContent marks stored content that no later read can decode.
+var errTurnContent = errors.New("session: the recorded turn content is unreadable")
+
 func assembleReplyTurn(events []store.SessionEvent, result TurnResult) (TurnResult, error) {
 	messages, err := transcript.Assemble(events)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("%w: %w", errTurnContent, err)
 	}
 	for _, message := range slices.Backward(messages) {
 		if message.Role == transcript.RoleAssistant && strings.TrimSpace(message.Content) != "" {
@@ -178,6 +181,7 @@ func (m *Manager) replyTurnEvents(
 				ledger.terminalID = event.ID
 			}
 			if _, err := transcript.UnmarshalAgentEvent(event.Content); err != nil {
+				err = fmt.Errorf("%w: %w", errTurnContent, err)
 				ledger.decodeErr = err
 				// A readable terminal cannot make a partial answer complete. Keep scanning
 				// for its identity so the watch can apply the usual settlement grace.

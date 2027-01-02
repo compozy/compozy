@@ -39,6 +39,8 @@ type promptRequest struct {
 	deliveryCtx              context.Context
 	prepareDelivery          PromptDeliveryPreparer
 	inputRecorded            bool
+	modelOverride            bool
+	runtimeSnapshot          bool
 	requireSenderReservation bool
 	releaseSlotBeforeHooks   bool
 	// rejectIfBusy refuses a busy target instead of steering or queueing.

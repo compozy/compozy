@@ -668,10 +668,31 @@ func TestConfigSetShouldManageLoopLifecycleDefaults(t *testing.T) {
 	})
 }
 
+const (
+	moveSizeConfigPath    = "agents.always_on.move.max_payload_bytes"
+	moveTimeoutConfigPath = "agents.always_on.move.phase_timeout"
+)
+
 func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 	t.Parallel()
 	const path = "agents.overrides.orchestrator.permissions"
 
+	t.Run("Should let the operator set the daily notice limit to zero", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		const key = "agents.always_on.notices_per_day"
+		if _, _, err := executeRootCommand(t, deps, "config", "set", key, "0", "-o", "json"); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := executeRootCommand(t, deps, "config", "get", key, "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record configValueRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil || fmt.Sprint(record.Value) != "0" {
+			t.Fatal(out, err)
+		}
+	})
 	t.Run("Should persist an operator override for a bundled agent", func(t *testing.T) {
 		t.Parallel()
 		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
@@ -709,9 +730,13 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 				{"edit"}, {"reload"},
 				{"set", "roles.action_review.enabled", "false"}, {"unset", "roles.action_review.enabled"},
 				{"set", "roles", "{}"}, {"unset", "roles"},
+				{"set", moveSizeConfigPath, "16777216"},
+				{"unset", moveSizeConfigPath},
+				{"set", moveTimeoutConfigPath, "10m"}, {"unset", moveTimeoutConfigPath},
 				{"set", "agents.always_on.hold_timeout", "1ms"}, {"unset", "agents.always_on.hold_timeout"},
 				{"set", "agents.always_on.delivery_check", "false"}, {"unset", "agents.always_on.delivery_check"},
 				{"set", "remote.push.enabled", "false"}, {"unset", "remote.push.enabled"},
+				{"set", "agents.always_on.notices_per_day", "0"}, {"unset", "agents.always_on.notices_per_day"},
 				{"set", "agents.always_on.monthly_usd_limit", "0"}, {"unset", "agents.always_on.monthly_usd_limit"},
 				{"set", "agents.always_on.monthly_token_limit", "0"}, {"unset", "agents.always_on.monthly_token_limit"},
 				{"set", "permissions.mode", "approve-all"}, {"unset", "permissions.mode"},
@@ -803,6 +828,18 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		{
 			name: "Should apply a new log level without a daemon restart",
 			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the payload size limit to new agent moves without a daemon restart",
+			path: moveSizeConfigPath, value: "1048576", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the phase timeout to new agent moves without a daemon restart",
+			path: moveTimeoutConfigPath, value: "15m", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should disable agent notices on the phone without a daemon restart",
+			path: "remote.push.notices", value: "false", wantLifecycle: "live", wantApplied: true,
 		},
 		{
 			name:             "Should report daemon restart for the forwarding limit",

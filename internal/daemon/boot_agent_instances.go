@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -23,6 +24,7 @@ const (
 
 type instanceRepositoryProvider interface {
 	SetUnattendedTurnLimit(int64) error
+	SetNoticePolicy(func() int, func(context.Context, string) (*time.Location, error))
 	Instances() *globaldb.InstanceRepo
 	InstanceReports() *globaldb.InstanceReportRepo
 	SkillReviews() *globaldb.SkillReviewRepo
@@ -41,7 +43,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 		return err
 	}
 	repo := provider.Instances()
-	manager.SetInstanceCeilingReader(instanceCeilingReader(repo))
+	manager.SetInstanceCeilingReader(liveInstanceCeilingReader(repo, state))
 	definitions := d.bootInstanceDefinitions(state, manager)
 	prepare := backgroundModelPreparation(state, definitions, provider)
 	state.backgroundModel = backgroundmodel.New(prepare)
@@ -99,6 +101,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	d.bindInstanceSkillReviews(state, provider, definitions)
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)
+	state.agentInstances.Moves = state.runtimeWorkers.instanceMoves
 	state.deps.AgentInstances = state.agentInstances
 	return nil
 }
@@ -147,7 +150,12 @@ func (d *Daemon) bootInstanceDefinitions(state *bootState, manager *session.Mana
 	catalog := agentCatalogDependency(state.agentCatalog, agentSidecarCatalogs{
 		soul: state.soulCatalog, heartbeat: state.heartbeatCatalog,
 	})
+	var count func(context.Context, string) (int64, error)
+	if repo, ok := state.registry.(hostAPISessionAnnotationStore); ok {
+		count = repo.CountLiveInstanceChildren
+	}
 	return instanceDefinitions{
+		childCount:         count,
 		sourceDeclarations: &instanceSourceDeclarations{},
 		monitors:           state.sessionMonitors,
 		workspaces:         state.workspaceResolver,
@@ -283,6 +291,12 @@ func instanceStateEffects(
 	repo *globaldb.InstanceRepo,
 ) func(context.Context, agentinstance.Instance) error {
 	return func(ctx context.Context, instance agentinstance.Instance) error {
+		if instance.ArchivedAt != nil {
+			if svc, ok := state.deps.Loops.(*daemonLoopAPIService); ok {
+				return svc.stopArchivedGoal(ctx, instance)
+			}
+			return nil
+		}
 		err := reconcileInstanceState(ctx, state, repo, instance)
 		if instance.State == instanceStatePaused {
 			return errors.Join(err, publishInstanceReports(ctx, state, "daemon: publish instance reports after pause"))

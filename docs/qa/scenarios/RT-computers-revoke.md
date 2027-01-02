@@ -31,3 +31,34 @@ E2E-006 uses one signed-in hosted tab. It blocks the first phone module request 
 E2E-007 revokes the second signed-in CLI device from Settings → Account. Its `compozy computer status testhost --json` must show `device_revoked` within three seconds of the revoke response.
 
 Walk this scenario after integrating the host, controller, and hosted browser UI. `IT-072` checks transcript SSE and terminal WebSocket closure on one hosted origin. `IT-077` checks catalog SSE closure and `403 device_revoked` on both hosted origins for one browser device. Record timestamps and redacted event IDs in the QA report.
+
+## Agent ownership after computer removal
+
+1. Move an agent from A to B. Disconnect B after confirmation and before activation.
+2. Select **Restore here** on A. Check that Cloud identifies B as the linked owner.
+3. Remove B from the account. Restore on A twice. Check that the second request returns the same generation.
+4. Reconnect B. Check that its earlier generation cannot activate.
+5. Repeat with A offline before confirmation. Remove A. Restore the prepared copy on B.
+6. Interrupt Cloud access on B. Check that the agent continues without a lease.
+
+## Cancellation before the first reservation
+
+1. Move a new agent from A to B. Disconnect B after the import, before A receives the receipt.
+2. Keep B offline so that the abort fails. Check that A resumes only after Cloud records `released`.
+3. Remove A from the account. Reconnect B. Check that B discards the import and cannot restore the agent.
+4. Repeat with another agent. Remove B after A receives the receipt but before Cloud reserves the generation.
+5. Check that A resumes with its original schedules. Restart A. Check that A does not repeat the reservation.
+
+## New link after cancellation
+
+1. Cancel the first move from A to B before reservation. Wait for B to discard the import.
+2. Unlink A. Link the same installation to the same account. Check that A has a new computer ID.
+3. Start the move again. Cancel after B prepares the import. Restart both computers.
+4. Check that only A runs the agent and its original jobs. Check that B cannot restore either canceled import.
+5. Complete a new move. Restart both computers. Only B must run the agent.
+6. Unlink B and link it again. Try to move the agent from B to A.
+7. Expect `move_superseded` and “Another computer owns this agent.” A new link cannot replace a confirmed owner.
+8. With another agent, unlink A after B prepares the import and before Cloud receives the reservation.
+9. Link A again. Cancel the move. Restart both computers. Check that only A runs the agent.
+10. Repeat without canceling. Check that the restart releases the preparation and B discards the import.
+11. Try an older Cloud without preflight. Expect `move_unsupported_version` before either computer pauses.

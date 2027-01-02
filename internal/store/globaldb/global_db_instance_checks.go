@@ -38,6 +38,9 @@ func (r *InstanceRepo) SetChecks(
 			if err != nil {
 				return err
 			}
+			if err := agentinstance.MoveError(row.PauseReason, row.MovedToComputerID); err != nil {
+				return err
+			}
 			if row.ArchivedAt.Valid {
 				return agentinstance.ErrNotFound
 			}

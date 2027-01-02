@@ -161,7 +161,7 @@ func TestAgentInstanceShowSkillAutoApprove(t *testing.T) {
 	t.Parallel()
 	t.Run("Should print skill auto-approve next to checks", func(t *testing.T) {
 		t.Parallel()
-		text := instanceText(contract.AgentInstancePayload{
+		text := instanceText(&contract.AgentInstancePayload{
 			ID: "ainst-test", AgentName: "triage", ChecksEnabled: true, SkillAutoApprove: true,
 		})
 		if !strings.Contains(text, "\nChecks: on\nSkill auto-approve: on\n") {

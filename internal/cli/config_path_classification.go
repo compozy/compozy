@@ -172,15 +172,19 @@ func requireOperatorForPermissionMutation(deps commandDeps, path []string) error
 	defaultMode := len(path) == 2 && path[0] == configPermissionsKey && path[1] == "mode"
 	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == configEnabledKey
 	role := len(path) > 0 && path[0] == "roles"
-	alwaysOn := len(path) >= 2 && (path[0] == "agents" && path[1] == "always_on" ||
-		path[0] == "remote" && path[1] == "push")
-	inspection := len(path) >= 3 && path[0] == "tools" && path[1] == "terminal" && path[2] == "inspection"
-	protected := defaultMode || networkAccess || role || alwaysOn || inspection ||
-		isAgentOverrideMutationPath(path)
+	protected := defaultMode || networkAccess || role || isAgentControlMutationPath(path) ||
+		len(path) > 0 && path[0] == "native_apps" || isAgentOverrideMutationPath(path)
 	if !protected {
 		return nil
 	}
 	return requireConfigOperator(deps, strings.Join(path, "."))
+}
+
+func isAgentControlMutationPath(path []string) bool {
+	alwaysOn := len(path) >= 2 && (path[0] == "agents" && path[1] == "always_on" ||
+		path[0] == "remote" && path[1] == "push")
+	inspection := len(path) >= 3 && path[0] == "tools" && path[1] == "terminal" && path[2] == "inspection"
+	return alwaysOn || inspection
 }
 
 func requireConfigOperator(deps commandDeps, key string) error {

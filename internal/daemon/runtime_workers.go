@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/instancemove"
+
+	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/heartbeat"
 
 	"github.com/compozy/compozy/internal/account"
@@ -19,6 +22,9 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	instanceMoves         *instancemove.Coordinator
+	moveReconnect         chan struct{}
+	firstTasks            *firsttask.Service
 	routineSuggestions    *retention.PeriodicWorker
 	memoryUpkeep          *memoryUpkeep
 	keepAwake             *ownedWorkerGroup
@@ -53,6 +59,7 @@ type daemonRuntimeWorkers struct {
 	mcpStatusRefresh      *ownedWorkerGroup
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
+	nativeAppActivity     *ownedWorkerGroup
 	credentials           *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
 	sessionStorage        *ownedWorkerGroup
@@ -61,6 +68,7 @@ type daemonRuntimeWorkers struct {
 }
 
 func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
+	workers.owned("daemon: stop desktop app activity", nativeAppActivityLabel, w.nativeAppActivity)
 	workers.owned("daemon: release idle sleep assertion", "keep awake", w.keepAwake)
 	workers.owned("daemon: stop MCP status refresh", mcpStatusRefreshLabel, w.mcpStatusRefresh)
 	workers.owned("daemon: stop session storage conversion", sessionStorageWorkerLabel, w.sessionStorage)
@@ -68,6 +76,9 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 	workers.owned("daemon: stop terminal window retirement", "terminal window retirement", w.terminalWindows)
 	workers.owned("daemon: stop archived session terminals", archivedTerminalsLabel, w.archivedTerminals)
 	workers.owned("daemon: stop MCP declarations watcher", mcpDeclarationWatcherLabel, w.mcpDeclarations)
+	if w.firstTasks != nil {
+		workers.run("daemon: stop first tasks", w.firstTasks.Shutdown)
+	}
 	if w.routineSuggestions != nil {
 		workers.run("daemon: stop routine suggestions", w.routineSuggestions.Shutdown)
 	}
@@ -134,6 +145,9 @@ func (w daemonRuntimeWorkers) closeAccountServices(ctx context.Context) error {
 	var errs []error
 	consumers.wait(&errs)
 
+	if w.instanceMoves != nil {
+		w.instanceMoves.Close()
+	}
 	if w.computers != nil {
 		w.computers.Close()
 	}

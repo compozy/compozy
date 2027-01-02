@@ -236,6 +236,7 @@ var automationTools = sync.OnceValue(func() []toolspkg.Descriptor {
 func automationDescriptors() []toolspkg.Descriptor {
 	descriptors := append([]toolspkg.Descriptor(nil), automationTools()...)
 	descriptors = append(descriptors, automationRunDescriptors()...)
+	descriptors = append(descriptors, automationCheckDescriptors()...)
 	return append(descriptors, automationSuggestionDescriptors()...)
 }
 
@@ -357,7 +358,7 @@ const automationTriggerHistoryInputSchema = `{
 
 var automationTriggerCreateInputSchema = `{
 	"type":"object",
-	"required":["scope","name","agent_name","event"],
+	"required":["scope","name","agent_name"],
 	"properties":` + automationTriggerProperties + `,
 	"additionalProperties":false
 }`
@@ -383,86 +384,6 @@ const automationRunIDInputSchema = `{
 		"workspace":{"type":"string"}
 	},
 	"additionalProperties":false
-}`
-
-var automationJobProperties = `{
-	"target_kind":{"type":"string","enum":["agent","agent_instance"]},
-	"target_instance_scope":{"type":"string"},
-	"expires_at":{"type":"string","format":"date-time"},
-	"delivery_mode":{"type":"string","enum":["check","report_always","act"]},
-	"respect_quiet_window":{"type":"boolean"},
-	"required_reads":` + requiredReadsSchema + `,
-	"scope":{
-		"type":"string",
-		"description":"global, user, or @user select User; workspace selects a project. Responses use global or workspace."
-	},
-	"name":{"type":"string"},
-	"agent_name":` + optionalAgentNameInputSchema + `,
-	"workspace":{"type":"string"},
-	"prompt":{"type":"string"},
-	"schedule":` + automationScheduleInputSchema + `,
-	"task":{"type":"object"},
-	"enabled":{"type":"boolean"},
-	"retry":{"type":"object"},
-	"failure_limit":` + failureLimitInputSchema + `,
-	"fire_limit":{"type":"object"}
-}`
-
-const automationJobPatchProperties = `{
-	"clear_expires_at":{"type":"boolean"},
-	"target_instance_scope":{"type":"string"},
-	"expires_at":{"type":"string","format":"date-time"},
-	"delivery_mode":{"type":"string","enum":["check","report_always","act"]},
-	"respect_quiet_window":{"type":"boolean"},
-	"required_reads":` + requiredReadsSchema + `,
-	"job_id":{"type":"string"},
-	"workspace":{"type":"string"},
-	"name":{"type":"string"},
-	"prompt":{"type":"string"},
-	"schedule":` + automationScheduleInputSchema + `,
-	"task":{"type":"object"},
-	"enabled":{"type":"boolean"},
-	"retry":{"type":"object"},
-	"failure_limit":` + failureLimitInputSchema + `,
-	"fire_limit":{"type":"object"}
-}`
-
-var automationTriggerProperties = `{
- "target_kind":{"type":"string","enum":["agent","agent_instance"]},
- "target_instance_scope":{"type":"string","description":"Owning workspace ID or global; defaults to trigger scope."},
-	"scope":{
-		"type":"string",
-		"description":"global, user, or @user select User; workspace selects a project. Responses use global or workspace."
-	},
-	"name":{"type":"string"},
-	"agent_name":` + optionalAgentNameInputSchema + `,
-	"workspace":{"type":"string"},
-	"prompt":{"type":"string"},
-	"event":{"type":"string"},
-	"filter":{"type":"object"},
-	"enabled":{"type":"boolean"},
-	"retry":{"type":"object"},
-	"fire_limit":{"type":"object"},
-	"webhook_id":{"type":"string"},
-	"endpoint_slug":{"type":"string"},
-	"webhook_secret_value":{"type":"string"}
-}`
-
-const automationTriggerPatchProperties = `{
- "target_instance_scope":{"type":"string",
- "description":"Existing instance scope; target changes require a new trigger."},
-	"trigger_id":{"type":"string"},
-	"workspace":{"type":"string"},
-	"name":{"type":"string"},
-	"prompt":{"type":"string"},
-	"event":{"type":"string"},
-	"filter":{"type":"object"},
-	"enabled":{"type":"boolean"},
-	"retry":{"type":"object"},
-	"fire_limit":{"type":"object"},
-	"webhook_id":{"type":"string"},
-	"endpoint_slug":{"type":"string"},
-	"webhook_secret_value":{"type":"string"}
 }`
 
 const automationJobHistoryProperties = `{

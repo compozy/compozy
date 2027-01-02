@@ -22,10 +22,12 @@ import {
   automationLastRunLabel,
   automationRunSkipReason,
   automationRunStateGlyph,
+  checkSkipTextForLocale,
   formatRunDuration,
   type AutomationSkipReason,
 } from "./automation-formatters";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
+import { linkedActionRunText } from "./automation-linked-action";
 import { isRetiredAutomationTarget } from "./automation-sentence";
 import { projectAutomationTarget } from "./automation-target";
 import type { AutomationRun } from "../types";
@@ -46,9 +48,22 @@ export interface AutomationRunLink {
 }
 
 export interface AutomationRunDrawerLine {
-  id: `action-${number}` | "summary" | "error" | "delivery-error" | "attempt" | "retries";
+  id:
+    | `action-${number}`
+    | "linked-action"
+    | "summary"
+    | "error"
+    | "delivery-error"
+    | "attempt"
+    | "retries";
   text: string;
   tone: "default" | "destructive";
+}
+
+/** The count and the first time of the checks in a row that found nothing to start. */
+export interface AutomationQuietChecks {
+  count: number;
+  since: string | null;
 }
 
 export interface AutomationRunView {
@@ -65,6 +80,8 @@ export interface AutomationRunView {
   link: AutomationRunLink | null;
   /** A failed run of an automation with no retries offers the fix in its drawer. */
   offerRetries: boolean;
+  /** One line for a check that found nothing, with all the checks in a row that it stands for. */
+  quiet?: AutomationQuietChecks;
   /** Under All projects: the project the run is attributed to. */
   project?: WorkspaceBadgeIdentity;
 }
@@ -92,6 +109,7 @@ const skipTextForLocale = (locale = getLocale()) =>
     self_overlap: m.automation_the_previous_run_was_still_going({}, { locale }),
     misfire_grace_exceeded: m.automation_compozyos_was_off_at_the_start_time({}, { locale }),
     "no inputs": m.automation_the_input_command_found_no_work({}, { locale }),
+    ...checkSkipTextForLocale(locale),
   }) as const satisfies Record<AutomationSkipReason, string>;
 
 function firstLine(text: string): string {
@@ -157,7 +175,8 @@ function rowMeta(
   return output;
 }
 
-function runLink(
+/** Opens what the run produced, once the daemon recorded it. */
+export function automationRunLink(
   run: AutomationRun,
   loopWorkspaceId: string | undefined,
   locale = getLocale()
@@ -222,6 +241,11 @@ function failedLines(
 
 function summary(text: string): AutomationRunDrawerLine[] {
   return [{ id: "summary", text, tone: "default" }];
+}
+
+function linkedActionLines(run: AutomationRun, locale = getLocale()): AutomationRunDrawerLine[] {
+  const text = linkedActionRunText(run.metadata, locale);
+  return text ? [{ id: "linked-action", text, tone: "default" }] : [];
 }
 
 function actionLines(actions: unknown, locale = getLocale()): AutomationRunDrawerLine[] {
@@ -317,6 +341,11 @@ function drawerLines(
   }
 }
 
+function quietChecks(run: AutomationRun): AutomationQuietChecks | null {
+  const count = run.quiet_count ?? 0;
+  return count > 0 ? { count, since: run.quiet_since ?? run.started_at ?? null } : null;
+}
+
 export function buildAutomationRunView(
   run: AutomationRun,
   entity: AutomationEntity,
@@ -327,6 +356,7 @@ export function buildAutomationRunView(
   const target = projectAutomationTarget(entity);
   const skip = automationRunSkipReason(run);
   const meta = rowMeta(run, skip, locale);
+  const quiet = quietChecks(run);
   const hasBothTimestamps = Boolean(run.started_at) && Boolean(run.ended_at);
   return {
     id: run.id,
@@ -337,17 +367,19 @@ export function buildAutomationRunView(
       },
       locale
     ),
-    glyph: automationRunStateGlyph(run.status),
+    glyph: quiet ? "idle" : automationRunStateGlyph(run.status),
     icon: meta.icon,
     meta: { text: meta.text, monoId: meta.monoId },
     duration: hasBothTimestamps ? formatRunDuration(run, locale) : "—",
     at: run.started_at ?? run.scheduled_at ?? null,
     drawerLines: [
       ...drawerLines(run, entity, skip, locale),
+      ...linkedActionLines(run, locale),
       ...actionLines(run.metadata?.actions, locale),
     ],
-    link: runLink(run, target.kind === "loop" ? target.workspaceId : undefined, locale),
+    link: automationRunLink(run, target.kind === "loop" ? target.workspaceId : undefined, locale),
     offerRetries: run.status === "failed" && entity.retry.strategy === "none",
+    ...(quiet ? { quiet } : {}),
     ...(project ? { project } : {}),
   };
 }

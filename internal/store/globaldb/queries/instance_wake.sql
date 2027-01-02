@@ -26,6 +26,7 @@ SELECT * FROM agent_instance_wake_state WHERE occurrence_id<>'' ORDER BY instanc
 -- name: AdmitInstanceWake :execrows
 UPDATE agent_instance_wake_state
 SET occurrence_id=sqlc.arg(occurrence_id), occurrence_started_at=sqlc.arg(now),
+occurrence_day=sqlc.arg(occurrence_day), occurrence_zone=sqlc.arg(occurrence_zone),
 triage_session_id='', occurrence_cancelled=0, sources_asked=sqlc.arg(sources_asked), source_outcomes_failed=sqlc.arg(source_outcomes_failed),
 next_wake_at=CASE WHEN sqlc.arg(manual_check)=1 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND occurrence_id=''
@@ -60,7 +61,8 @@ AND triage_session_id IN ('', sqlc.arg(session_id)) AND occurrence_cancelled=0;
 UPDATE agent_instance_wake_state SET occurrence_cancelled=1 WHERE instance_id=? AND occurrence_id<>'';
 
 -- name: FinishInstanceWake :execrows
-UPDATE agent_instance_wake_state SET occurrence_id='',triage_session_id='',occurrence_started_at='',occurrence_cancelled=0,
+UPDATE agent_instance_wake_state SET occurrence_id='',triage_session_id='',occurrence_started_at='',
+occurrence_day='', occurrence_zone='',occurrence_cancelled=0,
 last_wake_at=sqlc.arg(now),
 last_digest=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(digest) ELSE last_digest END,
 last_digest_at=CASE WHEN sqlc.arg(completed)=1 THEN sqlc.arg(now) ELSE last_digest_at END,
@@ -76,7 +78,8 @@ AND EXISTS (
 )
 THEN sqlc.arg(now)
 WHEN sqlc.arg(hold_for_events)=1 AND next_wake_at<>'' AND next_wake_at<sqlc.arg(next_wake_at)
-AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL)
+AND EXISTS (SELECT 1 FROM agent_instance_events e WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
+ AND (CAST(sqlc.arg(observed_read_failure) AS INTEGER)=0 OR coalesce(e.occurrence_id,'')<>sqlc.arg(occurrence_id)))
 THEN next_wake_at ELSE sqlc.arg(next_wake_at) END
 WHERE agent_instance_wake_state.instance_id=sqlc.arg(instance_id) AND agent_instance_wake_state.occurrence_id=sqlc.arg(occurrence_id);
 

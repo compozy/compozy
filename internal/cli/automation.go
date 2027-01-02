@@ -70,6 +70,7 @@ const (
 )
 
 type automationTriggerCommandInput struct {
+	automationTemplateFlags
 	automationCreateTargetInput
 	Name               string
 	ScopeRaw           string

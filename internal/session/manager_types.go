@@ -31,7 +31,9 @@ import (
 type CreateOpts struct {
 	Creator Creator `json:"-"`
 	// InstanceID is supplied only by the daemon's instance service.
-	InstanceID       string
+	InstanceID string
+	// SpendInstanceID assigns cost without granting instance authority.
+	SpendInstanceID  string `json:"-"`
 	Origin           workspaceaccess.Origin
 	Scope            workspacepkg.ScopeKind
 	DesiredSessionID string
@@ -199,6 +201,7 @@ type Manager struct {
 	extensionTurnCacheOrder       *list.List
 	extensionTurnCacheGen         uint64
 	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
+	pickAdmission                 atomic.Pointer[PickAdmissionFactory]
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartInputsHeld             sync.Map
@@ -312,6 +315,7 @@ type Manager struct {
 	deliveryChecks           *deliveryChecks
 	approvalWakes            approvalWakeWork
 	turnEndNotifier          TurnEndNotifier
+	promptRunObserver        func(string, string, bool)
 	turnExtraction           func(context.Context, string, PromptRunIdentity)
 	actTurnSettled           ActTurnNotifier
 	spawnWakeNotifier        SpawnWakeNotifier

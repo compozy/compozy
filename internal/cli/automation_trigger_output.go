@@ -2,12 +2,13 @@ package cli
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
-func automationTriggerBundle(item TriggerRecord) outputBundle {
+func automationTriggerBundle(item *TriggerRecord) outputBundle {
 	return outputBundle{
-		jsonValue: item,
+		jsonValue: *item,
 		human: func() (string, error) {
 			return renderHumanBlocks(
 				renderHumanSection("Automation Trigger", automationTriggerHumanValues(item)),
@@ -37,8 +38,8 @@ func automationTriggerBundle(item TriggerRecord) outputBundle {
 	}
 }
 
-func automationTriggerHumanValues(item TriggerRecord) []keyValue {
-	return []keyValue{
+func automationTriggerHumanValues(item *TriggerRecord) []keyValue {
+	values := []keyValue{
 		{Label: "ID", Value: stringOrDash(item.ID)},
 		{Label: sessionProfileValue, Value: stringOrDash(item.ProfileName)},
 		{Label: automationNameValue, Value: stringOrDash(item.Name)},
@@ -56,6 +57,16 @@ func automationTriggerHumanValues(item TriggerRecord) []keyValue {
 		{Label: automationCreatedValue, Value: stringOrDash(humanTime(item.CreatedAt))},
 		{Label: automationUpdatedValue, Value: stringOrDash(humanTime(item.UpdatedAt))},
 	}
+	if item.TemplateID != "" {
+		values = append(values, keyValue{Label: "Template", Value: item.TemplateID})
+	}
+	for _, rule := range item.FilterRules {
+		values = append(
+			values,
+			keyValue{Label: "Filter rule", Value: rule.Field + " " + rule.Op + " " + strings.Join(rule.Value, ", ")},
+		)
+	}
+	return values
 }
 
 func automationTriggerToonFields() []string {
@@ -68,7 +79,7 @@ func automationTriggerToonFields() []string {
 	}
 }
 
-func automationTriggerToonValues(item TriggerRecord) []string {
+func automationTriggerToonValues(item *TriggerRecord) []string {
 	return []string{
 		item.ID, item.ProfileName, item.Name, string(item.Scope), item.WorkspaceID, item.AgentName, item.Event,
 		strconv.FormatBool(item.Enabled), string(item.Source), formatAutomationRetry(item.Retry),

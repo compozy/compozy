@@ -556,8 +556,7 @@ marker's `next_action` is `use_fallback` with guidance naming the next route; no
 you. Other refusals keep their usual action, such as `install_cli`. When every route refuses, the error
 lists each attempt in order.
 
-Once ACP accepts a route, CompozyOS never switches to another route, even when a later step of that same
-start fails. The accepted route is saved with the session, so a restarted session resumes on the same
+Once ACP accepts a route, a later failure in that start cannot change the route. The accepted route is saved with the session, so a restarted session resumes on the same
 account. If that route is no longer configured, CompozyOS starts a fresh ACP session on the primary route
 and rebuilds context from the transcript (reason `accepted_route_missing`).
 
@@ -573,16 +572,14 @@ matches an authored command keeps that route.
 
 ### Recover from a provider error during a turn
 
-The fallback chain does not run once a turn is under way. A lost sign-in first waits for authentication to
-come back: CompozyOS retries the turn on its own with backoff for up to
+If the provider loses its sign-in, CompozyOS retries the turn with backoff for up to
 `session.auth_recovery.window` (10 minutes by default; see
 [When the provider sign-in goes missing during a prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt)).
-Only when that window ends, or for a rate-limit failure, does the failure end the affected turn while
-keeping the session available. After restoring authentication or waiting for the provider to recover,
-send another prompt in the same session. CompozyOS does not automatically retry rate-limited prompts.
+When that window ends, restore authentication and send another prompt in the same session.
+For a rate limit, check the session status before you send another prompt.
 See [Wait for a provider limit to reset](#wait-for-a-provider-limit-to-reset).
 
-On a user session, a `session/prompt` rate-limit failure prescribes `handoff`. Native CLI authentication
+If the session has no automatic continuation, a user can select `handoff` after a rate limit. Native CLI authentication
 failures keep `login` guidance and recover the same conversation after sign-in. For a handoff: the error event's `provider_error.next_action` is `handoff` and its guidance names the continue
 command.
 
@@ -614,6 +611,33 @@ within one provider process. Stored transcript events retain their original occu
 a replacement process starts a new count. Older events may omit this object.
 
 ### Wait for a provider limit to reset
+
+A free proxy account takes priority. Otherwise, the agent can use the next enabled route in
+`fallback_chain` when the wait is at least 15 minutes. A direct provider must supply `retry_at`.
+A proxy can also report that it has no account. The same policy applies to a silent turn
+when the pool confirms the limit. Change the threshold with `session.provider_fallback.min_wait`.
+
+The session keeps its worktree, permissions and spending limits. If work started, the agent receives
+instructions to continue without repeating completed steps. Otherwise, the queue sends the original message once.
+If all routes have limits, `quota_wait.all_limited` is true. The queue checks again at the earliest known
+reset (`next_selection_at`), after a pool or list change, and after a restart.
+
+Run `compozy session status <id> -o json`. The session and instance show `limit_fallback.from`, `to`,
+`reason` and, when known, `until`. The original model returns on the first new turn after that time.
+Without a reset time, it returns after the original pool opens. The transcript records both changes.
+A personal model selection ends the temporary change. Rotation and new Swarm members use the original model.
+Loops, Goals, Act runs, internal roles and subagent wakes keep their own retry rules.
+
+In the app, one line in the conversation marks each change and each return. While a reserve model answers, the message box shows its
+name and, when known, the time of the return. Open that label for two choices:
+
+- **Go back now** selects the original model. It can still be at its limit.
+- **Stay on this model** keeps the reserve model.
+
+Each choice is a personal model selection. This conversation then waits at the next limit and does not change its model.
+
+If the agent has no reserve model, the wait notice offers **Add a reserve model**. This opens the
+[list in the agent page](/docs/agents/definitions#fallback-chain). The list applies to the next limit, not to the present wait.
 
 When a provider refuses a turn for a usage limit or a rate limit, it often gives the time at which it
 accepts requests again. The error in the session shows that time.

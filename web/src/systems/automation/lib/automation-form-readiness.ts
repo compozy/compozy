@@ -15,6 +15,10 @@ import {
 import { scheduleDeliveryMode } from "./automation-drafts";
 import { humanizeFireWindow } from "./automation-formatters";
 import { scheduleReadout } from "./automation-form-schedule";
+import { automationFormRules } from "./automation-form-conditions";
+import { incompleteRuleRows } from "./automation-filter-rules";
+import { checkProblem } from "./automation-precheck";
+import { SOURCE_CHANGED, templateReady } from "./automation-trigger-templates";
 import { localInputToDate } from "./cron-engine";
 import { parseEventSelection } from "./trigger-event-id";
 
@@ -25,6 +29,8 @@ export interface AutomationFormReadinessContext {
   loopCompatible: boolean;
   /** The schedule the edited automation was saved with; unchanged, the daemon accepts it again. */
   savedSchedule?: AutomationFormDraft["schedule"];
+  /** The linked action is not in HEARTBEAT.md anymore. */
+  actionMissing?: boolean;
 }
 
 function locationValid(draft: AutomationFormDraft): boolean {
@@ -68,6 +74,7 @@ function startValid(
     return ctx.mode === "create" ? hasIds && Boolean(draft.webhook_secret_value?.trim()) : hasIds;
   }
   const event = automationFormEvent(draft);
+  if (event === SOURCE_CHANGED) return templateReady(draft, draft.scope === "workspace");
   const selection = parseEventSelection(event, locale);
   if (selection.catalogId === "" || event !== event.trim()) return false;
   if (selection.family === "hook") {
@@ -130,6 +137,7 @@ function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCon
       draft.agent_name.trim() !== "" &&
       ((draft.start === "schedule" && scheduleDeliveryMode(draft.delivery_mode) !== "act") ||
         (draft.prompt ?? "").trim() !== "") &&
+      !ctx.actionMissing &&
       requiredReadsValid(draft) &&
       expiresAtValid(draft)
     );
@@ -144,7 +152,10 @@ export function automationFormReady(
   locale = getLocale()
 ): boolean {
   const conditionsValid =
-    draft.start === "schedule" || incompleteConditionRows(draft.conditions).size === 0;
+    draft.start === "schedule"
+      ? checkProblem(draft.precheck, draft.scope === "workspace") === null
+      : incompleteConditionRows(draft.conditions).size === 0 &&
+        incompleteRuleRows(automationFormRules(draft)).size === 0;
   return (
     draft.name.trim() !== "" &&
     locationValid(draft) &&

@@ -42,6 +42,7 @@ import (
 	"github.com/compozy/compozy/internal/api/httpapi"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/api/udsapi"
+	"github.com/compozy/compozy/internal/apptoken"
 	attachmentspkg "github.com/compozy/compozy/internal/attachments"
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/driver/headless"
@@ -63,6 +64,7 @@ import (
 	"github.com/compozy/compozy/internal/mobilepush"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/projectfiles"
@@ -1093,6 +1095,7 @@ type nativeSessionCommandManager struct {
 }
 
 type nativeNotificationSessionManager struct {
+	publish func(context.Context, session.NotifyRequest) (session.NotifyResult, error)
 	apitest.StubSessionManager
 	requests []session.NotifyRequest
 	result   session.NotifyResult
@@ -1570,6 +1573,9 @@ func (m *nativeNotificationSessionManager) PublishOperatorNotification(
 		return session.NotifyResult{}, err
 	}
 	m.requests = append(m.requests, req)
+	if m.publish != nil {
+		return m.publish(ctx, req)
+	}
 	return m.result, m.err
 }
 
@@ -3377,6 +3383,163 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 		requireNativeToolUnavailableReason(t, clarifyOnlyViews, toolspkg.ToolIDSessionClarifyAnswer)
 	})
+
+	t.Run(
+		"Should commit a phone notice once with a connected desktop and survive restart [IT-031]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+			open := func() *globaldb.GlobalDB {
+				db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := db.Close(testutil.Context(t)); err != nil {
+						t.Error(err)
+					}
+				})
+				return db
+			}
+			db := open()
+			ws := workspacepkg.Workspace{ID: "ws-native", Name: "Notices", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+			const sid = "sess-native"
+			if err := db.RegisterSession(
+				ctx,
+				&store.SessionInfo{
+					ID:            sid,
+					ProfileID:     store.DefaultProfileID,
+					WorkspaceID:   ws.ID,
+					AgentName:     "coder",
+					State:         "active",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					SessionType:   "user",
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID,
+				WorkspaceID: ws.ID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, sid, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.SetNoticePolicy(
+				func() int { return 1 },
+				func(context.Context, string) (*time.Location, error) { return time.UTC, nil },
+			)
+			now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+			var elapsed atomic.Int64
+			manager, err := session.NewManager(
+				session.WithHomePaths(apitest.NewTestHomePaths(t)),
+				session.WithSessionPromptAdmissionStore(db),
+				session.WithAttentionWorkspaceMuteReader(db),
+				session.WithSessionCatalog(db),
+				session.WithNow(func() time.Time { return now.Add(time.Duration(elapsed.Load())) }),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shutdown := sync.OnceValue(func() error { return manager.Shutdown(testutil.Context(t)) })
+			defer func() {
+				if err := shutdown(); err != nil {
+					t.Error(err)
+				}
+			}()
+			_, cancel, err := manager.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			sender := &nativeNotificationSessionManager{StubSessionManager: *nativeTestSessionManager(ws.ID),
+				publish: manager.PublishOperatorNotification}
+			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+				Sessions: sender, Workspaces: nativeTestWorkspaceService(t),
+			}, nativeApproveAllPolicyInputs())
+			for _, want := range []session.NotifyOutcome{session.NotifyOutcomeDelivered, session.NotifyOutcomeHeldDaily} {
+				result, err := registry.Call(ctx, toolspkg.Scope{
+					WorkspaceID: ws.ID, SessionID: sid, ProfileID: store.DefaultProfileID, AgentName: "coder",
+				}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDNotify, Input: json.RawMessage(`{"title":"Review"}`)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Outcome session.NotifyOutcome `json:"outcome"`
+				}
+				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Outcome != want {
+					t.Fatal(got, err)
+				}
+				elapsed.Add(int64(session.NotificationRateWindow))
+			}
+			rows, err := db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || rows[0].Title != "Review" || rows[0].SessionID != sid {
+				t.Fatal(rows, err)
+			}
+			if err := manager.MarkNoticeSeen(ctx, "other", rows[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := shutdown(); err != nil {
+				t.Fatal(err)
+			}
+			input := agentinstance.ReportInput{Kind: "failure", SourceKey: "occ:notice",
+				Payload: []byte(`{"reason":"access_denied","detail":"Review access."}`)}
+			if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON notice_pushes
+ BEGIN SELECT RAISE(ABORT, 'interrupt notice'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.InstanceReports().AppendReport(ctx, instance.ID, input); err == nil {
+				t.Fatal("The report survived an interrupted write.")
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER fail_notice"); err != nil {
+				t.Fatal(err)
+			}
+			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			if _, err := db.InstanceReports().AppendReport(ctx, instance.ID, input); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 2 {
+				t.Fatal(rows, err)
+			}
+			id := "report:" + report.ID
+			if !slices.ContainsFunc(rows, func(row store.NoticePush) bool { return row.ID == id && row.Urgent }) {
+				t.Fatal(rows)
+			}
+			if err := db.MarkNoticeSeen(ctx, sid, id); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || rows[0].Kind != "direct" {
+				t.Fatal(rows, err)
+			}
+			if err := db.ReplaceAttentionWorkspaceMutes(ctx, store.DefaultProfileID, []string{ws.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if claimed, err := db.ClaimNotices(ctx, rows, "after-mute", now); err != nil || claimed {
+				t.Fatal(claimed, err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || !rows[0].Muted {
+				t.Fatal(rows, err)
+			}
+		},
+	)
 
 	t.Run("Should notify from the bound session without crossing workspaces", func(t *testing.T) {
 		t.Parallel()
@@ -7610,6 +7773,28 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should direct the caller to the operator for both daily notice limit mutations", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{HomePaths: testHomePaths(t)},
+			nativeApproveAllPolicyInputs(),
+		)
+		for _, req := range []toolspkg.CallRequest{
+			{
+				ToolID: toolspkg.ToolIDConfigSet,
+				Input:  json.RawMessage(`{"path":"agents.always_on.notices_per_day","value":0}`),
+			},
+			{ToolID: toolspkg.ToolIDConfigUnset, Input: json.RawMessage(`{"path":"agents.always_on.notices_per_day"}`)},
+		} {
+			_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, req)
+			requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonConfigPathForbidden)
+			if !strings.Contains(err.Error(), "agents.always_on.notices_per_day") ||
+				!strings.Contains(err.Error(), "Ask the operator") {
+				t.Fatalf("%s refusal = %v", req.ToolID, err)
+			}
+		}
+	})
 	t.Run("Should unset a retired config path in each scope and refuse to set it", func(t *testing.T) {
 		t.Parallel()
 
@@ -13854,6 +14039,7 @@ func newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
 		workspaceAccess,
 		deps.WorkspaceAccessPrompter,
 	)
+	workspaceBinder.nativeApps = deps.NativeApps
 	workspaceBinder.profiles = deps.Profiles
 	registryOptions := []toolspkg.RegistryOption{
 		toolspkg.WithProviders(provider),
@@ -18608,6 +18794,7 @@ func TestAgentMemoryNativeTools(t *testing.T) {
 		}{
 			{toolspkg.ToolIDAgentMemoryAdd, `{"text":"remember previews"}`},
 			{toolspkg.ToolIDAgentMemoryReplace, `{"match":"previews","text":"deployments"}`},
+			{toolspkg.ToolIDAgentMemoryChanges, `{}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"query":"deployments"}`},
 			{toolspkg.ToolIDAgentMemorySearch, `{"document":"current"}`},
 			{toolspkg.ToolIDAgentMemoryRemove, `{"match":"deployments"}`},
@@ -22792,5 +22979,337 @@ func TestNativeRemoteMonitorAdmission(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+type nativeAppBlockingDriver struct {
+	started chan struct{}
+	stopped chan struct{}
+}
+
+func (d *nativeAppBlockingDriver) Exchange(ctx context.Context, cmd nativeapps.Command) (nativeapps.Result, error) {
+	if cmd.Op == "status" {
+		return nativeapps.Result{Status: &nativeapps.Status{State: "ready"}}, nil
+	}
+	close(d.started)
+	select {
+	case <-ctx.Done():
+		return nativeapps.Result{}, ctx.Err()
+	case <-d.stopped:
+		return nativeapps.Result{}, context.Canceled
+	}
+}
+func (d *nativeAppBlockingDriver) Stop() {
+	select {
+	case <-d.stopped:
+	default:
+		close(d.stopped)
+	}
+}
+
+// IT-026. Neither an approval nor another agent's grant expands the active session's authority.
+func TestNativeAppPermissions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+	db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg := func() nativeapps.Config {
+		return nativeapps.Config{Enabled: true, OperatorQuiet: time.Second, ActionTimeout: 5 * time.Second}
+	}
+	svc := nativeapps.New(db, "darwin", cfg, nil)
+	router := gin.New()
+	handlers := &core.BaseHandlers{NativeApps: svc}
+	core.RegisterNativeAppRoutes(router, handlers, true)
+	for _, identity := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
+		agentidentity.HeaderShellSession, "app", "remote"} {
+		for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPost} {
+			path := "/native-apps/grants"
+			if method == http.MethodPost {
+				path = "/native-apps/stop"
+			}
+			req := httptest.NewRequestWithContext(ctx, method, path, nil)
+			switch identity {
+			case "app":
+				req = req.WithContext(core.ContextWithAppToken(ctx, apptoken.Token{ID: "app"}))
+			case "remote":
+				req = req.WithContext(
+					session.WithToolActor(ctx, toolspkg.Scope{RemoteCaller: &toolspkg.RemoteCaller{}}),
+				)
+			default:
+				req.Header.Set(identity, "agent")
+			}
+			reply := httptest.NewRecorder()
+			router.ServeHTTP(reply, req)
+			if reply.Code != http.StatusForbidden {
+				t.Fatalf("%s with %s returned %d", method, identity, reply.Code)
+			}
+		}
+	}
+	const ws = "ws-1"
+	if err := db.InsertWorkspace(ctx, workspacepkg.Workspace{ID: ws, Name: "site", RootDir: t.TempDir(),
+		CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	operator := nativeapps.Scope{ProfileID: store.DefaultProfileID, WorkspaceID: ws, AgentName: "coder", Operator: true}
+	app := nativeapps.App{AppID: "com.apple.TextEdit", Access: "control"}
+	agent := operator
+	agent.Operator = false
+	agent.SessionID = "sess-1"
+	if err := db.RegisterSession(ctx, &store.SessionInfo{
+		ID: agent.SessionID, ProfileID: agent.ProfileID, WorkspaceID: ws,
+		AgentName: agent.AgentName, State: "active", RuntimeStatus: store.SessionRuntimeUnbound,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Change(ctx, agent, app, false); err == nil {
+		t.Fatal("agent granted itself access")
+	}
+	for _, id := range []string{"com.apple.Terminal", "com.apple.Safari", "com.1password.1password",
+		"com.apple.systempreferences", "COM.COMPOZY.OS", "com.googlecode.iterm2", "com.bitwarden.desktop",
+		"com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.shortcuts", "com.kagi.kagimacOS",
+		"ai.perplexity.comet", "com.operasoftware.OperaGX"} {
+		if err := svc.Change(ctx, operator, nativeapps.App{AppID: id, Access: "read"}, false); err == nil {
+			t.Fatalf("permitted %s", id)
+		}
+	}
+	sessions := nativeTestSessionManager(ws)
+	sessions.ActivePromptRunFn = func(context.Context, string) (session.PromptRunIdentity, error) {
+		return session.PromptRunIdentity{
+			SessionID:   agent.SessionID,
+			ProfileID:   agent.ProfileID,
+			WorkspaceID: ws,
+			RunID:       "run",
+			Generation:  1,
+		}, nil
+	}
+	deps := &daemonNativeToolsDeps{NativeApps: svc, Sessions: sessions, Workspaces: nativeTestWorkspaceService(t)}
+	for _, raw := range []string{
+		`{"app_id":"com.apple.TextEdit","element_id":"e","text":"é😀","action":"type_text"}`,
+		`{"app_id":"com.apple.TextEdit","key":"return","action":"press_key"}`,
+		`{"app_id":"com.apple.TextEdit","menu":["File","Save"],"action":"menu"}`,
+	} {
+		call := toolspkg.CallRequest{ToolID: toolspkg.ToolIDNativeAppAct, Input: json.RawMessage(raw)}
+		review, err := call.ReviewInput()
+		if err != nil || bytes.Contains(review, []byte("é😀")) ||
+			!bytes.Contains(review, []byte("com.apple.TextEdit")) ||
+			strings.Contains(raw, "type_text") &&
+				(!bytes.Contains(review, []byte(`"character_count":2`)) || !bytes.Contains(review, []byte(`"element_id":"e"`))) ||
+			strings.Contains(raw, "return") && !bytes.Contains(review, []byte("return")) ||
+			strings.Contains(raw, "Save") && !bytes.Contains(review, []byte("Save")) {
+			t.Fatal("wrong approval payload")
+		}
+		if hook := string(
+			nativeHookInput(call),
+		); strings.Contains(hook, "é😀") || strings.Contains(hook, "return") ||
+			strings.Contains(hook, "Save") {
+			t.Fatal("private hook input")
+		}
+	}
+	registry := newDaemonNativeRegistry(t, deps, nativeApproveAllPolicyInputs())
+	scope := toolspkg.Scope{
+		ProfileID:   agent.ProfileID,
+		WorkspaceID: ws,
+		AgentName:   agent.AgentName,
+		SessionID:   agent.SessionID,
+		RunID:       "run",
+		Generation:  1,
+	}
+	call := toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDNativeAppOpen,
+		Input:  json.RawMessage(`{"app_id":"com.apple.TextEdit"}`),
+	}
+	refuse := func() {
+		t.Helper()
+		_, err := registry.Call(ctx, scope, call)
+		requireToolCode(t, err, toolspkg.ErrorCode(nativeapps.NotAllowed))
+	}
+	refuse()
+	remembered, err := (toolspkg.ApprovalGrantSetRequest{ToolID: call.ToolID, AgentName: agent.AgentName,
+		Decision: toolspkg.ApprovalGrantAllow, Scope: toolspkg.ApprovalGrantScopeAgent}).BuildGrant(agent.ProfileID, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PutApprovalGrant(ctx, remembered); err != nil {
+		t.Fatal(err)
+	}
+	call.ApprovalGranted = true
+	refuse()
+	other := operator
+	other.AgentName = "other"
+	if err := svc.Change(ctx, other, app, false); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	app.Access = "read"
+	if err := svc.Change(ctx, operator, app, false); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	app.Access = "control"
+	if err := svc.Change(ctx, operator, app, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("Should list only the permissions of the selected profile for the operator", func(t *testing.T) {
+		profiles, err := profilepkg.NewManager(
+			profilepkg.WithStore(db), profilepkg.WithHomePaths(apitest.NewTestHomePaths(t)),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		separate, err := profiles.Create(ctx, profilepkg.CreateInput{
+			Name: "marketing", Color: "#E8572A", Icon: "megaphone",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		user := operator
+		user.WorkspaceID = ""
+		if err := svc.Change(ctx, user, app, false); err != nil {
+			t.Fatal(err)
+		}
+		user.ProfileID = separate.ID
+		if err := svc.Change(ctx, user, app, false); err != nil {
+			t.Fatal(err)
+		}
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, "/native-apps/grants", nil))
+		var result nativeapps.Result
+		if err := json.Unmarshal(reply.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		rows := result.Grants
+		if reply.Code != http.StatusOK || len(rows) != 3 ||
+			rows[0].AgentName != operator.AgentName || rows[0].WorkspaceID != "" ||
+			rows[1].AgentName != operator.AgentName || rows[1].WorkspaceID != ws ||
+			rows[2].AgentName != other.AgentName || rows[2].WorkspaceID != ws {
+			t.Fatalf("profile permissions = %d, %+v", reply.Code, rows)
+		}
+		rows, err = svc.Grants(ctx, agent)
+		if err != nil || len(rows) != 1 || rows[0].AgentName != agent.AgentName || rows[0].WorkspaceID != ws {
+			t.Fatalf("session permissions = %+v, %v", rows, err)
+		}
+		if _, err := svc.Grants(
+			ctx,
+			nativeapps.Scope{ProfileID: agent.ProfileID, SessionID: agent.SessionID},
+		); err == nil {
+			t.Fatal("an unnamed agent could read the permissions of the profile")
+		}
+	})
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = reopened
+	svc = nativeapps.New(db, "darwin", cfg, nil)
+	handlers.NativeApps = svc
+	readStatus := func() nativeapps.Status {
+		t.Helper()
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, "/native-apps/status", nil))
+		var result nativeapps.Result
+		if err := json.Unmarshal(
+			reply.Body.Bytes(),
+			&result,
+		); err != nil || reply.Code != http.StatusOK ||
+			result.Status == nil {
+			t.Fatalf("desktop status = %d, %v", reply.Code, err)
+		}
+		return *result.Status
+	}
+	actor, _, _, err := nativeAppRequest(ctx, svc, sessions, scope, toolspkg.CallRequest{
+		ToolID: toolspkg.ToolIDNativeAppList, SessionID: scope.SessionID, RunID: scope.RunID,
+		Generation: scope.Generation, Input: json.RawMessage(`{}`),
+	})
+	if err != nil || actor.RunID != scope.RunID {
+		t.Fatalf("active run: %v", err)
+	}
+	driver := &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
+	detach := svc.Attach(driver)
+	if err := svc.Authorize(ctx, actor, "windows", nativeapps.Input{AppID: app.AppID}); err != nil {
+		t.Fatal(err)
+	}
+	stop := httptest.NewRecorder()
+	router.ServeHTTP(stop, httptest.NewRequestWithContext(ctx, http.MethodPost, "/native-apps/stop", nil))
+	var result nativeapps.Result
+	if err := json.Unmarshal(stop.Body.Bytes(), &result); err != nil ||
+		stop.Code != http.StatusOK || result.Effect != "stopped" {
+		t.Fatalf("stop = %d, %+v, %v", stop.Code, result, err)
+	}
+	want := nativeapps.StoppedRun{SessionID: actor.SessionID, WorkspaceID: ws, AgentName: actor.AgentName}
+	if status := readStatus(); len(status.Stopped) != 1 || status.Stopped[0] != want || status.Active != nil {
+		t.Fatalf("operator stop = %+v", status)
+	}
+	if err := svc.Authorize(
+		ctx,
+		actor,
+		"open",
+		nativeapps.Input{AppID: app.AppID},
+	); nativeapps.Failure(
+		err,
+	).Reason != "stopped_by_person" {
+		t.Fatal("Stop did not hold for this run")
+	}
+	detach()
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err = openDaemonTestGlobalDBAtPath(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db = reopened
+	svc = nativeapps.New(db, "darwin", cfg, nil)
+	handlers.NativeApps = svc
+	driver = &nativeAppBlockingDriver{started: make(chan struct{}), stopped: make(chan struct{})}
+	defer svc.Attach(driver)()
+	if status := readStatus(); len(status.Stopped) != 1 || status.Stopped[0] != want {
+		t.Fatalf("stop after restart = %+v", status)
+	}
+	for _, run := range []string{"restart-continuation", "monitor", "check", "automatic"} {
+		agent.RunID = run
+		svc.PromptRunChanged(agent.SessionID, run, true)
+		err := svc.Authorize(ctx, agent, nativeapps.OpOpen, nativeapps.Input{AppID: app.AppID})
+		if nativeapps.Failure(err).Reason != "stopped_by_person" {
+			t.Fatalf("input after %s = %v", run, err)
+		}
+		svc.PromptRunChanged(agent.SessionID, run, false)
+	}
+	state := &bootState{nativeApps: svc, actions: &daemonActionGate{}}
+	state.operatorMessage(ctx, agent.SessionID)
+	agent.RunID = "new-run"
+	done := make(chan error, 1)
+	go func() { _, err := svc.Execute(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); done <- err }()
+	select {
+	case err := <-done:
+		t.Fatalf("persisted permission failed: %v", err)
+	case <-driver.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("input did not start")
+	}
+	status := readStatus()
+	if status.Stopped == nil || len(status.Stopped) != 0 || status.Active == nil || status.Active.Waiting ||
+		status.Active.SessionID != agent.SessionID || status.Active.WorkspaceID != ws ||
+		status.Active.AgentName != agent.AgentName {
+		t.Fatalf("operator activity = %+v", status)
+	}
+	if err := svc.Change(ctx, operator, app, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !nativeapps.Failure(err).EffectMayHaveCommitted {
+		t.Fatal(err)
+	}
+	if err := svc.Authorize(ctx, agent, "open", nativeapps.Input{AppID: app.AppID}); err == nil {
+		t.Fatal("revoked access still works")
 	}
 }

@@ -12,6 +12,7 @@ import {
   buildAutomationDiagnostics,
   buildTriggerEnvelopeSample,
 } from "../automation-inspect-model";
+import { lateOrdersJob, quietRun } from "../../mocks/check-fixtures";
 import {
   deployWebhookTrigger,
   makeDetailRun,
@@ -19,8 +20,19 @@ import {
   morningDigestJob,
   nightlyDeliveryJob,
 } from "../../mocks/detail-fixtures";
+import { linkedActionJob } from "../../mocks/linked-action-fixtures";
 
 describe("buildAutomationRunView", () => {
+  it("Should give one quiet line to many checks that found nothing, and a full row otherwise", () => {
+    expect(buildAutomationRunView(quietRun, lateOrdersJob, undefined, "en")).toMatchObject({
+      glyph: "idle",
+      statusLabel: "No change",
+      quiet: { count: 47, since: "2026-10-05T15:30:00Z" },
+    });
+    // An older CompozyOS sends no count, so the run keeps its row.
+    const { quiet_count: _count, quiet_since: _since, ...older } = quietRun;
+    expect(buildAutomationRunView(older, lateOrdersJob, undefined, "en").quiet).toBeUndefined();
+  });
   it("Should show provider actions and pending decisions without tool arguments", () => {
     const run = makeDetailRun({
       metadata: {
@@ -48,6 +60,23 @@ describe("buildAutomationRunView", () => {
       buildAutomationRunView(run, morningDigestJob, undefined, "pt-BR").drawerLines[2]?.text
     ).toBe("mail.send aguarda aprovação.");
   });
+  it("Should put the result of the linked action in the details of its run", () => {
+    const run = makeDetailRun({
+      job_id: linkedActionJob.id,
+      metadata: {
+        action_id: "draft-replies",
+        action_state: "refused",
+        action_reason: "action_missing",
+      },
+    });
+    const lines = buildAutomationRunView(run, linkedActionJob, undefined, "en").drawerLines;
+    expect(lines).toContainEqual({
+      id: "linked-action",
+      text: "Action not found: draft-replies. It was renamed or removed from HEARTBEAT.md.",
+      tone: "default",
+    });
+  });
+
   it.each([
     { name: "session", run: makeDetailRun(), link: { kind: "session", id: "sess_9f2a1c" } },
     {

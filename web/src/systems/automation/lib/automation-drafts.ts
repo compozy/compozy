@@ -96,6 +96,7 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
       window: job.fire_limit.window,
     },
     failure_limit: job.failure_limit ?? 0,
+    ...(job.precheck ? { precheck: job.precheck } : {}),
     ...(job.expires_at ? { expires_at: job.expires_at } : {}),
     ...(job.target_kind === AGENT_INSTANCE_TARGET_KIND
       ? {
@@ -103,6 +104,7 @@ export function automationJobToDraft(job: AutomationJob): CreateAutomationJobReq
           delivery_mode: job.delivery_mode || "check",
           respect_quiet_window: job.respect_quiet_window ?? true,
           required_reads: job.required_reads ? [...job.required_reads] : [],
+          ...(job.action_id ? { action_id: job.action_id } : {}),
         }
       : {}),
   };
@@ -118,8 +120,14 @@ export function automationJobUpdateFromDraft(
     target_kind: _targetKind,
     workspace_id: _workspaceId,
     expires_at: expiresAt,
-    ...request
+    precheck,
+    ...base
   } = draft;
+  // `null` removes the saved check. An absent key keeps it.
+  const request: UpdateAutomationJobRequest = {
+    ...base,
+    ...(precheck === null ? { clear_precheck: true } : precheck ? { precheck } : {}),
+  };
   if (expiresAt === null) {
     return { ...request, clear_expires_at: true };
   }
@@ -292,6 +300,10 @@ export function automationTriggerToDraft(
     },
     endpoint_slug: trigger.endpoint_slug,
     webhook_id: trigger.webhook_id,
+    ...(trigger.template_id
+      ? { template_id: trigger.template_id, template_config: trigger.template_config }
+      : {}),
+    ...(trigger.filter_rules ? { filter_rules: trigger.filter_rules } : {}),
     ...(trigger.target_kind === AGENT_INSTANCE_TARGET_KIND
       ? { target_instance_scope: trigger.target_instance_scope ?? "" }
       : {}),

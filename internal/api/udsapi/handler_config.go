@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/firsttask"
 
 	"github.com/compozy/compozy/internal/sessionpanel"
 
@@ -69,6 +71,8 @@ type handlerConfig struct {
 	worktrees             core.WorktreeService
 	workspaceAccess       workspaceaccess.Policy
 	onboarding            core.OnboardingStore
+	agentImports          *agentimport.Service
+	firstTasks            *firsttask.Service
 	agentCatalog          core.AgentCatalog
 	agentSync             core.AgentDefinitionSync
 	contextWindowResolver core.ContextWindowResolver

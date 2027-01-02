@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+// ResourceRecord is the generic Host API desired-state shape exposed to extensions.
+type ResourceRecord struct {
+	Kind      ResourceKind    `json:"kind"`
+	ID        string          `json:"id"`
+	Version   int64           `json:"version"`
+	Scope     ResourceScope   `json:"scope"`
+	Owner     ResourceOwner   `json:"owner"`
+	Source    ResourceSource  `json:"source"`
+	Spec      json.RawMessage `json:"spec"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+// ResourceScope describes the persistence scope for one record.
+type ResourceScope struct {
+	Kind ResourceScopeKind `json:"kind"`
+	ID   string            `json:"id,omitempty"`
+}
+
+// ResourceScopeKind identifies the desired-state visibility scope.
+type ResourceScopeKind string
+
+// ResourceSnapshotRecord carries one snapshot-authored resource definition.
+type ResourceSnapshotRecord struct {
+	Kind  ResourceKind    `json:"kind"`
+	ID    string          `json:"id"`
+	Scope ResourceScope   `json:"scope"`
+	Spec  json.RawMessage `json:"spec"`
+}
+
+// ResourceSource identifies the stamped canonical source for a record.
+type ResourceSource struct {
+	Kind ResourceSourceKind `json:"kind"`
+	ID   string             `json:"id"`
+}
+
+// ResourceSourceKind identifies the stamped source family for a record.
+type ResourceSourceKind string
+
+// ResourcesListParams filters same-source resource visibility for one extension actor.
+type ResourcesListParams struct {
+	Kind  ResourceKind   `json:"kind,omitempty"`
+	Scope *ResourceScope `json:"scope,omitempty"`
+	Limit int            `json:"limit,omitempty"`
+}
+
 // ResourcesSnapshotParams replaces one extension source snapshot.
 type ResourcesSnapshotParams struct {
 	SourceVersion int64                    `json:"source_version"`
@@ -85,6 +131,10 @@ type RowAction struct {
 
 // Run records the execution state of a single automation fire.
 type Run struct {
+	QuietCount      int            `json:"quiet_count,omitzero"`
+	QuietSince      time.Time      `json:"quiet_since,omitzero"`
+	PrecheckResult  string         `json:"precheck_result,omitempty"`
+	ChangeCount     int            `json:"change_count,omitzero"`
 	WorkspaceID     *string        `json:"workspace_id,omitempty"`
 	Attribution     string         `json:"attribution"`
 	ID              string         `json:"id"`
@@ -141,57 +191,3 @@ SchedulerCatchUpPolicy identifies how missed scheduled fires are reconciled
 after daemon downtime.
 */
 type SchedulerCatchUpPolicy string
-
-// SchedulerPauseHealth exposes the daemon scheduler pause singleton state.
-type SchedulerPauseHealth struct {
-	Paused    bool      `json:"paused"`
-	PausedBy  string    `json:"paused_by,omitempty"`
-	PausedAt  time.Time `json:"paused_at,omitzero"`
-	Reason    string    `json:"reason,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitzero"`
-}
-
-// SchedulerSkipReason identifies why a scheduled fire advanced without dispatch.
-type SchedulerSkipReason string
-
-// Scope identifies the visibility boundary of an automation resource.
-type Scope string
-
-type Section struct {
-	Title string `json:"title,omitempty"`
-	Rows  []Row  `json:"rows"`
-}
-
-type ServerWait struct {
-	Address string    `json:"address"`
-	Since   time.Time `json:"since"`
-}
-
-/*
-SessionActivityHealth captures the active runtime supervision state exposed
-through the daemon health view.
-*/
-type SessionActivityHealth struct {
-	SessionID          string     `json:"session_id"`
-	TurnID             string     `json:"turn_id,omitempty"`
-	TurnSource         string     `json:"turn_source,omitempty"`
-	TurnStartedAt      *time.Time `json:"turn_started_at,omitempty"`
-	LastActivityAt     *time.Time `json:"last_activity_at,omitempty"`
-	LastActivityKind   string     `json:"last_activity_kind,omitempty"`
-	LastActivityDetail string     `json:"last_activity_detail,omitempty"`
-	CurrentTool        string     `json:"current_tool,omitempty"`
-	ToolCallID         string     `json:"tool_call_id,omitempty"`
-	LastProgressAt     *time.Time `json:"last_progress_at,omitempty"`
-	IterationCurrent   int        `json:"iteration_current,omitempty"`
-	IterationMax       int        `json:"iteration_max,omitempty"`
-	IdleSeconds        int64      `json:"idle_seconds,omitempty"`
-	ElapsedSeconds     int64      `json:"elapsed_seconds,omitempty"`
-	Status             string     `json:"status"`
-	StallState         string     `json:"stall_state,omitempty"`
-	StallReason        string     `json:"stall_reason,omitempty"`
-}
-
-type SessionAnnotationFilter struct {
-	Namespace string `json:"namespace"`
-	Key       string `json:"key,omitempty"`
-}

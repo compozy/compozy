@@ -9,23 +9,32 @@ import {
   type AutomationDeliveryMode,
 } from "../lib/automation-drafts";
 import { useAutomationTimeZone } from "./use-automation-time-zone";
+import { useThenRun } from "./use-linked-actions";
 import {
   automationFormDoes,
   automationFormScope,
-  automationFormEvent,
+  automationFormEventDef,
   automationFormSentenceDraft,
-  setAutomationFormComputer,
   setAutomationFormDoes,
   setAutomationFormEvent,
+  patchAutomationFormTemplate,
   setAutomationFormStart,
+  setAutomationFormTemplate,
   type AutomationCondition,
   type AutomationFormDraft,
 } from "../lib/automation-form-draft";
 import {
-  editorEventDef,
-  editorEventIdFor,
-  type EditorEventCardId,
-} from "../lib/automation-form-events";
+  setAutomationFormCheck,
+  setAutomationFormCheckKind,
+  setAutomationFormComputer,
+} from "../lib/automation-form-computer";
+import { automationFormRules } from "../lib/automation-form-conditions";
+import {
+  setAutomationConditionOperator,
+  setAutomationFormRules,
+} from "../lib/automation-form-filter";
+import type { AutomationCheckChoice } from "../lib/automation-precheck";
+import { editorEventIdFor, type EditorEventCardId } from "../lib/automation-form-events";
 import {
   automationFormReady,
   automationOptionsSummary,
@@ -45,6 +54,8 @@ import {
   setScheduleTime,
   toggleScheduleDay,
 } from "../lib/automation-form-schedule";
+import { incompleteRuleRows, type FilterRuleRow } from "../lib/automation-filter-rules";
+import { readyTriggerOf, type ReadyTriggerId } from "../lib/automation-trigger-templates";
 import {
   automationSentenceIsIncomplete,
   describeAutomation,
@@ -57,6 +68,7 @@ import type { WorkspaceOption } from "../lib/trigger-preview";
 import type {
   AutomationCatchUpPolicy,
   AutomationFireLimit,
+  AutomationPrecheck,
   AutomationRetry,
   AutomationScheduleMode,
   CreateAutomationJobRequest,
@@ -161,6 +173,8 @@ export function useAutomationForm({
   const [agentTouched, setAgentTouched] = useState(false);
   // An edit may keep a schedule that the form would refuse, such as a one-time run in the past.
   const [savedSchedule] = useState(() => savedScheduleOf(draft, mode));
+  // Test now runs the saved check, so the form must know when the draft differs from it.
+  const [savedCheck] = useState(() => (mode === "edit" ? (draft.precheck ?? null) : null));
   const clock = useScheduleClock(draft);
   const now = clock.now;
 
@@ -182,6 +196,11 @@ export function useAutomationForm({
     does
   );
 
+  const thenRun = useThenRun(draft, {
+    workspaceId: effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
+    profile,
+  });
+
   const sentence = describeAutomation(
     automationFormSentenceDraft(draft, { daysCleared }),
     {
@@ -196,6 +215,7 @@ export function useAutomationForm({
     automationFormReady(
       draft,
       {
+        actionMissing: thenRun?.block === "missing",
         daysCleared,
         loopCompatible: loopCatalog.status === "compatible",
         mode,
@@ -208,7 +228,7 @@ export function useAutomationForm({
     draft.start === "schedule"
       ? scheduleReadout(draft.schedule, now, { daysCleared, timeZone: effectiveTimeZone }, locale)
       : null;
-  const eventDef = editorEventDef(automationFormEvent(draft), locale);
+  const eventDef = automationFormEventDef(draft, locale);
   const selection = parseEventSelection(draft.event, locale);
 
   const patch = (next: Partial<AutomationFormDraft>) => onChange({ ...draft, ...next });
@@ -287,6 +307,12 @@ export function useAutomationForm({
     retry,
     optionsSummary: automationOptionsSummary(draft, locale),
     conditionProblems: incompleteConditionRows(draft.conditions),
+    ruleProblems: incompleteRuleRows(automationFormRules(draft)),
+    savedCheck,
+    /** The actions of the agent, or `null` when this schedule cannot run one. */
+    thenRun,
+    /** The ready trigger that the draft uses. */
+    readyTrigger: draft.start === "event" ? readyTriggerOf(draft) : null,
     agentMissing: agentTouched && draft.agent_name.trim() === "",
     optionsDefaultOpen: optionsOpenByDefault(draft, mode, retry.strategy),
 
@@ -323,19 +349,36 @@ export function useAutomationForm({
     onWebhookId: (webhook_id: string) => patch({ webhook_id }),
     onWebhookSecret: (webhook_secret_value: string) => patch({ webhook_secret_value }),
     onConditionsChange: (conditions: AutomationCondition[]) => patch({ conditions }),
+    onReadyTrigger: (id: ReadyTriggerId) => onChange(setAutomationFormTemplate(draft, id, locale)),
+    onTemplateConfig: (config: Readonly<Record<string, unknown>>) =>
+      onChange(patchAutomationFormTemplate(draft, config)),
+    onRulesChange: (rules: FilterRuleRow[]) => onChange(setAutomationFormRules(draft, rules)),
+    onConditionOperator: (id: string, op: string) =>
+      onChange(setAutomationConditionOperator(draft, id, op)),
+    onCheckChange: (precheck: AutomationPrecheck) =>
+      onChange(setAutomationFormCheck(draft, precheck)),
+    onCheckKind: (kind: AutomationCheckChoice) => onChange(setAutomationFormCheckKind(draft, kind)),
 
     onAgentChange: (agent_name: string) => {
       setAgentTouched(true);
-      patch({ agent_name });
+      // An action is of one agent in one place, so another agent or place starts without one.
+      patch({ agent_name, action_id: undefined });
     },
     onPromptChange: (prompt: string) => patch({ prompt }),
     /** Moves the trigger to the scope of the always-on instance it names; `""` is Global. */
     onInstanceScope: (workspaceId: string) =>
       patch(
         workspaceId
-          ? { scope: "workspace", workspace_id: workspaceId, target_instance_scope: "" }
-          : { scope: "global", target_instance_scope: "" }
+          ? {
+              scope: "workspace",
+              workspace_id: workspaceId,
+              target_instance_scope: "",
+              action_id: undefined,
+            }
+          : { scope: "global", target_instance_scope: "", action_id: undefined }
       ),
+    /** An empty ID removes the action. */
+    onActionChange: (action_id: string) => patch({ action_id }),
     onLoopTargetChange: (next: LoopTargetDraft) =>
       patch({ loop_target: { ...next, workspace_id: loopWorkspaceId } }),
 

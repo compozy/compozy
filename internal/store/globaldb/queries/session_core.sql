@@ -83,7 +83,7 @@ INSERT INTO sessions (
   transcript_epoch, soul_snapshot_id, soul_digest, parent_soul_digest,
   annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
   annotation_outcome, annotation_left, annotation_intent,
-  created_at, updated_at
+  spend_instance_id, created_at, updated_at
 ) SELECT
  sqlc.arg(started_by_kind), sqlc.arg(started_by_computer_id), sqlc.arg(started_by_name), sqlc.arg(started_by_session_id), sqlc.arg(started_by_workspace_id), sqlc.arg(started_by_profile_id), sqlc.arg(started_by_title),
  sqlc.arg(initiator_kind), sqlc.arg(initiator_id),
@@ -109,7 +109,7 @@ INSERT INTO sessions (
   sqlc.narg(annotation_namespace), sqlc.narg(annotation_key), sqlc.narg(annotation_kind),
   sqlc.narg(annotation_name), sqlc.arg(annotation_fold),
   sqlc.narg(annotation_outcome), sqlc.arg(annotation_left), sqlc.narg(annotation_intent),
-  sqlc.arg(created_at), sqlc.arg(updated_at)
+  sqlc.arg(spend_instance_id), sqlc.arg(created_at), sqlc.arg(updated_at)
 WHERE sqlc.narg(worktree_id) IS NULL
    OR EXISTS (
       SELECT 1

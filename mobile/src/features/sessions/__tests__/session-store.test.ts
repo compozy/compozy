@@ -151,7 +151,8 @@ const texts = (store: SessionStore) => {
   if (state.status !== "ready") return state.status;
   const { entries, summary } = store.getSnapshot();
   const rows = transcriptRows(entries, summary?.turn_running ?? false, "en");
-  return rows.flatMap(row => ("text" in row ? [row.text] : []));
+  // The actions below a finished answer hold its text again, for a copy.
+  return rows.flatMap(row => ("text" in row && row.kind !== "actions" ? [row.text] : []));
 };
 
 beforeEach(() => {
@@ -194,6 +195,23 @@ describe("SessionStore transcript (US-013)", () => {
     expect(screenState(store)).toMatchObject({
       connection: "live",
     });
+    stop();
+  });
+
+  // UT-046: a tap on an agent notice can open a session that the user archived after it.
+  it("Should show the transcript of an archived session", async () => {
+    const { stop: leave, open, computer } = setup();
+    leave();
+    computer.summary = {
+      ...RUNNING,
+      state: "stopped",
+      turn_running: false,
+      archived_at: "2026-12-21T14:00:00Z",
+    };
+    const { store, stop } = open();
+    await advance(0);
+    expect(screenState(store).status).toBe("ready");
+    expect(texts(store)).toEqual(["Find the lost events.", "I look at the archive."]);
     stop();
   });
 

@@ -73,7 +73,7 @@ func (options agentInstanceOptions) updateMonthlyBudget(cmd *cobra.Command, base
 	if err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, result, instanceText(result.Instance))
+	return writeInstanceOutput(cmd, result, instanceText(&result.Instance))
 }
 
 func resumeAllAgentBudgets(cmd *cobra.Command, base any, action string) error {

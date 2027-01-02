@@ -14,6 +14,7 @@ compozy automation jobs create [flags]
 ### Opções
 
 ```
+      --action string               ID da ação no modo Check. Use um ID vazio para remover o vínculo.
       --agent string                Nome da definição do agente. Escolha --agent ou --loop
       --catch-up-policy string      Política para execuções recorrentes perdidas: default, skip_missed, coalesce, replay ou run_once_on_catchup
       --delivery-mode string        Modo de entrega da instância (act, check ou report_always)
@@ -28,6 +29,7 @@ compozy automation jobs create [flags]
       --loop-workspace string       Workspace responsável pelo Loop. Obrigatório para automações globais
       --misfire-grace-seconds int   Tolerância em segundos para disparos recorrentes perdidos. 0 usa a variação de tempo padrão do daemon
       --name string                 Nome da tarefa
+      --precheck-file string        Caminho do arquivo JSON de verificação prévia
       --prompt string               Conteúdo do prompt do agente. Deixe vazio para destinos do tipo Loop
       --require-read stringArray    Exigir id=<id>,tool=<selector>[,arg:<key>=<value>][,complete=true|false]. Repita para cada leitura.
       --retry string                Política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"

@@ -53,9 +53,9 @@ type triggerFilterEntry struct {
 	want     string
 }
 
-func compileTriggerFilter(filter map[string]string) triggerFilter {
+func compileTriggerFilter(filter map[string]string) *triggerFilter {
 	if len(filter) == 0 {
-		return triggerFilter{}
+		return nil
 	}
 	entries := make([]triggerFilterEntry, 0, len(filter))
 	for rawPath, rawWant := range filter {
@@ -64,7 +64,7 @@ func compileTriggerFilter(filter map[string]string) triggerFilter {
 			entries = append(entries, entry)
 		}
 	}
-	return triggerFilter{entries: entries}
+	return &triggerFilter{entries: entries}
 }
 
 func triggerFilterEntryFromPath(path string, want string) (triggerFilterEntry, bool) {
@@ -156,13 +156,13 @@ func lookupEnvelopeDataPath(data map[string]any, path string) (any, bool) {
 	}
 }
 
-func cloneTriggerFilter(src triggerFilter) triggerFilter {
-	if len(src.entries) == 0 {
-		return triggerFilter{}
+func cloneTriggerFilter(src *triggerFilter) *triggerFilter {
+	if src == nil || len(src.entries) == 0 {
+		return nil
 	}
 	entries := make([]triggerFilterEntry, len(src.entries))
 	copy(entries, src.entries)
-	return triggerFilter{entries: entries}
+	return &triggerFilter{entries: entries}
 }
 
 func envelopeFilterValue(envelope ActivationEnvelope, path string) (string, bool) {

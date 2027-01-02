@@ -5,7 +5,7 @@ title: Receive end-to-end encrypted needs-you notifications on real phones
 persona: Iris
 journey: J-operate-from-phone
 expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, permission requests and questions wait 30 seconds. An answer in that time sends nothing. Password requests alert confirmed phones immediately. Open approvals, nonblocking questions and password requests send reminders after 15 minutes and 4 hours by default. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
-entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
+entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you, Finished and Agent notices
 qa_status: untested
 bug_ids:
 fix_status:
@@ -61,7 +61,8 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
     notification is dropped and the item still shows in Needs you.
 11. Turn system notification permission off. Settings shows "Notifications are off for CompozyOS"
     with **Open Settings**.
-12. On Android, confirm the channels "Needs you" (high importance) and "Finished" (default).
+12. On Android, confirm the channels "Needs you" (high importance), "Finished" (default) and "Agent
+    notices" (default).
 13. Restart each phone and unlock it one time. Do not open the app. Lock the phone and wait one
     minute, then trigger a request. The decrypted text shows: the push key is readable after the
     first unlock.
@@ -81,7 +82,8 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
 19. Keep each phone in English and select Portuguese in the app. Close the app from the app switcher.
     Repeat steps 8, 9, and 12, and run `compozy remote push test`. The phones show "Aguarda sua
     resposta", "CompozyOS: uma sessão precisa de você", "{computer} precisa de você", and "{computer} ·
-    Notificação de teste". Android names the channels "Precisa de você" and "Turno concluído". The
+    Notificação de teste". Android names the channels "Precisa de você", "Turno concluído" and "Avisos
+    dos agentes". The
     session title and the request do not change. Then select **System** in the app: the next
     notification is in English. Do this step on the Play build: the store bundle can hold only the
     languages of the phone.
@@ -141,6 +143,26 @@ starts the app in the background opens no connection. Not walked. They need a ne
 11. Request a password in the same session. Restart the daemon while the request is pending.
 12. Check that a turn completion alert does not replace the password alert. Tap the alert and check the request.
 
+### One held action from a closed app
+
+This walk is SC-005. Use an always-on agent in **All projects** and repeat it with an agent in one
+project. Use one iPhone and one Android phone with the release build.
+
+1. In **Settings → Notifications** on each phone, turn **Needs you** and **Finished** on. Check that the computer is not muted.
+2. Close the app from the app switcher on each phone. Do not use Android **Force stop**. Lock both phones.
+3. Close each desktop window that shows the session. Ask the agent for an action that its rules hold, for example an email from a test account.
+4. Check that the computer lists one waiting action. Within 15 seconds, each phone shows one alert with the computer, the session and the title of the action.
+5. Wait until the turn of the agent ends, and wait one more minute. The same alert stays. No "finished" alert replaces it, and no second alert shows.
+6. Tap the alert on the iPhone. Unlock the phone and the app. The card of this action opens, with **Needs you** behind it. Do not decide yet.
+7. Repeat step 6 on the Android phone. The card of the same action opens.
+8. Tap the session on the card. The transcript of the session opens. Go back.
+9. Approve the action on one phone. The card shows the result. On the other phone, the alert goes away when the system wakes the app, or when the user opens it. Its card shows the same decision.
+10. Check the effect of the action once at its destination, for example one email.
+
+QA impact 2027-01-01: a held action of an **All projects** session opened no screen, and a finished
+turn replaced its alert. Both defects are repaired in the code. Not walked on a phone. The first
+repair needs a new app build, and the second needs a new CompozyOS release on the computer.
+
 ### Relay refusals and temporary failures
 
 1. Confirm a linked phone for password approvals. Configure a test relay to return HTTP 400 with `invalid_request`.
@@ -195,3 +217,111 @@ starts the app in the background opens no connection. Not walked. They need a ne
 9. Disable and enable **Quiet hours**. Check that the custom range returns.
 10. Interrupt a save. Reconnect and tap **Try again**. Check that the draft remains available.
 11. Repeat the steps in Brazilian Portuguese. Check the labels and the alert text.
+
+## Agent notices on staging
+
+1. Enable agent notices on one phone. Keep the other phone on a version without that setting.
+2. Send a question and two revisions of one day card in the same session.
+3. Check that both phones show the question. Only the first phone shows the latest card.
+4. Mute the computer on that phone. Send another notice. Neither phone receives it.
+5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.
+
+## Delivery order and interrupted sends on staging
+
+1. Start two Cloud workers. Submit a question and a notice for the same phone.
+2. Delay the provider response to the question. Check that neither worker sends the notice during this delay.
+3. Return a temporary error. Check that the notice can proceed before the next scheduled retry.
+4. Send another notice. Stop Cloud after provider acceptance and before Cloud records the result.
+5. Restart Cloud after 11 minutes. Check for `delivery_unknown` in the receipt.
+6. Reconnect the computer after 25 hours. Check that the summary excludes that notice for this phone.
+7. On Android, fail the Firebase token request before the first send. Let the notice expire. Check that the summary includes it.
+8. Repeat after a send with no response. Check for `delivery_unknown` and no second alert for that notice.
+
+## Agent notice recovery
+
+1. Enable **Agent notices** on two phones. Enable the same switch in Settings on the computer.
+2. Start quiet hours. Trigger a routine notice, an approval, an access failure and a deadline.
+3. Check that the approval arrives first. Only the routine notice waits until quiet hours end.
+4. Disable agent notices on the computer. Send another notice and a question. Only the question arrives.
+5. Enable notices again. Send a notice from another profile. Neither phone receives it.
+6. Interrupt delivery after one phone receives an alert. Keep the computer offline for 25 hours.
+7. Reconnect and restart the daemon. Check that only the other phone receives the summary.
+8. Open the summary. Check its count and session. Restart again and check for duplicates.
+9. Repeat the switch and session checks in Brazilian Portuguese.
+
+## Agent notices on two real phones
+
+This walk includes SC-006. It needs Compozy Cloud with the `notices` field, a computer with agent
+notices, an iPhone with the new build and an Android phone with the new build. For steps 14 and 15,
+install the last store build on a third phone, or do them before you update one of the two phones.
+
+1. Open **Settings → Notifications** on each phone. **Agent notices** is off, and the other switches keep
+   the values from before the update. Read its text: "Messages that your agents write. Questions and
+   approvals have their own switch."
+2. Turn **Agent notices** on. Close the app and open it again. The switch stays on, and the row
+   **Notifications** in **Settings** names it.
+3. Close each desktop window. Let an always-on agent of the default profile call `compozy__notify` one
+   time. Each phone shows one alert with the title and the text of the agent.
+4. Tap the alert with the app open on another tab. The session of the agent opens.
+5. Close the app from the app switcher, send a second notice, and tap it. After the app lock, the same
+   session opens. **Back** shows **Sessions**.
+6. Send a notice, archive the session on the computer, and tap the alert. The archived session opens, and
+   its transcript shows.
+7. On Android, send notices from two sessions. They show as one group with the name "Agent notices". Tap
+   the closed group: **Sessions** opens.
+8. Put a permission request and a notice in the same session. Both alerts stay. The notice does not
+   replace the request.
+9. Let the schedule of an agent make two revisions of its day card. One alert shows, with the newest
+   text.
+10. Turn off the network of the computer. Send one notice and restore the network after 5 minutes. Each
+    phone shows it one time. Restart the daemon: no alert repeats.
+11. Start the quiet hours of the computer and send a notice. No phone rings. When the quiet hours end,
+    each phone shows one notice.
+12. Mute the computer on the iPhone. Only the Android phone shows the next notice. Remove the mute.
+13. Turn the system permission off. The switch keeps its position, and you cannot change it. Select
+    **Open Settings** and turn the permission on again. The switch works.
+14. Use the phone with the last store build. Send a question and a notice. It shows the question, and it
+    does not show the notice. No other alert stops.
+15. Point a build to a cloud without the `notices` field. Turn **Agent notices** on: it moves back with
+    "Couldn't save the change." Turn **Finished** on: it stays on. A request still alerts the phone.
+16. Repeat steps 1, 3, 7 and 13 in Brazilian Portuguese with the largest text size of the system. No
+    text is cut. VoiceOver and TalkBack read the name and the state of the switch.
+
+QA impact 2027-01-01: added with the switch, the channel and the tap of the agent notices. Not walked.
+It needs a new native build on both systems, because the texts and the channel are in native code.
+
+## Agent notices that the person saw on the desktop
+
+Use an always-on agent of the default profile and a phone with **Agent notices** on. Start quiet hours
+on the computer before each step. The alert then waits, and you can see if it stops. End the quiet
+hours to check the phone.
+
+1. Open the conversation of the agent. Let a schedule send a report. Keep the report visible and click
+   in the same window. The phone gets no alert for that report.
+2. Let the schedule send another report. Do not touch the computer. The phone gets one alert, although
+   the conversation stayed open.
+3. Put another application in front before the next report. Return to CompozyOS with the keyboard and do
+   nothing more. The phone gets the alert. Repeat, and press Page Down after the return: no alert.
+4. Open the conversation in a tab, go to another tab, and let a report arrive. Return to the first tab.
+   The new report does not count until you click, type or turn the wheel.
+5. Scroll away from the newest report and let another one arrive below the screen. Type in the composer.
+   The phone gets the alert, because the report was not visible.
+6. Put the conversation beside a terminal in a split. Let a report arrive and type only in the terminal.
+   The phone gets the alert.
+7. Let two revisions of one day card arrive. Click on the card after the first one only. The phone gets
+   one alert, for the second revision. Repeat with the block **Today** of the panel: the result is the same.
+8. Work in another session and let the agent call `compozy__notify`. Click while its toast is visible.
+   The phone gets no alert for that notice. Repeat and wait until the toast goes away: the alert arrives.
+9. Look at the network requests of the browser. Each notice ID has at most one request to
+   `notices/seen`. A reload sends no request for a report that is older than two days.
+10. Operate the same agent from a desktop on another computer. Click on a new report there. The phone
+    gets no alert for that report.
+11. From that desktop, operate an agent on a computer that still has the release before this route.
+    Click on two new reports. No error shows, and only the first report sends a request.
+12. Keep the conversation of the agent in focus and let the agent call `compozy__notify`. No toast shows,
+    because the session is in focus. The phone gets the alert. This is the accepted limit: without a
+    visible notice, the app cannot know that the person saw it.
+13. Click while the toast for a day card report is visible. That revision must produce no phone alert.
+14. Publish a new revision. Repeat the previous report receipt. The phone must show the new revision.
+
+QA impact 2027-01-01: added with the detection of seen notices in the web app. Not walked.

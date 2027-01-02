@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -32,8 +33,10 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -1618,7 +1621,11 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 					DaemonInfo:       "/tmp/home/daemon.json",
 				},
 				Settings: settingspkg.GeneralSettings{
-					Limits: compozyconfig.LimitsConfig{MaxConcurrentAgents: 2},
+					ProviderFallbackOnLimit: new(false),
+					ProviderFallbackMinWait: new(6 * time.Minute),
+					NativeAppsOperatorQuiet: new(4 * time.Second),
+					NativeAppsActionTimeout: new(15 * time.Second),
+					Limits:                  compozyconfig.LimitsConfig{MaxConcurrentAgents: 2},
 					Permissions: compozyconfig.PermissionsConfig{
 						Mode: compozyconfig.PermissionModeApproveReads,
 					},
@@ -1676,10 +1683,15 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 			AvailableScopes: []settingspkg.ScopeKind{settingspkg.ScopeUser},
 			Automation: &settingspkg.AutomationSection{
 				Config: settingspkg.AutomationSettings{
-					Enabled:           true,
-					Timezone:          "UTC",
-					MaxConcurrentJobs: 2,
-					DefaultFireLimit:  automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
+					PrechecksEnabled:          new(false),
+					PrechecksTimeout:          new("5s"),
+					PrechecksMaxConcurrent:    new(2),
+					PrechecksMinInterval:      new("30s"),
+					PrechecksFailureThreshold: new(7),
+					Enabled:                   true,
+					Timezone:                  "UTC",
+					MaxConcurrentJobs:         2,
+					DefaultFireLimit:          automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
 				},
 				Runtime: settingspkg.AutomationRuntimeStatus{
 					HostTimezone:     "America/Sao_Paulo",
@@ -1856,6 +1868,13 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				if !ok {
 					t.Fatalf("general response = %T, want SettingsGeneralResponse", response)
 				}
+				c := payload.Config
+				if c.ProviderFallbackOnLimit == nil || *c.ProviderFallbackOnLimit ||
+					c.ProviderFallbackMinWait == nil || *c.ProviderFallbackMinWait != "6m0s" ||
+					c.NativeAppsOperatorQuiet == nil || *c.NativeAppsOperatorQuiet != "4s" ||
+					c.NativeAppsActionTimeout == nil || *c.NativeAppsActionTimeout != "15s" {
+					t.Fatalf("general controls = %+v", c)
+				}
 				if payload.Config.IdleReleaseAfter != "45m0s" || payload.Config.SessionTimeout != "30m0s" {
 					t.Fatalf(
 						"general config idle_release_after=%q session_timeout=%q, want 45m0s and the deprecated 30m0s",
@@ -1870,6 +1889,14 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				payload, ok := response.(contract.SettingsAutomationResponse)
 				if !ok {
 					t.Fatalf("automation response = %T, want SettingsAutomationResponse", response)
+				}
+				c := payload.Config
+				if c.PrechecksEnabled == nil || *c.PrechecksEnabled ||
+					c.PrechecksTimeout == nil || *c.PrechecksTimeout != "5s" ||
+					c.PrechecksMaxConcurrent == nil || *c.PrechecksMaxConcurrent != 2 ||
+					c.PrechecksMinInterval == nil || *c.PrechecksMinInterval != "30s" ||
+					c.PrechecksFailureThreshold == nil || *c.PrechecksFailureThreshold != 7 {
+					t.Fatalf("precheck controls = %+v", c)
 				}
 				if payload.Runtime.HostTimezone != "America/Sao_Paulo" || payload.Config.Timezone != "UTC" {
 					t.Fatalf("automation response = %#v, want distinct host and schedule zones", payload)
@@ -2169,6 +2196,74 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		return mustJSON(t, map[string]any{
 			"expected_revision": "sha256:test",
 			"config":            config,
+		})
+	}
+
+	for _, tc := range []struct {
+		name                  string
+		linked, shell, denied bool
+	}{
+		{name: "Should forward desktop values from a linked computer for comparison", linked: true},
+		{name: "Should return 403 for a desktop change from a linked computer", linked: true, denied: true},
+		{name: "Should return 403 for a desktop change from a managed shell", shell: true, denied: true},
+		{name: "Should authorize the local operator to change desktop values"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			service := &stubSettingsService{
+				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+					if req.CanChangeNativeApps != (!tc.linked && !tc.shell) ||
+						req.General.NativeAppsOperatorQuiet == nil {
+						t.Fatalf("wrong desktop authority or missing value: %+v", req)
+					}
+					if tc.denied {
+						return settingspkg.ApplyResult{}, settingspkg.ErrNativeAppsForbidden
+					}
+					return defaultApplyResult(req.Section), nil
+				},
+			}
+			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
+			var body contract.UpdateSettingsGeneralRequest
+			decodeJSON(t, generalBody("0s", nil), &body)
+			body.Config.NativeAppsOperatorQuiet = new("3s")
+			if tc.denied || !tc.linked {
+				body.Config.NativeAppsOperatorQuiet = new("7s")
+			}
+			body.Config.Terminal = validSettingsTerminalPayload()
+			ctx := t.Context()
+			if tc.linked {
+				ctx = session.WithToolActor(
+					ctx,
+					tools.Scope{RemoteCaller: &tools.RemoteCaller{ComputerID: "linked", SessionID: "sender"}},
+				)
+			}
+			req := httptest.NewRequestWithContext(
+				ctx,
+				http.MethodPatch,
+				"/api/settings/general",
+				bytes.NewReader(mustJSON(t, body)),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			if tc.shell {
+				req.Header.Set(agentidentity.HeaderShellSession, "session")
+			}
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if service.ApplySectionCalls != 1 {
+				t.Fatalf("expected one settings transaction, got %d", service.ApplySectionCalls)
+			}
+			if tc.denied {
+				if resp.Code != http.StatusForbidden ||
+					!strings.Contains(resp.Body.String(), "native_app_not_allowed") {
+					t.Fatalf("denied response = %d, body = %s", resp.Code, resp.Body.String())
+				}
+				return
+			}
+			var receipt contract.SettingsApplyResponse
+			decodeJSON(t, resp.Body.Bytes(), &receipt)
+			if resp.Code != http.StatusOK || !receipt.Applied {
+				t.Fatalf("save response = %d, body = %s", resp.Code, resp.Body.String())
+			}
 		})
 	}
 
@@ -3045,7 +3140,11 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			path: "/api/settings/general",
 			body: contract.UpdateSettingsGeneralRequest{
 				Config: contract.SettingsGeneralConfigPayload{
-					Limits: contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
+					ProviderFallbackOnLimit: new(false),
+					ProviderFallbackMinWait: new("2m"),
+					NativeAppsOperatorQuiet: new("7s"),
+					NativeAppsActionTimeout: new("1m"),
+					Limits:                  contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
 					Permissions: contract.SettingsPermissionsPayload{
 						Mode: contract.SettingsPermissionModeApproveReads,
 					},
@@ -3059,6 +3158,13 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 				t.Helper()
 				if req.General == nil || req.General.Limits.MaxConcurrentAgents != 2 {
 					t.Fatalf("req.General = %#v, want populated general settings", req.General)
+				}
+				g := req.General
+				if g.ProviderFallbackOnLimit == nil || *g.ProviderFallbackOnLimit ||
+					g.ProviderFallbackMinWait == nil || *g.ProviderFallbackMinWait != 2*time.Minute ||
+					g.NativeAppsOperatorQuiet == nil || *g.NativeAppsOperatorQuiet != 7*time.Second ||
+					g.NativeAppsActionTimeout == nil || *g.NativeAppsActionTimeout != time.Minute {
+					t.Fatalf("general controls = %+v", g)
 				}
 			},
 		},
@@ -3115,16 +3221,24 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			path: "/api/settings/automation",
 			body: contract.UpdateSettingsAutomationRequest{
 				Config: contract.SettingsAutomationConfigPayload{
-					Enabled:           true,
-					Timezone:          "UTC",
-					MaxConcurrentJobs: 2,
-					DefaultFireLimit:  automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
+					PrechecksEnabled:       new(false),
+					PrechecksMaxConcurrent: new(11),
+					Enabled:                true,
+					Timezone:               "UTC",
+					MaxConcurrentJobs:      2,
+					DefaultFireLimit:       automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
 				},
 			},
 			assert: func(t *testing.T, req settingspkg.SectionUpdateRequest) {
 				t.Helper()
 				if req.Automation == nil || req.Automation.DefaultFireLimit.Max != 5 {
 					t.Fatalf("req.Automation = %#v, want populated automation config", req.Automation)
+				}
+				a := req.Automation
+				if a.PrechecksEnabled == nil || *a.PrechecksEnabled || a.PrechecksMaxConcurrent == nil ||
+					*a.PrechecksMaxConcurrent != 11 || a.PrechecksMinInterval != nil || a.PrechecksTimeout != nil ||
+					a.PrechecksFailureThreshold != nil {
+					t.Fatalf("precheck patch = %+v", a)
 				}
 			},
 		},
@@ -5886,10 +6000,21 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 		{"Should deny agent writes before decoding", http.MethodPatch, "X-Compozy-Session-ID", "{", 403, "person_only"},
 		{"Should reject an empty patch", http.MethodPatch, "", "{}", 400, "Specify at least one"},
 		{"Should reject a malformed duration", http.MethodPatch, "", `{"config":{"approval_timeout":"never"}}`, 400, "approval_timeout"},
+		{"Should expose the move size", http.MethodGet, "", "", 200, `"move_max_payload_bytes":16777216`},
+		{"Should expose the phase timeout", http.MethodGet, "", "", 200, `"move_phase_timeout":"10m0s"`},
+		{
+			"Should reject a malformed move timeout", http.MethodPatch, "",
+			`{"config":{"move_phase_timeout":"never"}}`, 400, "agents.always_on.move.phase_timeout",
+		},
 		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},
 		{"Should reject changes to inspection builtins", http.MethodPatch, "", `{"config":{"inspection_builtins":[]}}`, 400, "inspection_builtins"},
 		{"Should read the user configuration", http.MethodGet, "", "", 200, `"inspection":[]`},
-		{"Should pass explicit zero and an empty list", http.MethodPatch, "", `{"expected_revision":"v1","config":{"auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":""}}`, 200, `"revision":"v2"`},
+		{"Should return the phone notice switch", http.MethodGet, "", "", 200, `"notices":false`},
+		{
+			"Should pass move limits, explicit zero and an empty list", http.MethodPatch, "",
+			`{"expected_revision":"v1","config":{"move_max_payload_bytes":33554432,"move_phase_timeout":"3m",
+ "auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":"","notices":false}}`, 200, `"revision":"v2"`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -5908,6 +6033,11 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
 					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" ||
 						req.AlwaysOn == nil ||
+						req.AlwaysOn.Config.Move.MaxPayloadBytes == nil ||
+						*req.AlwaysOn.Config.Move.MaxPayloadBytes != 32<<20 ||
+						req.AlwaysOn.Config.Move.PhaseTimeout == nil ||
+						*req.AlwaysOn.Config.Move.PhaseTimeout != 3*time.Minute ||
+						req.AlwaysOn.Notices == nil || *req.AlwaysOn.Notices ||
 						req.AlwaysOn.ReminderDelays == nil || len(*req.AlwaysOn.ReminderDelays) != 0 ||
 						req.AlwaysOn.QuietHours == nil || *req.AlwaysOn.QuietHours != "" ||
 						req.AlwaysOn.Config.AutoAcceptPerDay == nil ||

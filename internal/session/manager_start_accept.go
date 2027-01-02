@@ -215,10 +215,7 @@ func (m *Manager) refreshAcceptedStartAuthority(
 	if err := m.refreshStartLineage(acceptCtx, spec); err != nil {
 		return err
 	}
-	if err := m.applyInstanceCeiling(acceptCtx, spec, &runtime.agent); err != nil {
-		return err
-	}
-	if err := m.applyCreatorLimits(spec, &runtime.agent); err != nil {
+	if err := m.applyStartLimits(acceptCtx, spec, &runtime.agent); err != nil {
 		return err
 	}
 	if spec.creator.Limits != nil {

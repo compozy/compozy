@@ -3920,7 +3920,7 @@ enabled = false
 	})
 	t.Run("Should restrict machine-wide provider writes to user scope", func(t *testing.T) {
 		t.Parallel()
-		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access", "remote.push.enabled", "remote.push.preview"} {
+		for _, path := range []string{"provider_adapters.auto_update", "provider_usage.enabled", "provider_usage.refresh_interval", "provider_usage.providers.codex.enabled", "provider_usage.providers.claude.keychain_access", "remote.push.enabled", "remote.push.preview", "remote.push.notices"} {
 			parts := strings.Split(path, ".")
 			if err := ValidateConfigWriteScope(WriteScopeUser, parts); err != nil {
 				t.Fatal(err)
@@ -3963,6 +3963,47 @@ func TestAlwaysOnApprovalTimeout(t *testing.T) {
 }
 
 func TestAlwaysOnTriageConfiguration(t *testing.T) {
+	t.Run("Should bound each move setting and keep the other setting", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		move := &cfg.Agents.AlwaysOn.Move
+		if move.MaxPayloadBytes != 16<<20 || move.PhaseTimeout != 10*time.Minute {
+			t.Fatalf("move defaults = %+v", move)
+		}
+		for _, limit := range []int64{0, 1<<20 - 1, 1 << 20, 256 << 20, 256<<20 + 1} {
+			AlwaysOnOverlay{Move: AlwaysOnMoveOverlay{MaxPayloadBytes: &limit}}.Apply(&cfg.Agents.AlwaysOn)
+			err := cfg.Agents.Validate()
+			if move.PhaseTimeout != 10*time.Minute || (err == nil) != (limit >= 1<<20 && limit <= 256<<20) {
+				t.Fatalf("move size %d: %+v, %v", limit, move, err)
+			}
+		}
+		move.MaxPayloadBytes = 32 << 20
+		for _, wait := range []time.Duration{0, time.Minute - 1, time.Minute, 15 * time.Minute, 15*time.Minute + 1} {
+			AlwaysOnOverlay{Move: AlwaysOnMoveOverlay{PhaseTimeout: &wait}}.Apply(&cfg.Agents.AlwaysOn)
+			err := cfg.Agents.Validate()
+			if move.MaxPayloadBytes != 32<<20 || (err == nil) != (wait >= time.Minute && wait <= 15*time.Minute) {
+				t.Fatalf("move timeout %v: %+v, %v", wait, move, err)
+			}
+		}
+	})
+	t.Run("Should permit one to sixteen live members and preserve an explicit disable", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		if got := cfg.Agents.AlwaysOn.Swarm; !got.Enabled || got.MaxLiveMembers != 4 {
+			t.Fatalf("default team: %+v", got)
+		}
+		for _, limit := range []int{0, 1, 16, 17} {
+			AlwaysOnOverlay{
+				Swarm: AlwaysOnSwarmOverlay{Enabled: new(false), MaxLiveMembers: &limit},
+			}.Apply(
+				&cfg.Agents.AlwaysOn,
+			)
+			err := cfg.Agents.Validate()
+			if cfg.Agents.AlwaysOn.Swarm.Enabled || (err == nil) != (limit >= 1 && limit <= 16) {
+				t.Fatalf("limit %d: %v", limit, err)
+			}
+		}
+	})
 	t.Run("Should default the unattended brake and preserve an explicit disabled overlay", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{})
@@ -4387,4 +4428,31 @@ codex = "direct"
 			}
 		})
 	}
+}
+
+func TestSessionProviderFallbackConfig(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve the threshold when an overlay disables limit fallback", func(t *testing.T) {
+		t.Parallel()
+		cfg := defaultSessionConfig()
+		if !cfg.ProviderFallback.OnLimit || cfg.ProviderFallback.MinWait != 15*time.Minute {
+			t.Fatalf("defaults = %+v", cfg.ProviderFallback)
+		}
+		sessionOverlay{ProviderFallback: sessionProviderFallbackOverlay{OnLimit: new(false)}}.Apply(&cfg)
+		if cfg.ProviderFallback.OnLimit || cfg.ProviderFallback.MinWait != 15*time.Minute {
+			t.Fatalf("overlay = %+v", cfg.ProviderFallback)
+		}
+	})
+	t.Run("Should accept only thresholds from one minute to one day", func(t *testing.T) {
+		t.Parallel()
+		waits := []time.Duration{0, time.Minute - time.Second, time.Minute, 24 * time.Hour, 24*time.Hour + time.Second}
+		for _, wait := range waits {
+			cfg := defaultSessionConfig()
+			sessionOverlay{ProviderFallback: sessionProviderFallbackOverlay{MinWait: &wait}}.Apply(&cfg)
+			valid := wait >= time.Minute && wait <= 24*time.Hour
+			if err := cfg.Validate(); (err == nil) != valid {
+				t.Fatalf("Validate(%s) = %v", wait, err)
+			}
+		}
+	})
 }

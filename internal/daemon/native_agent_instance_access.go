@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/core"
@@ -101,13 +102,34 @@ func (n *daemonNativeTools) createNativeInstance(
 		return toolspkg.ToolResult{}, err
 	}
 	payload.Created = created
-	return agentInstanceCreateViews.result(req.View, payload)
+	return agentInstanceCreateViews.result(req.View, &payload)
 }
 
 func validateNativeUnarchive(scope toolspkg.Scope, input *nativeInstanceInput) error {
 	if scope.AllProfiles || input.AllWorkspaces || input.DryRun || (input.Agent == "" && input.ID == "") {
 		return nativeInputError(toolspkg.ToolIDAgentInstanceUnarchive,
 			errors.New("specify one agent or instance in one profile and workspace without dry_run"))
+	}
+	return nil
+}
+
+func normalizeNativeInstanceLimit(input *nativeInstanceInput, action string) error {
+	if action == nativeInstanceActionDayCards {
+		if input.Limit == 0 {
+			input.Limit = agentinstance.DefaultDayCardLimit
+		}
+		if input.Limit < 1 || input.Limit > agentinstance.MaxDayCardLimit {
+			return errors.New("the day card limit must be from 1 to 90")
+		}
+	}
+	if input.Limit == 0 {
+		input.Limit = 50
+	}
+	if input.Limit < 1 || input.Limit > 100 {
+		return errors.New("limit must be from 1 to 100")
+	}
+	if action == nativeInstanceActionGoals && (input.Offset < 0 || input.Offset > math.MaxInt-input.Limit) {
+		return errors.New("invalid Goal offset")
 	}
 	return nil
 }
@@ -124,11 +146,8 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 			return agentinstance.ListQuery{}, err
 		}
 	}
-	if input.Limit == 0 {
-		input.Limit = 50
-	}
-	if input.Limit < 1 || input.Limit > 100 {
-		return agentinstance.ListQuery{}, errors.New("limit must be from 1 to 100")
+	if err := normalizeNativeInstanceLimit(input, action); err != nil {
+		return agentinstance.ListQuery{}, err
 	}
 	// The profile selection already resolved and authorized the lens into the scope.
 	readScope := store.ReadScope{ProfileID: scope.ProfileID}
@@ -243,6 +262,7 @@ func nativeInstanceReadOnly(verb, action string) bool {
 	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
 		action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
+		action == nativeInstanceActionGoals || action == nativeInstanceActionDayCards ||
 		action == nativeInstanceActionCheckIns
 }
 
@@ -251,6 +271,7 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 	switch {
 	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
+		action == nativeInstanceActionGoals || action == nativeInstanceActionDayCards ||
 		action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":

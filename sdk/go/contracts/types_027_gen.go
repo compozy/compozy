@@ -4,6 +4,63 @@ package contracts
 
 import "time"
 
+type SessionsUsageSummaryParams struct {
+	WorkspaceID string                  `json:"workspace_id"`
+	Annotation  SessionAnnotationFilter `json:"annotation"`
+	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
+	Turns       []SessionUsageTurns     `json:"turns,omitempty"`
+}
+
+type SessionsUsageSummaryResult struct {
+	Sessions []SessionUsageRow  `json:"sessions"`
+	Complete bool               `json:"complete"`
+	Turns    []SessionTurnUsage `json:"turns,omitempty"`
+}
+
+// SessionsVerdictParams runs one isolated verdict turn.
+type SessionsVerdictParams struct {
+	Workspace    string                         `json:"workspace,omitempty"`
+	Agent        string                         `json:"agent"`
+	Prompt       string                         `json:"prompt"`
+	Contract     string                         `json:"contract,omitempty"`
+	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
+	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
+	MaxTokens    int64                          `json:"max_tokens,omitempty"`
+	InvocationID string                         `json:"invocation_id,omitempty"`
+}
+
+// SessionsVerdictResult is the completed verdict turn.
+type SessionsVerdictResult struct {
+	SessionID      string `json:"session_id"`
+	Text           string `json:"text"`
+	Tokens         *int64 `json:"tokens,omitempty"`
+	TokensReported bool   `json:"tokens_reported"`
+	Status         string `json:"status"`
+	StopReason     string `json:"stop_reason"`
+	StopError      string `json:"stop_error,omitempty"`
+	ArchiveError   string `json:"archive_error,omitempty"`
+	DurationMS     int64  `json:"duration_ms"`
+}
+
+// ShutdownRequest is the cooperative drain request sent before signal escalation.
+type ShutdownRequest struct {
+	Reason     string `json:"reason"`
+	DeadlineMS int64  `json:"deadline_ms"`
+}
+
+// ShutdownResponse acknowledges a cooperative drain request.
+type ShutdownResponse struct {
+	Acknowledged bool `json:"acknowledged"`
+}
+
+// SignalSourceState makes absence, stale evidence and failed inspections explicit.
+type SignalSourceState struct {
+	Kind  WorkSignalKind `json:"kind"`
+	State string         `json:"state"`
+	Ref   string         `json:"ref,omitempty"`
+	Error string         `json:"error,omitempty"`
+}
+
 // SkillActivationPayload reports whether a skill can activate and why it cannot.
 type SkillActivationPayload struct {
 	Active  bool                           `json:"active"`
@@ -247,81 +304,4 @@ type SpawnReapedPayload struct {
 	StopReason        string         `json:"stop_reason,omitempty"`
 	ReapReason        string         `json:"reap_reason,omitempty"`
 	Error             string         `json:"error,omitempty"`
-}
-
-// SpawnTTLExpiredPayload is shared by committed spawn lifecycle hooks.
-type SpawnTTLExpiredPayload struct {
-	Event             HookEvent      `json:"event"`
-	Timestamp         time.Time      `json:"timestamp"`
-	ProfileID         string         `json:"profile_id,omitempty"`
-	ParentSessionID   string         `json:"parent_session_id,omitempty"`
-	RootSessionID     string         `json:"root_session_id,omitempty"`
-	ChildSessionID    string         `json:"child_session_id,omitempty"`
-	WorkspaceID       string         `json:"workspace_id,omitempty"`
-	Workspace         string         `json:"workspace,omitempty"`
-	AgentName         string         `json:"agent_name,omitempty"`
-	SpawnRole         string         `json:"spawn_role,omitempty"`
-	SpawnDepth        int            `json:"spawn_depth,omitempty"`
-	TTLSeconds        int64          `json:"ttl_seconds,omitempty"`
-	AutoStopOnParent  bool           `json:"auto_stop_on_parent,omitempty"`
-	TaskID            string         `json:"task_id,omitempty"`
-	RunID             string         `json:"run_id,omitempty"`
-	WorkflowID        string         `json:"workflow_id,omitempty"`
-	SoulSnapshotID    string         `json:"soul_snapshot_id,omitempty"`
-	SoulDigest        string         `json:"soul_digest,omitempty"`
-	ParentSoulDigest  string         `json:"parent_soul_digest,omitempty"`
-	ParentPermissions *PermissionSet `json:"parent_permissions,omitempty"`
-	ChildPermissions  *PermissionSet `json:"child_permissions,omitempty"`
-	StopReason        string         `json:"stop_reason,omitempty"`
-	ReapReason        string         `json:"reap_reason,omitempty"`
-	Error             string         `json:"error,omitempty"`
-}
-
-// Speed identifies one provider-neutral runtime speed.
-type Speed string
-
-// State is the lifecycle state of a managed runtime session.
-type State string
-
-type SteerDeliveryMode string
-
-const (
-	SteerDeliveryModeInjected          SteerDeliveryMode = "injected"
-	SteerDeliveryModePendingInjection  SteerDeliveryMode = "pending_injection"
-	SteerDeliveryModePendingBoundary   SteerDeliveryMode = "pending_boundary"
-	SteerDeliveryModeAfterTurn         SteerDeliveryMode = "after_turn"
-	SteerDeliveryModeInterruptFallback SteerDeliveryMode = "interrupt_fallback"
-)
-
-type StopReason string
-
-type StreamStats struct {
-	Viewers       int     `json:"viewers"`
-	Density       float64 `json:"density"`
-	Width         int     `json:"width"`
-	Height        int     `json:"height"`
-	FPS           float64 `json:"fps"`
-	MaxFPS        int     `json:"max_fps"`
-	FramesSent    uint64  `json:"frames_sent"`
-	FramesDropped uint64  `json:"frames_dropped"`
-	Screenshots   uint64  `json:"screenshots"`
-	CaptureP95MS  int64   `json:"capture_p95_ms"`
-	SendP95MS     int64   `json:"send_p95_ms"`
-	InputP95MS    int64   `json:"input_p95_ms"`
-	Backlogged    bool    `json:"backlogged"`
-}
-
-/*
-StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
-the time since its last sign of life.
-*/
-type StuckLoopExecution struct {
-	ExecutionID string              `json:"execution_id"`
-	LoopRunID   string              `json:"loop_run_id"`
-	Kind        LoopExecutionKind   `json:"kind"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Status      LoopExecutionStatus `json:"status"`
-	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
-	SessionID   string              `json:"session_id,omitempty"`
-	AgeMillis   int64               `json:"age_ms"`
 }

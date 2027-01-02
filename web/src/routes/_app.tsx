@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AccountUpgradeSheetProvider } from "@/systems/account";
+import { NativeAppActivityHost } from "@/systems/native-apps";
 import {
   DesktopShell,
   DesktopShellSkeleton,
@@ -14,6 +15,7 @@ function AppShellWithBilling() {
   return (
     <AccountUpgradeSheetProvider>
       <DesktopShell />
+      <NativeAppActivityHost />
     </AccountUpgradeSheetProvider>
   );
 }

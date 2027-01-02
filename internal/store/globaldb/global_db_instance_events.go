@@ -49,9 +49,9 @@ func (r *InstanceEventRepo) Deliver(
 		"deliver instance event",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			instance, err := q.FindLiveAgentInstance(
+			instance, err := availableInstance(
 				ctx,
-				sqlcgen.FindLiveAgentInstanceParams{
+				q, sqlcgen.FindOccupiedAgentInstanceParams{
 					ProfileID:   target.ProfileID,
 					AgentName:   target.AgentName,
 					WorkspaceID: target.WorkspaceID,
@@ -209,6 +209,7 @@ func appendInstanceEvent(
 		return err
 	}
 	if err := q.InsertAgentInstanceEvent(ctx, sqlcgen.InsertAgentInstanceEventParams{
+		ActionID: event.ActionID, ActionLinkedBy: event.ActionLinkedBy, ActionRevision: event.ActionRevision,
 		RequiredReads: string(reads),
 		ID:            eventID, SourceKind: source, JobID: event.JobID,
 		ExpiresAt: nullableAutomationTime(event.ExpiresAt), AuthorGrantCeiling: event.AuthorGrantCeiling,

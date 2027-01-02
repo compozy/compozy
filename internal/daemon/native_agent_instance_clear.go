@@ -44,5 +44,5 @@ func (n *daemonNativeTools) clearNativeInstanceMain(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return agentInstanceRecordViews.result(req.View, payload)
+	return agentInstanceRecordViews.result(req.View, &payload)
 }

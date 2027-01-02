@@ -233,6 +233,7 @@ func AutomationHealthPayloadFromStatus(
 	status automationpkg.ManagerStatus,
 ) contract.AutomationHealthPayload {
 	return contract.AutomationHealthPayload{
+		FailingPrechecks: status.FailingPrechecks, PrecheckResults: status.PrecheckResults,
 		Enabled: enabled,
 		Jobs: contract.AutomationResourceStatusPayload{
 			Total:   status.Jobs.Total,

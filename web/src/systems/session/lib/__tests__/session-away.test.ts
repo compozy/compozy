@@ -31,6 +31,20 @@ describe("deriveAwayDigest", () => {
     expect(digest?.headline).toBe("Under an hour, one decision for you.");
   });
 
+  it("Should leave the result of a Goal to its own card", () => {
+    const goal = {
+      ...report("g1", "activity", "2026-11-01T02:00:00Z"),
+      reason: "goal_result",
+      detail: "done",
+    };
+    const digest = deriveAwayDigest(
+      { ...AWAY, reports: [...AWAY.reports, goal] },
+      "Triage Lead",
+      NOW
+    );
+    expect(digest).toEqual(deriveAwayDigest(AWAY, "Triage Lead", NOW));
+  });
+
   it("Should tell the night in one card and keep the decision as its own", () => {
     const digest = deriveAwayDigest(AWAY, "Triage Lead", NOW);
     expect(digest?.firstReportId).toBe("f1");
@@ -128,6 +142,23 @@ describe("deriveAwayDigest", () => {
       title: "A check-in made 1 change",
       description: "1 call may have changed something.",
     });
+  });
+
+  it("Should leave the runs of a day card to the card", () => {
+    const at = "2026-11-01T02:00:00Z";
+    const runs: AgentInstanceReport[] = ["d1", "d2"].map(id => ({
+      ...report(id, "activity", at),
+      reason: "scheduled_briefing",
+      day_card_ref: { day: "2026-11-01", anchor_report_id: "d1", revision: 1 },
+    }));
+    const digest = deriveAwayDigest(
+      { ...AWAY, reports: [...AWAY.reports, ...runs] },
+      "Triage Lead",
+      NOW
+    );
+    expect(digest?.foldedIds).toEqual(new Set(["f1", "e1"]));
+    expect(digest?.events.map(event => event.id)).toEqual(["f1", "e1"]);
+    expect(digest?.key.find(item => item.beat === "reported")?.count).toBe(2);
   });
 
   it("Should not count the check of a finished turn as a check-in", () => {

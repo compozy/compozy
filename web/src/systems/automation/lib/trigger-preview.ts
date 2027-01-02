@@ -9,19 +9,25 @@ import * as m from "@compozy/i18n/messages/automation";
  * No React, no side effects: the orchestrator wraps a single call in `useMemo`.
  */
 
-import type { CreateAutomationTriggerRequest, UpdateAutomationTriggerRequest } from "../types";
+import type {
+  AutomationFilterRule,
+  CreateAutomationTriggerRequest,
+  UpdateAutomationTriggerRequest,
+} from "../types";
+import { exactMatches, ruleMatches, rulePath } from "./automation-filter-match";
 import {
   buildAutomationTriggerRequest,
   projectAutomationTriggerRequest,
   type AutomationEditorMode,
   type AutomationRequestProjection,
 } from "./automation-requests";
+import { isCheckObject } from "./automation-precheck";
 import { AGENT_INSTANCE_TARGET_KIND } from "./automation-drafts";
+import { triggerEventDef } from "./automation-trigger-templates";
 import { projectAutomationTarget, type AutomationTargetProjection } from "./automation-target";
 import {
   ENVELOPE_KEYS,
   availableDataFields,
-  getEventDef,
   type EnvelopeScope,
   type EventDef,
   type TriggerEnvelope,
@@ -82,6 +88,8 @@ export interface TriggerPreviewModel {
   matchLabel: string;
   /** The first condition the sample fails, for "Stop reason must be error." */
   failingCondition: { key: string; value: string } | null;
+  /** The first typed rule that the sample fails, when each condition matches. */
+  failingRule: AutomationFilterRule | null;
   rendered: RenderToken[];
   templateTokens: TemplateToken[];
   request: AutomationRequestProjection<
@@ -108,6 +116,14 @@ function envelopeScope(scope: Draft["scope"]): EnvelopeScope {
   return scope === "workspace" ? "workspace" : "global";
 }
 
+/** The daemon adds the fields of a JSON payload next to the fields of the link. */
+function payloadFields(payload: string | undefined): Record<string, string> {
+  const fields: unknown = JSON.parse(payload ?? "{}");
+  return isCheckObject(fields)
+    ? Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, String(value)]))
+    : {};
+}
+
 function buildEnvelope(
   draft: Draft,
   def: EventDef | undefined,
@@ -115,7 +131,7 @@ function buildEnvelope(
 ): TriggerEnvelope {
   if (!def) {
     return {
-      kind: draft.event.trim() || "event",
+      kind: draft.event?.trim() || "event",
       scope: envelopeScope(draft.scope),
       workspace_id: draft.scope === "workspace" ? (draft.workspace_id ?? "") : "",
       source: "observer",
@@ -130,7 +146,7 @@ function buildEnvelope(
     : draft.scope === "workspace"
       ? (draft.workspace_id ?? "")
       : "";
-  const data = { ...def.sample.data };
+  const data = { ...(isWebhook ? payloadFields(def.sample.data.payload) : {}), ...def.sample.data };
   if (def.family === "fixed") data.workspace_id = workspaceId;
   if (def.family === "hook" && selection.hookName) data.hook_name = selection.hookName;
   return {
@@ -142,22 +158,11 @@ function buildEnvelope(
   };
 }
 
-function resolveField(env: TriggerEnvelope, key: string): string | undefined {
-  if (key.startsWith("data.")) {
-    return env.data[key.slice(5)];
-  }
-  switch (key) {
-    case "kind":
-      return env.kind;
-    case "scope":
-      return env.scope;
-    case "source":
-      return env.source;
-    case "workspace_id":
-      return env.workspace_id;
-    default:
-      return undefined;
-  }
+/** The example event of a trigger, with the project and the names that the draft has. */
+export function buildSampleEvent(draft: Draft, locale = getLocale()): TriggerEnvelope {
+  const normalized = buildAutomationTriggerRequest(draft);
+  const selection = parseEventSelection(normalized.event ?? "", locale);
+  return buildEnvelope(normalized, triggerEventDef(normalized, locale), selection);
 }
 
 /** The first active condition the sample envelope fails, or `null` when all match. */
@@ -166,9 +171,7 @@ function firstFailingCondition(
   filter: Filter
 ): { key: string; value: string } | null {
   for (const [key, value] of activeFilterEntries(filter)) {
-    if (String(resolveField(env, key)) !== String(value)) {
-      return { key, value: String(value) };
-    }
+    if (!exactMatches(key, value, env)) return { key, value };
   }
   return null;
 }
@@ -284,20 +287,24 @@ export function buildTriggerPreview(
   const request = projectAutomationTriggerRequest(draft, context.mode ?? "create");
   const normalizedDraft = buildAutomationTriggerRequest(draft);
   const target = projectAutomationTarget(normalizedDraft);
-  const selection = parseEventSelection(normalizedDraft.event, locale);
-  const def = getEventDef(selection.catalogId, locale);
+  const selection = parseEventSelection(normalizedDraft.event ?? "", locale);
+  const def = triggerEventDef(normalizedDraft, locale);
   const env = buildEnvelope(normalizedDraft, def, selection);
   const filter = getFilter(normalizedDraft);
   const filteredKeys = new Set(Object.keys(filter).filter(key => key.trim() !== ""));
   const active = activeFilterEntries(filter);
+  const rules = normalizedDraft.filter_rules ?? [];
+  for (const rule of rules) filteredKeys.add(rulePath(rule.field));
 
   const failingCondition = active.length === 0 ? null : firstFailingCondition(env, filter);
+  const failingRule =
+    failingCondition === null ? (rules.find(rule => !ruleMatches(rule, env)) ?? null) : null;
   let matchState: MatchState;
   let matchLabel: string;
-  if (active.length === 0) {
+  if (active.length === 0 && rules.length === 0) {
     matchState = "all";
     matchLabel = m.automation_starts_on_every_event({}, { locale });
-  } else if (failingCondition === null) {
+  } else if (failingCondition === null && failingRule === null) {
     matchState = "match";
     matchLabel = m.automation_matches_this_sample({}, { locale });
   } else {
@@ -308,11 +315,12 @@ export function buildTriggerPreview(
   const url = def?.family === "webhook" ? webhookUrl(normalizedDraft) : null;
 
   return {
-    eventKind: formatEventKind(selection, locale),
+    eventKind: normalizedDraft.template_id ? env.kind : formatEventKind(selection, locale),
     json: buildJsonRows(env, filteredKeys),
     matchState,
     matchLabel,
     failingCondition,
+    failingRule,
     rendered: renderTemplate(normalizedDraft.prompt ?? "", env),
     templateTokens: tokenizeTemplate(normalizedDraft.prompt ?? ""),
     request,

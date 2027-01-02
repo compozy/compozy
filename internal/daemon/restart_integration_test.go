@@ -34,6 +34,7 @@ import (
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/firsttask"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/procutil"
@@ -1191,7 +1192,252 @@ func TestBootMarksRestartOperationReadyAfterFreshDaemonInfo(t *testing.T) {
 	})
 }
 
+type interruptedMemoryJournal struct {
+	agentmemory.Ledger
+	beforeWrite bool
+}
+
+func (l interruptedMemoryJournal) StageMemoryChange(key agentmemory.Key, r *agentmemory.Record) error {
+	if err := l.Ledger.StageMemoryChange(key, r); err != nil {
+		return err
+	}
+	if l.beforeWrite {
+		return agentmemory.ErrConflict
+	}
+	return nil
+}
+
+func (l interruptedMemoryJournal) ApplyMemoryChange(agentmemory.Key, *agentmemory.Record) error {
+	return agentmemory.ErrConflict
+}
+
 func TestDaemonRestartResumesOperatorTurnExtraction(t *testing.T) {
+	// IT-029: the import receipt commits the agent. Only its new notes belong to the undo.
+	for _, beforeWrite := range []bool{true, false} {
+		t.Run(
+			fmt.Sprintf("Should finish an import once after a stop with beforeWrite=%t", beforeWrite),
+			func(t *testing.T) {
+				t.Parallel()
+				home := t.TempDir()
+				repo := openDaemonTestGlobalDB(t).Instances()
+				key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "imported"}
+				now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+				mem := agentmemory.NewStore(home)
+				mem.BindLedger(repo)
+				before, err := mem.AddRule(key, "Preserve this rule")
+				if err != nil {
+					t.Fatal(err)
+				}
+				agentDir := filepath.Join(home, "agents", key.Agent)
+				if err := os.MkdirAll(agentDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				marker := filepath.Join(agentDir, "import.json")
+				receipt, err := json.Marshal(
+					map[string]any{"profile": key.ProfileID, "generation": "batch-one", "date": now},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mem.BindLedger(interruptedMemoryJournal{Ledger: repo, beforeWrite: beforeWrite})
+				after := before.Content + "- 2026-12-29 · general · First\n- 2026-12-30 · general · Second\n"
+				if err := mem.PublishImport(key, before.Content, after, "batch-one", func() error {
+					return os.WriteFile(marker, receipt, 0o600)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				restarted := agentmemory.NewStore(home)
+				restarted.BindLedger(repo)
+				versions, err := restarted.History(key)
+				if err != nil || len(versions) != 3 {
+					t.Fatalf("revisions: %v, %v", versions, err)
+				}
+				doc, err := restarted.Read(key)
+				if err != nil || doc.Content != after || versions[2].Digest != doc.Digest || len(doc.Entries) != 2 {
+					t.Fatalf("import: %+v, %v", doc, err)
+				}
+				for _, entry := range doc.Entries {
+					if entry.Learned || len(entry.Sources) != 1 || entry.Sources[0].ImportID != "batch-one" {
+						t.Fatalf("source: %+v", entry)
+					}
+				}
+				changes, err := restarted.Changes(key)
+				if err != nil || len(changes) != 2 || len(changes[0].After) != 2 || !changes[0].CanUndo {
+					t.Fatalf("changes: %v, %v", changes, err)
+				}
+				if _, err := restarted.Add(key, now, "Global", "Later", ""); err != nil {
+					t.Fatal(err)
+				}
+				got, err := restarted.Undo(key, changes[0].ID)
+				if err != nil || got.Content != before.Content+"- 2026-12-30 · Global · Later\n" {
+					t.Fatalf("undo: %+v, %v", got, err)
+				}
+				if extra, err := repo.ExtraMemorySources(key); err != nil || len(extra) != 0 {
+					t.Fatalf("extra sources: %v, %v", extra, err)
+				}
+				if raw, err := os.ReadFile(marker); err != nil || !bytes.Equal(receipt, raw) {
+					t.Fatal("undo changed the import receipt")
+				}
+			},
+		)
+	}
+	t.Run("Should start with a damaged memory and recover other agents", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		home := t.TempDir()
+		repo := openDaemonTestGlobalDB(t).Instances()
+		memory := agentmemory.NewStore(home)
+		memory.BindLedger(interruptedMemoryJournal{Ledger: repo})
+		bad := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "broken"}
+		good := bad
+		good.Agent = "working"
+		for _, key := range []agentmemory.Key{bad, good} {
+			if _, err := memory.Add(
+				key,
+				time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC),
+				"Global",
+				"private note",
+				"",
+			); !errors.Is(
+				err,
+				agentmemory.ErrConflict,
+			) {
+				t.Fatalf("stop: %v", err)
+			}
+		}
+		path := filepath.Join(home, "agent-memory", bad.ProfileID, bad.Origin, bad.Agent, "MEMORY.md")
+		if err := os.Rename(path, path+".bak"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var warnings bytes.Buffer
+		state := &bootState{
+			agentMemory: agentmemory.NewStore(home),
+			logger:      slog.New(slog.NewTextHandler(&warnings, nil)),
+		}
+		bootMemoryJournal(ctx, state, repo)
+		if !strings.Contains(warnings.String(), bad.Agent) || strings.Contains(warnings.String(), "private note") {
+			t.Fatalf("recovery warning: %s", warnings.String())
+		}
+		if _, err := state.agentMemory.Read(bad); err == nil {
+			t.Fatal("damaged file became readable")
+		}
+		if pending, err := repo.PendingMemoryKeys(ctx); err != nil || len(pending) != 1 || pending[0] != bad {
+			t.Fatalf("pending keys: %v, %v", pending, err)
+		}
+		if history, err := state.agentMemory.Changes(good); err != nil || len(history) != 1 {
+			t.Fatalf("other agent: %v, %v", history, err)
+		}
+	})
+	// IT-029: reconcile a staged record against the files before an agent can read memory.
+	for _, stop := range []string{"staged", "archive", "published", "editor"} {
+		t.Run("Should reconcile a memory change after a stop at "+stop, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := t.TempDir()
+			repo := openDaemonTestGlobalDB(t).Instances()
+			key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "workspace-one", Agent: "coder"}
+			now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+			memory := agentmemory.NewStore(home)
+			memory.BindLedger(repo)
+			for i := range 10 {
+				text := fmt.Sprintf("Fact %d", min(i, 8))
+				proposal := agentmemory.Learning{Action: "add", TurnID: strconv.Itoa(i), Text: text, Quote: text}
+				if err := memory.Learn(key, now.AddDate(0, 0, i), "main", text, proposal, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := memory.Read(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			memory.BindLedger(interruptedMemoryJournal{Ledger: repo, beforeWrite: stop == "staged"})
+			if err := memory.Tidy(ctx, key, now, nil); !errors.Is(err, agentmemory.ErrConflict) {
+				t.Fatalf("stop = %v", err)
+			}
+			want := before.Content
+			if stop == "editor" {
+				want += "Personal edit\n"
+			}
+			if stop == "archive" || stop == "editor" {
+				path := filepath.Join(home, "agent-memory", key.ProfileID, key.Origin, key.Agent, "MEMORY.md")
+				if err := os.WriteFile(path, []byte(want), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			restarted := agentmemory.NewStore(home)
+			restarted.BindLedger(repo)
+			if err := restarted.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := repo.PendingMemoryKeys(ctx)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("pending = %v, %v", pending, err)
+			}
+			doc, err := restarted.Read(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			archived, err := restarted.Archive(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			changes, err := restarted.Changes(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stop == "published" {
+				if len(doc.Entries) != 9 || len(doc.Entries[8].Sources) != 2 || len(archived.Entries) != 1 ||
+					len(changes) != 11 ||
+					!changes[0].CanUndo {
+					t.Fatalf("incomplete change: %+v", changes)
+				}
+				restored, err := restarted.Undo(key, changes[0].ID)
+				if err != nil || restored.Content != before.Content || len(restored.Entries[8].Sources) != 1 {
+					t.Fatalf("undo: %+v, %v", restored, err)
+				}
+				if _, err := restarted.Undo(key, changes[0].ID); !errors.Is(err, agentmemory.ErrAlreadyBack) {
+					t.Fatalf("second undo = %v", err)
+				}
+			} else if doc.Content != want || archived.Content != "" || len(changes) != 10 {
+				t.Fatalf("partial change: %+v, %+v", doc, archived)
+			}
+			other := key
+			other.Origin = "workspace-two"
+			if got, err := restarted.Changes(other); err != nil || len(got) != 0 {
+				t.Fatalf("other scope: %v, %v", got, err)
+			}
+		})
+	}
+	t.Run("Should discard a stale memory plan after a concurrent edit", func(t *testing.T) {
+		t.Parallel()
+		key := agentmemory.Key{ProfileID: store.DefaultProfileID, Origin: "user", Agent: "coder"}
+		s := agentmemory.NewStore(t.TempDir())
+		s.BindLedger(openDaemonTestGlobalDB(t).Instances())
+		now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		for i := range 10 {
+			if _, err := s.Add(key, now, "Global", fmt.Sprintf("Note %d", min(i, 8)), ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Tidy(
+			t.Context(),
+			key,
+			now,
+			func(context.Context, agentmemory.Key, []agentmemory.Candidate) ([]agentmemory.Pair, error) {
+				_, err := s.Add(key, now, "Global", "Concurrent edit", "")
+				return nil, err
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Read(key)
+		if err != nil || len(doc.Entries) != 11 || !strings.Contains(doc.Content, "Concurrent edit") {
+			t.Fatalf("lost update: %+v, %v", doc, err)
+		}
+	})
 	t.Run("Should keep extraction pending until a compatible provider is selected", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1925,5 +2171,289 @@ func rotateExtractionOwner(t *testing.T, db *globaldb.GlobalDB, owner memoryOwne
 	}
 	if _, err := db.ArchiveSessionTree(ctx, "", previous); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// IT-027. Boot must settle an abandoned first task without another provider call.
+func TestFirstTaskRestart(t *testing.T) {
+	t.Parallel()
+	restart := func(t *testing.T, workspace, task string) {
+		t.Helper()
+		ctx := t.Context()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		db, err := globaldb.OpenGlobalDB(ctx, home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if workspace != "" {
+			ws := workspacepkg.Workspace{ID: workspace, Name: "first", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run := firsttask.Run{ID: "first-1", Profile: store.DefaultProfileID, Workspace: workspace,
+			TaskID: task, Provider: "claude", Model: "model"}
+		if err := db.FirstTasks().Insert(ctx, &run, "original"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		d := newTestDaemon(t, home, &cfg)
+		if err := d.boot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := d.Shutdown(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		repo := d.registry.(interface {
+			FirstTasks() *globaldb.FirstTaskRepo
+		}).FirstTasks()
+		got, err := repo.Find(ctx, run.Profile, workspace, "original")
+		if err != nil || got.ID != run.ID || got.Workspace != workspace || got.State != "interrupted" ||
+			got.Result != "" {
+			t.Fatalf("recovered: %+v, %v", got, err)
+		}
+		if _, err := repo.Find(ctx, run.Profile, workspace, "other"); !errors.Is(err, firsttask.ErrNotFound) {
+			t.Fatalf("replay: %v", err)
+		}
+	}
+	t.Run("Should interrupt the running row and retain its idempotency key", func(t *testing.T) {
+		t.Parallel()
+		restart(t, "ws-first", "project-overview")
+	})
+	t.Run("Should interrupt a User run without replaying pasted text", func(t *testing.T) {
+		t.Parallel()
+		restart(t, "", "text-to-summary")
+	})
+}
+
+// Simulate shutdown after the transaction commits and before the caller can start the next step.
+type interruptedDeliveryStore struct {
+	*globaldb.GlobalDB
+	stopAt string
+}
+
+func (s interruptedDeliveryStore) TransitionDelivery(
+	ctx context.Context,
+	change store.DeliveryTransition,
+) (bool, error) {
+	saved, err := s.GlobalDB.TransitionDelivery(ctx, change)
+	if saved && change.After.State == s.stopAt && change.After.Gap != "" {
+		return false, errors.New("interrupted after delivery transition")
+	}
+	return saved, err
+}
+
+// A concurrent end-of-turn drain must also stop at the queue boundary.
+func (s interruptedDeliveryStore) PeekNextSessionInput(
+	ctx context.Context, id string, deferred ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, id, deferred...)
+	if s.stopAt == "queued" && found && entry.OwnerKind == store.SessionInputOwnerSynthetic {
+		return store.SessionInputQueueEntry{}, false, nil
+	}
+	return entry, found, err
+}
+
+type restartDeliveryJudge struct{ resumed bool }
+
+func (j restartDeliveryJudge) Run(_ context.Context, req backgroundmodel.Request) (backgroundmodel.Response, error) {
+	if j.resumed {
+		if !strings.Contains(req.Prompt, `"previous_gap":"TestBilling did not run."`) {
+			return backgroundmodel.Response{}, errors.New("missing gap after restart")
+		}
+		return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+	}
+	return backgroundmodel.Response{
+		JSON: []byte(
+			`{"state":"continue","missing":"TestBilling did not run.","next_action":"Run TestBilling.","evidence":[1]}`,
+		),
+	}, nil
+}
+
+// IT-003: recover from each durable boundary with one correction and one report.
+func TestDeliveryCheckRestart(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []string{"due", "queued", "checking"} {
+		t.Run("Should preserve the delivery gap after shutdown in "+phase, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			reply := []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "I updated the file."}}
+			home, deps, resolved, diagnostics, d := newBoundedRebuildFixture(
+				t,
+				true,
+				false,
+				acpmock.TurnFixture{
+					Name:  "request",
+					Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceUser},
+					Steps: []acpmock.Step{
+						{
+							Kind:       acpmock.StepKindToolCall,
+							ToolCallID: "edit-1",
+							Title:      "edit",
+							ToolKind:   "edit",
+							Status:     "completed",
+						},
+						reply[0],
+					},
+				},
+				acpmock.TurnFixture{
+					Name:  "correction",
+					Match: acpmock.TurnMatch{TurnSource: acp.PromptTurnSourceSynthetic},
+					Steps: reply,
+				},
+			)
+			db := d.registry.(*globaldb.GlobalDB)
+			now := time.Now().UTC()
+			if err := db.InsertWorkspace(
+				ctx,
+				workspacepkg.Workspace{
+					ID:        resolved.ID,
+					Name:      resolved.Name,
+					RootDir:   resolved.RootDir,
+					CreatedAt: now,
+					UpdatedAt: now,
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			m := newHarnessIntegrationManager(t, home, deps, resolved,
+				session.NewACPDriverAdapter(acp.New(acp.WithProviderPreStarter(d.providerPreStarter))),
+				session.WithHostedMCPLauncher(deps.HostedMCP), session.WithSessionCatalog(db),
+				session.WithSessionInputQueueStore(interruptedDeliveryStore{db, phase}), session.WithEventLedger(db))
+			t.Cleanup(func() {
+				if err := m.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			main, err := m.Create(ctx, &session.CreateOpts{AgentName: "rebuild-agent", Workspace: resolved.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			stopOnCleanup := func(manager *session.Manager) {
+				t.Helper()
+				t.Cleanup(func() {
+					if _, active := manager.Get(main.ID); active {
+						if err := manager.StopWithCause(
+							testutil.Context(t),
+							main.ID,
+							session.CauseShutdown,
+							"",
+						); err != nil {
+							t.Error(err)
+						}
+					}
+				})
+			}
+			stopOnCleanup(m)
+			instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+				ProfileID: main.ProfileID, AgentName: main.AgentName, WorkspaceID: resolved.ID,
+				PermissionCeiling: string(mustWorkLogCeiling(t, main.Info().Workspace)), CreatedByKind: "human",
+			}, main.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bind := func(daemon *Daemon, manager *session.Manager, resumed bool) {
+				t.Helper()
+				if err := db.SetUnattendedTurnLimit(10); err != nil {
+					t.Fatal(err)
+				}
+				manager.SetInstanceCeilingReader(instanceCeilingReader(db.Instances()))
+				state := &bootState{
+					cfg:             resolved.Config,
+					registry:        db,
+					sessions:        manager,
+					logger:          discardLogger(),
+					backgroundModel: restartDeliveryJudge{resumed},
+				}
+				state.cfg.Agents.AlwaysOn.DeliveryCheck = true
+				daemon.bindDeliveryChecks(state, manager, db)
+			}
+			bind(d, m, false)
+			sent, err := m.SendPrompt(ctx, main.ID, session.SendPromptOpts{
+				Caller: session.PromptCaller{
+					Kind:   "human",
+					ID:     "operator",
+					Source: "web",
+				},
+				Message:        "Change the file and run TestBilling.",
+				MessageID:      "request",
+				IdempotencyKey: "request",
+				Mode:           session.BusyInputModeQueue,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sent.Events == nil {
+				t.Fatalf("expected a running operator turn, got %q", sent.Status)
+			}
+			drainHarnessIntegrationEvents(sent.Events)
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			before, err := db.DeliveryCheck(ctx, main.ID, "request")
+			if err != nil || before.State != phase || before.Gap != "TestBilling did not run." ||
+				before.NextAction != "Run TestBilling." || before.EvidenceJSON == "" {
+				t.Fatalf("before restart: %+v, %v", before, err)
+			}
+			if err := m.StopWithCause(ctx, main.ID, session.CauseShutdown, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			restarted, newDeps := bootHarnessPolicyDaemon(t, home, &resolved.Config)
+			t.Cleanup(func() {
+				if err := restarted.Shutdown(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			db = restarted.registry.(*globaldb.GlobalDB)
+			recovered := newInstanceQueueManager(t, home, newDeps, resolved, restarted)
+			bind(restarted, recovered, true)
+			stopOnCleanup(recovered)
+			if _, err := recovered.Resume(ctx, main.ID); err != nil {
+				t.Fatal(err)
+			}
+			recovered.RecoverDeliveryChecks()
+			if err := recovered.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			after, err := db.DeliveryCheck(ctx, main.ID, "request")
+			if err != nil || after.State != "blocked" || after.PublishedAt == 0 || after.Gap != before.Gap ||
+				after.NextAction != before.NextAction || after.EvidenceJSON != before.EvidenceJSON {
+				t.Fatalf("after restart: %+v, %v", after, err)
+			}
+			input, err := db.DeliveryInput(ctx, after)
+			if err != nil || input.Status != store.SessionInputQueueStatusSent ||
+				!strings.Contains(input.Text, before.Gap) {
+				t.Fatalf("correction: %q, %v", input.Text, err)
+			}
+			rows, err := db.InstanceReports().
+				ListReports(ctx, agentinstance.ReportQuery{InstanceID: instance.ID, Limit: 10})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("reports=%+v error=%v", rows, err)
+			}
+			var payload compozycontract.AgentInstanceReportPayload
+			if err := json.Unmarshal(
+				rows[0].Payload,
+				&payload,
+			); err != nil || payload.Gap != before.Gap || payload.NextAction != before.NextAction ||
+				payload.DeliveryState != "blocked" || len(payload.Evidence) != 1 {
+				t.Fatalf("report=%+v error=%v", payload, err)
+			}
+			records, err := acpmock.ReadDiagnostics(diagnostics)
+			if err != nil || len(acpmock.PromptDiagnostics(records)) != 2 {
+				t.Fatalf("expected one request and one correction: %v, %v", records, err)
+			}
+		})
 	}
 }

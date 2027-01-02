@@ -1,4 +1,15 @@
 {
     "title": "Tarefas",
-    "pages": ["index", "create", "delete", "get", "history", "list", "trigger", "update"]
+    "pages": [
+        "index",
+        "create",
+        "delete",
+        "get",
+        "history",
+        "list",
+        "trigger",
+        "update",
+        "discarded",
+        "precheck"
+    ]
 }

@@ -34,8 +34,10 @@ var providerProxyDiagnosticCodeSpecs = []DiagnosticCodeSpec{
 }
 
 func allDiagnosticCodeSpecs() []DiagnosticCodeSpec {
-	specs := make([]DiagnosticCodeSpec, 0, len(diagnosticCodeSpecs)+len(providerProxyDiagnosticCodeSpecs))
+	size := len(diagnosticCodeSpecs) + len(alwaysOnDiagnosticCodeSpecs) + len(providerProxyDiagnosticCodeSpecs)
+	specs := make([]DiagnosticCodeSpec, 0, size)
 	specs = append(specs, diagnosticCodeSpecs...)
+	specs = append(specs, alwaysOnDiagnosticCodeSpecs...)
 	specs = append(specs, providerProxyDiagnosticCodeSpecs...)
 	return specs
 }

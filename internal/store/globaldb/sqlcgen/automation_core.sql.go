@@ -104,7 +104,7 @@ func (q *Queries) ExpireDynamicJob(ctx context.Context, arg ExpireDynamicJobPara
 }
 
 const getAutomationJob = `-- name: GetAutomationJob :one
-SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json, author_instance_id FROM automation_jobs WHERE id = ?1
+SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json, author_instance_id, precheck_json, action_id, action_linked_by FROM automation_jobs WHERE id = ?1
 `
 
 func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJob, error) {
@@ -143,6 +143,9 @@ func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJo
 		&i.AuthorLevel,
 		&i.AuthorWordsJson,
 		&i.AuthorInstanceID,
+		&i.PrecheckJson,
+		&i.ActionID,
+		&i.ActionLinkedBy,
 	)
 	return i, err
 }
@@ -214,7 +217,7 @@ func (q *Queries) GetAutomationRun(ctx context.Context, id string) (GetAutomatio
 }
 
 const getAutomationTrigger = `-- name: GetAutomationTrigger :one
-SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter,
+SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
        enabled, retry, fire_limit, source, webhook_id, endpoint_slug,
        webhook_secret_ref, target_kind, target_instance_scope, loop_workspace_id, loop_name,
 	   loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
@@ -235,6 +238,9 @@ func (q *Queries) GetAutomationTrigger(ctx context.Context, id string) (Automati
 		&i.Prompt,
 		&i.Event,
 		&i.Filter,
+		&i.FilterRulesJson,
+		&i.TemplateID,
+		&i.TemplateConfigJson,
 		&i.Enabled,
 		&i.Retry,
 		&i.FireLimit,
@@ -256,7 +262,7 @@ func (q *Queries) GetAutomationTrigger(ctx context.Context, id string) (Automati
 }
 
 const getAutomationTriggerByWebhookID = `-- name: GetAutomationTriggerByWebhookID :one
-SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter,
+SELECT grant_ceiling, id, profile_id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
        enabled, retry, fire_limit, source, webhook_id, endpoint_slug,
        webhook_secret_ref, target_kind, target_instance_scope, loop_workspace_id, loop_name,
 	   loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
@@ -277,6 +283,9 @@ func (q *Queries) GetAutomationTriggerByWebhookID(ctx context.Context, webhookID
 		&i.Prompt,
 		&i.Event,
 		&i.Filter,
+		&i.FilterRulesJson,
+		&i.TemplateID,
+		&i.TemplateConfigJson,
 		&i.Enabled,
 		&i.Retry,
 		&i.FireLimit,
@@ -311,25 +320,28 @@ func (q *Queries) GetAutomationTriggerOverlay(ctx context.Context, triggerID str
 
 const insertAutomationJob = `-- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
- target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
+ action_id, action_linked_by, precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
  authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- ?1, ?2, ?3, ?4, ?5,
- ?6, ?7, ?8, ?9, ?10, ?11,
-  ?12,
-  ?13, ?14, ?15, ?16,
-  ?17, ?18, ?19, ?20,
-  ?21, ?22, ?23, ?24,
-  ?25, ?26, ?27,
-	?28, ?29, ?30, ?31, ?32
+ ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+ ?9, ?10, ?11, ?12, ?13, ?14,
+  ?15,
+  ?16, ?17, ?18, ?19,
+  ?20, ?21, ?22, ?23,
+  ?24, ?25, ?26, ?27,
+  ?28, ?29, ?30,
+	?31, ?32, ?33, ?34, ?35
 )
 `
 
 type InsertAutomationJobParams struct {
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
+	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
 	DeliveryMode        string         `json:"delivery_mode"`
@@ -366,6 +378,9 @@ type InsertAutomationJobParams struct {
 
 func (q *Queries) InsertAutomationJob(ctx context.Context, arg InsertAutomationJobParams) error {
 	_, err := q.db.ExecContext(ctx, insertAutomationJob,
+		arg.ActionID,
+		arg.ActionLinkedBy,
+		arg.PrecheckJson,
 		arg.TargetInstanceScope,
 		arg.ExpiresAt,
 		arg.DeliveryMode,
@@ -471,7 +486,7 @@ const insertAutomationTrigger = `-- name: InsertAutomationTrigger :exec
 INSERT INTO automation_triggers (
  grant_ceiling,
   profile_id,
-  id, scope, name, agent_name, workspace_id, prompt, event, filter,
+  id, scope, name, agent_name, workspace_id, prompt, event, filter, filter_rules_json, template_id, template_config_json,
   enabled, retry, fire_limit, source, webhook_id, endpoint_slug, webhook_secret_ref,
   target_kind, target_instance_scope, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping,
   loop_input_command,
@@ -481,10 +496,11 @@ INSERT INTO automation_triggers (
   ?2,
   ?3, ?4, ?5, ?6,
   ?7, ?8, ?9, ?10,
-  ?11, ?12, ?13, ?14,
-  ?15, ?16, ?17,
-  ?18, ?19, ?20, ?21,
-	?22, ?23, ?24, ?25, ?26
+  ?11, ?12, ?13,
+  ?14, ?15, ?16, ?17,
+  ?18, ?19, ?20,
+  ?21, ?22, ?23, ?24,
+	?25, ?26, ?27, ?28, ?29
 )
 `
 
@@ -499,6 +515,9 @@ type InsertAutomationTriggerParams struct {
 	Prompt              string         `json:"prompt"`
 	Event               string         `json:"event"`
 	Filter              sql.NullString `json:"filter"`
+	FilterRulesJson     string         `json:"filter_rules_json"`
+	TemplateID          string         `json:"template_id"`
+	TemplateConfigJson  string         `json:"template_config_json"`
 	Enabled             bool           `json:"enabled"`
 	Retry               string         `json:"retry"`
 	FireLimit           string         `json:"fire_limit"`
@@ -529,6 +548,9 @@ func (q *Queries) InsertAutomationTrigger(ctx context.Context, arg InsertAutomat
 		arg.Prompt,
 		arg.Event,
 		arg.Filter,
+		arg.FilterRulesJson,
+		arg.TemplateID,
+		arg.TemplateConfigJson,
 		arg.Enabled,
 		arg.Retry,
 		arg.FireLimit,
@@ -647,22 +669,26 @@ func (q *Queries) SettleAutomationRun(ctx context.Context, arg SettleAutomationR
 
 const updateAutomationJob = `-- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
- target_instance_scope=?1, expires_at=?2, delivery_mode=?3, respect_quiet_window=?4, required_reads=?5,
- authored_by = ?6, author_level = ?7, author_words_json = ?8, author_instance_id = ?9,
- failure_limit = ?10,
- grant_ceiling = CASE WHEN CAST(?11 AS BOOLEAN) THEN ?12 WHEN grant_ceiling = 'unrestricted' AND ?12 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
-  scope = ?13, name = ?14, agent_name = ?15,
-  workspace_id = ?16, prompt = ?17,
-  schedule = ?18, task = ?19, enabled = ?20,
-  retry = ?21, fire_limit = ?22, source = ?23,
-  target_kind = ?24, loop_workspace_id = ?25,
-  loop_name = ?26, loop_inputs = ?27,
-	loop_input_mapping = ?28, loop_input_command = ?29,
-  updated_at = ?30
-WHERE id = ?31
+ action_id=?1, action_linked_by=?2,
+ precheck_json=?3, target_instance_scope=?4, expires_at=?5, delivery_mode=?6, respect_quiet_window=?7, required_reads=?8,
+ authored_by = ?9, author_level = ?10, author_words_json = ?11, author_instance_id = ?12,
+ failure_limit = ?13,
+ grant_ceiling = CASE WHEN CAST(?14 AS BOOLEAN) THEN ?15 WHEN grant_ceiling = 'unrestricted' AND ?15 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
+  scope = ?16, name = ?17, agent_name = ?18,
+  workspace_id = ?19, prompt = ?20,
+  schedule = ?21, task = ?22, enabled = ?23,
+  retry = ?24, fire_limit = ?25, source = ?26,
+  target_kind = ?27, loop_workspace_id = ?28,
+  loop_name = ?29, loop_inputs = ?30,
+	loop_input_mapping = ?31, loop_input_command = ?32,
+  updated_at = ?33
+WHERE id = ?34
 `
 
 type UpdateAutomationJobParams struct {
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
+	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
 	DeliveryMode        string         `json:"delivery_mode"`
@@ -698,6 +724,9 @@ type UpdateAutomationJobParams struct {
 
 func (q *Queries) UpdateAutomationJob(ctx context.Context, arg UpdateAutomationJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateAutomationJob,
+		arg.ActionID,
+		arg.ActionLinkedBy,
+		arg.PrecheckJson,
 		arg.TargetInstanceScope,
 		arg.ExpiresAt,
 		arg.DeliveryMode,
@@ -745,7 +774,12 @@ UPDATE automation_runs SET
   scheduled_at = ?9, started_at = ?10,
   ended_at = ?11, error = ?12,
   delivery_error = ?13, delivery_error_at = ?14,
-	loop_run_id = ?15, metadata_json = ?16
+	loop_run_id = ?15, metadata_json = CASE
+      WHEN json_extract(metadata_json, '$.action_state') IS NOT NULL THEN
+        json_patch(CAST(?16 AS TEXT), json_object(
+          'action_state', json_extract(metadata_json, '$.action_state'),
+          'action_reason', json_extract(metadata_json, '$.action_reason')))
+      ELSE ?16 END
 WHERE id = ?17 AND NOT (status = 'canceled' AND COALESCE(error, '') = 'operator_canceled')
 `
 
@@ -800,14 +834,15 @@ UPDATE automation_triggers SET
  grant_ceiling = CASE WHEN CAST(?1 AS BOOLEAN) THEN ?2 WHEN grant_ceiling = 'unrestricted' AND ?2 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
   scope = ?3, name = ?4, agent_name = ?5,
   workspace_id = ?6, prompt = ?7, event = ?8,
-  filter = ?9, enabled = ?10, retry = ?11,
-  fire_limit = ?12, source = ?13,
-  webhook_id = ?14, endpoint_slug = ?15,
-  webhook_secret_ref = ?16, target_kind = ?17, target_instance_scope = ?18,
-  loop_workspace_id = ?19, loop_name = ?20,
-	loop_inputs = ?21, loop_input_mapping = ?22,
-  loop_input_command = ?23, updated_at = ?24
-WHERE id = ?25
+  filter_rules_json = ?9, template_id = ?10,
+  template_config_json = ?11, filter = ?12, enabled = ?13, retry = ?14,
+  fire_limit = ?15, source = ?16,
+  webhook_id = ?17, endpoint_slug = ?18,
+  webhook_secret_ref = ?19, target_kind = ?20, target_instance_scope = ?21,
+  loop_workspace_id = ?22, loop_name = ?23,
+	loop_inputs = ?24, loop_input_mapping = ?25,
+  loop_input_command = ?26, updated_at = ?27
+WHERE id = ?28
 `
 
 type UpdateAutomationTriggerParams struct {
@@ -819,6 +854,9 @@ type UpdateAutomationTriggerParams struct {
 	WorkspaceID         sql.NullString `json:"workspace_id"`
 	Prompt              string         `json:"prompt"`
 	Event               string         `json:"event"`
+	FilterRulesJson     string         `json:"filter_rules_json"`
+	TemplateID          string         `json:"template_id"`
+	TemplateConfigJson  string         `json:"template_config_json"`
 	Filter              sql.NullString `json:"filter"`
 	Enabled             bool           `json:"enabled"`
 	Retry               string         `json:"retry"`
@@ -848,6 +886,9 @@ func (q *Queries) UpdateAutomationTrigger(ctx context.Context, arg UpdateAutomat
 		arg.WorkspaceID,
 		arg.Prompt,
 		arg.Event,
+		arg.FilterRulesJson,
+		arg.TemplateID,
+		arg.TemplateConfigJson,
 		arg.Filter,
 		arg.Enabled,
 		arg.Retry,

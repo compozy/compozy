@@ -71,3 +71,35 @@ QA impact 2026-12-25: the rail shows Pauses (After 5 failed runs in a row, or Ne
 paused the job, the pause line below the head gives the count and tells the operator to correct the cause.
 The On switch removes the line. In the editor, Options shows Pause after failed runs with 5 for a new
 job, and an older job shows 0. Check both locales and a compact window.
+
+### Checks, quiet runs and discarded events
+
+QA impact 2027-01-01 (always-on parity S27): not walked.
+
+1. Open a schedule with a check. How it works shows Check first with the kind and what it reads. Test
+   now shows the result there and adds no run.
+   An address shows its path. A query shows only as `?…`, because it can hold a key.
+2. Let the check find nothing several times. Runs shows one line, Checked N times since a date, with
+   nothing to open. The next real run starts a new line.
+3. Use Run now on the same schedule. It starts without the check.
+4. Open a File changed trigger with a condition and add a file that does not match. Discarded events
+   shows the time, the file and the condition that did not match. Run anyway starts one run, then the
+   row links to it. In a second window, the same row opens the same run.
+5. Starts names File changed or New GitHub issue with its source and interval, never Extension event.
+6. Turn off the GitHub extension while an issue trigger is on. The trigger turns off, and the page
+   says why and links to the Marketplace.
+7. Remove the last condition of a trigger that has discarded events. The section and Run anyway stay.
+   A trigger without a condition and without discarded events has no Discarded events section.
+
+### Linked action
+
+QA impact 2027-01-01 (always-on parity S27): not walked.
+
+1. Open a schedule with an action. How it works shows Then run after Does, with the title of the action.
+2. Let the check find something. Open its run: the details say that the action was sent to the agent.
+   The action runs one time for this run.
+3. Withdraw the approval before the next turn of the agent. The run says that the action needs
+   permission, and Then run says that the schedule only reports.
+4. Rename the action in HEARTBEAT.md. The next run says Action not found, and Then run opens HEARTBEAT.md.
+5. Let the check find nothing. The run says that the check did not ask for the action.
+6. A schedule without an action has no Then run row.

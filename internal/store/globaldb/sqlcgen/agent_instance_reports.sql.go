@@ -88,7 +88,7 @@ func (q *Queries) GetAgentInstanceReportBySource(ctx context.Context, arg GetAge
 	return i, err
 }
 
-const insertAgentInstanceReport = `-- name: InsertAgentInstanceReport :exec
+const insertAgentInstanceReport = `-- name: InsertAgentInstanceReport :execrows
 INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at, picks_tracked)
 VALUES (?1, ?2, ?3, ?4, ?5,
         ?6, ?7,
@@ -105,8 +105,8 @@ type InsertAgentInstanceReportParams struct {
 	CreatedAt   string `json:"created_at"`
 }
 
-func (q *Queries) InsertAgentInstanceReport(ctx context.Context, arg InsertAgentInstanceReportParams) error {
-	_, err := q.db.ExecContext(ctx, insertAgentInstanceReport,
+func (q *Queries) InsertAgentInstanceReport(ctx context.Context, arg InsertAgentInstanceReportParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertAgentInstanceReport,
 		arg.ID,
 		arg.InstanceID,
 		arg.SourceKey,
@@ -115,16 +115,19 @@ func (q *Queries) InsertAgentInstanceReport(ctx context.Context, arg InsertAgent
 		arg.Fingerprint,
 		arg.CreatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const insertLostInstanceMonitorReport = `-- name: InsertLostInstanceMonitorReport :exec
+const insertLostInstanceMonitorReport = `-- name: InsertLostInstanceMonitorReport :one
 INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, created_at)
 SELECT ?1, i.id, ?2, 'failure', ?3, ?4
 FROM agent_instances i
 WHERE i.main_session_id = ?5 AND i.profile_id = ?6
 AND i.workspace_id = ?7 AND i.archived_at IS NULL
-ON CONFLICT(source_key) DO NOTHING
+ON CONFLICT(source_key) DO NOTHING RETURNING instance_id
 `
 
 type InsertLostInstanceMonitorReportParams struct {
@@ -137,8 +140,8 @@ type InsertLostInstanceMonitorReportParams struct {
 	WorkspaceID string         `json:"workspace_id"`
 }
 
-func (q *Queries) InsertLostInstanceMonitorReport(ctx context.Context, arg InsertLostInstanceMonitorReportParams) error {
-	_, err := q.db.ExecContext(ctx, insertLostInstanceMonitorReport,
+func (q *Queries) InsertLostInstanceMonitorReport(ctx context.Context, arg InsertLostInstanceMonitorReportParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, insertLostInstanceMonitorReport,
 		arg.ID,
 		arg.SourceKey,
 		arg.Payload,
@@ -147,7 +150,9 @@ func (q *Queries) InsertLostInstanceMonitorReport(ctx context.Context, arg Inser
 		arg.ProfileID,
 		arg.WorkspaceID,
 	)
-	return err
+	var instance_id string
+	err := row.Scan(&instance_id)
+	return instance_id, err
 }
 
 const listAgentInstanceReports = `-- name: ListAgentInstanceReports :many
@@ -345,7 +350,9 @@ func (q *Queries) ListRecentAgentInstanceReports(ctx context.Context, arg ListRe
 }
 
 const listUnpublishedAgentInstanceReports = `-- name: ListUnpublishedAgentInstanceReports :many
-SELECT r.id, r.instance_id, r.source_key, r.kind, r.payload, r.fingerprint, r.state, r.prompt_admission_id, r.event_session_id, r.event_seq, r.created_at, r.delivered_at, r.recovery_noted, r.picks_tracked, i.main_session_id FROM agent_instance_reports r
+SELECT r.id, r.instance_id, r.source_key, r.kind, r.payload, r.fingerprint, r.state, r.prompt_admission_id, r.event_session_id, r.event_seq, r.created_at, r.delivered_at, r.recovery_noted, r.picks_tracked, i.main_session_id, CAST(COALESCE(n.decision, 'none') AS TEXT) AS notice_decision
+FROM agent_instance_reports r
+LEFT JOIN agent_notices n ON n.notice_id = 'report:' || r.id AND n.instance_id = r.instance_id
 JOIN agent_instances i ON i.id = r.instance_id
 WHERE r.id > ?1 AND i.main_session_id IS NOT NULL
 AND (r.event_session_id = '' OR (r.state = 'pending' AND r.event_session_id <> i.main_session_id))
@@ -373,6 +380,7 @@ type ListUnpublishedAgentInstanceReportsRow struct {
 	RecoveryNoted     int64          `json:"recovery_noted"`
 	PicksTracked      int64          `json:"picks_tracked"`
 	MainSessionID     sql.NullString `json:"main_session_id"`
+	NoticeDecision    string         `json:"notice_decision"`
 }
 
 func (q *Queries) ListUnpublishedAgentInstanceReports(ctx context.Context, arg ListUnpublishedAgentInstanceReportsParams) ([]ListUnpublishedAgentInstanceReportsRow, error) {
@@ -400,6 +408,7 @@ func (q *Queries) ListUnpublishedAgentInstanceReports(ctx context.Context, arg L
 			&i.RecoveryNoted,
 			&i.PicksTracked,
 			&i.MainSessionID,
+			&i.NoticeDecision,
 		); err != nil {
 			return nil, err
 		}

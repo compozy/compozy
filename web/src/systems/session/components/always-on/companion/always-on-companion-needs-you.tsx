@@ -3,8 +3,19 @@ import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Eye, Sparkles } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
-import { Button, Disclosure, Eyebrow, FieldHeader, HelpTip, Pill, cn } from "@compozy/ui";
+import {
+  Button,
+  Disclosure,
+  Eyebrow,
+  FieldHeader,
+  HelpTip,
+  Pill,
+  cn,
+  useRelativeTick,
+} from "@compozy/ui";
 import { IncompleteReadAlert, type UnsatisfiedRead } from "@/systems/agent/companion-view";
+import { companionNextCheckAt, type CheckClock } from "../../../lib/companion-next-check";
+import { reportClock } from "../../../lib/session-away";
 import {
   companionPendingCount,
   type CompanionProposalItem,
@@ -89,19 +100,30 @@ function CompanionSkillReviewsBlock({
 
 function CompanionIncompleteReadBlock({
   unsatisfiedReads,
+  instance,
+  now,
   readOnly,
   onPreviewRead,
 }: {
   unsatisfiedReads: readonly UnsatisfiedRead[];
+  instance?: CheckClock;
+  now?: Date;
   readOnly: boolean;
   onPreviewRead?: () => void;
 }) {
   const locale = useLocale();
+  const tick = useRelativeTick(instance?.next_wake_at ?? "");
 
   if (unsatisfiedReads.length === 0) return null;
+  const nextCheckAt = companionNextCheckAt(instance, now?.getTime() ?? tick);
   return (
     <div className="flex flex-col gap-2">
       <IncompleteReadAlert readStatus="incomplete_read" unsatisfied={unsatisfiedReads} />
+      {nextCheckAt ? (
+        <p className="text-small-body text-muted-foreground tabular-nums">
+          {m.session_background_next_check_retries({ time: reportClock(nextCheckAt) }, { locale })}
+        </p>
+      ) : null}
       {!readOnly && onPreviewRead ? (
         <div className="flex justify-end">
           <Button onClick={onPreviewRead} size="xs" type="button" variant="secondary">
@@ -121,6 +143,8 @@ interface CompanionNeedsYouProps extends NeedsSources {
   /** Optional container-rendered skill review rows (e.g. bound to `useAgentSkillReview`). */
   skillReviewSlots?: readonly ReactNode[];
   unsatisfiedReads: readonly UnsatisfiedRead[];
+  /** When the agent checks again, for the next step of an incomplete check. */
+  instance?: CheckClock;
   readOnly: boolean;
   now?: Date;
   handlers: CompanionProposalHandlers;
@@ -188,6 +212,7 @@ export function CompanionNeedsYouSection(props: CompanionNeedsYouProps) {
     skillReviews,
     skillReviewSlots,
     unsatisfiedReads,
+    instance,
     readOnly,
     now,
     handlers,
@@ -215,6 +240,8 @@ export function CompanionNeedsYouSection(props: CompanionNeedsYouProps) {
         readOnly={readOnly}
       />
       <CompanionIncompleteReadBlock
+        instance={instance}
+        now={now}
         onPreviewRead={onPreviewRead}
         readOnly={readOnly}
         unsatisfiedReads={unsatisfiedReads}

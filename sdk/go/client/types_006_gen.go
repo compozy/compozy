@@ -2,10 +2,346 @@
 
 package client
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
+
+// AutomationTriggerTemplatesResponse is a daemon API value.
+type AutomationTriggerTemplatesResponse struct {
+	Templates []AutomationTriggerTemplate `json:"templates"`
+}
+
+// AutonomyMatcher is a daemon API value.
+type AutonomyMatcher struct {
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	LoopRunID            string `json:"loop_run_id,omitempty"`
+	LoopName             string `json:"loop_name,omitempty"`
+	NodeID               string `json:"node_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	ParentSessionID      string `json:"parent_session_id,omitempty"`
+	RootSessionID        string `json:"root_session_id,omitempty"`
+	ChildSessionID       string `json:"child_session_id,omitempty"`
+	SpawnRole            string `json:"spawn_role,omitempty"`
+	ReleaseReason        string `json:"release_reason,omitempty"`
+}
+
+// AvailableComputer is a daemon API value.
+type AvailableComputer struct {
+	ID     ComputerID `json:"id"`
+	Name   string     `json:"name"`
+	Online bool       `json:"online"`
+	Added  bool       `json:"added"`
+}
+
+// AvailableComputersResponse is a daemon API value.
+type AvailableComputersResponse struct {
+	Computers []AvailableComputer `json:"computers"`
+}
+
+// Axis is a daemon API value.
+type Axis string
+
+// BackendKind is a daemon API value.
+type BackendKind string
+
+// BackoffSpec is a daemon API value.
+type BackoffSpec struct {
+	Base string `json:"base,omitempty"`
+	Max  string `json:"max,omitempty"`
+}
+
+// Badge is a daemon API value.
+type Badge string
+
+// BindSessionWorktreeRequest is a daemon API value.
+type BindSessionWorktreeRequest struct {
+	Worktree           string  `json:"worktree"`
+	ExpectedWorktreeID *string `json:"expected_worktree_id,omitempty"`
+}
+
+// BindingsConfig is a daemon API value.
+type BindingsConfig struct {
+	TopCenter    string `json:"top_center"`
+	BottomCenter string `json:"bottom_center"`
+}
+
+// Block is a daemon API value.
+type Block struct {
+	Block  string `json:"block"`
+	Root   Node   `json:"root"`
+	Footer string `json:"footer,omitempty"`
+}
+
+// Blocker is a daemon API value.
+type Blocker struct {
+	Kind         string     `json:"kind"`
+	NodeID       NodeID     `json:"node_id,omitempty"`
+	GateID       NodeID     `json:"gate_id,omitempty"`
+	ItemIndex    int        `json:"item_index,omitzero"`
+	WaitingSince time.Time  `json:"waiting_since"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	Expired      bool       `json:"expired,omitzero"`
+	Unblocker    string     `json:"unblocker"`
+}
+
+// BoardColumn is a daemon API value.
+type BoardColumn string
+
+// Briefing is a daemon API value.
+type Briefing struct {
+	RunID     RunID         `json:"run_id"`
+	Status    Status        `json:"status"`
+	Tone      BriefingTone  `json:"tone"`
+	Headline  string        `json:"headline"`
+	Detail    string        `json:"detail,omitempty"`
+	Blockers  []Blocker     `json:"blockers"`
+	Outcome   *RunOutcome   `json:"outcome,omitzero"`
+	Artifacts []RunArtifact `json:"artifacts"`
+	Progress  StepProgress  `json:"progress"`
+	Usage     RunUsage      `json:"usage"`
+}
+
+// BriefingItem is a daemon API value.
+type BriefingItem struct {
+	Key         string `json:"key,omitempty"`
+	Title       string `json:"title"`
+	State       string `json:"state"`
+	ResourceRef string `json:"resource_ref,omitempty"`
+}
+
+// BriefingTone is a daemon API value.
+type BriefingTone string
+
+// BrowserAnnotationElementDetail is a daemon API value.
+type BrowserAnnotationElementDetail struct {
+	Selector      string `json:"selector"`
+	TagName       string `json:"tag_name"`
+	Text          string `json:"text,omitempty"`
+	OuterHTML     string `json:"outer_html,omitempty"`
+	ComponentName string `json:"component_name,omitempty"`
+	Source        string `json:"source,omitempty"`
+}
+
+// BrowserAnnotationStyleChange is a daemon API value.
+type BrowserAnnotationStyleChange struct {
+	Selector string `json:"selector"`
+	Property string `json:"property"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+}
+
+// BrowserApprovalStatus is a daemon API value.
+type BrowserApprovalStatus struct {
+	ApprovalID string    `json:"approval_id"`
+	State      string    `json:"state"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// BrowserCatalogPayload is a daemon API value.
+type BrowserCatalogPayload struct {
+	Catalog               *CatalogCursor `json:"catalog,omitempty"`
+	Kind                  string         `json:"kind,omitempty"`
+	WorkspaceID           string         `json:"workspace_id,omitempty"`
+	ProfileID             string         `json:"profile_id,omitempty"`
+	TabID                 string         `json:"tab_id,omitempty"`
+	HomeSessionID         *string        `json:"home_session_id,omitempty"`
+	PreviousHomeSessionID *string        `json:"previous_home_session_id,omitempty"`
+	Reason                CloseReason    `json:"reason,omitempty"`
+	TurnAgeMS             *int64         `json:"turn_age_ms,omitempty"`
+	ExpiresInMS           int64          `json:"expires_in_ms,omitempty"`
+}
+
+// BrowserClearedProfile is a daemon API value.
+type BrowserClearedProfile struct {
+	ID           string   `json:"id"`
+	Deleted      bool     `json:"deleted"`
+	Cleared      bool     `json:"cleared"`
+	AffectedTabs *int     `json:"affected_tabs,omitempty"`
+	ClosedTabs   *int     `json:"closed_tabs,omitempty"`
+	Blockers     []string `json:"blockers,omitempty"`
+	Partial      *bool    `json:"partial,omitempty"`
+}
+
+// BrowserImportRequest is a daemon API value.
+type BrowserImportRequest struct {
+	Source          string `json:"source"`
+	SourceProfile   string `json:"source_profile"`
+	HostFilter      string `json:"host_filter,omitempty"`
+	Confirm         bool   `json:"confirm,omitempty"`
+	ImportConsentID string `json:"import_consent_id,omitempty"`
+}
+
+// BrowserImportResult is a daemon API value.
+type BrowserImportResult struct {
+	ImportConsentID string     `json:"import_consent_id,omitempty"`
+	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+	ImportedCount   *int       `json:"imported_count,omitempty"`
+	SkippedCount    *int       `json:"skipped_count,omitempty"`
+	SkippedHosts    []string   `json:"skipped_hosts,omitempty"`
+}
+
+// BrowserImportSource is a daemon API value.
+type BrowserImportSource struct {
+	ID       string                       `json:"id"`
+	Name     string                       `json:"name"`
+	Status   string                       `json:"status"`
+	Profiles []BrowserImportSourceProfile `json:"profiles"`
+}
+
+// BrowserImportSourceProfile is a daemon API value.
+type BrowserImportSourceProfile struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// BrowserImportSources is a daemon API value.
+type BrowserImportSources struct {
+	Sources []BrowserImportSource `json:"sources"`
+}
+
+// BrowserInstallingResponse is a daemon API value.
+type BrowserInstallingResponse struct {
+	Code   ErrorCode    `json:"code"`
+	Status StatusResult `json:"status"`
+}
+
+// BrowserOK is a daemon API value.
+type BrowserOK struct {
+	OK bool `json:"ok"`
+}
+
+// BrowserPeersResponse is a daemon API value.
+type BrowserPeersResponse struct {
+	Peers []HostedPeer `json:"peers"`
+}
+
+// BrowserProfileSummary is a daemon API value.
+type BrowserProfileSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	CookieCount int    `json:"cookie_count"`
+}
+
+// BrowserProfilesResult is a daemon API value.
+type BrowserProfilesResult struct {
+	Profiles []BrowserProfileSummary `json:"profiles"`
+}
+
+// BrowserServersResult is a daemon API value.
+type BrowserServersResult struct {
+	NextCursor string          `json:"next_cursor,omitempty"`
+	Total      int             `json:"total,omitempty"`
+	Servers    []DevServerInfo `json:"servers"`
+}
+
+// BrowserSessionRequest is a daemon API value.
+type BrowserSessionRequest struct {
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+}
+
+// BrowserSessionResponse is a daemon API value.
+type BrowserSessionResponse struct {
+	SessionID string  `json:"session_id"`
+	ExpiresAt int64   `json:"expires_at"`
+	Scopes    []Scope `json:"scopes"`
+}
+
+// BrowserStatus is a daemon API value.
+type BrowserStatus struct {
+	State string `json:"state"`
+}
+
+// BrowserStreamTicketRequest is a daemon API value.
+type BrowserStreamTicketRequest struct {
+	Path string `json:"path"`
+}
+
+// BrowserStreamTicketResponse is a daemon API value.
+type BrowserStreamTicketResponse struct {
+	Ticket    string    `json:"ticket"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// BrowserSwitchRuntimeResult is a daemon API value.
+type BrowserSwitchRuntimeResult struct {
+	TabID        string       `json:"tab_id"`
+	Control      ControlState `json:"control"`
+	Runtime      RuntimeKind  `json:"runtime"`
+	MigratedTabs []string     `json:"migrated_tabs"`
+	Warnings     []string     `json:"warnings"`
+}
+
+// BrowserVaultDeleted is a daemon API value.
+type BrowserVaultDeleted struct {
+	Ref     string `json:"ref"`
+	Deleted bool   `json:"deleted"`
+}
+
+// BrowserVaultPolicies is a daemon API value.
+type BrowserVaultPolicies struct {
+	Policies []VaultBrowserPolicy `json:"policies"`
+}
+
+// Budget is a daemon API value.
+type Budget struct {
+	Tokens       int32          `json:"tokens"`
+	WallClockSec int32          `json:"wall_clock_sec"`
+	OnExceeded   BudgetExceeded `json:"on_exceeded,omitempty"`
+}
+
+// BudgetExceeded is a daemon API value.
+type BudgetExceeded string
+
+// BulkCloseRequest is a daemon API value.
+type BulkCloseRequest struct {
+	Mine      bool      `json:"mine,omitempty"`
+	Tabs      []TabLife `json:"tabs,omitempty"`
+	TabIDs    []string  `json:"tab_ids,omitempty"`
+	Group     string    `json:"group,omitempty"`
+	SessionID *string   `json:"session_id,omitempty"`
+}
+
+// BulkCloseResult is a daemon API value.
+type BulkCloseResult struct {
+	Closed []string       `json:"closed"`
+	Failed []CloseFailure `json:"failed"`
+}
+
+// BusyInputState is a daemon API value.
+type BusyInputState struct {
+	DefaultMode     string            `json:"default_mode"`
+	SteerCapability SteerCapability   `json:"steer_capability"`
+	SteerDelivery   SteerDeliveryMode `json:"steer_delivery,omitempty"`
+}
+
+// CallerCeiling is a daemon API value.
+type CallerCeiling struct {
+	Level           string    `json:"level"`
+	WorkspaceAccess string    `json:"workspace_access,omitempty"`
+	Tools           *[]string `json:"tools,omitzero"`
+	Approvals       string    `json:"approvals"`
+	InstanceDepth   int       `json:"instance_depth"`
+}
+
+// CancelComputerMoveResponse is a daemon API value.
+type CancelComputerMoveResponse struct {
+	Phase string `json:"phase"`
+}
+
+// CancelWorktreeExitActionRequest is a daemon API value.
+type CancelWorktreeExitActionRequest struct {
+	OperationID string `json:"op_id"`
+}
+
+// Candidate is a daemon API value.
+type Candidate struct {
+	ID      string `json:"id"`
+	Product string `json:"product"`
+	Name    string `json:"name"`
+}
 
 // Case is a daemon API value.
 type Case struct {
@@ -109,341 +445,4 @@ type CaseBatchCase struct {
 	CaseID string `json:"case_id"`
 	Title  string `json:"title"`
 	State  string `json:"state"`
-}
-
-// CaseChange is a daemon API value.
-type CaseChange struct {
-	CaseID   string `json:"case_id"`
-	Revision int64  `json:"revision"`
-}
-
-// CaseCounts is a daemon API value.
-type CaseCounts struct {
-	Sessions        int `json:"sessions"`
-	Attempts        int `json:"attempts"`
-	Failures        int `json:"failures"`
-	Retries         int `json:"retries"`
-	Again           int `json:"again"`
-	Stalls          int `json:"stalls"`
-	WaitingOperator int `json:"waiting_operator"`
-	Gaps            int `json:"gaps"`
-}
-
-// CaseEvent is a daemon API value.
-type CaseEvent struct {
-	ID        string       `json:"id"`
-	At        string       `json:"at,omitempty"`
-	Kind      string       `json:"kind"`
-	StepID    string       `json:"step_id,omitempty"`
-	AttemptID string       `json:"attempt_id,omitempty"`
-	Summary   string       `json:"summary,omitempty"`
-	SignalKey string       `json:"signal_key,omitempty"`
-	StatedBy  string       `json:"stated_by,omitempty"`
-	Outcome   *CaseOutcome `json:"outcome,omitempty"`
-	Evidence  string       `json:"evidence"`
-}
-
-// CaseEventsPage is a daemon API value.
-type CaseEventsPage struct {
-	Events          []CaseEvent `json:"events"`
-	Total           int         `json:"total"`
-	TotalUnfiltered int         `json:"total_unfiltered"`
-	CompleteFrom    string      `json:"complete_from,omitempty"`
-	NextCursor      string      `json:"next_cursor"`
-}
-
-// CaseGap is a daemon API value.
-type CaseGap struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Between []string `json:"between,omitempty"`
-	At      string   `json:"at,omitempty"`
-	Detail  string   `json:"detail,omitempty"`
-}
-
-// CaseGraph is a daemon API value.
-type CaseGraph struct {
-	Nodes []CaseGraphNode `json:"nodes"`
-	Edges []CaseGraphEdge `json:"edges"`
-}
-
-// CaseGraphEdge is a daemon API value.
-type CaseGraphEdge struct {
-	ID             string         `json:"id"`
-	Kind           string         `json:"kind"`
-	From           string         `json:"from"`
-	To             string         `json:"to"`
-	Count          int            `json:"count"`
-	Evidence       string         `json:"evidence"`
-	EvidenceCounts map[string]int `json:"evidence_counts"`
-	Rules          []string       `json:"rules,omitempty"`
-	OnMainPath     bool           `json:"on_main_path"`
-	StepIDs        []string       `json:"step_ids"`
-}
-
-// CaseGraphNode is a daemon API value.
-type CaseGraphNode struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"`
-	Label           string         `json:"label,omitempty"`
-	AgentName       string         `json:"agent_name,omitempty"`
-	Role            string         `json:"role,omitempty"`
-	WorkspaceID     string         `json:"workspace_id,omitempty"`
-	StepIDs         []string       `json:"step_ids"`
-	PathPositions   []int          `json:"path_positions"`
-	AttemptsTotal   int            `json:"attempts_total"`
-	StatusTotals    map[string]int `json:"status_totals"`
-	WorstStatus     string         `json:"worst_status,omitempty"`
-	SelfRequests    int            `json:"self_requests"`
-	OperatorCalls   int            `json:"operator_requests"`
-	UnknownCallers  int            `json:"unknown_callers"`
-	WaitingOperator int            `json:"waiting_operator"`
-	Outcome         *CaseOutcome   `json:"outcome,omitempty"`
-}
-
-// CaseIdleStretch is a daemon API value.
-type CaseIdleStretch struct {
-	From     string `json:"from"`
-	To       string `json:"to,omitempty"`
-	Complete bool   `json:"complete"`
-}
-
-// CaseLink is a daemon API value.
-type CaseLink struct {
-	ID          string      `json:"id"`
-	From        string      `json:"from"`
-	To          string      `json:"to"`
-	Kind        string      `json:"kind"`
-	Evidence    string      `json:"evidence"`
-	SourceField string      `json:"source_field,omitempty"`
-	Rule        string      `json:"rule,omitempty"`
-	At          string      `json:"at,omitempty"`
-	Sender      *CaseSender `json:"sender,omitempty"`
-}
-
-// CaseMatchedSignal is a daemon API value.
-type CaseMatchedSignal struct {
-	Key   string `json:"key"`
-	Title string `json:"title"`
-}
-
-// CaseOrigin is a daemon API value.
-type CaseOrigin struct {
-	Kind            string       `json:"kind"`
-	SourceID        string       `json:"source_id"`
-	Label           string       `json:"label"`
-	Accessible      bool         `json:"accessible"`
-	SourceRef       string       `json:"source_ref,omitempty"`
-	AgentInstanceID string       `json:"agent_instance_id,omitempty"`
-	Signals         []CaseSignal `json:"signals"`
-}
-
-// CaseOutcome is a daemon API value.
-type CaseOutcome struct {
-	Kind      string        `json:"kind"`
-	Strength  int           `json:"strength"`
-	Label     string        `json:"label,omitempty"`
-	Artifact  *CaseArtifact `json:"artifact,omitempty"`
-	URL       string        `json:"url,omitempty"`
-	At        string        `json:"at,omitempty"`
-	AttemptID string        `json:"attempt_id,omitempty"`
-	Note      string        `json:"note,omitempty"`
-	StatedBy  string        `json:"stated_by"`
-	Evidence  string        `json:"evidence"`
-}
-
-// CaseOutcomeRequest is a daemon API value.
-type CaseOutcomeRequest struct {
-	Kind           string `json:"kind"`
-	Note           string `json:"note,omitempty"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
-}
-
-// CasePage is a daemon API value.
-type CasePage struct {
-	Cases           []CaseSummary `json:"cases"`
-	Stage           string        `json:"stage"`
-	Total           int           `json:"total"`
-	NoWorkTotal     int           `json:"no_work_total"`
-	ChangedSince    int           `json:"changed_since"`
-	NextCursor      string        `json:"next_cursor"`
-	BackfillPending bool          `json:"backfill_pending,omitempty"`
-}
-
-// CasePeriod is a daemon API value.
-type CasePeriod struct {
-	Index             int    `json:"index"`
-	StartedAt         string `json:"started_at"`
-	EndedAt           string `json:"ended_at,omitempty"`
-	OutcomeKind       string `json:"outcome_kind,omitempty"`
-	ResolvedAt        string `json:"resolved_at,omitempty"`
-	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
-}
-
-// CaseRelation is a daemon API value.
-type CaseRelation struct {
-	Kind     string `json:"kind"`
-	To       string `json:"to"`
-	Evidence string `json:"evidence"`
-	Rule     string `json:"rule,omitempty"`
-}
-
-// CaseSeenAgain is a daemon API value.
-type CaseSeenAgain struct {
-	Count  int    `json:"count"`
-	LastAt string `json:"last_at"`
-}
-
-// CaseSender is a daemon API value.
-type CaseSender struct {
-	Session *CaseSessionRef `json:"session"`
-	Title   string          `json:"title"`
-}
-
-// CaseSessionRef is a daemon API value.
-type CaseSessionRef struct {
-	Accessible  bool   `json:"accessible"`
-	SessionID   string `json:"session_id,omitempty"`
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	Title       string `json:"title,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-}
-
-// CaseSignal is a daemon API value.
-type CaseSignal struct {
-	Untrusted     bool            `json:"untrusted"`
-	Truncated     bool            `json:"truncated,omitempty"`
-	Key           string          `json:"key"`
-	Title         string          `json:"title"`
-	Summary       string          `json:"summary,omitempty"`
-	URL           string          `json:"url,omitempty"`
-	Attributes    json.RawMessage `json:"attributes,omitempty"`
-	FirstSeenAt   string          `json:"first_seen_at"`
-	LastSeenAt    string          `json:"last_seen_at"`
-	State         string          `json:"state,omitempty"`
-	StateEvidence string          `json:"state_evidence,omitempty"`
-	Outcome       *CaseOutcome    `json:"outcome,omitempty"`
-}
-
-// CaseState is a daemon API value.
-type CaseState struct {
-	ID              string `json:"id"`
-	State           string `json:"state"`
-	WorkingSessions int    `json:"working_sessions,omitempty"`
-}
-
-// CaseStated is a daemon API value.
-type CaseStated struct {
-	Kind string `json:"kind"`
-	By   string `json:"by"`
-	At   string `json:"at"`
-	Note string `json:"note,omitempty"`
-}
-
-// CaseStatedResult is a daemon API value.
-type CaseStatedResult struct {
-	Created bool         `json:"created"`
-	Outcome *CaseOutcome `json:"outcome"`
-	Case    CaseState    `json:"case"`
-}
-
-// CaseStep is a daemon API value.
-type CaseStep struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"`
-	Label           string         `json:"label"`
-	Accessible      *bool          `json:"accessible,omitempty"`
-	AgentName       string         `json:"agent_name,omitempty"`
-	Role            string         `json:"role,omitempty"`
-	OnMainPath      bool           `json:"on_main_path"`
-	ChosenAttemptID string         `json:"chosen_attempt_id,omitempty"`
-	Period          int            `json:"period,omitempty"`
-	AttachedTo      *string        `json:"attached_to"`
-	Attempts        []CaseAttempt  `json:"attempts"`
-	AttemptsTotal   int            `json:"attempts_total"`
-	NextCursor      string         `json:"next_cursor,omitempty"`
-	StatusTotals    map[string]int `json:"status_totals"`
-	WaitingOperator int            `json:"waiting_operator"`
-	FirstStartedAt  string         `json:"first_started_at,omitempty"`
-	LastEndedAt     string         `json:"last_ended_at,omitempty"`
-	RelationCounts  map[string]int `json:"relation_counts,omitempty"`
-	WorstStatus     string         `json:"worst_status"`
-}
-
-// CaseSummary is a daemon API value.
-type CaseSummary struct {
-	ProfileID        string             `json:"profile_id,omitempty"`
-	ProfileName      string             `json:"profile_name,omitempty"`
-	ProfileColor     string             `json:"profile_color,omitempty"`
-	ProfileIcon      string             `json:"profile_icon,omitempty"`
-	ProfileEmoji     string             `json:"profile_emoji,omitempty"`
-	ID               string             `json:"id"`
-	CaseKey          string             `json:"case_key"`
-	KeyEvidence      string             `json:"key_evidence"`
-	Title            string             `json:"title"`
-	State            string             `json:"state"`
-	NeedsOperator    bool               `json:"needs_operator"`
-	Origin           CaseOrigin         `json:"origin"`
-	WorkspaceIDs     []string           `json:"workspace_ids"`
-	OpenedAt         string             `json:"opened_at"`
-	UpdatedAt        string             `json:"updated_at"`
-	ClosedAt         string             `json:"closed_at,omitempty"`
-	CurrentStepID    string             `json:"current_step_id,omitempty"`
-	LastAgent        *CaseAgentRef      `json:"last_agent,omitempty"`
-	Worked           bool               `json:"worked"`
-	PathKind         string             `json:"path_kind"`
-	MainPath         []string           `json:"main_path"`
-	Outcome          *CaseOutcome       `json:"outcome,omitempty"`
-	OtherOutcomes    []CaseOutcome      `json:"other_outcomes,omitempty"`
-	Periods          []CasePeriod       `json:"periods,omitempty"`
-	SeenAgain        *CaseSeenAgain     `json:"seen_again,omitempty"`
-	Batch            *CaseBatch         `json:"batch,omitempty"`
-	Counts           CaseCounts         `json:"counts"`
-	SignalsTotal     int                `json:"signals_total,omitempty"`
-	MatchedSignal    *CaseMatchedSignal `json:"matched_signal,omitempty"`
-	SessionAttemptID string             `json:"session_attempt_id,omitempty"`
-}
-
-// CaseWait is a daemon API value.
-type CaseWait struct {
-	Kind      string `json:"kind"`
-	StartedAt string `json:"started_at"`
-	EndedAt   string `json:"ended_at"`
-}
-
-// CaseWaitingFor is a daemon API value.
-type CaseWaitingFor struct {
-	Kind  string `json:"kind"`
-	Title string `json:"title,omitempty"`
-	Since string `json:"since"`
-}
-
-// CaseWithdrawnResult is a daemon API value.
-type CaseWithdrawnResult struct {
-	Withdrawn bool         `json:"withdrawn"`
-	Outcome   *CaseOutcome `json:"outcome,omitempty"`
-	Case      CaseState    `json:"case"`
-}
-
-// CatalogCursor is a daemon API value.
-type CatalogCursor struct {
-	Epoch string `json:"epoch"`
-	Seq   uint64 `json:"seq"`
-}
-
-// CatalogMeta is a daemon API value.
-type CatalogMeta struct {
-	UseWhen  string   `json:"use_when,omitempty"`
-	Keywords []string `json:"keywords,omitempty"`
-	Category string   `json:"category,omitempty"`
-}
-
-// CertificateDetails is a daemon API value.
-type CertificateDetails struct {
-	Subject     string    `json:"subject"`
-	Issuer      string    `json:"issuer"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	Fingerprint string    `json:"fingerprint"`
-	Trustable   bool      `json:"trustable"`
-	ChallengeID string    `json:"challenge_id,omitempty"`
 }

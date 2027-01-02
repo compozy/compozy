@@ -135,7 +135,7 @@ func nativeAgentInstanceViewFixtures(t *testing.T) []nativeResultViewFixture {
 			nativeResultViewFixture{
 				ToolID: id,
 				Name:   "paused with source failure",
-				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) { return views.result(view, instance) },
+				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) { return views.result(view, &instance) },
 				MustKeep: []string{
 					"instance.id",
 					"instance.main_session_id",
@@ -158,7 +158,7 @@ func nativeAgentInstanceViewFixtures(t *testing.T) []nativeResultViewFixture {
 				ToolID: id,
 				Name:   "optional fields absent",
 				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
-					return views.result(view, contract.AgentInstancePayload{ID: "inst-new"})
+					return views.result(view, &contract.AgentInstancePayload{ID: "inst-new"})
 				},
 				MustKeep: []string{"instance.id", "instance.created", "instance.sources"},
 			},

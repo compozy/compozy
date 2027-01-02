@@ -1,8 +1,9 @@
 import * as m from "@compozy/i18n/messages/agent_editors";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, FieldHeader, SkeletonText, Time, localeFormatter } from "@compozy/ui";
+import { Button, FieldHeader, SkeletonText, localeFormatter } from "@compozy/ui";
 import type { ProposalKinds } from "../../adapters/agent-check-in-controls";
 import { proposalKindLabel } from "../../lib/agent-check-in-activity";
+import { ProposalPace } from "../proposal-pace";
 import { EditorCard } from "./rich-controls";
 
 export function CheckInRoutine({
@@ -131,12 +132,7 @@ function ProposalKindList({
                     )
                   : m.agent_editors_routine_unseen({}, { locale })}
               </div>
-              {row.held_until ? (
-                <div className="text-small-body text-subtle">
-                  {m.agent_editors_routine_until({}, { locale })}{" "}
-                  <Time mode="absolute" iso={row.held_until} />
-                </div>
-              ) : null}
+              <ProposalPace className="text-fg-2" row={row} />
             </div>
             {row.held_until ? (
               <Button

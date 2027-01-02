@@ -42,6 +42,7 @@ extension secrets
 extension setup
 extension status
 extension update
+first-task
 hooks
 layout
 layout-profile
@@ -119,6 +120,7 @@ extension reload
 extension validate
 help
 install
+native-apps
 open
 provider auth login
 provider inspect

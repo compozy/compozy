@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json/jsontext"
 	"strings"
 	"time"
 
@@ -31,8 +32,11 @@ type automationRunIDInput struct {
 }
 
 type automationJobCreateInput struct {
+	Precheck *automationpkg.Precheck `json:"precheck,omitzero"`
+
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	ActionID            string                           `json:"action_id,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
 	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
@@ -52,8 +56,11 @@ type automationJobCreateInput struct {
 
 func (i automationJobCreateInput) request() contract.CreateJobRequest {
 	return contract.CreateJobRequest{
+		Precheck: i.Precheck,
+
 		TargetInstanceScope: i.TargetInstanceScope,
 		ExpiresAt:           i.ExpiresAt,
+		ActionID:            i.ActionID,
 		DeliveryMode:        i.DeliveryMode,
 		RequiredReads:       i.RequiredReads,
 		RespectQuietWindow:  i.RespectQuietWindow,
@@ -73,9 +80,13 @@ func (i automationJobCreateInput) request() contract.CreateJobRequest {
 }
 
 type automationJobUpdateInput struct {
+	Precheck      *automationpkg.Precheck `json:"precheck,omitzero"`
+	ClearPrecheck bool                    `json:"clear_precheck,omitzero"`
+
 	TargetInstanceScope *string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                        `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                              `json:"clear_expires_at,omitempty"`
+	ActionID            *string                           `json:"action_id,omitzero"`
 	DeliveryMode        *string                           `json:"delivery_mode,omitempty"`
 	RequiredReads       *[]automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                             `json:"respect_quiet_window,omitempty"`
@@ -93,8 +104,12 @@ type automationJobUpdateInput struct {
 
 func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
 	return contract.UpdateJobRequest{
+		Precheck:      i.Precheck,
+		ClearPrecheck: i.ClearPrecheck,
+
 		TargetInstanceScope: i.TargetInstanceScope,
 		ExpiresAt:           i.ExpiresAt,
+		ActionID:            i.ActionID,
 		DeliveryMode:        i.DeliveryMode,
 		RequiredReads:       i.RequiredReads,
 		RespectQuietWindow:  i.RespectQuietWindow,
@@ -111,6 +126,12 @@ func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
 }
 
 type automationTriggerCreateInput struct {
+	TemplateID     string                     `json:"template_id,omitzero"`
+	TemplateConfig jsontext.Value             `json:"template_config,omitzero"`
+	FilterRules    []automationpkg.FilterRule `json:"filter_rules,omitzero"`
+
+	ActionID string `json:"action_id,omitempty"`
+
 	DeliveryMode        string                         `json:"delivery_mode,omitempty"`
 	TargetKind          automationpkg.TargetKind       `json:"target_kind,omitempty"`
 	TargetInstanceScope string                         `json:"target_instance_scope,omitempty"`
@@ -131,6 +152,11 @@ type automationTriggerCreateInput struct {
 
 func (i automationTriggerCreateInput) request() contract.CreateTriggerRequest {
 	return contract.CreateTriggerRequest{
+		TemplateID:     i.TemplateID,
+		TemplateConfig: i.TemplateConfig,
+		FilterRules:    i.FilterRules,
+
+		ActionID:            i.ActionID,
 		DeliveryMode:        i.DeliveryMode,
 		TargetKind:          i.TargetKind,
 		TargetInstanceScope: i.TargetInstanceScope,
@@ -159,6 +185,12 @@ func (i automationTriggerCreateInput) webhookSecretWrite() automationpkg.Webhook
 }
 
 type automationTriggerUpdateInput struct {
+	TemplateID     *string                     `json:"template_id,omitzero"`
+	TemplateConfig jsontext.Value              `json:"template_config,omitzero"`
+	FilterRules    *[]automationpkg.FilterRule `json:"filter_rules,omitzero"`
+
+	ActionID *string `json:"action_id,omitzero"`
+
 	DeliveryMode        *string                        `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string                        `json:"target_instance_scope,omitzero"`
 	TriggerID           string                         `json:"trigger_id"`
@@ -177,6 +209,11 @@ type automationTriggerUpdateInput struct {
 
 func (i automationTriggerUpdateInput) request() contract.UpdateTriggerRequest {
 	return contract.UpdateTriggerRequest{
+		TemplateID:     i.TemplateID,
+		TemplateConfig: i.TemplateConfig,
+		FilterRules:    i.FilterRules,
+
+		ActionID:            i.ActionID,
 		DeliveryMode:        i.DeliveryMode,
 		TargetInstanceScope: i.TargetInstanceScope,
 		Name:                i.Name,

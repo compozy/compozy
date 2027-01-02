@@ -16,6 +16,7 @@ type AlwaysOnSection struct {
 }
 
 type AlwaysOnPatch struct {
+	Notices        *bool
 	ReminderDelays *[]string
 	QuietHours     *string
 	Config         compozyconfig.AlwaysOnOverlay
@@ -28,6 +29,8 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 	return map[string]any{
 		"delivery_check":           c.DeliveryCheck,
 		"routine_suggestions":      c.RoutineSuggestions,
+		"memory_tidy":              c.MemoryTidy,
+		"notices_per_day":          c.NoticesPerDay,
 		"auto_accept_per_day":      c.AutoAcceptPerDay,
 		"check_in_tools":           c.CheckInTools,
 		"check_in_max_tool_calls":  c.CheckInMaxToolCalls,
@@ -42,6 +45,10 @@ func alwaysOnValues(c compozyconfig.AlwaysOnConfig) map[string]any {
 		"max_proposals":            c.MaxProposals,
 		"triage_timeout":           c.TriageTimeout.String(),
 		"max_active_instances":     c.MaxActiveInstances,
+		"move.max_payload_bytes":   c.Move.MaxPayloadBytes,
+		"move.phase_timeout":       c.Move.PhaseTimeout.String(),
+		"swarm.enabled":            c.Swarm.Enabled,
+		"swarm.max_live_members":   c.Swarm.MaxLiveMembers,
 		"repeat_limit":             c.RepeatLimit,
 	}
 }
@@ -64,6 +71,10 @@ func alwaysOnChanges(cfg *compozyconfig.Config, patch *AlwaysOnPatch) (AlwaysOnS
 	if patch.ReminderDelays != nil && !slices.Equal(*patch.ReminderDelays, desired.Push.ReminderDelays) {
 		desired.Push.ReminderDelays = slices.Clone(*patch.ReminderDelays)
 		changed = append(changed, "remote.push.reminder_delays")
+	}
+	if patch.Notices != nil && *patch.Notices != desired.Push.Notices {
+		desired.Push.Notices = *patch.Notices
+		changed = append(changed, "remote.push.notices")
 	}
 	if patch.QuietHours != nil && *patch.QuietHours != desired.Push.QuietHours {
 		desired.Push.QuietHours = *patch.QuietHours
@@ -95,6 +106,7 @@ func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRe
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		values := alwaysOnValues(desired.Config)
 		values["remote.push.reminder_delays"] = desired.Push.ReminderDelays
+		values["remote.push.notices"] = desired.Push.Notices
 		values["remote.push.quiet_hours"] = desired.Push.QuietHours
 		for _, field := range changed {
 			if field == inspectionPath {

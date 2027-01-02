@@ -7,6 +7,148 @@ import (
 	"time"
 )
 
+// ToolPostCallPayload is delivered after a tool completes successfully.
+type ToolPostCallPayload struct {
+	Event            HookEvent         `json:"event"`
+	Timestamp        time.Time         `json:"timestamp"`
+	LineageKind      string            `json:"lineage_kind,omitempty"`
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ProfileID        string            `json:"profile_id,omitempty"`
+	SessionID        string            `json:"session_id,omitempty"`
+	SessionName      string            `json:"session_name,omitempty"`
+	SessionType      string            `json:"session_type,omitempty"`
+	AgentName        string            `json:"agent_name,omitempty"`
+	WorkspaceID      string            `json:"workspace_id,omitempty"`
+	Workspace        string            `json:"workspace,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	ACPSessionID     string            `json:"acp_session_id,omitempty"`
+	State            string            `json:"state,omitempty"`
+	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string            `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	TurnID           string            `json:"turn_id,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
+	Title            string            `json:"title,omitempty"`
+	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
+	ToolResult       json.RawMessage   `json:"tool_result,omitempty"`
+	ResultView       string            `json:"result_view,omitempty"`
+}
+
+// ToolPostErrorPatch mutates or denies tool outputs.
+type ToolPostErrorPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
+// ToolPostErrorPayload is delivered after a tool fails.
+type ToolPostErrorPayload struct {
+	Event            HookEvent         `json:"event"`
+	Timestamp        time.Time         `json:"timestamp"`
+	LineageKind      string            `json:"lineage_kind,omitempty"`
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ProfileID        string            `json:"profile_id,omitempty"`
+	SessionID        string            `json:"session_id,omitempty"`
+	SessionName      string            `json:"session_name,omitempty"`
+	SessionType      string            `json:"session_type,omitempty"`
+	AgentName        string            `json:"agent_name,omitempty"`
+	WorkspaceID      string            `json:"workspace_id,omitempty"`
+	Workspace        string            `json:"workspace,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	ACPSessionID     string            `json:"acp_session_id,omitempty"`
+	State            string            `json:"state,omitempty"`
+	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string            `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	TurnID           string            `json:"turn_id,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
+	Title            string            `json:"title,omitempty"`
+	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
+	Error            string            `json:"error,omitempty"`
+}
+
+// ToolPreCallPayload is delivered before a tool runs.
+type ToolPreCallPayload struct {
+	Event            HookEvent         `json:"event"`
+	Timestamp        time.Time         `json:"timestamp"`
+	LineageKind      string            `json:"lineage_kind,omitempty"`
+	ParentSessionID  string            `json:"parent_session_id,omitempty"`
+	ProfileID        string            `json:"profile_id,omitempty"`
+	SessionID        string            `json:"session_id,omitempty"`
+	SessionName      string            `json:"session_name,omitempty"`
+	SessionType      string            `json:"session_type,omitempty"`
+	AgentName        string            `json:"agent_name,omitempty"`
+	WorkspaceID      string            `json:"workspace_id,omitempty"`
+	Workspace        string            `json:"workspace,omitempty"`
+	WorktreeID       string            `json:"worktree_id,omitempty"`
+	ACPSessionID     string            `json:"acp_session_id,omitempty"`
+	State            string            `json:"state,omitempty"`
+	SoulSnapshotID   string            `json:"soul_snapshot_id,omitempty"`
+	SoulDigest       string            `json:"soul_digest,omitempty"`
+	CreatedAt        time.Time         `json:"created_at"`
+	UpdatedAt        time.Time         `json:"updated_at"`
+	TurnID           string            `json:"turn_id,omitempty"`
+	RemoteCaller     *ToolRemoteCaller `json:"remote_caller,omitempty"`
+	ComputerID       string            `json:"computer_id,omitempty"`
+	ToolCallID       string            `json:"tool_call_id,omitempty"`
+	ToolID           string            `json:"tool_id,omitempty"`
+	ReadOnly         bool              `json:"read_only,omitempty"`
+	HasResultViews   bool              `json:"has_result_views,omitempty"`
+	PinnedResultView string            `json:"pinned_result_view,omitempty"`
+	ToolInput        json.RawMessage   `json:"tool_input,omitempty"`
+}
+
+// ToolRemoteCaller contains only the public origin of a verified remote call.
+type ToolRemoteCaller struct {
+	Kind         string `json:"kind"`
+	ComputerID   string `json:"computer_id,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	SessionID    string `json:"session_id,omitempty"`
+	WorkspaceID  string `json:"workspace_id,omitempty"`
+	ProfileID    string `json:"profile_id,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	Title        string `json:"title,omitempty"`
+}
+
+// ToolResult is the canonical result envelope for all backends.
+type ToolResult struct {
+	Content    []ToolContent              `json:"content,omitempty"`
+	Structured json.RawMessage            `json:"structured,omitempty"`
+	Preview    string                     `json:"preview,omitempty"`
+	Artifacts  []ArtifactRef              `json:"artifacts,omitempty"`
+	Metadata   map[string]json.RawMessage `json:"metadata,omitempty"`
+	Redactions []Redaction                `json:"redactions,omitempty"`
+	Truncated  bool                       `json:"truncated"`
+	Bytes      int64                      `json:"bytes"`
+	DurationMS int64                      `json:"duration_ms"`
+	Trust      ResultTrust                `json:"trust,omitempty"`
+}
+
+// ToolResultPatch mutates or denies tool outputs.
+type ToolResultPatch struct {
+	Deny       bool            `json:"deny,omitempty"`
+	DenyReason string          `json:"deny_reason,omitempty"`
+	Title      *string         `json:"title,omitempty"`
+	ToolResult json.RawMessage `json:"tool_result,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+}
+
 // ToolsErrorCode is the stable public tool error code.
 type ToolsErrorCode string
 
@@ -100,6 +242,10 @@ const (
 
 // Trigger is the shared automation trigger response payload.
 type Trigger struct {
+	DisabledReason       string                    `json:"disabled_reason,omitempty"`
+	FilterRules          []FilterRule              `json:"filter_rules,omitzero"`
+	TemplateID           string                    `json:"template_id,omitempty"`
+	TemplateConfig       json.RawMessage           `json:"template_config,omitzero"`
 	TargetInstanceScope  string                    `json:"target_instance_scope,omitempty"`
 	ID                   string                    `json:"id"`
 	ProfileID            string                    `json:"profile_id"`
@@ -204,102 +350,4 @@ type TurnPatch struct {
 	Deny       bool              `json:"deny,omitempty"`
 	DenyReason string            `json:"deny_reason,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
-}
-
-// TurnPayload is shared by turn start and end events.
-type TurnPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	InputClass      string    `json:"input_class,omitempty"`
-	UserMessage     string    `json:"user_message,omitempty"`
-}
-
-// TurnStartPatch mutates or denies turn-scoped operations.
-type TurnStartPatch struct {
-	Deny       bool              `json:"deny,omitempty"`
-	DenyReason string            `json:"deny_reason,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
-}
-
-// TurnStartPayload is shared by turn start and end events.
-type TurnStartPayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	TurnID          string    `json:"turn_id,omitempty"`
-	InputClass      string    `json:"input_class,omitempty"`
-	UserMessage     string    `json:"user_message,omitempty"`
-}
-
-// ValidationIssue is one positioned extension-package validation diagnostic.
-type ValidationIssue struct {
-	Code     string        `json:"code,omitempty"`
-	Path     string        `json:"path"`
-	Scope    string        `json:"scope,omitempty"`
-	Line     int           `json:"line,omitempty"`
-	Column   int           `json:"column,omitempty"`
-	Field    string        `json:"field,omitempty"`
-	Message  string        `json:"message"`
-	Severity IssueSeverity `json:"severity"`
-}
-
-type ViewBadge struct {
-	Label string `json:"label"`
-	Tone  string `json:"tone"`
-}
-
-type ViewChrome struct {
-	IsLoading   bool        `json:"is_loading,omitempty"`
-	SearchText  *string     `json:"search_text,omitempty"`
-	EventCount  int64       `json:"event_count,omitempty"`
-	Placeholder string      `json:"search_placeholder,omitempty"`
-	ThrottleMs  int         `json:"throttle_ms,omitempty"`
-	Filtering   *bool       `json:"filtering,omitempty"`
-	Complete    bool        `json:"complete,omitempty"`
-	ActiveChip  string      `json:"active_chip,omitempty"`
-	Columns     int         `json:"columns,omitempty"`
-	Pagination  *Pagination `json:"pagination,omitempty"`
-	OnSearch    string      `json:"on_search,omitempty"`
-	OnChip      string      `json:"on_chip,omitempty"`
-	OnSelection string      `json:"on_selection,omitempty"`
-	OnLoadMore  string      `json:"on_load_more,omitempty"`
-}
-
-// ViewCloseRequest is the extension-facing view/close request.
-type ViewCloseRequest struct {
-	ViewSession string      `json:"view_session"`
-	ProfileLens ProfileLens `json:"profile_lens"`
-	Reason      string      `json:"reason,omitempty"`
 }

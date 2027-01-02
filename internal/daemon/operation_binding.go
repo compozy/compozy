@@ -27,6 +27,14 @@ func (s *bootState) bindHostedOperation(
 	if !effect && !read {
 		return nil
 	}
+	if effect && req.SessionID != "" {
+		if repo, ok := s.registry.(tools.AutomationEffects); ok {
+			if req.TurnID == "" {
+				req.TurnID = s.hostedComponentTurnID(ctx, req.SessionID, scope.RunID, scope.Generation)
+			}
+			req.BindAutomationEffects(repo)
+		}
+	}
 	if owner == "" {
 		provider, ok := s.registry.(instanceRepositoryProvider)
 		if !ok {

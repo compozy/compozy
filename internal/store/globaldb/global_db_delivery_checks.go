@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -28,7 +29,14 @@ func (g *SessionRepo) DeliveryMain(ctx context.Context, id string) (store.Delive
 }
 
 func deliveryRow(row sqlcgen.TurnCheck) store.DeliveryCheck {
+	// Keep the zero value comparable with the SQL default for an empty list.
+	if row.EvidenceJson == "[]" {
+		row.EvidenceJson = ""
+	}
 	return store.DeliveryCheck{
+		Gap:                 row.Gap,
+		NextAction:          row.NextAction,
+		EvidenceJSON:        row.EvidenceJson,
 		OriginSessionID:     row.OriginSessionID,
 		RequestID:           row.RequestID,
 		CheckedTurnID:       row.CheckedTurnID,
@@ -173,17 +181,7 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 				return err
 			}
 		}
-		if err := q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
-			OriginSessionID: next.OriginSessionID,
-			RequestID:       next.RequestID,
-			State:           next.State,
-			CheckedTurnID:   next.CheckedTurnID,
-			CorrectionSessionID: nullableSessionString(
-				next.CorrectionSessionID,
-			),
-			CorrectionMessageID: next.CorrectionMessageID,
-			UpdatedAt:           next.UpdatedAt,
-		}); err != nil {
+		if err := saveDeliveryCheck(ctx, q, next); err != nil {
 			return err
 		}
 		saved = next.State != globalDBStatusSuperseded
@@ -196,6 +194,23 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 		g.observeHeldInstanceInput(ctx, &entry)
 	}
 	return saved && err == nil, err
+}
+
+func saveDeliveryCheck(ctx context.Context, q *sqlcgen.Queries, next store.DeliveryCheck) error {
+	return q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
+		Gap:             next.Gap,
+		NextAction:      next.NextAction,
+		EvidenceJson:    cmp.Or(next.EvidenceJSON, "[]"),
+		OriginSessionID: next.OriginSessionID,
+		RequestID:       next.RequestID,
+		State:           next.State,
+		CheckedTurnID:   next.CheckedTurnID,
+		CorrectionSessionID: nullableSessionString(
+			next.CorrectionSessionID,
+		),
+		CorrectionMessageID: next.CorrectionMessageID,
+		UpdatedAt:           next.UpdatedAt,
+	})
 }
 
 func recordActDelivery(ctx context.Context, q *sqlcgen.Queries, next store.DeliveryCheck) error {

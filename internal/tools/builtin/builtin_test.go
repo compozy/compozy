@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -485,6 +486,12 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				"objective":         "wait",
 				"origin_session_id": "parent",
 				"bound_session_id":  "parent",
+				"goal_session_id":   "linked",
+				"instance_id":       "assistant",
+				"worktree_id":       "wt",
+				"branch":            "goal/billing",
+				"link_state":        "active",
+				"shared_folder":     false,
 				"status":            "waiting",
 				"run_status":        "running",
 				"cause":             nil,
@@ -1687,6 +1694,12 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDCredentialList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDCredentialRequest, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDCredentialStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppList, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppWindows, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppSnapshot, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDNativeAppOpen, risk: toolspkg.RiskOpenWorld, openWorld: true},
+		{id: toolspkg.ToolIDNativeAppAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserAct, risk: toolspkg.RiskOpenWorld, openWorld: true},
 		{id: toolspkg.ToolIDBrowserClose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDBrowserReopen, risk: toolspkg.RiskMutating},
@@ -1740,10 +1753,15 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDFollowUpList, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDFollowUpAdd, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDFollowUpUpdate, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentInstanceMovePropose, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceMoveStatus, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceDayCards, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentInstanceGoals, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceReports, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentSkillPropose, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentSkillReviews, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentActivity, risk: toolspkg.RiskRead, readOnly: true},
+		{id: toolspkg.ToolIDAgentDeliveries, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceGet, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceAway, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentInstanceCheckIns, risk: toolspkg.RiskRead, readOnly: true},
@@ -1762,6 +1780,7 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 		{id: toolspkg.ToolIDAgentMemoryAdd, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemoryReplace, risk: toolspkg.RiskMutating},
 		{id: toolspkg.ToolIDAgentMemoryRemove, risk: toolspkg.RiskMutating},
+		{id: toolspkg.ToolIDAgentMemoryChanges, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDAgentMemorySearch, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderAdapterStatus, risk: toolspkg.RiskRead, readOnly: true},
 		{id: toolspkg.ToolIDProviderAdapterManage, risk: toolspkg.RiskMutating, openWorld: true},
@@ -1785,6 +1804,9 @@ func nativeDescriptorExpectations() []nativeDescriptorExpectation {
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__agent_list", risk: toolspkg.RiskRead,
 			readOnly: true, destructive: false, openWorld: false},
+		{id: "compozy__automation_discarded_events", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__automation_precheck_test", risk: toolspkg.RiskRead, readOnly: true},
+		{id: "compozy__automation_trigger_templates", risk: toolspkg.RiskRead, readOnly: true},
 		{id: "compozy__automation_jobs_create", risk: toolspkg.RiskMutating,
 			readOnly: false, destructive: false, openWorld: false},
 		{id: "compozy__automation_jobs_delete", risk: toolspkg.RiskDestructive,
@@ -3914,6 +3936,7 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 		}
 		if want := []toolspkg.ToolID{
 			toolspkg.ToolIDAgentActivity,
+			toolspkg.ToolIDAgentDeliveries,
 			toolspkg.ToolIDAgentHeartbeatSources,
 			toolspkg.ToolIDAgentHeartbeatStatus,
 			toolspkg.ToolIDAgentHeartbeatWake,
@@ -3925,11 +3948,15 @@ func TestBuiltinToolsetCatalog(t *testing.T) {
 			toolspkg.ToolIDAgentInstanceChecks,
 			toolspkg.ToolIDAgentInstanceClearMain,
 			toolspkg.ToolIDAgentInstanceCreate,
+			toolspkg.ToolIDAgentInstanceDayCards,
 			toolspkg.ToolIDAgentInstanceDecisions,
 			toolspkg.ToolIDAgentInstanceEnsureMain,
 			toolspkg.ToolIDAgentInstanceGet,
+			toolspkg.ToolIDAgentInstanceGoals,
 			toolspkg.ToolIDAgentInstanceList,
 			toolspkg.ToolIDAgentInstanceSeen,
+			toolspkg.ToolIDAgentInstanceMovePropose,
+			toolspkg.ToolIDAgentInstanceMoveStatus,
 			toolspkg.ToolIDAgentInstanceOccurrence,
 			toolspkg.ToolIDAgentInstancePause,
 			toolspkg.ToolIDAgentInstanceProposalDismiss,
@@ -4524,6 +4551,8 @@ func TestCheckInWritableInventory(t *testing.T) {
 			"compozy__automation_triggers_disable":            false,
 			"compozy__automation_triggers_enable":             false,
 			"compozy__automation_triggers_update":             false,
+			"compozy__native_app_act":                         false,
+			"compozy__native_app_open":                        false,
 			"compozy__browser_act":                            false,
 			"compozy__browser_close":                          false,
 			"compozy__browser_reopen":                         false,
@@ -4941,4 +4970,44 @@ func TestComputerMoveToolScopes(t *testing.T) {
 			}
 		}
 	})
+}
+
+// UT-026. No desktop operation has a linked computer route.
+func TestNativeAppAvailability(t *testing.T) {
+	t.Parallel()
+	cfg := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{}).NativeApps
+	if cfg.Enabled {
+		t.Fatal("Desktop apps must start disabled.")
+	}
+	for _, d := range nativeAppDescriptors() {
+		if _, ok := RemoteToolScope(d.ID.String()); ok || d.ExecutionMetadata().RemoteScope != "" {
+			t.Fatal(d.ID)
+		}
+	}
+	for _, tc := range []struct {
+		state                   string
+		enabled, legacy, remote bool
+	}{
+		{"off", false, false, false}, {"desktop_app_required", true, false, false},
+		{"desktop_app_update_required", true, true, false}, {"remote_session", true, true, true},
+	} {
+		t.Run("Should report "+tc.state, func(t *testing.T) {
+			t.Parallel()
+			svc := nativeapps.New(
+				nil,
+				"darwin",
+				func() nativeapps.Config { return nativeapps.Config{Enabled: tc.enabled} },
+				func(string, string) bool { return tc.legacy },
+			)
+			a := nativeapps.Scope{Remote: tc.remote}
+			if got := svc.Status(t.Context(), a); got.State != tc.state {
+				t.Fatalf("status = %+v", got)
+			}
+			if tc.remote {
+				if err := svc.Authorize(t.Context(), a, "status", nativeapps.Input{}); err == nil {
+					t.Fatal("remote session accepted")
+				}
+			}
+		})
+	}
 }

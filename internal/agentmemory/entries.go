@@ -16,23 +16,30 @@ const (
 	archiveFile = "archive.md"
 )
 
+type SourceLink struct {
+	SessionID string `json:"session_id,omitempty"`
+	TurnID    string `json:"turn_id,omitempty"`
+	ImportID  string `json:"import_id,omitempty"`
+}
 type Entry struct {
-	EntryDigest string `json:"entry_digest"`
-	Text        string `json:"text"`
-	Learned     bool   `json:"learned"`
-	SessionID   string `json:"session_id,omitempty"`
-	TurnID      string `json:"turn_id,omitempty"`
+	Sources     []SourceLink `json:"sources,omitempty"`
+	EntryDigest string       `json:"entry_digest"`
+	Text        string       `json:"text"`
+	Learned     bool         `json:"learned"`
+	SessionID   string       `json:"session_id,omitempty"`
+	TurnID      string       `json:"turn_id,omitempty"`
 }
 
 type Source struct {
-	SessionID, TurnID, Quote string
-	CreatedAt                int64
+	SessionID, TurnID, Quote, ImportID string
+	CreatedAt                          int64
 	// A non-nil digest stages the origin until the note is durable. An addition replaces nothing.
 	PendingReplace *string
 }
 
 // Ledger stores provenance and deletion intents. Only Markdown supplies note text.
 type Ledger interface {
+	Journal
 	MemoryOrigins(Key) (map[string]Source, error)
 	RemovedMemoryDigests(Key) ([]string, error)
 	MemoryIntents(Key) (map[string]string, error)
@@ -50,7 +57,7 @@ func (s *Store) origins(key Key) (map[string]Source, error) {
 }
 
 func (s *Store) describe(key Key, content string) (Document, error) {
-	origins, err := s.origins(key)
+	origins, err := s.sources(key)
 	if err != nil {
 		return Document{}, err
 	}
@@ -61,13 +68,21 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 			continue
 		}
 		id := digest(line)
-		source, learned := origins[id]
+		var source Source
+		var links []SourceLink
+		for _, item := range origins[id] {
+			if source.SessionID == "" && item.SessionID != "" {
+				source = item
+			}
+			links = append(links, SourceLink{SessionID: item.SessionID, TurnID: item.TurnID, ImportID: item.ImportID})
+		}
 		doc.Entries = append(
 			doc.Entries,
 			Entry{
 				EntryDigest: id,
 				Text:        redact.String(line),
-				Learned:     learned,
+				Learned:     source.SessionID != "",
+				Sources:     links,
 				SessionID:   source.SessionID,
 				TurnID:      source.TurnID,
 			},
@@ -79,24 +94,37 @@ func (s *Store) describe(key Key, content string) (Document, error) {
 // prepare runs under the document lock. Both files can contain the same note after interrupted archival.
 func (s *Store) prepare(key Key) (string, error) {
 	dir, err := s.directory(key)
-	if err != nil || s.ledger == nil {
+	if err != nil {
+		return "", err
+	}
+	// A committed import can have a staged change, even after the file write.
+	if s.ledger != nil {
+		if err := s.reconcile(key, dir); err != nil {
+			return "", err
+		}
+	}
+	if err := s.finishImport(key, dir); err != nil || s.ledger == nil {
 		return dir, err
 	}
 	if err := s.finishLearning(key, dir); err != nil {
 		return "", err
 	}
+	return dir, s.finishRemovals(key, dir)
+}
+
+func (s *Store) finishRemovals(key Key, dir string) error {
 	intents, err := s.ledger.MemoryIntents(key)
 	if err != nil || len(intents) == 0 {
-		return dir, err
+		return err
 	}
 	if err := s.discardUnpublishedEdits(key, dir, intents); err != nil || len(intents) == 0 {
-		return dir, err
+		return err
 	}
 	for _, file := range []string{activeFile, archiveFile} {
 		path := filepath.Join(dir, file)
 		content, err := readFile(path)
 		if err != nil {
-			return "", err
+			return err
 		}
 		all := lines(content)
 		kept := all[:0]
@@ -107,17 +135,17 @@ func (s *Store) prepare(key Key) (string, error) {
 		}
 		if len(kept) != len(all) {
 			if err := fileutil.AtomicWriteFile(path, []byte(join(kept)), 0o600); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
 	for id := range intents {
 		if err := s.ledger.CommitMemoryOrigin(key, id, "", Source{}); err != nil {
-			return "", err
+			return err
 		}
 	}
 	s.refreshIndex(key, dir)
-	return dir, nil
+	return nil
 }
 
 func (s *Store) discardUnpublishedEdits(key Key, dir string, intents map[string]string) error {
@@ -137,44 +165,6 @@ func (s *Store) discardUnpublishedEdits(key Key, dir string, intents map[string]
 		}
 	}
 	return nil
-}
-
-func (s *Store) beginRemoval(key Key, before, after, kept string) error {
-	if s.ledger == nil || before == after {
-		return nil
-	}
-	remaining := map[string]bool{}
-	for _, line := range lines(after) {
-		remaining[line] = true
-	}
-	removed := map[string]Source{}
-	original := map[string]bool{}
-	for _, line := range lines(before) {
-		original[line] = true
-		if remaining[line] || IsRule(line) || strings.TrimSpace(line) == "" {
-			continue
-		}
-		id := digest(line)
-		removed[id] = Source{}
-	}
-	if len(removed) == 0 {
-		return nil
-	}
-	origins, err := s.origins(key)
-	if err != nil {
-		return err
-	}
-	for id := range removed {
-		removed[id] = origins[id]
-	}
-	target := ""
-	for line := range remaining {
-		if !original[line] {
-			target = digest(kept)
-			break
-		}
-	}
-	return s.ledger.BeginMemoryRemoval(key, removed, target)
 }
 
 func (s *Store) Archive(key Key) (Document, error) {
@@ -228,12 +218,11 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 	if err != nil {
 		return Document{}, err
 	}
-	for _, file := range []string{activeFile, archiveFile} {
-		path := filepath.Join(dir, file)
-		content, err := readFile(path)
-		if err != nil {
-			return Document{}, err
-		}
+	old, err := readMemory(dir)
+	if err != nil {
+		return Document{}, err
+	}
+	for i, content := range []string{old.active, old.archive} {
 		next, replacement, changed, err := changeNoteLines(content, id, text)
 		if err != nil {
 			return Document{}, err
@@ -242,60 +231,39 @@ func (s *Store) changeEntry(key Key, id, text string) (Document, error) {
 			continue
 		}
 		updated := join(next)
-		if file == activeFile && !fits(updated) && text != "" {
+		inActive := i == 0
+		if inActive && !fits(updated) && text != "" {
 			return Document{}, ErrBudgetExceeded
 		}
-		origins, err := s.origins(key)
+		all, err := s.sources(key)
 		if err != nil {
 			return Document{}, err
 		}
-		if text == "" && s.ledger != nil {
-			if err := s.ledger.BeginMemoryRemoval(key, map[string]Source{id: origins[id]}, ""); err != nil {
-				return Document{}, err
-			}
-			return s.read(key, file)
+		nextFiles := old
+		r := Record{Author: operator, Kind: kindEdit, Sources: newSources()}
+		switch {
+		case text == "":
+			r.Kind = kindRemove
+			r.Sources.forget(all, id)
+			nextFiles = files{without(old.active, r.Sources.Mark), without(old.archive, r.Sources.Mark)}
+		case inActive:
+			nextFiles.active = updated
+		default:
+			nextFiles.archive = updated
 		}
-		nextID := digest(replacement)
-		source, learned := origins[id]
-		moveOrigin := learned && id != nextID
-		if moveOrigin {
-			if err := s.stageEntryEdit(key, dir, id, nextID, source); err != nil {
-				return Document{}, err
+		if text != "" {
+			nextID := digest(replacement)
+			if nextID != id && len(all[id]) > 0 && old.containsDigest(nextID) {
+				return Document{}, ErrConflict
 			}
+			r.Sources.move(all, id, nextID)
 		}
-		if err := s.writeEntryChange(dir, file, content, updated); err != nil {
+		if err := s.persist(key, dir, old, nextFiles, &r); err != nil {
 			return Document{}, err
 		}
-		if moveOrigin {
-			if err := s.ledger.CommitMemoryOrigin(key, id, nextID, source); err != nil {
-				return Document{}, err
-			}
-		}
-		s.refreshIndex(key, dir)
 		return s.describe(key, updated)
 	}
 	return Document{}, ErrConflict
-}
-
-func (s *Store) writeEntryChange(dir, file, content, updated string) error {
-	if file == activeFile {
-		_, err := s.save(dir, content, updated, "")
-		return err
-	}
-	return fileutil.AtomicWriteFile(filepath.Join(dir, file), []byte(updated), 0o600)
-}
-
-func (s *Store) stageEntryEdit(key Key, dir, oldID, nextID string, source Source) error {
-	// Recovery uses the new digest as proof that the edit reached disk.
-	present, err := hasMemoryDigest(dir, nextID)
-	if err != nil {
-		return err
-	}
-	if present {
-		return ErrConflict
-	}
-	source.PendingReplace = &oldID
-	return s.ledger.CommitMemoryOrigin(key, "", nextID, source)
 }
 
 func editNote(line, text string) string {
@@ -332,9 +300,15 @@ func (s *Store) ArchiveExpired(key Key, now time.Time) error {
 		}
 	}
 	if len(expired) > 0 {
-		if _, err := s.save(dir, content, join(kept), join(expired)); err != nil {
-			return err
-		}
+		return s.saveUpdate(
+			key,
+			dir,
+			content,
+			join(kept),
+			join(kept),
+			join(expired),
+			&Record{Author: daemon, Kind: kindArchive},
+		)
 	}
 	s.refreshIndex(key, dir)
 	return nil

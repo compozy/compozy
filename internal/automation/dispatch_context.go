@@ -120,6 +120,18 @@ func (r DispatchRequest) profileID() string {
 }
 
 func (r DispatchRequest) envelopeData() map[string]any {
+	if r.reading != nil && r.reading.ChangeCount > 0 {
+		if r.Job.EffectiveDeliveryMode() == DeliveryModeAct {
+			return map[string]any{"change_count": r.reading.ChangeCount}
+		}
+		items := make([]any, 0, len(r.reading.Items))
+		for _, item := range r.reading.Items {
+			if data, err := itemData(item); err == nil {
+				items = append(items, data)
+			}
+		}
+		return map[string]any{"items": items, "change_count": r.reading.ChangeCount}
+	}
 	if r.Envelope == nil {
 		return nil
 	}
@@ -154,10 +166,21 @@ func (r DispatchRequest) prompt() (string, error) {
 	}
 
 	if r.Job != nil {
-		return source, nil
+		return r.withReading(source)
 	}
 
 	return renderTriggerPrompt(source, r.Envelope)
+}
+
+// The pre-fire hook can edit rendered text. Only the stored template is an instruction.
+func (r *DispatchRequest) sessionMessage(rendered string) (string, error) {
+	if r.Trigger == nil || r.Trigger.TemplateID == "" {
+		return rendered, nil
+	}
+	return withSourceData(r.Trigger.Prompt, struct {
+		Prompt   string              `json:"prompt"`
+		Envelope *ActivationEnvelope `json:"envelope"`
+	}{Prompt: rendered, Envelope: r.Envelope})
 }
 
 // CapacityAvailable wakes existing schedule loops when the shared admission gate opens.

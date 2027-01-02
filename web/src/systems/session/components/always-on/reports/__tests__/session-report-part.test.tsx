@@ -1,25 +1,39 @@
 // Invariant: a report starts nothing. Picking a proposal goes through the daemon's pick route;
 // its state (picked, auto-accepted, tool calls) reads from the instance's projected reports.
 // A pending pick settles against the computer where it started.
+// A notice is seen only by input of a person in the focused window that shows it, one time.
 import type { SessionReportData } from "@compozy/client-core";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import type { AgentInstanceAway, AgentInstancePayload, AgentInstanceReport } from "@/systems/agent";
+import { personAtScreen } from "@/test/person-at-screen";
+import type {
+  AgentDayCard,
+  AgentDayCards,
+  AgentInstanceAway,
+  AgentInstancePayload,
+  AgentInstanceReport,
+} from "@/systems/agent";
 import { agentKeys, invalidateAgentInstanceReads } from "@/systems/agent";
 import { AgentInstanceApiError } from "@/systems/agent/adapters/agent-instance-error";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
+import { sessionKeys } from "../../../../lib/query-keys";
+import { reportClock } from "../../../../lib/session-away";
+import { sessionFindRequestStore } from "../../../../lib/session-find-request";
 import { newestUnattendedPauses } from "../../../../lib/session-report";
+import { SessionReportJumpContext } from "../../../../lib/session-report-jump";
+import { useSessionReportJump } from "../../../../hooks/use-session-report-jump";
+import { dayCardFixture, incompleteDayCardFixture } from "../../../../mocks/companion-day-card";
 import { SessionReportSendContext } from "../../../../lib/session-report-send";
 import { SessionReportPart } from "../session-report-part";
 
@@ -37,6 +51,7 @@ const reads = vi.hoisted(() => ({
   unsnooze: vi.fn(async () => ({ cleared: true }) as unknown),
   occurrence: vi.fn(async () => null as unknown),
   away: vi.fn(async () => null as AgentInstanceAway | null),
+  dayCards: vi.fn(async () => ({ day_cards: [] }) as AgentDayCards | null),
   resume: vi.fn(async () => undefined as unknown),
 }));
 
@@ -57,6 +72,16 @@ vi.mock("@/systems/agent/adapters/agent-instance-actions-api", async importOrigi
   dismissAgentInstanceProposal: reads.dismiss,
   snoozeAgentInstanceProposal: reads.snooze,
   unsnoozeAgentInstanceProposal: reads.unsnooze,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
+  fetchAgentDayCards: reads.dayCards,
+}));
+
+const receipts = vi.hoisted(() => ({ send: vi.fn(async () => "sent" as string) }));
+
+vi.mock("@/systems/session/adapters/session-notice-seen-api", () => ({
+  markSessionNoticeSeen: receipts.send,
 }));
 
 const sourceCatalog = vi.hoisted(() => vi.fn());
@@ -160,7 +185,72 @@ function deliveryCheck(state: string): SessionReportData {
   };
 }
 
+// The payload that the daemon writes: each field is text, and `detail` joins them for old readers.
+function goalResult(fields: Record<string, string>): SessionReportData {
+  return {
+    ...PROPOSAL,
+    kind: "activity",
+    payload: {
+      reason: "goal_result",
+      goal_session_id: "sess-goal",
+      session_id: "sess-goal",
+      run_id: "run-1",
+      branch: "",
+      worktree_id: "",
+      failure: "",
+      objective: "Write the release notes",
+      outcome: "",
+      blocking_issues: "",
+      detail: "done\nWrite the release notes",
+      ...fields,
+    },
+  };
+}
+
 describe("SessionReportPart", () => {
+  // Invariant: the result of a linked Goal reads from its fields, one time, with its conversation.
+  it.each([
+    ["done", "The Goal is finished"],
+    ["failed", "The Goal failed"],
+    ["canceled", "The Goal was stopped"],
+    ["exhausted", "The Goal reached its step limit"],
+    ["stalled", "The Goal ended before it was complete"],
+  ])("Should tell the Goal result %s from its field, not from the text", async (status, title) => {
+    render(<SessionReportPart data={goalResult({ status })} />, { wrapper: harness(null) });
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("Write the release notes")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open conversation" })).toHaveAttribute(
+      "href",
+      "/session/sess-goal"
+    );
+  });
+
+  it("Should show the verdict, the open issues and the failure of a Goal as plain text", async () => {
+    render(
+      <SessionReportPart
+        data={goalResult({
+          status: "failed",
+          outcome: "rejected",
+          blocking_issues: "**API** is missing\nTests fail",
+          failure: "<b>The worker stopped</b>",
+        })}
+      />,
+      { wrapper: harness(null) }
+    );
+    expect(await screen.findByText("Last verdict: Rejected")).toBeInTheDocument();
+    expect(screen.getByText("**API** is missing")).toBeInTheDocument();
+    expect(screen.getByText("Tests fail")).toBeInTheDocument();
+    expect(screen.getByText("<b>The worker stopped</b>")).toBeInTheDocument();
+  });
+
+  it("Should offer no conversation for a Goal that never got its run", async () => {
+    render(<SessionReportPart data={goalResult({ status: "failed", run_id: "" })} />, {
+      wrapper: harness(null),
+    });
+    expect(await screen.findByText("The Goal failed")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open conversation" })).not.toBeInTheDocument();
+  });
+
   it("Should link a rotated conversation to its persisted predecessor", async () => {
     render(
       <SessionReportPart
@@ -1652,6 +1742,104 @@ describe("check-in picks and tool calls", () => {
     }
   );
 
+  it("Should name what a delivery still needs, the next step and the steps behind it [UT-032]", async () => {
+    const user = userEvent.setup();
+    const report = deliveryCheck("blocked");
+    render(
+      <SessionReportPart
+        data={{
+          ...report,
+          payload: {
+            ...(report.payload as object),
+            turn_id: "turn-1",
+            gap: "No test ran after the change.",
+            next_action: "Run the tests of the parser.",
+            evidence: [
+              { tool: "edit_file", status: "completed" },
+              { tool: "run_tests", status: "failed" },
+              { status: "completed" },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    const card = within(await screen.findByRole("article", { name: "Not finished" }));
+    expect(card.getByText("No test ran after the change.")).toBeVisible();
+    expect(card.getByText("Next: Run the tests of the parser.")).toBeVisible();
+    expect(card.queryByText("run_tests")).not.toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Show evidence" }));
+    const steps = card.getAllByRole("listitem");
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toHaveTextContent("edit_fileDone");
+    expect(steps[1]).toHaveTextContent("run_testsFailed");
+    const link = card.getByRole("link", { name: "Open the checked reply" });
+    expect(link).toHaveAttribute("href", "/session/sess-1?turn=turn-1");
+    reads.navigate.mockClear();
+    await user.click(link);
+    expect(reads.navigate).toHaveBeenCalledWith({
+      to: "/session/$id",
+      params: { id: "sess-1" },
+      search: { turn: "turn-1" },
+    });
+  });
+
+  it("Should keep the proposals of a check that missed a source and mark it as incomplete [UT-032]", async () => {
+    render(
+      <SessionReportPart
+        data={{
+          ...PROPOSAL,
+          payload: {
+            ...(PROPOSAL.payload as object),
+            read_status: "incomplete_read",
+            unsatisfied_reads: [
+              {
+                read_id: "mcp__sentry__search_issues",
+                reason: "call_incomplete",
+                call_seq: 3,
+                observed: true,
+              },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /Unblock the token migration/ })
+    ).toBeInTheDocument();
+    const alert = screen.getByTestId("incomplete-read-alert");
+    expect(alert).toHaveTextContent("This check is incomplete");
+    expect(alert).toHaveTextContent("What this check found stays.");
+    expect(alert).toHaveTextContent("search issues sentry — The tool did not finish the call");
+  });
+
+  it("Should name the source that failed in place of the text of the daemon [UT-032]", async () => {
+    render(
+      <SessionReportPart
+        data={{
+          ...PROPOSAL,
+          kind: "failure",
+          payload: {
+            reason: "incomplete_read",
+            detail: "The check could not read from mcp__sentry__search_issues.",
+            unsatisfied_reads: [
+              { read_id: "mcp__sentry__search_issues", reason: "tool_error", observed: true },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    const card = await screen.findByRole("article", { name: "Couldn't verify this check" });
+    expect(card).toHaveTextContent("I could not read sentry.");
+    expect(card).not.toHaveTextContent("mcp__sentry");
+    expect(card).not.toHaveTextContent("required reads");
+  });
+
   it.each(["done", "waiting", "unchecked"])(
     "Should leave a delivery check that found %s out of the conversation",
     async state => {
@@ -1820,5 +2008,492 @@ describe("check-in picks and tool calls", () => {
     const list = await screen.findByRole("list", { name: "Tool calls" });
     expect(within(list).getByText("Failed")).toBeInTheDocument();
     expect(within(list).getByText("auth_expired")).toBeInTheDocument();
+  });
+});
+
+// UT-032: the first loaded report of a day shows the present card, and a later one is a line.
+describe("SessionReportPart day card [UT-032]", () => {
+  const ref = { day: dayCardFixture.day, anchor_report_id: dayCardFixture.anchor_report_id };
+  const run = (id: string, at: string, payload: Record<string, unknown>): SessionReportData => ({
+    report_id: id,
+    instance_id: "ainst-1",
+    kind: "activity",
+    created_at: at,
+    payload: {
+      reason: "scheduled_briefing",
+      summary: { title: "Inbox and calendar", body: `Text of ${id}` },
+      ...payload,
+    },
+  });
+  const OPENED = run("arpt-day-1", "2026-12-28T11:30:00Z", {
+    day_card: { ...dayCardFixture, revision: 1, sections: dayCardFixture.sections.slice(0, 1) },
+  });
+  const SAME = run("arpt-day-2", "2026-12-28T18:00:00Z", { day_card_ref: { ...ref, revision: 1 } });
+  const CHANGED = run("arpt-day-3", "2026-12-28T18:30:00Z", {
+    day_card_ref: { ...ref, revision: 2 },
+  });
+  const INCOMPLETE: SessionReportData = {
+    ...run("arpt-day-4", "2026-12-28T19:00:00Z", {
+      reason: "incomplete_read",
+      summary: undefined,
+      unsatisfied_reads: [
+        { read_id: "mcp__sentry__search_issues", reason: "tool_error", observed: true },
+      ],
+      day_card_ref: { ...ref, revision: 2 },
+    }),
+    kind: "failure",
+  };
+  const show = (reports: SessionReportData[], jump: ((id: string) => void) | null = null) => {
+    reads.messages = reports.map(data => ({
+      role: "assistant",
+      content: [{ type: "data", name: "compozy-report", data }],
+    }));
+    return render(
+      <SessionReportJumpContext value={jump}>
+        {reports.map(data => (
+          <SessionReportPart data={data} key={data.report_id} />
+        ))}
+      </SessionReportJumpContext>,
+      { wrapper: harness(vi.fn()) }
+    );
+  };
+
+  beforeEach(() => {
+    reads.instances.mockResolvedValue([INSTANCE]);
+    reads.reports.mockResolvedValue([]);
+    reads.projected.mockReset().mockResolvedValue([]);
+    reads.away.mockResolvedValue(null);
+    reads.dayCards.mockReset().mockResolvedValue({ day_cards: [dayCardFixture] });
+  });
+
+  it("Should show one card with the present items, and a line that goes to it for each later run", async () => {
+    const user = userEvent.setup();
+    const jump = vi.fn();
+    show([OPENED, SAME, CHANGED], jump);
+
+    expect(
+      await screen.findByText("Lucas moved the roadmap call to 16:30 and asks you to confirm")
+    ).toBeVisible();
+    const cards = screen.getAllByRole("article");
+    expect(cards).toHaveLength(1);
+    const card = within(cards[0]!);
+    expect(cards[0]).toHaveAccessibleName("Monday, December 28");
+    expect(card.getByText("1 new")).toBeVisible();
+
+    const lines = screen.getAllByTestId("day-run-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent(
+      `Checked at ${reportClock(SAME.created_at)}. Nothing new on the card.`
+    );
+    expect(lines[1]).toHaveTextContent(`Card updated at ${reportClock(CHANGED.created_at)}.`);
+    await user.click(within(lines[1]!).getByRole("button", { name: "Go to the card" }));
+    expect(jump).toHaveBeenCalledExactlyOnceWith("arpt-day-1");
+
+    expect(card.queryByText("Text of arpt-day-3")).toBeNull();
+    await user.click(card.getByRole("button", { name: "Earlier versions · 3" }));
+    expect(card.getAllByText(/^Text of/).map(text => text.textContent)).toEqual([
+      "Text of arpt-day-3",
+      "Text of arpt-day-2",
+      "Text of arpt-day-1",
+    ]);
+  });
+
+  it("Should put the card on the first loaded report when the one that opened the day is not loaded", async () => {
+    show([SAME, CHANGED]);
+
+    const card = await screen.findByRole("article", { name: "Monday, December 28" });
+    expect(within(card).getByText("1 new")).toBeVisible();
+    expect(screen.getAllByTestId("day-run-line")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Go to the card" })).toBeNull();
+  });
+
+  it("Should read the kept days for a card older than the shared read", async () => {
+    reads.dayCards.mockImplementation(async (...args: unknown[]) => ({
+      day_cards: args[1] === 90 ? [dayCardFixture] : [],
+    }));
+    show([SAME]);
+
+    expect(await screen.findByRole("article", { name: "Monday, December 28" })).toBeVisible();
+  });
+
+  it("Should keep the items after a check that missed a source and name that source", async () => {
+    reads.dayCards.mockResolvedValue({ day_cards: [incompleteDayCardFixture] });
+    show([OPENED, INCOMPLETE]);
+
+    const card = within(await screen.findByRole("article", { name: "Monday, December 28" }));
+    expect(
+      await card.findByText("The last check was incomplete. This is from the last complete check.")
+    ).toBeVisible();
+    expect(
+      card.getByText("Two support threads from Northwind have no answer since Friday")
+    ).toBeVisible();
+    expect(screen.getByTestId("day-run-line")).toHaveTextContent(
+      `At ${reportClock(INCOMPLETE.created_at)}, I could not read sentry. The card keeps its items.`
+    );
+  });
+
+  it("Should keep the choices of a proposal, with the card when it opens the day", async () => {
+    const proposal = (id: string, day: Record<string, unknown>): SessionReportData => ({
+      ...PROPOSAL,
+      report_id: id,
+      payload: {
+        proposals: [{ title: `Choice of ${id}`, body: "" }],
+        read_status: "incomplete_read",
+        ...day,
+      },
+    });
+    show([
+      proposal("arpt-day-1", { day_card: dayCardFixture }),
+      proposal("arpt-day-5", { day_card_ref: { ...ref, revision: 2 } }),
+    ]);
+
+    expect(await screen.findByTestId("day-card")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Choice of arpt-day-1/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Choice of arpt-day-5/ })).toBeVisible();
+    expect(screen.queryByTestId("day-run-line")).toBeNull();
+  });
+
+  it("Should keep the card of the report itself when the present one cannot be read", async () => {
+    reads.dayCards.mockRejectedValue(new Error("offline"));
+    show([OPENED]);
+
+    expect(
+      await screen.findByText("Review the checkout copy that Bruno sent on Thursday")
+    ).toBeVisible();
+    expect(screen.queryByText("Inbox and calendar")).toBeNull();
+  });
+
+  it("Should show a report from before the day card as its own card, without a day read", async () => {
+    show([run("arpt-old", "2026-12-20T11:30:00Z", {})]);
+
+    expect(await screen.findByTestId("scheduled-briefing-card")).toBeVisible();
+    expect(screen.queryByTestId("day-card")).toBeNull();
+    expect(reads.dayCards).not.toHaveBeenCalled();
+  });
+
+  it("Should find the loaded report in the transcript of its own computer", () => {
+    const client = new QueryClient();
+    const key = sessionKeys.forComputer("cmp_studio").transcript("ws-1", "sess-1");
+    client.setQueryData(key, {
+      pageParams: [],
+      pages: [
+        {
+          entries: [
+            {
+              start_sequence: 41,
+              message: { id: "m-1", parts: [{ type: "data-compozy-report", data: OPENED }] },
+            },
+          ],
+        },
+      ],
+    });
+    const { result } = renderHook(
+      () =>
+        useSessionReportJump({
+          workspaceId: "ws-1",
+          sessionId: "sess-1",
+          computerId: "cmp_studio",
+        }),
+      { wrapper: harness(null, client) }
+    );
+    const before = sessionFindRequestStore.getSnapshot().context.key;
+    act(() => result.current("arpt-unknown"));
+    expect(sessionFindRequestStore.getSnapshot().context.key).toBe(before);
+    act(() => result.current("arpt-day-1"));
+    expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+      sequence: 41,
+      text: "",
+    });
+  });
+});
+
+// The sent receipts live as long as the page, so each case has its own report.
+describe("SessionReportPart phone notices [SC-006]", () => {
+  const AT = "2026-12-28T18:30:00Z";
+  const MAIN = {
+    workspaceId: INSTANCE.workspace_id,
+    sessionId: INSTANCE.main_session_id,
+  };
+  const activity = (id: string): SessionReportData => ({
+    report_id: id,
+    instance_id: INSTANCE.id,
+    kind: "activity",
+    created_at: AT,
+    payload: { reason: "scheduled_briefing", summary: { title: "Brief", body: `Text of ${id}` } },
+  });
+  const click = () => new MouseEvent("pointerdown", { bubbles: true });
+  let person: ReturnType<typeof personAtScreen>;
+
+  /** The conversation of the agent in the focused window, next to another window of a split. */
+  function desktop(data: SessionReportData, { computerId = "local", focused = true } = {}) {
+    return (
+      <ComputerScopeContext value={computerId}>
+        <section aria-label="Agent" data-focused={focused ? "" : undefined} data-window-id="w-1">
+          <SessionReportPart data={data} />
+        </section>
+        <section aria-label="Terminal" data-focused={focused ? undefined : ""} data-window-id="w-2">
+          <button type="button">Run</button>
+        </section>
+      </ComputerScopeContext>
+    );
+  }
+
+  async function open(data: SessionReportData, options?: Parameters<typeof desktop>[1]) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(profilesListOptions(true, options?.computerId).queryKey, [
+      defaultProfileFixture,
+    ]);
+    const view = render(desktop(data, options), { wrapper: harness(vi.fn(), client) });
+    // The owner of the report names the session of its notice.
+    await screen.findAllByText(INSTANCE.label);
+    return { ...view, content: await screen.findByText(`Text of ${data.report_id}`) };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T18:31:00Z") });
+    reads.messages = [];
+    reads.instances.mockResolvedValue([INSTANCE]);
+    reads.reports.mockResolvedValue([]);
+    reads.projected.mockReset().mockResolvedValue([]);
+    reads.away.mockResolvedValue(null);
+    reads.dayCards.mockReset().mockResolvedValue({ day_cards: [] });
+    receipts.send.mockReset().mockResolvedValue("sent");
+    person = personAtScreen();
+  });
+
+  afterEach(() => {
+    person.leave();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["a click", () => new MouseEvent("pointerdown", { bubbles: true })],
+    ["a key", () => new KeyboardEvent("keydown", { bubbles: true, key: "j" })],
+    ["a turn of the wheel", () => new WheelEvent("wheel", { bubbles: true })],
+  ])("Should send one receipt after %s on a visible report", async (name, event) => {
+    const id = `arpt-seen-${name}`;
+    const { content } = await open(activity(id));
+    person.show(content);
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.input(content, event());
+    person.input(content, event());
+    expect(receipts.send).toHaveBeenCalledExactlyOnceWith({
+      ...MAIN,
+      noticeId: `report:${id}`,
+      computerId: "local",
+    });
+  });
+
+  it("Should send no second receipt when the report shows again", async () => {
+    const first = await open(activity("arpt-again"));
+    person.show(first.content);
+    person.input(first.content, click());
+    first.unmount();
+    const second = await open(activity("arpt-again"));
+    person.show(second.content);
+    person.input(second.content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should not count what a program does, or a key that goes to another application", async () => {
+    const { content } = await open(activity("arpt-program"));
+    person.show(content);
+    content.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    content.dispatchEvent(click());
+    person.input(content, new Event("scroll", { bubbles: true }));
+    person.input(content, new KeyboardEvent("keydown", { bubbles: true, key: "Meta" }));
+    expect(receipts.send).not.toHaveBeenCalled();
+  });
+
+  it("Should not count input while the report is off the screen or before it arrived", async () => {
+    person.input(document.body, click());
+    const { content } = await open(activity("arpt-hidden"));
+    person.input(content, click());
+    person.show(content);
+    person.hide(content);
+    person.input(content, click());
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.show(content);
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.input(content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should wait for input after a window in the background or a restored tab returns", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const { content } = await open(activity("arpt-restored"));
+      person.show(content);
+      person.input(content, click());
+      visibility.mockReturnValue("visible");
+      person.setApplicationFocus(false);
+      person.input(content, click());
+      person.setApplicationFocus(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+      expect(receipts.send).not.toHaveBeenCalled();
+      person.input(content, click());
+      expect(receipts.send).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it("Should count only input in the window that shows the report", async () => {
+    const key = () => new KeyboardEvent("keydown", { bubbles: true, key: "PageDown" });
+    const data = activity("arpt-split");
+    const { content, rerender } = await open(data, { focused: false });
+    person.show(content);
+    person.input(screen.getByRole("button", { name: "Run" }), click());
+    person.input(document.body, key());
+    expect(receipts.send).not.toHaveBeenCalled();
+    rerender(desktop(data));
+    person.input(document.body, key());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should ask a computer without receipts one time and show no error", async () => {
+    receipts.send.mockResolvedValue("unsupported");
+    reads.notify.mockReset();
+    for (const id of ["arpt-old-1", "arpt-old-2"]) {
+      const { content, unmount } = await open(activity(id), { computerId: "cmp_older" });
+      person.show(content);
+      person.input(content, click());
+      await act(async () => undefined);
+      unmount();
+    }
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    expect(reads.notify).not.toHaveBeenCalled();
+  });
+
+  it("Should keep quiet after a failed receipt and not send it again", async () => {
+    receipts.send.mockRejectedValue(new Error("offline"));
+    reads.notify.mockReset();
+    const { content } = await open(activity("arpt-offline"));
+    person.show(content);
+    person.input(content, click());
+    await act(async () => undefined);
+    person.input(content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    expect(reads.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["of another profile", { profile_name: "design" }, AT],
+    ["from before the alerts that can wait", {}, "2026-12-26T18:00:00Z"],
+  ])("Should send nothing for a report %s", async (name, owner, created_at) => {
+    reads.instances.mockResolvedValue([{ ...INSTANCE, ...owner }]);
+    const { content } = await open({ ...activity(`arpt-none ${name}`), created_at });
+    person.show(content);
+    person.input(content, click());
+    expect(receipts.send).not.toHaveBeenCalled();
+  });
+
+  it("Should send a receipt for each revision of the day card", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const anchor = "arpt-card-seen";
+    const card = { ...dayCardFixture, anchor_report_id: anchor };
+    reads.dayCards.mockResolvedValue({ day_cards: [card] });
+    const data = { ...activity(anchor), payload: { day_card: card } };
+    render(desktop(data), { wrapper: harness(vi.fn(), client) });
+    await screen.findAllByText(INSTANCE.label);
+    const shown = screen.getByRole("article", { name: "Monday, December 28" });
+    person.show(shown);
+    person.input(shown, click());
+
+    person.input(shown, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+
+    reads.dayCards.mockResolvedValue({
+      day_cards: [{ ...card, revision: 3, sections: incompleteDayCardFixture.sections }],
+    });
+    await act(() => client.invalidateQueries());
+    await screen.findByText("The last check was incomplete. This is from the last complete check.");
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    person.show(screen.getByTestId("day-card"));
+    person.input(screen.getByTestId("day-card"), click());
+    expect(receipts.send.mock.calls).toEqual([
+      [{ ...MAIN, noticeId: `card:${anchor}:2`, computerId: "local" }],
+      [{ ...MAIN, noticeId: `card:${anchor}:3`, computerId: "local" }],
+    ]);
+  });
+
+  describe("for a day card with New", () => {
+    const OLD = "2026-12-20T18:30:00Z";
+
+    async function openCard(anchor: string, overrides: Partial<AgentDayCard>, owner = {}) {
+      reads.instances.mockResolvedValue([{ ...INSTANCE, ...owner }]);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const card = { ...dayCardFixture, anchor_report_id: anchor, ...overrides };
+      reads.dayCards.mockResolvedValue({ day_cards: [card] });
+      const data = { ...activity(anchor), payload: { day_card: card } };
+      render(desktop(data), { wrapper: harness(vi.fn(), client) });
+      await screen.findAllByText(INSTANCE.label);
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const shown = screen.getByTestId("day-card");
+      person.show(shown);
+      person.input(shown, click());
+      await act(async () => undefined);
+      return { card, client, shown };
+    }
+
+    const quiet = dayCardFixture.sections.map(section => ({
+      ...section,
+      items: section.items.map(item => ({ ...item, new_at: undefined })),
+    }));
+
+    it.each([
+      ["another profile", "arpt-new-profile", {}, { profile_name: "design" }],
+      ["an earlier day", "arpt-new-old", { updated_at: OLD }, {}],
+    ])("Should send its receipt for %s", async (_, anchor, overrides, owner) => {
+      await openCard(anchor, overrides, owner);
+      expect(receipts.send).toHaveBeenCalledExactlyOnceWith({
+        ...MAIN,
+        noticeId: `card:${anchor}:2`,
+        computerId: "local",
+      });
+    });
+
+    it.each([
+      ["another profile", "arpt-quiet-profile", {}, { profile_name: "design" }],
+      ["an earlier day", "arpt-quiet-old", { updated_at: OLD }, {}],
+    ])("Should send nothing without New for %s", async (_, anchor, overrides, owner) => {
+      await openCard(anchor, { ...overrides, sections: quiet }, owner);
+      expect(receipts.send).not.toHaveBeenCalled();
+    });
+
+    it("Should keep New while the person reads, and read the card again on the next visit", async () => {
+      const { card, client } = await openCard("arpt-new-next", {});
+      const count = reads.dayCards.mock.calls.length;
+      await waitFor(() =>
+        expect(
+          client.getQueryCache().findAll({ queryKey: agentKeys.dayCardReads(INSTANCE.id) })[0]
+            ?.state.isInvalidated
+        ).toBe(true)
+      );
+      expect(screen.getByText("1 new")).toBeVisible();
+      expect(reads.dayCards).toHaveBeenCalledTimes(count);
+      reads.dayCards.mockResolvedValue({ day_cards: [{ ...card, sections: quiet }] });
+      await act(() => client.refetchQueries({ stale: true }));
+      await waitFor(() => expect(screen.queryByText("1 new")).not.toBeInTheDocument());
+    });
+
+    it("Should send the receipt again after a failure, but not for each input", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: new Date("2026-12-28T18:31:00Z"),
+        shouldAdvanceTime: true,
+      });
+      receipts.send.mockRejectedValueOnce(new Error("offline"));
+      const { shown } = await openCard("arpt-new-offline", {});
+      person.input(shown, click());
+      expect(receipts.send).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      person.show(shown);
+      person.input(shown, click());
+      await act(async () => undefined);
+      person.input(shown, click());
+      expect(receipts.send).toHaveBeenCalledTimes(2);
+    });
   });
 });

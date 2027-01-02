@@ -19,6 +19,7 @@ compozy automation triggers create [flags]
       --endpoint-slug string             Slug do endpoint público para eventos de webhook
       --event string                     Evento do gatilho: session.created, session.stopped, hook.<hook_name>.completed, webhook ou ext.*
       --filter stringArray               Filtros de correspondência exata: key=value ou pares key=value separados por vírgula
+      --filter-rule stringArray          Regra de filtro no formato 'campo operador valor'. Repita para cada regra.
   -h, --help                             ajuda para create
       --loop string                      Nome do Loop. Escolha --loop ou --agent
       --loop-input stringArray           Entrada estática do Loop como key=value. Repita para várias entradas
@@ -30,6 +31,8 @@ compozy automation triggers create [flags]
       --retry string                     Política de repetição: "none", "backoff" ou "backoff:<max_retries>:<base_delay>"
       --scope string                     Escopo do gatilho: user (aliases: @user, global) ou workspace
       --target-instance string           Nome do agente sempre ativo cuja verificação recebe o evento. Use o nome em vez do ID da instância
+      --template string                  ID do modelo de gatilho
+      --template-config string           Configuração do modelo como objeto JSON
       --webhook-id string                Identificador estável alternativo do webhook para eventos de webhook
       --webhook-secret-value string      Valor do segredo do webhook protegido contra leitura
       --workspace string                 Substituir vínculo do workspace (ID, nome ou caminho)

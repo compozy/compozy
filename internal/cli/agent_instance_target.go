@@ -29,8 +29,18 @@ func requiresInstanceScopeCheck(cmd *cobra.Command) bool {
 		return false
 	}
 	switch cmd.Name() {
-	case agentInstanceUnarchiveAction, proposalPick, proposalDismiss, proposalSnooze, proposalUnsnooze,
-		proposalKindsCommand, "operations", "decisions", "always-ask", suspiciousContentCommand:
+	case instanceMoveCommand,
+		agentInstanceUnarchiveAction,
+		proposalPick,
+		proposalDismiss,
+		proposalSnooze,
+		proposalUnsnooze,
+		proposalKindsCommand,
+		"operations",
+		"decisions",
+		"goals",
+		"always-ask",
+		suspiciousContentCommand:
 		return true
 	}
 	if parent := cmd.Parent(); parent != nil {
@@ -78,7 +88,8 @@ func resolveInstanceID(cmd *cobra.Command, client agentInstancesClient, target, 
 	}
 	// An all-profiles read can find the agent in several profiles; never pick one silently.
 	owners := make([]string, 0, len(matches))
-	for _, match := range matches {
+	for i := range matches {
+		match := &matches[i]
 		owners = append(owners, fmt.Sprintf("%s (%s)", match.ID, cmp.Or(match.ProfileName, match.ProfileID)))
 	}
 	return "", cliErrorf("cli: agent %q has instances in several profiles: %s; pass an instance ID or --profile",
@@ -99,9 +110,9 @@ func matchingAgentInstances(
 		if err != nil {
 			return nil, err
 		}
-		for _, instance := range result.Instances {
-			if instance.AgentName == target {
-				matches = append(matches, instance)
+		for i := range result.Instances {
+			if result.Instances[i].AgentName == target {
+				matches = append(matches, result.Instances[i])
 				if archived && len(matches) > 1 {
 					return matches, nil
 				}

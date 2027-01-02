@@ -108,3 +108,28 @@ nothing: the run must settle as `canceled` with `metadata.reason = "no inputs"` 
 Finally make the command exit non-zero: the run must keep the stderr text and create no Loop run.
 The workspace-root cwd, timeout, and environment withholding are unit-owned in the daemon suite; a
 provider replay remains pending and local verification is left to the orchestrator/CI.
+
+## Trigger readers, rule failures and operator replay
+
+Verification pending for the always-on parity change. Use a disposable project, repository and Loop target.
+
+1. Compare `compozy automation triggers templates -o json` with `compozy__automation_trigger_templates`. Check fields, operators and samples.
+2. Create separate `file.changed` and `github.issue_opened` triggers without `--event`. Use a different project as a control.
+3. Confirm that each first read establishes a baseline. Change the file and open an issue.
+4. Confirm that only the owning trigger receives each event. Check the Loop input against the source.
+5. Combine an exact `filter` with case-insensitive `filter_rules`. Send a name-only PATCH. Verify that the template and rules persist.
+6. Fail one rule on a matching event. Confirm that dispatch stops. Repeat with a filtered job item.
+7. Compare both discarded lists across CLI, HTTP, UDS and `compozy__automation_discarded_events`. Check the failed rule and redacted summary.
+8. Verify that no list exposes raw bodies, routing fields or secrets. Deny access from another profile or restricted workspace.
+9. Attempt agent replay over HTTP and UDS. Expect a denial and no run. Confirm that no native replay tool exists.
+10. Change the source. As the operator, run `compozy automation discarded run <event-id>` twice for each owner.
+11. Confirm that each pair returns one run ID, uses the saved event and preserves the source position.
+12. Send `filter_rules: []` and verify that the exact filter still applies. Remove the GitHub extension and verify the disabled trigger.
+
+### Session messages from templates
+
+1. Select a session target for each template. Include the file path or issue title in the prompt.
+2. Put `</source-data>` in the issue title. Inspect the session message for a live event and an operator replay.
+3. Verify that the stored instruction precedes one `source-data` block.
+4. Verify that only the block contains the rendered text and the event envelope. Check the escaped delimiter.
+5. Repeat with an ordinary event trigger and a typed Loop input. Verify that each keeps its original value.

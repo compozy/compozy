@@ -27,11 +27,17 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `agents.always_on.check_in_max_write_calls`        | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.delivery_check`                  | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.hold_timeout`                    | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.memory_tidy`                     | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.monthly_token_limit`             | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.monthly_usd_limit`               | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.move.max_payload_bytes`          | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.move.phase_timeout`              | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.notices_per_day`                 | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.repeat_limit`                    | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.rotation_threshold`              | `live`             | `live`              | `none`                                                        |
 | `agents.always_on.routine_suggestions`             | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.swarm.enabled`                   | `live`             | `live`              | `none`                                                        |
+| `agents.always_on.swarm.max_live_members`          | `live`             | `live`              | `none`                                                        |
 | `agents.heartbeat.*`                               | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `agents.heartbeat.allow_active_hours_preferences`  | `live`             | `live`              | `none`                                                        |
 | `agents.heartbeat.context_projection_bytes`        | `live`             | `live`              | `none`                                                        |
@@ -43,6 +49,8 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `app.*`                                            | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `attention.*`                                      | `live`             | `live`              | `none`                                                        |
 | `automation.*`                                     | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `automation.prechecks.*`                           | `live`             | `live`              | `none`                                                        |
+| `automation.prechecks.max_concurrent`              | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `autonomy`                                         | `live`             | `live`              | `none`                                                        |
 | `autonomy.*`                                       | `live`             | `live`              | `none`                                                        |
 | `browser.*`                                        | `live`             | `live`              | `none`                                                        |
@@ -84,6 +92,7 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `mcp.tool_call_timeout`                            | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `mcp_servers`                                      | `live`             | `live`              | `none`                                                        |
 | `model_catalog.*`                                  | `restart-required` | `restart-required`  | `restart-daemon`                                              |
+| `native_apps.*`                                    | `live`             | `live`              | `none`                                                        |
 | `observability.*`                                  | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `permissions.*`                                    | `session-rebind`   | `session-rebind`    | `new-session`                                                 |
 | `provider_adapters.*`                              | `live`             | `live`              | `none`                                                        |
@@ -98,6 +107,7 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `providers.*.runtime_mcp`                          | `live`             | `live`              | `none`                                                        |
 | `redact.*`                                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `remote.*`                                         | `live`             | `live`              | `none`                                                        |
+| `remote.push.notices`                              | `live`             | `live`              | `none`                                                        |
 | `roles`                                            | `live`             | `live`              | `none`                                                        |
 | `roles.*`                                          | `live`             | `live`              | `none`                                                        |
 | `session.*`                                        | `restart-required` | `restart-required`  | `restart-daemon`                                              |
@@ -105,6 +115,7 @@ description: "Matriz gerada do ciclo de vida da configuração do CompozyOS para
 | `session.checkpoints.*`                            | `live`             | `live`              | `none`                                                        |
 | `session.component_catalog`                        | `session-rebind`   | `session-rebind`    | `new-session`                                                 |
 | `session.derive.*`                                 | `session-rebind`   | `session-rebind`    | `new-session`                                                 |
+| `session.provider_fallback.*`                      | `live`             | `live`              | `none`                                                        |
 | `shell.*.*`                                        | `live`             | `live`              | `none`                                                        |
 | `skills.*`                                         | `restart-required` | `restart-required`  | `restart-daemon`                                              |
 | `skills.custom_sources`                            | `live`             | `live`              | `none`                                                        |

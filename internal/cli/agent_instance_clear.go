@@ -40,5 +40,5 @@ func clearAgentInstanceMain(cmd *cobra.Command, base any, client agentInstancesC
 	if _, err := clearer.ClearSessionConversation(cmd.Context(), workspaceRef, mainSessionID); err != nil {
 		return err
 	}
-	return writeInstanceOutput(cmd, current, instanceActionText(current.Instance, agentInstanceClearMainAction))
+	return writeInstanceOutput(cmd, current, instanceActionText(&current.Instance, agentInstanceClearMainAction))
 }

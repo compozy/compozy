@@ -146,6 +146,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			&accepted,
 		); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
 			accepted.Job.Schedule.Expr != "0 9 * * 3" || accepted.Suggestion.Payload.Schedule == nil || accepted.Suggestion.Payload.Schedule.Expr != accepted.Job.Schedule.Expr ||
+			accepted.Job.JobAuthorPayload == nil ||
 			accepted.Job.AuthoredBy != "operator" ||
 			accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
 			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
@@ -2137,7 +2138,10 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 
 	t.Run("Should protect operator settings before a write", func(t *testing.T) {
 		p := autonomyParity{t, h}
+		seen := "/api/workspaces/" + h.WorkspaceID + "/sessions/" + active.ID + "/notices/seen"
+		const receipt = `{"notice_id":"report:fixture"}`
 		for _, tc := range []struct{ method, path, body string }{
+			{"POST", seen, receipt},
 			{"PATCH", "/api/settings/roles", `{"config":{"action_review":{"enabled":false}}}`},
 			{"GET", "/api/settings/always-on", ""},
 			{"PATCH", "/api/settings/always-on", `{"config":{"auto_accept_per_day":1}}`},
@@ -2151,6 +2155,7 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 			p.both(tc.method, tc.path, tc.body, shell, 403, `"code":"person_only"`)
 			p.both(tc.method, tc.path, tc.body, agent, 403, `"code":"person_only"`)
 		}
+		p.both("POST", seen, receipt, nil, 204)
 		p.both("GET", root+"/always-ask", "", agent, 200, `"subjects":[]`)
 		p.both("GET", root+"/decisions", "", agent, 200, `"decisions":`)
 		p.both("PATCH", root, `{"auto_memory_enabled":true,"follow_ups_enabled":true}`, nil, 422, "exactly one")
@@ -2263,6 +2268,19 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 				t.Fatalf("complete: %s", raw)
 			}
 			p.both("GET", path+"?state=done", "", nil, 200, receipt.FollowUp.ID, "Sent receipt 42")
+			raw = p.call(transport, "POST", path, `{"title":"Budget","expects":"approval"}`, agent, 201)
+			var approval compozycontract.FollowUpResponse
+			if err := json.Unmarshal(raw, &approval); err != nil || approval.FollowUp.Expects != "approval" {
+				t.Fatalf("approval: %s %v", raw, err)
+			}
+			target := path + "/" + approval.FollowUp.ID
+			for _, fields := range []string{`{"expects":"reply"}`, `{"expects":"item","clear_due":true}`,
+				`{"state":"done","evidence":"ok"}`} {
+				for _, caller := range []map[string]string{agent, shell} {
+					p.both("PATCH", target, fields, caller, 403, `"code":"follow_up_needs_person"`)
+				}
+			}
+			p.both("PATCH", target, `{"expects":"reply"}`, nil, 200, `"expects":"reply"`)
 		}
 	})
 
@@ -2296,7 +2314,8 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 					t.Fatalf("impression: %s, want visit %s, error %v", raw, visit, err)
 				}
 			}
-			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`)
+			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`,
+				`"ignored":0`, `"notices_today":`, `"notices_per_day":6`)
 			raw := p.call(transport, "POST", path+"/"+transport+"/release", "", nil, 200)
 			var response compozycontract.AgentInstanceProposalKindsResponse
 			if err := json.Unmarshal(
@@ -2340,9 +2359,16 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 		if err := json.Unmarshal(raw, &doc); err != nil || len(doc.Entries) != 1 || doc.Entries[0].EntryDigest == "" {
 			t.Fatalf("read: %s %v", raw, err)
 		}
+		var history compozycontract.AgentMemoryChangesResponse
+		raw = p.both("GET", path+"/changes", "", nil, 200, `"kind":"add"`)
+		if err := json.Unmarshal(raw, &history); err != nil || len(history.Changes) == 0 {
+			t.Fatalf("changes: %s, %v", raw, err)
+		}
+		undo := path + "/changes/" + history.Changes[0].ID + "/undo"
 		old := entries + "/" + doc.Entries[0].EntryDigest
 		for _, header := range []string{agentidentity.HeaderSessionID, agentidentity.HeaderShellSession} {
 			agent := map[string]string{header: "caller"}
+			p.both("POST", undo, "", agent, 403, "person_only")
 			p.both("PATCH", old, edit, agent, 403, "person_only")
 			p.both("DELETE", old, "", agent, 403, "person_only")
 		}
@@ -2353,6 +2379,7 @@ func TestAlwaysOnMemoryTransportParity(t *testing.T) {
 			!strings.Contains(updated.Entries[0].Text, "Review the release") {
 			t.Fatalf("edit: %s %v", raw, err)
 		}
+		p.both("POST", undo, "", nil, 409, "memory_changed_again")
 		p.both("PATCH", old, edit, nil, 409, "agent_memory_conflict")
 		p.both("DELETE", old, "", nil, 409, "agent_memory_conflict")
 		p.both("GET", path, "", nil, 200, updated.Entries[0].EntryDigest, "Review the release")

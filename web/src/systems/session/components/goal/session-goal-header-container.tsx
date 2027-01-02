@@ -10,6 +10,7 @@ interface SessionGoalHeaderContainerProps {
   sessionState?: SessionState;
   stopping?: boolean;
   readOnly?: boolean;
+  alwaysOn?: boolean;
 }
 
 export function SessionGoalHeaderContainer({
@@ -20,6 +21,7 @@ export function SessionGoalHeaderContainer({
   sessionState,
   stopping,
   readOnly,
+  alwaysOn,
 }: SessionGoalHeaderContainerProps) {
   const goal = useSessionGoalHeader(workspaceId, sessionId, {
     enabled,
@@ -28,6 +30,7 @@ export function SessionGoalHeaderContainer({
     sessionState,
     stopping,
     readOnly,
+    alwaysOn,
   });
   return <SessionGoalHeader {...goal} />;
 }

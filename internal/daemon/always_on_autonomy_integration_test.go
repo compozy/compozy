@@ -721,3 +721,172 @@ func testEditedMail(t *testing.T) {
 		t.Fatalf("edited approval wake: %+v", wakes)
 	}
 }
+
+func TestLinkedActionHistory(t *testing.T) {
+	for _, state := range []string{"queued", "skipped", "refused"} {
+		t.Run("Should retain "+state+" on a closed Check run [IT-006]", func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			target := h.actionPolicy(t)
+			job := h.actionJob(t, true)
+			run := h.actionEvent(t, &job)
+			h.finishAction(t, &target, &run, state)
+			reopened, err := globaldb.OpenGlobalDB(t.Context(), h.db.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := reopened.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			saved, err := reopened.GetRun(t.Context(), run.ID)
+			if err != nil || saved.Status != automation.RunCompleted || saved.EndedAt == nil || run.EndedAt == nil ||
+				!saved.EndedAt.Equal(*run.EndedAt) || saved.Metadata["action_state"] != state ||
+				saved.Metadata["action_id"] != "report" || saved.Metadata["action_revision"] == nil ||
+				saved.Metadata["act_revision"] != nil {
+				t.Fatalf("history=%+v %v", saved, err)
+			}
+		})
+	}
+	for _, mode := range []string{"before", "after", "changed"} {
+		t.Run("Should recover a Check run "+mode+" [IT-006]", func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			h.actionPolicy(t)
+			job := h.actionJob(t, true)
+			run := h.actionEvent(t, &job)
+			// Simulate the two sides of the atomic handover. The reserved run has no event before the receipt.
+			if mode != "after" {
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "DELETE FROM agent_instance_events WHERE run_id=?", run.ID); err != nil {
+					t.Fatal(err)
+				}
+				for key := range run.Metadata {
+					if strings.HasPrefix(key, "instance_event_") {
+						delete(run.Metadata, key)
+					}
+				}
+			}
+			run.Status, run.EndedAt = automation.RunScheduled, nil
+			if _, err := h.db.UpdateRun(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+			job.Name = "Renamed"
+			if mode == "changed" {
+				job.Prompt = "Read another source."
+			}
+			if _, err := h.db.UpdateJob(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+			mgr, err := automation.New(automation.WithStore(h.db), automation.WithSessions(h.manager),
+				automation.WithWorkspaceResolver(h.env.definitions.workspaces), automation.WithManagerNow(h.now),
+				automation.WithDispatcherOptions(automation.WithDispatcherInstanceEvents(&automationInstanceEvents{
+					definitions: h.env.definitions,
+					policies:    h.env.policies,
+					enabled:     true,
+					sink:        h.db.InstanceEvents(time.Minute),
+				})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mgr.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := mgr.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			saved, err := mgr.GetRun(t.Context(), run.ID)
+			want, events := automation.RunCompleted, 1
+			if mode == "changed" {
+				want, events = automation.RunCancelled, 0
+			}
+			if err != nil || saved.Status != want || saved.Metadata["act_revision"] != nil {
+				t.Fatalf("recovery=%+v %v", saved, err)
+			}
+			var count int
+			err = h.db.DB().QueryRowContext(t.Context(),
+				"SELECT count(*) FROM agent_instance_events WHERE run_id=? AND delivery_mode='check' AND action_id='report'",
+				run.ID).
+				Scan(&count)
+			if err != nil || count != events {
+				t.Fatalf("events=%d err=%v", count, err)
+			}
+		})
+	}
+}
+
+func TestScheduledBriefingHistory(t *testing.T) {
+	t.Run("Should deliver three original reports to the main prompt for one day card [IT-008]", func(t *testing.T) {
+		t.Parallel()
+		h := newHeartbeatSourceRuntime(t, true, false)
+		ctx := t.Context()
+		for i := range 3 {
+			h.dispatchScheduledJob(t, fmt.Sprintf("calendar-%d", i), nil)
+			h.clock.Add(int64(i) * int64(time.Minute))
+			check, err := h.checks.Check(ctx, h.instance.ID, false)
+			if err != nil || check.OccurrenceID == "" {
+				t.Fatalf("check %d: %+v %v", i, check, err)
+			}
+			h.waitIdle(t, i+1)
+		}
+		cards, err := h.db.Instances().ListDayCards(ctx, h.instance.ID, 14)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 3 || cards[0].Revision != 1 {
+			t.Fatal(cards, err)
+		}
+		publisher := agentinstance.ReportPublisher{
+			Store:     h.db.InstanceReports(),
+			Writer:    instanceReportEventWriter{sessions: h.manager},
+			BatchSize: 10,
+		}
+		if err := publisher.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		req := store.SessionPromptAdmissionRequest{
+			ID:                 "admission-brief",
+			WorkspaceID:        h.instance.WorkspaceID,
+			SessionID:          h.instance.MainSessionID,
+			MessageID:          "message-brief",
+			IdempotencyKey:     "idem-brief",
+			Operation:          store.SessionPromptOperationPrompt,
+			FingerprintVersion: "prompt/v1",
+			RequestFingerprint: "sha256:brief",
+			Mode:               store.SessionInputQueueModeQueue,
+			AuthoredText:       "Review the briefings.",
+			TurnID:             "turn-brief",
+			EventID:            "event-brief",
+			Now:                h.now(),
+			HumanIngress:       true,
+		}
+		if _, created, err := h.db.ClaimSessionPromptAdmission(ctx, req); err != nil || !created {
+			t.Fatalf("admit prompt: %v %v", created, err)
+		}
+		reports, err := h.db.DispatchSessionReports(
+			ctx,
+			req.WorkspaceID,
+			req.SessionID,
+			[]string{req.MessageID},
+			h.now(),
+		)
+		if err != nil || len(reports) != 3 {
+			t.Fatal(reports, err)
+		}
+		for i, report := range reports {
+			var body contract.AgentInstanceReportPayload
+			if err := json.Unmarshal(
+				report.Payload,
+				&body,
+			); err != nil || body.Summary == nil ||
+				body.Summary.Title != "Calendar" {
+				t.Fatal(body, err)
+			}
+			if i == 0 {
+				if body.DayCard == nil || body.DayCard.AnchorReportID != report.ID || len(body.DayCard.Sections) != 1 {
+					t.Fatal(body)
+				}
+			} else if body.DayCardRef == nil || body.DayCardRef.AnchorReportID != reports[0].ID || body.DayCard != nil {
+				t.Fatal(body)
+			}
+		}
+	})
+}

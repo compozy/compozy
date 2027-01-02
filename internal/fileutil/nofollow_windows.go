@@ -64,6 +64,47 @@ func openNoFollowAt(parent *os.File, name string, expectation entryExpectation, 
 	return windowsFile(handle, name)
 }
 
+// OpenSingleLinkFile rejects aliases before it requests data access.
+func (d *Directory) OpenSingleLinkFile(name string) (*os.File, error) {
+	if d == nil || d.file == nil {
+		return nil, ErrInvalidPath
+	}
+	if err := ValidatePathComponent(name); err != nil {
+		return nil, err
+	}
+	attrs, err := openWindowsChildWithDisposition(
+		windows.Handle(d.file.Fd()), name, entryRegularFile, windows.FILE_OPEN,
+		windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var before, after windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(attrs, &before); err != nil {
+		return nil, errors.Join(fmt.Errorf("fileutil: inspect directory entry: %w", err), windows.CloseHandle(attrs))
+	}
+	if before.NumberOfLinks != 1 {
+		return nil, errors.Join(ErrNotRegular, windows.CloseHandle(attrs))
+	}
+	// Keep the first handle open until the second one holds the file identity.
+	file, err := d.OpenRegularFile(name)
+	closeErr := windows.CloseHandle(attrs)
+	if err != nil {
+		return nil, errors.Join(err, closeErr)
+	}
+	if closeErr != nil {
+		return nil, closeFileWithError(file, fmt.Errorf("fileutil: close attribute handle: %w", closeErr))
+	}
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &after); err != nil {
+		return nil, closeFileWithError(file, fmt.Errorf("fileutil: inspect file handle: %w", err))
+	}
+	if after.NumberOfLinks != 1 || before.VolumeSerialNumber != after.VolumeSerialNumber ||
+		before.FileIndexHigh != after.FileIndexHigh || before.FileIndexLow != after.FileIndexLow {
+		return nil, closeFileWithError(file, ErrNotRegular)
+	}
+	return file, nil
+}
+
 func windowsPathParts(path string) (string, []string, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {

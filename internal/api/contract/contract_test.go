@@ -1488,6 +1488,30 @@ func TestAgentEventPayloadRoundTripsThroughJSON(t *testing.T) {
 func TestAutomationJobPayloadJSONShape(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should keep optional job author fields at the top level", func(t *testing.T) {
+		t.Parallel()
+		job := automationpkg.Job{ActionLinkedBy: "operator", AuthoredBy: "agent", AuthorLevel: "approve-edits"}
+		var fields map[string]any
+		marshalJSON(t, core.JobPayloadFromJob(job, nil, nil), &fields)
+		if fields["action_linked_by"] != "operator" || fields["authored_by"] != "agent" ||
+			fields["author_level"] != "approve-edits" {
+			t.Fatalf("author fields = %#v", fields)
+		}
+		var decoded contract.JobPayload
+		marshalJSON(t, fields, &decoded)
+		if decoded.JobAuthorPayload == nil || decoded.AuthoredBy != job.AuthoredBy ||
+			decoded.ActionLinkedBy != job.ActionLinkedBy || decoded.AuthorLevel != job.AuthorLevel {
+			t.Fatalf("decoded author = %+v", decoded.JobAuthorPayload)
+		}
+		var absent map[string]any
+		marshalJSON(t, core.JobPayloadFromJob(automationpkg.Job{}, nil, nil), &absent)
+		for _, key := range []string{"action_linked_by", "authored_by", "author_level"} {
+			if _, ok := absent[key]; ok {
+				t.Fatalf("unexpected author field %q", key)
+			}
+		}
+	})
+
 	t.Run("Should preserve automation job JSON shape", func(t *testing.T) {
 		t.Parallel()
 
@@ -1841,6 +1865,20 @@ func TestSessionGoalCommandRequestValidationShouldKeepOperationsClosed(t *testin
 				Operation: contract.SessionGoalOperationReplace, Objective: "Ship it",
 				ExpectedRunID: "run-1", Runtime: &contract.PromptRuntimeSelectionPayload{Provider: "cursor"},
 			},
+		},
+		{
+			name: "Should reject a blank request ID",
+			request: contract.SessionGoalCommandRequest{
+				Operation: contract.SessionGoalOperationSet, Objective: "Ship it", RequestID: " ",
+			},
+			wantErr: true,
+		},
+		{
+			name: "Should reject request IDs on status",
+			request: contract.SessionGoalCommandRequest{
+				Operation: contract.SessionGoalOperationStatus, RequestID: "req-1",
+			},
+			wantErr: true,
 		},
 		{
 			name:    "Should accept status without mutation fields",

@@ -188,18 +188,27 @@ WITH RECURSIVE scoped_instances AS (
  FROM paused_instances i JOIN deleted_session_budget_lineage d ON d.instance_id = i.id AND d.profile_id = i.profile_id
  WHERE i.budget_hold = 1 AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
  UNION
+ SELECT s.id, s.profile_id, i.id, i.budget_hold FROM paused_instances i
+ JOIN sessions s ON s.spend_instance_id = i.id AND s.profile_id = i.profile_id
+ WHERE s.spend_instance_id <> '' AND NULLIF(s.instance_id, '') IS NULL AND i.budget_hold = 1
+ UNION
+ SELECT d.id, d.profile_id, i.id, i.budget_hold FROM paused_instances i
+ JOIN deleted_session_budget_lineage d ON d.spend_instance_id = i.id AND d.profile_id = i.profile_id
+ WHERE d.spend_instance_id <> '' AND NULLIF(d.instance_id, '') IS NULL AND i.budget_hold = 1
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
+ UNION
  -- The unary + keeps the child lookup on the parent index instead of a profile-wide read.
  SELECT s.id, s.profile_id, parent.instance_id, parent.budget_hold
  FROM instance_sessions parent JOIN sessions s ON s.parent_session_id = parent.id AND +s.profile_id = parent.profile_id
  WHERE parent.budget_hold = 0 OR (
-   COALESCE(NULLIF(s.instance_id, ''), parent.instance_id) = parent.instance_id
+   NULLIF(s.instance_id, '') IS NULL AND s.spend_instance_id = ''
    AND s.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  )
  UNION
  SELECT d.id, d.profile_id, parent.instance_id, parent.budget_hold
  FROM instance_sessions parent
  JOIN deleted_session_budget_lineage d ON d.parent_session_id = parent.id AND d.profile_id = parent.profile_id
- WHERE parent.budget_hold = 1 AND COALESCE(NULLIF(d.instance_id, ''), parent.instance_id) = parent.instance_id
+ WHERE parent.budget_hold = 1 AND NULLIF(d.instance_id, '') IS NULL AND d.spend_instance_id = ''
  AND d.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
 ), held_rows AS (
@@ -408,7 +417,7 @@ func (q *Queries) DetachFailedInstanceAttempts(ctx context.Context, instanceID s
 }
 
 const findLiveAgentInstance = `-- name: FindLiveAgentInstance :one
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL
 `
 
 type FindLiveAgentInstanceParams struct {
@@ -443,12 +452,62 @@ func (q *Queries) FindLiveAgentInstance(ctx context.Context, arg FindLiveAgentIn
 		&i.MonthlyLimitUsd,
 		&i.FollowUpsEnabled,
 		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
+	)
+	return i, err
+}
+
+const findOccupiedAgentInstance = `-- name: FindOccupiedAgentInstance :one
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ?
+AND (archived_at IS NULL OR moved_to_computer_id <> '')
+ORDER BY archived_at IS NULL DESC, owner_generation DESC, id DESC LIMIT 1
+`
+
+type FindOccupiedAgentInstanceParams struct {
+	ProfileID   string `json:"profile_id"`
+	AgentName   string `json:"agent_name"`
+	WorkspaceID string `json:"workspace_id"`
+}
+
+func (q *Queries) FindOccupiedAgentInstance(ctx context.Context, arg FindOccupiedAgentInstanceParams) (AgentInstance, error) {
+	row := q.db.QueryRowContext(ctx, findOccupiedAgentInstance, arg.ProfileID, arg.AgentName, arg.WorkspaceID)
+	var i AgentInstance
+	err := row.Scan(
+		&i.ID,
+		&i.ProfileID,
+		&i.AgentName,
+		&i.WorkspaceID,
+		&i.State,
+		&i.PauseReason,
+		&i.MainSessionID,
+		&i.GrantCeiling,
+		&i.PermissionCeiling,
+		&i.ChecksEnabled,
+		&i.Depth,
+		&i.CreatedByKind,
+		&i.CreatedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.SkillAutoApprove,
+		&i.CreatorLimits,
+		&i.MonthlyLimitTokens,
+		&i.MonthlyLimitUsd,
+		&i.FollowUpsEnabled,
+		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
 	)
 	return i, err
 }
 
 const getAgentInstance = `-- name: GetAgentInstance :one
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE id = ?
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name FROM agent_instances WHERE id = ?
 `
 
 func (q *Queries) GetAgentInstance(ctx context.Context, id string) (AgentInstance, error) {
@@ -477,6 +536,10 @@ func (q *Queries) GetAgentInstance(ctx context.Context, id string) (AgentInstanc
 		&i.MonthlyLimitUsd,
 		&i.FollowUpsEnabled,
 		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
 	)
 	return i, err
 }
@@ -492,13 +555,63 @@ func (q *Queries) GetAgentInstanceDailyBudgetRecovery(ctx context.Context, insta
 	return generation, err
 }
 
+const getAgentInstanceWithMove = `-- name: GetAgentInstanceWithMove :one
+SELECT agent_instances.id, agent_instances.profile_id, agent_instances.agent_name, agent_instances.workspace_id, agent_instances.state, agent_instances.pause_reason, agent_instances.main_session_id, agent_instances.grant_ceiling, agent_instances.permission_ceiling, agent_instances.checks_enabled, agent_instances.depth, agent_instances.created_by_kind, agent_instances.created_by_id, agent_instances.created_at, agent_instances.updated_at, agent_instances.archived_at, agent_instances.skill_auto_approve, agent_instances.creator_limits, agent_instances.monthly_limit_tokens, agent_instances.monthly_limit_usd, agent_instances.follow_ups_enabled, agent_instances.auto_memory_enabled, agent_instances.ignore_after, agent_instances.owner_generation, agent_instances.moved_to_computer_id, agent_instances.moved_to_computer_name, CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE id = ?
+`
+
+type GetAgentInstanceWithMoveRow struct {
+	AgentInstance AgentInstance `json:"agent_instance"`
+	MoveID        string        `json:"move_id"`
+}
+
+func (q *Queries) GetAgentInstanceWithMove(ctx context.Context, id string) (GetAgentInstanceWithMoveRow, error) {
+	row := q.db.QueryRowContext(ctx, getAgentInstanceWithMove, id)
+	var i GetAgentInstanceWithMoveRow
+	err := row.Scan(
+		&i.AgentInstance.ID,
+		&i.AgentInstance.ProfileID,
+		&i.AgentInstance.AgentName,
+		&i.AgentInstance.WorkspaceID,
+		&i.AgentInstance.State,
+		&i.AgentInstance.PauseReason,
+		&i.AgentInstance.MainSessionID,
+		&i.AgentInstance.GrantCeiling,
+		&i.AgentInstance.PermissionCeiling,
+		&i.AgentInstance.ChecksEnabled,
+		&i.AgentInstance.Depth,
+		&i.AgentInstance.CreatedByKind,
+		&i.AgentInstance.CreatedByID,
+		&i.AgentInstance.CreatedAt,
+		&i.AgentInstance.UpdatedAt,
+		&i.AgentInstance.ArchivedAt,
+		&i.AgentInstance.SkillAutoApprove,
+		&i.AgentInstance.CreatorLimits,
+		&i.AgentInstance.MonthlyLimitTokens,
+		&i.AgentInstance.MonthlyLimitUsd,
+		&i.AgentInstance.FollowUpsEnabled,
+		&i.AgentInstance.AutoMemoryEnabled,
+		&i.AgentInstance.IgnoreAfter,
+		&i.AgentInstance.OwnerGeneration,
+		&i.AgentInstance.MovedToComputerID,
+		&i.AgentInstance.MovedToComputerName,
+		&i.MoveID,
+	)
+	return i, err
+}
+
 const getHeldSessionInput = `-- name: GetHeldSessionInput :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = ?1
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -507,12 +620,13 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_pause AS (
   SELECT instance.id,
     CAST(CASE WHEN instance.pause_reason = 'daily_budget_recovery'
       THEN 'daily_budget_recovery' ELSE 'daily_budget' END AS TEXT) AS pause_reason
   FROM budget_owner owner JOIN agent_instances instance ON instance.id = owner.instance_id
+    AND instance.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = instance.id
   WHERE instance.archived_at IS NULL AND
     ((instance.state = 'paused' AND instance.pause_reason IN ('daily_budget', 'daily_budget_recovery'))
@@ -633,11 +747,13 @@ func (q *Queries) GetOriginatingInstanceID(ctx context.Context, sessionID string
 
 const getSessionInputHold = `-- name: GetSessionInputHold :one
 WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind, profile_id) AS (
-  SELECT seed.id, seed.instance_id, seed.parent_session_id, seed.lineage_kind, seed.profile_id
+  SELECT seed.id, COALESCE(NULLIF(seed.instance_id, ''), seed.spend_instance_id) AS instance_id,
+    seed.parent_session_id, seed.lineage_kind, seed.profile_id
   FROM sessions seed WHERE seed.id = ?1
   UNION
   SELECT COALESCE(parent.id, deleted.id),
-    CASE WHEN parent.id IS NOT NULL THEN parent.instance_id ELSE deleted.instance_id END,
+    COALESCE(NULLIF(parent.instance_id, ''), parent.spend_instance_id,
+             NULLIF(deleted.instance_id, ''), deleted.spend_instance_id),
     CASE WHEN parent.id IS NOT NULL THEN parent.parent_session_id ELSE deleted.parent_session_id END,
     COALESCE(parent.lineage_kind, deleted.lineage_kind), COALESCE(parent.profile_id, deleted.profile_id)
   FROM budget_ancestry a
@@ -646,12 +762,13 @@ WITH RECURSIVE budget_ancestry(id, instance_id, parent_session_id, lineage_kind,
   WHERE COALESCE(a.instance_id, '') = '' AND COALESCE(parent.profile_id, deleted.profile_id) = a.profile_id
     AND a.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
 ), budget_owner AS (
-  SELECT a.instance_id FROM budget_ancestry a WHERE a.instance_id IS NOT NULL AND a.instance_id != ''
+  SELECT a.instance_id, a.profile_id FROM budget_ancestry a WHERE a.instance_id != ''
 ), budget_pause AS (
   SELECT instance.id,
     CAST(CASE WHEN instance.pause_reason = 'daily_budget_recovery'
       THEN 'daily_budget_recovery' ELSE 'daily_budget' END AS TEXT) AS pause_reason
   FROM budget_owner owner JOIN agent_instances instance ON instance.id = owner.instance_id
+    AND instance.profile_id = owner.profile_id
   LEFT JOIN agent_instance_daily_budget_recovery guard ON guard.instance_id = instance.id
   WHERE instance.archived_at IS NULL AND
     ((instance.state = 'paused' AND instance.pause_reason IN ('daily_budget', 'daily_budget_recovery'))
@@ -690,8 +807,8 @@ func (q *Queries) GetSessionInputHold(ctx context.Context, sessionID string) (Ge
 }
 
 const insertAgentInstance = `-- name: InsertAgentInstance :exec
-INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at, ignore_after)
+VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertAgentInstanceParams struct {
@@ -707,6 +824,7 @@ type InsertAgentInstanceParams struct {
 	CreatedByID       string `json:"created_by_id"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
+	IgnoreAfter       int64  `json:"ignore_after"`
 }
 
 func (q *Queries) InsertAgentInstance(ctx context.Context, arg InsertAgentInstanceParams) error {
@@ -723,6 +841,7 @@ func (q *Queries) InsertAgentInstance(ctx context.Context, arg InsertAgentInstan
 		arg.CreatedByID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.IgnoreAfter,
 	)
 	return err
 }
@@ -790,8 +909,12 @@ func (q *Queries) LatchAgentInstanceDailyBudgetPause(ctx context.Context, instan
 }
 
 const listAgentInstances = `-- name: ListAgentInstances :many
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE (?1 = 1 OR profile_id = ?2)
-AND (?3 = 1 OR workspace_id = ?4)
+SELECT agent_instances.id, agent_instances.profile_id, agent_instances.agent_name, agent_instances.workspace_id, agent_instances.state, agent_instances.pause_reason, agent_instances.main_session_id, agent_instances.grant_ceiling, agent_instances.permission_ceiling, agent_instances.checks_enabled, agent_instances.depth, agent_instances.created_by_kind, agent_instances.created_by_id, agent_instances.created_at, agent_instances.updated_at, agent_instances.archived_at, agent_instances.skill_auto_approve, agent_instances.creator_limits, agent_instances.monthly_limit_tokens, agent_instances.monthly_limit_usd, agent_instances.follow_ups_enabled, agent_instances.auto_memory_enabled, agent_instances.ignore_after, agent_instances.owner_generation, agent_instances.moved_to_computer_id, agent_instances.moved_to_computer_name, CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE (?1 = 1 OR agent_instances.profile_id = ?2)
+AND (?3 = 1 OR agent_instances.workspace_id = ?4)
 AND (?5 = '' OR agent_name = ?5)
 AND ((?6 = 'archived' AND ?7 = 1 AND archived_at IS NOT NULL)
  OR ((?6 = '' OR state = ?6)
@@ -811,7 +934,12 @@ type ListAgentInstancesParams struct {
 	PageLimit       int64  `json:"page_limit"`
 }
 
-func (q *Queries) ListAgentInstances(ctx context.Context, arg ListAgentInstancesParams) ([]AgentInstance, error) {
+type ListAgentInstancesRow struct {
+	AgentInstance AgentInstance `json:"agent_instance"`
+	MoveID        string        `json:"move_id"`
+}
+
+func (q *Queries) ListAgentInstances(ctx context.Context, arg ListAgentInstancesParams) ([]ListAgentInstancesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listAgentInstances,
 		arg.AllProfiles,
 		arg.ProfileID,
@@ -827,32 +955,37 @@ func (q *Queries) ListAgentInstances(ctx context.Context, arg ListAgentInstances
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AgentInstance{}
+	items := []ListAgentInstancesRow{}
 	for rows.Next() {
-		var i AgentInstance
+		var i ListAgentInstancesRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.ProfileID,
-			&i.AgentName,
-			&i.WorkspaceID,
-			&i.State,
-			&i.PauseReason,
-			&i.MainSessionID,
-			&i.GrantCeiling,
-			&i.PermissionCeiling,
-			&i.ChecksEnabled,
-			&i.Depth,
-			&i.CreatedByKind,
-			&i.CreatedByID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ArchivedAt,
-			&i.SkillAutoApprove,
-			&i.CreatorLimits,
-			&i.MonthlyLimitTokens,
-			&i.MonthlyLimitUsd,
-			&i.FollowUpsEnabled,
-			&i.AutoMemoryEnabled,
+			&i.AgentInstance.ID,
+			&i.AgentInstance.ProfileID,
+			&i.AgentInstance.AgentName,
+			&i.AgentInstance.WorkspaceID,
+			&i.AgentInstance.State,
+			&i.AgentInstance.PauseReason,
+			&i.AgentInstance.MainSessionID,
+			&i.AgentInstance.GrantCeiling,
+			&i.AgentInstance.PermissionCeiling,
+			&i.AgentInstance.ChecksEnabled,
+			&i.AgentInstance.Depth,
+			&i.AgentInstance.CreatedByKind,
+			&i.AgentInstance.CreatedByID,
+			&i.AgentInstance.CreatedAt,
+			&i.AgentInstance.UpdatedAt,
+			&i.AgentInstance.ArchivedAt,
+			&i.AgentInstance.SkillAutoApprove,
+			&i.AgentInstance.CreatorLimits,
+			&i.AgentInstance.MonthlyLimitTokens,
+			&i.AgentInstance.MonthlyLimitUsd,
+			&i.AgentInstance.FollowUpsEnabled,
+			&i.AgentInstance.AutoMemoryEnabled,
+			&i.AgentInstance.IgnoreAfter,
+			&i.AgentInstance.OwnerGeneration,
+			&i.AgentInstance.MovedToComputerID,
+			&i.AgentInstance.MovedToComputerName,
+			&i.MoveID,
 		); err != nil {
 			return nil, err
 		}
@@ -934,14 +1067,23 @@ WITH RECURSIVE releasable_instance(id, profile_id, budget_held) AS (
  JOIN deleted_session_budget_lineage d ON d.instance_id = i.id AND d.profile_id = i.profile_id
  WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
  UNION
+ SELECT s.id, s.profile_id FROM releasable_instance i
+ JOIN sessions s ON s.spend_instance_id = i.id AND s.profile_id = i.profile_id
+ WHERE s.spend_instance_id <> '' AND NULLIF(s.instance_id, '') IS NULL
+ UNION
+ SELECT d.id, d.profile_id FROM releasable_instance i
+ JOIN deleted_session_budget_lineage d ON d.spend_instance_id = i.id AND d.profile_id = i.profile_id
+ WHERE d.spend_instance_id <> '' AND NULLIF(d.instance_id, '') IS NULL
+ AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
+ UNION
  SELECT s.id, s.profile_id FROM budget_sessions parent
  JOIN sessions s ON s.parent_session_id = parent.id AND s.profile_id = parent.profile_id
- WHERE COALESCE(NULLIF(s.instance_id, ''), ?2) = ?2
+ WHERE NULLIF(s.instance_id, '') IS NULL AND s.spend_instance_id = ''
  AND s.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  UNION
  SELECT d.id, d.profile_id FROM budget_sessions parent
  JOIN deleted_session_budget_lineage d ON d.parent_session_id = parent.id AND d.profile_id = parent.profile_id
- WHERE COALESCE(NULLIF(d.instance_id, ''), ?2) = ?2
+ WHERE NULLIF(d.instance_id, '') IS NULL AND d.spend_instance_id = ''
  AND d.lineage_kind NOT IN ('continue', 'fork', 'provenance', 'side')
  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = d.id)
 ), held_budget_sessions(id) AS (
@@ -1009,7 +1151,7 @@ func (q *Queries) ListInstanceQueuedSessions(ctx context.Context, arg ListInstan
 }
 
 const listInstancesForReconciliation = `-- name: ListInstancesForReconciliation :many
-SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled FROM agent_instances WHERE archived_at IS NULL AND id > ?1
+SELECT id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name FROM agent_instances WHERE archived_at IS NULL AND id > ?1
 ORDER BY id LIMIT ?2
 `
 
@@ -1050,6 +1192,10 @@ func (q *Queries) ListInstancesForReconciliation(ctx context.Context, arg ListIn
 			&i.MonthlyLimitUsd,
 			&i.FollowUpsEnabled,
 			&i.AutoMemoryEnabled,
+			&i.IgnoreAfter,
+			&i.OwnerGeneration,
+			&i.MovedToComputerID,
+			&i.MovedToComputerName,
 		); err != nil {
 			return nil, err
 		}
@@ -1174,6 +1320,7 @@ func (q *Queries) RestoreAgentInstanceAfterDailyBudgetRecovery(ctx context.Conte
 const resumeAgentInstance = `-- name: ResumeAgentInstance :execrows
 UPDATE agent_instances SET state = 'active', pause_reason = '', updated_at = ?
 WHERE id = ? AND state = 'paused' AND archived_at IS NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = ''
 `
 
 type ResumeAgentInstanceParams struct {
@@ -1203,7 +1350,7 @@ func (q *Queries) SessionMayHaveInstanceAncestry(ctx context.Context, id string)
 
 const setInstanceAutoMemory = `-- name: SetInstanceAutoMemory :one
 UPDATE agent_instances SET auto_memory_enabled = ?1, updated_at = ?2
-WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name
 `
 
 type SetInstanceAutoMemoryParams struct {
@@ -1238,13 +1385,17 @@ func (q *Queries) SetInstanceAutoMemory(ctx context.Context, arg SetInstanceAuto
 		&i.MonthlyLimitUsd,
 		&i.FollowUpsEnabled,
 		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
 	)
 	return i, err
 }
 
 const setInstanceFollowUps = `-- name: SetInstanceFollowUps :one
 UPDATE agent_instances SET follow_ups_enabled = ?1, updated_at = ?2
-WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+WHERE id = ?3 AND archived_at IS NULL RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name
 `
 
 type SetInstanceFollowUpsParams struct {
@@ -1279,6 +1430,10 @@ func (q *Queries) SetInstanceFollowUps(ctx context.Context, arg SetInstanceFollo
 		&i.MonthlyLimitUsd,
 		&i.FollowUpsEnabled,
 		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
 	)
 	return i, err
 }
@@ -1287,7 +1442,7 @@ const setInstanceMonthlyBudget = `-- name: SetInstanceMonthlyBudget :one
 UPDATE agent_instances
 SET monthly_limit_tokens = ?1, monthly_limit_usd = ?2, updated_at = ?3
 WHERE id = ?4 AND profile_id = ?5 AND archived_at IS NULL
-RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled
+RETURNING id, profile_id, agent_name, workspace_id, state, pause_reason, main_session_id, grant_ceiling, permission_ceiling, checks_enabled, depth, created_by_kind, created_by_id, created_at, updated_at, archived_at, skill_auto_approve, creator_limits, monthly_limit_tokens, monthly_limit_usd, follow_ups_enabled, auto_memory_enabled, ignore_after, owner_generation, moved_to_computer_id, moved_to_computer_name
 `
 
 type SetInstanceMonthlyBudgetParams struct {
@@ -1330,6 +1485,10 @@ func (q *Queries) SetInstanceMonthlyBudget(ctx context.Context, arg SetInstanceM
 		&i.MonthlyLimitUsd,
 		&i.FollowUpsEnabled,
 		&i.AutoMemoryEnabled,
+		&i.IgnoreAfter,
+		&i.OwnerGeneration,
+		&i.MovedToComputerID,
+		&i.MovedToComputerName,
 	)
 	return i, err
 }
@@ -1398,6 +1557,7 @@ func (q *Queries) TripInstanceUnattendedPause(ctx context.Context, arg TripInsta
 const unarchiveAgentInstance = `-- name: UnarchiveAgentInstance :exec
 UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
 WHERE id = ? AND archived_at IS NOT NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = ''
 `
 
 type UnarchiveAgentInstanceParams struct {

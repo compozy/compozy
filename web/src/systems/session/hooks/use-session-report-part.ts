@@ -51,5 +51,5 @@ export function useSessionReportPart(published: SessionReportData) {
     enabled: Boolean(instance),
   });
   const unsure = indeterminate?.some(report => report.id === data.report_id) ?? false;
-  return { data, instance, instances, agent, digest, resumable, leads, unsure };
+  return { data, instance, instances, computerId, agent, digest, resumable, leads, unsure };
 }

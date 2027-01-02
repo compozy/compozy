@@ -10,6 +10,7 @@ func newAutomationJobsCommand(deps commandDeps) *cobra.Command {
 	list := newAutomationJobListCommand(deps)
 	list.Use = cliListVerb
 	list.Short = "List automation jobs"
+	cmd.AddCommand(newJobPrecheckCommand(deps), newDiscardedListCommand(deps, automationJobsKey))
 	cmd.AddCommand(list,
 		newAutomationJobsCreateCommand(deps), newAutomationJobsGetCommand(deps),
 		newAutomationJobsUpdateCommand(deps), newAutomationJobsDeleteCommand(deps),
@@ -168,11 +169,7 @@ func newAutomationTriggersCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after this automation trigger cursor")
 	cmd.Flags().IntVar(&limit, "limit", automationpkg.DefaultListLimit, "Maximum triggers per page")
 
-	cmd.AddCommand(
-		newAutomationTriggersCreateCommand(deps), newAutomationTriggersGetCommand(deps),
-		newAutomationTriggersUpdateCommand(deps), newAutomationTriggersDeleteCommand(deps),
-		newAutomationTriggersHistoryCommand(deps),
-	)
+	addAutomationTriggerCommands(cmd, deps)
 	addAllWorkspacesFlag(cmd)
 	configureProfileReadCommand(cmd, deps)
 	addWideTableFlag(cmd)
@@ -184,4 +181,16 @@ func optionalAutomationEnabled(cmd *cobra.Command, value bool) *bool {
 		return nil
 	}
 	return &value
+}
+
+func addAutomationTriggerCommands(cmd *cobra.Command, deps commandDeps) {
+	cmd.AddCommand(
+		newAutomationTriggersCreateCommand(deps),
+		newAutomationTriggersGetCommand(deps),
+		newAutomationTriggersUpdateCommand(deps),
+		newAutomationTriggersDeleteCommand(deps),
+		newAutomationTriggersHistoryCommand(deps),
+		newTriggerTemplatesCommand(deps),
+		newDiscardedListCommand(deps, "triggers"),
+	)
 }

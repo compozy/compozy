@@ -306,6 +306,8 @@ func hostAPIPromptReplayMatches(origin *acp.PromptOriginMeta, senderID, extensio
 
 func hostAPIPromptRPCError(err error) error {
 	switch {
+	case errors.Is(err, store.ErrDailyBudgetTurnBlocked), errors.Is(err, store.ErrDailyBudgetRecoveryPending):
+		return childBudgetError()
 	case errors.Is(err, session.ErrSessionStoppedByActor):
 		return hostAPICodedError(HostAPIInvalidParamsCode, "Invalid params", "session_stopped", err)
 	case errors.Is(err, errHostAPIInvocationNotFound):

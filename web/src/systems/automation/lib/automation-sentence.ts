@@ -14,16 +14,32 @@ import * as m from "@compozy/i18n/messages/automation";
 
 import { formatOnceAt, zoneLabel } from "./automation-schedule-time";
 import { humanCron } from "./cron-engine-presentation";
-import { parseEventSelection } from "./trigger-event-id";
 import {
   AGENT_INSTANCE_TARGET_KIND,
   LOOP_TARGET_KIND,
   RETIRED_TARGET_KIND,
 } from "./automation-drafts";
 import { isAutomationTrigger } from "./automation-entity";
-import { humanizeFilterKey } from "./trigger-filter";
 import { humanizeFireWindow } from "./automation-formatters";
-import type { AutomationJob, AutomationSchedule, AutomationTrigger } from "../types";
+import {
+  conditionSegments,
+  eventSegments,
+  missing,
+  plain,
+  projectClause,
+  strong,
+  webhookSegments,
+  type AutomationSentence,
+  type AutomationSentenceSegment,
+  type SentenceContext,
+  type SentenceEvent,
+} from "./automation-sentence-segments";
+import type {
+  AutomationFilterRule,
+  AutomationJob,
+  AutomationSchedule,
+  AutomationTrigger,
+} from "../types";
 
 export type AutomationStart = "schedule" | "event" | "webhook";
 export type AutomationDoes = "agent" | "always-on" | "loop" | "retired";
@@ -32,15 +48,7 @@ export type AutomationFormDoes = Exclude<AutomationDoes, "retired">;
 /** The list's server-side `target` filter; always-on triggers have no filter value yet. */
 export type AutomationListTarget = "agent" | "loop";
 
-export interface AutomationSentenceSegment {
-  text: string;
-  /** Varying part (time, agent, Loop); rendered one step stronger than the glue. */
-  emphasis: boolean;
-  /** Draft part still to fill; rendered dashed and makes the draft "Needs a fix". */
-  missing?: boolean;
-}
-
-export type AutomationSentence = readonly AutomationSentenceSegment[];
+export type { AutomationSentence, AutomationSentenceSegment, SentenceContext };
 
 /** Minimal editor-side shape `describeAutomation` reads; the editor produces it. */
 export interface AutomationDraft {
@@ -56,8 +64,12 @@ export interface AutomationDraft {
   };
   /** Runtime event id for event starts (`session.stopped`, `hook.<name>.completed`, …). */
   event?: string;
+  /** The source of a ready trigger, when the event is `source.changed`. */
+  template?: Omit<SentenceEvent, "event">;
   /** Exact-match conditions (`data.stop_reason` → `error`). */
   filter?: Readonly<Record<string, string>>;
+  /** Typed conditions. A ready trigger says only its source. */
+  filter_rules?: readonly AutomationFilterRule[];
   webhook?: { slug?: string; webhookId?: string };
   target: {
     kind: AutomationDoes | null;
@@ -72,28 +84,7 @@ export interface AutomationDraft {
   workspaceId?: string;
 }
 
-export interface SentenceContext {
-  /** The global `automation.timezone`; defaults to UTC. */
-  timeZone?: string;
-  /** Resolves a workspace id to its project name; falls back to the id. */
-  workspaceName?: (workspaceId: string) => string | null | undefined;
-  /** Resolves an agent slug to its label; falls back to the slug. */
-  agentLabel?: (name: string) => string;
-}
-
 const PROMPT_CLAUSE_MAX = 60;
-
-function plain(text: string): AutomationSentenceSegment {
-  return { text, emphasis: false };
-}
-
-function strong(text: string): AutomationSentenceSegment {
-  return { text, emphasis: true };
-}
-
-function missing(text: string): AutomationSentenceSegment {
-  return { text, emphasis: true, missing: true };
-}
 
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -258,107 +249,12 @@ function doesSegments(
   }
 }
 
-/** `with an error`, `with action deploy on main`, `with stop reason timeout and kind x`. */
-function conditionSegments(
-  filter: Readonly<Record<string, string>> | null | undefined,
-  locale = getLocale()
-): AutomationSentenceSegment[] {
-  let branch: string | null = null;
-  const clauses: AutomationSentenceSegment[][] = [];
-  for (const [rawKey, rawValue] of Object.entries(filter ?? {})) {
-    const key = rawKey.trim();
-    const value = rawValue.trim();
-    if (key === "" || value === "") continue;
-    const prose = humanizeFilterKey(key, locale);
-    if ((key === "branch" || key === "data.branch") && branch === null) branch = value;
-    else if ((key === "stop_reason" || key === "data.stop_reason") && value === "error")
-      clauses.push([plain(m.automation_an_error({}, { locale }))]);
-    else clauses.push([plain(`${prose} `), strong(value)]);
-  }
-  if (clauses.length === 0 && branch === null) return [];
-  const segments: AutomationSentenceSegment[] = [plain(m.automation_with({}, { locale }))];
-  clauses.forEach((clause, index) => {
-    if (index > 0) segments.push(plain(m.automation_and({}, { locale })));
-    segments.push(...clause);
-  });
-  if (branch !== null) {
-    if (clauses.length === 0)
-      segments.push(plain(m.automation_branch({}, { locale })), strong(branch));
-    else segments.push(plain(m.automation_on({}, { locale })), strong(branch));
-  }
-  return segments;
-}
-
-function eventSegments(
-  event: string | undefined,
-  locale = getLocale()
-): AutomationSentenceSegment[] {
-  const id = event?.trim() ?? "";
-  if (id === "") return [missing(m.automation_something_happens({}, { locale }))];
-  const selection = parseEventSelection(id, locale);
-  switch (selection.catalogId) {
-    case "session.created":
-      return [plain(m.automation_a_session_starts({}, { locale }))];
-    case "session.stopped":
-      return [plain(m.automation_a_session_stops({}, { locale }))];
-    case "hook.completed":
-      return selection.hookName
-        ? [
-            plain(m.automation_the({}, { locale })),
-            strong(selection.hookName),
-            plain(m.automation_hook_completes({}, { locale })),
-          ]
-        : [
-            missing(m.automation_a_hook({}, { locale })),
-            plain(m.automation_completes({}, { locale })),
-          ];
-    case "ext":
-      // An editor draft may still miss the extension or its event name.
-      return selection.extExt.trim() && selection.extEvent.trim()
-        ? [strong(id), plain(m.automation_fires({}, { locale }))]
-        : [
-            missing(m.automation_an_extension_event({}, { locale })),
-            plain(m.automation_fires({}, { locale })),
-          ];
-    default:
-      return [strong(id), plain(m.automation_fires({}, { locale }))];
-  }
-}
-
-function projectClause(
-  scope: "global" | "workspace" | undefined,
-  workspaceId: string | undefined,
-  ctx: SentenceContext,
-  locale = getLocale()
-): AutomationSentenceSegment[] {
-  const id = workspaceId?.trim() ?? "";
-  if (scope === "global" || id === "") return [plain(m.automation_in_any_project({}, { locale }))];
-  const name = ctx.workspaceName?.(id) ?? id;
-  return [plain(m.automation_in({}, { locale })), strong(name)];
-}
-
-function webhookSegments(
-  slug: string | undefined,
-  locale = getLocale()
-): AutomationSentenceSegment[] {
-  const value = slug?.trim();
-  return value
-    ? [
-        plain(m.automation_when_another_app_calls_the({}, { locale })),
-        strong(value),
-        ...(locale === "en" ? [plain(" link")] : []),
-      ]
-    : [
-        plain(m.automation_when_another_app_calls({}, { locale })),
-        missing(m.automation_a_link({}, { locale })),
-      ];
-}
-
 interface SentenceSource {
   start: AutomationStart | null;
   schedule?: AutomationDraft["schedule"] | AutomationSchedule | null;
-  event?: string;
+  event?: SentenceEvent;
   filter?: Readonly<Record<string, string>> | null;
+  rules?: readonly AutomationFilterRule[] | null;
   slug?: string;
   scope?: "global" | "workspace";
   workspaceId?: string;
@@ -416,8 +312,9 @@ function toSource(input: AutomationJob | AutomationTrigger | AutomationDraft): S
     return {
       start: input.start,
       schedule: input.schedule,
-      event: input.event,
+      event: { event: input.event, ...input.template },
       filter: input.filter,
+      rules: input.filter_rules,
       slug: input.webhook?.slug,
       scope: input.start === "webhook" ? "global" : "workspace",
       workspaceId: input.workspaceId,
@@ -427,8 +324,9 @@ function toSource(input: AutomationJob | AutomationTrigger | AutomationDraft): S
   if (isAutomationTrigger(input)) {
     return {
       start: automationStartOf(input),
-      event: input.event,
+      event: input,
       filter: input.filter,
+      rules: input.template_id ? null : input.filter_rules,
       slug: input.endpoint_slug,
       scope: input.scope,
       workspaceId: input.workspace_id,
@@ -458,9 +356,9 @@ export function describeAutomation(
     case "event":
       return [
         plain(m.automation_when({}, { locale })),
-        ...eventSegments(source.event, locale),
+        ...eventSegments(source.event ?? {}, locale),
         ...projectClause(source.scope, source.workspaceId, ctx, locale),
-        ...conditionSegments(source.filter, locale),
+        ...conditionSegments(source.filter, source.rules, locale),
         plain(", "),
         ...does,
         plain("."),
@@ -468,7 +366,7 @@ export function describeAutomation(
     case "webhook":
       return [
         ...webhookSegments(source.slug, locale),
-        ...conditionSegments(source.filter, locale),
+        ...conditionSegments(source.filter, source.rules, locale),
         plain(", "),
         ...does,
         plain("."),

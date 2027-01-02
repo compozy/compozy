@@ -489,7 +489,9 @@ action, a fixture MCP server, and a real provider.
 6. **Activity report (U4).** A check-in that wrote and found nothing publishes a report titled
    "The check-in made N change(s)" (or "…may have changed something" for only `maybe` writes),
    with the tool list open by default and no proposals or Pick buttons.
-   A delivery check is not a check-in and never uses this report. In the web conversation and on the
+   A delivery check is not a check-in and never uses this report. For a blocked delivery with a gap,
+   compare the report payload with the instance reports API. Verify the missing result, next step and recorded tool statuses.
+   Without a gap, in the web conversation and on the
    phone, `needs_you` reads "<agent> needs you" ("The agent needs you" on the phone) and `blocked`
    reads "<agent> couldn't finish this request". `done`, `waiting` and `unchecked` show no card and
    leave no blank space. The While you were away card does not count a delivery check.
@@ -568,7 +570,7 @@ Spec: `.compozy/tasks/always-on-unified/` (`_user_stories.md` US-004, US-005, US
 4. **Legacy untracked proposals.** On a historical proposal report with `picks_tracked: false`, verify transcript-based pick inference still works and no broken **Snooze** or **Dismiss** buttons appear.
 5. **Informational `scheduled_briefing` cards.** Deliver a `report_always` scheduled job briefing (`kind: "activity"` with `reason: "scheduled_briefing"` and `summary`, or `kind: "scheduled_briefing"`). Verify the transcript renders `summary.title`, `summary.body`, the **Scheduled briefing** pill, read-status pill (**Verified clean**), collapsible `Read evidence`, and audited `Tool calls` with zero **Pick**, **Snooze**, or **Dismiss** buttons.
 6. **Scheduled watches, truthful Daily Budget meter & `Preview read`.** In the Companion Panel, inspect scheduled `agent_instance` jobs showing per-job `last_read_status` (**Verified clean**, **Briefing sent**, **Incomplete read** with missing read IDs, **Tool error**) and next run in the job's IANA timezone. Verify the Daily Budget meter distinguishes estimated USD subtotals, `$0`, `Unlimited`, and unpriced usage (rendering a canonical `@compozy/ui` `<Alert>` when `has_unpriced_usage` or budget pause is active without duplicating alerts). Trigger **Preview read** and verify live occurrence polling (`GET …/occurrences/{id}` until `state: "finished"`), the **Zero writes enforced** badge, `read_evidence`, `preview_summary`, `preview_proposals`, and audited `tool_calls`.
-7. **Honest tool-call errors & `incomplete_read` audit.** Trigger a check-in with an allowed tool call that fails (`outcome: "error"`, `error_code`) or fails required-read verification (`read_status: "incomplete_read"`, `unsatisfied_reads`). Verify the disclosure line surfaces `N failed` in warning tone, each call row displays permission decision and execution outcome (`Allowed` + `Failed` + `error_code`, plus `Verified required read` for matched reads), and a single canonical `@compozy/ui` `<Alert variant="warning">` names each unsatisfied required read and states that no absence claim was made.
+7. **Honest tool-call errors and `incomplete_read` audit.** Trigger a check-in with an allowed tool call that fails or times out. Check the warning count, decision, outcome and `error_code`. Match the observed tool name and `call_seq` to the failed call. Verify that equal failures produce one warning row. Keep new proposals visible with the warning. With required reads, verify that the alert names only unmet rules. Check `Verified required read` for matched reads. Confirm that an incomplete check never claims that nothing changed.
 8. **Archived & remote read-only degradation.** Archive the instance while the Companion Panel is open (or inspect a read-only remote session) and verify the panel switches cleanly to a read-only state without firing mutations.
 
 Focused automation: `agent-check-in-tool-calls.test.ts` (UT-011), `use-proposal-dispositions.test.tsx`, `always-on-companion-panel.test.tsx` (IT-007), `session-report-part.test.tsx` (IT-007), `use-session-topbar-slot.test.tsx`, and `session-window-content.test.tsx`. Not walked; Slice S9 walks the integrated journey in an isolated QA lab.
@@ -582,3 +584,24 @@ the session list takes seconds to read, dismiss and snooze a proposal, pause the
 checks, its daily budget and its skill approval. Each control shows the new state and does not go
 back. Automated owners: `use-proposal-dispositions.test.tsx` and `use-agent-instances.test.tsx`.
 Not walked.
+
+## Day card in the conversation (always-on-parity S26)
+
+Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-032).
+
+1. Give one agent two `report_always` schedules. Run the first one. Expect one card with the day as its title, one section for the schedule and its items.
+2. Run both schedules again with one new pending item. Expect the same card with two sections, the count "1 new" and the mark **New** on that item. Expect one line for each later run, with its time.
+3. Select **Go to the card** on the last line of a long conversation. Expect the conversation to move to the card.
+4. Repeat an equal check. Expect a line that says "Nothing new on the card." and no change of the count.
+5. Make one source fail. Expect the line to name the source. Expect only its section to say that the last check was incomplete, with its items.
+6. Keep the card on the screen and click in the conversation. Expect **New** to stay while you read. Leave and return. Expect no **New** mark on that card.
+   Repeat with the card above the visible part of the conversation. Expect **New** to stay after you return. Repeat with an agent of another profile.
+7. Open **Earlier versions**. Expect each loaded check of the day, the newest first, with its words, its evidence and its tool calls.
+8. Reload a conversation where the first report of the day is on an older page. Expect the card at the first loaded report of that day. Load older messages and expect one card only.
+9. Return after an absence with many checks. Expect the away digest to keep the day card visible and not to repeat its checks.
+10. Open a report from before this version. Expect its own briefing card and no day card.
+11. Resolve the last item of a schedule and run it again. Expect its section to say "Nothing is open at the moment." On a day where no check found something, expect "Nothing to report so far."
+12. Exceed the daily limit of notices. Expect the card to list them under **Notices without an alert**.
+13. Repeat steps 1 to 7, 11 and 12 at 390 px in Portuguese with the keyboard only.
+
+Focused automation: `session-report-part.test.tsx` (UT-032) and `session-away.test.ts`. Not walked.

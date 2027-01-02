@@ -22,7 +22,17 @@ type TriageRemediation struct {
 	SuggestedProviders []string `json:"suggested_providers"`
 }
 
+type AgentInstanceTeam struct {
+	SwarmID string `json:"swarm_id,omitempty"`
+	Live    int64  `json:"live"`
+	Limit   int    `json:"limit"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+}
+
 type AgentInstancePayload struct {
+	LimitFallback       *LimitFallbackPayload             `json:"limit_fallback,omitempty"`
+	Team                *AgentInstanceTeam                `json:"team,omitempty"`
 	MonthlyBudget       *AgentInstanceMonthlyBudget       `json:"monthly_budget,omitempty"`
 	GlobalMonthlyBudget *AgentInstanceMonthlyBudget       `json:"global_monthly_budget,omitempty"`
 	AutoMemoryEnabled   bool                              `json:"auto_memory_enabled"`
@@ -60,6 +70,10 @@ type AgentInstancePayload struct {
 	WorkspaceID          string         `json:"workspace_id"`
 	State                string         `json:"state"`
 	PauseReason          string         `json:"pause_reason"`
+	OwnerGeneration      int64          `json:"owner_generation,omitempty"`
+	MovedToComputerID    string         `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName  string         `json:"moved_to_computer_name,omitempty"`
+	MoveID               string         `json:"move_id,omitempty"`
 	MainSessionID        string         `json:"main_session_id"`
 	CreatedAt            time.Time      `json:"created_at"`
 	UpdatedAt            time.Time      `json:"updated_at"`
@@ -108,10 +122,21 @@ type AgentInstanceAdoptRequest struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"session_id"`
 }
+type AgentInstanceDayCardsResponse struct {
+	Today    string                  `json:"today,omitempty"`
+	DayCards []agentinstance.DayCard `json:"day_cards"`
+}
+
 type AgentInstanceReportPayload struct {
-	DeliveryState   string `json:"delivery_state,omitempty"`
-	RequestID       string `json:"request_id,omitempty"`
-	OriginSessionID string `json:"origin_session_id,omitempty"`
+	DayCard         *agentinstance.DayCard               `json:"day_card,omitempty"`
+	DayCardRef      *agentinstance.DayCardRef            `json:"day_card_ref,omitempty"`
+	Items           []heartbeat.BriefingItem             `json:"items,omitempty"`
+	Gap             string                               `json:"gap,omitempty"`
+	NextAction      string                               `json:"next_action,omitempty"`
+	Evidence        []agentinstance.DeliveryEvidenceStep `json:"evidence,omitempty"`
+	DeliveryState   string                               `json:"delivery_state,omitempty"`
+	RequestID       string                               `json:"request_id,omitempty"`
+	OriginSessionID string                               `json:"origin_session_id,omitempty"`
 	agentinstance.ReadAudit
 	Summary       *agentinstance.CheckSummary         `json:"summary,omitempty"`
 	Dispositions  []agentinstance.ProposalDisposition `json:"dispositions"`

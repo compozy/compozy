@@ -33,11 +33,14 @@ const automationJobCompactRecordSchema = `{
   "workspace_id":{"type":"string"},
   "target_instance_scope":{"type":"string"},
   "expires_at":{"type":"string","format":"date-time"},
-  "delivery_mode":{"type":"string","enum":["check","report_always","act"]},
+  "action_id":{"type":"string"},
+ "action_linked_by":{"type":"string"},
+ "delivery_mode":{"type":"string","enum":["check","report_always","act"]},
   "warning":{"type":"string"},
   "authored_by":{"type":"string"},
   "author_level":{"type":"string"},
   "respect_quiet_window":{"type":"boolean"},
+  "precheck":` + automationPrecheckSchema + `,
   "required_reads":` + requiredReadsSchema + `,
   "last_read_status":{
    "type":"object",
@@ -51,7 +54,8 @@ const automationJobCompactRecordSchema = `{
     "unsatisfied_reads":{"type":"array","items":{
      "type":"object",
      "required":["read_id","reason"],
-     "properties":{"read_id":{"type":"string"},"reason":{"type":"string"}},
+     "properties":{"read_id":{"type":"string"},"reason":{"type":"string"},
+      "observed":{"type":"boolean"},"call_seq":{"type":"integer"}},
      "additionalProperties":false
     }}
    },
@@ -109,6 +113,10 @@ const automationCompactLastRunSchema = `{
   "started_at":{"type":"string"},
   "ended_at":{"type":"string"},
   "skip_reason":{"type":"string"},
+  "quiet_count":{"type":"integer"},
+  "quiet_since":{"type":"string"},
+  "precheck_result":{"type":"string"},
+  "change_count":{"type":"integer"},
   "failure_streak":{"type":"integer"},
   "paused_job":{"type":"boolean"}
  },

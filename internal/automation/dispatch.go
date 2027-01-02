@@ -102,6 +102,8 @@ func (k DispatchKind) Validate(path string) error {
 // job lifecycle hooks. Prompt allows later callers to inject a pre-render
 // override after pre-fire hooks patch the outbound prompt.
 type DispatchRequest struct {
+	reading         *PrecheckResult
+	jobCurrent      func() bool
 	Kind            DispatchKind           `json:"kind"`
 	Job             *Job                   `json:"job,omitzero"`
 	Trigger         *Trigger               `json:"trigger,omitzero"`
@@ -209,6 +211,10 @@ type HookDispatcher interface {
 		ctx context.Context,
 		payload hookspkg.AutomationJobPreFirePayload,
 	) (hookspkg.AutomationJobPreFirePayload, error)
+	DispatchAutomationJobPrechecked(
+		ctx context.Context,
+		payload hookspkg.AutomationJobPrecheckedPayload,
+	) (hookspkg.AutomationJobPrecheckedPayload, error)
 	DispatchAutomationJobPostFire(
 		ctx context.Context,
 		payload hookspkg.AutomationJobPostFirePayload,
@@ -239,6 +245,7 @@ type DispatcherOption func(*Dispatcher)
 
 // Dispatcher routes every automation activation through one execution path.
 type Dispatcher struct {
+	checks         Prechecker
 	sessions       SessionCreator
 	runs           RunStore
 	loopStarter    LoopStarter
@@ -351,6 +358,17 @@ func WithDispatcherHooks(hooks HookDispatcher) DispatcherOption {
 	}
 }
 
+func (r *DispatchRequest) hasScheduledPrecheck() bool {
+	return r.Kind == DispatchKindSchedule && r.Job != nil && r.Job.Precheck != nil
+}
+
+func (d *Dispatcher) validateDispatch(ctx context.Context, req *DispatchRequest) error {
+	if err := req.Validate("dispatch"); err != nil {
+		return err
+	}
+	return d.checkInstanceMove(ctx, req)
+}
+
 // Dispatch executes one automation request through the shared governance path.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run, err error) {
 	if ctx == nil {
@@ -359,7 +377,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
 		return d.refuseRetiredTarget(ctx, req.Job, req.ReservedRun)
 	}
-	if err := req.Validate("dispatch"); err != nil {
+	if err := d.validateDispatch(ctx, &req); err != nil {
 		return nil, err
 	}
 	ctx, span := startRunSpan(ctx, req)
@@ -384,6 +402,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 		}
 	}
 
+	if req.hasScheduledPrecheck() {
+		req.reading = &PrecheckResult{}
+	}
 	attempt := 1
 	reservedDispatch := req.ReservedRun != nil || req.retainRunID
 	var lastRun *Run

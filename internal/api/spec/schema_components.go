@@ -11,10 +11,14 @@ import (
 	"unicode"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/agentimport"
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cases"
+	"github.com/compozy/compozy/internal/firsttask"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -22,6 +26,8 @@ import (
 
 const schemaTimePackage = "time"
 
+var agentMovePackagePath = reflect.TypeFor[instancemove.Transfer]().PkgPath()
+var nativeAppsPackagePath = reflect.TypeFor[nativeapps.Result]().PkgPath()
 var casePackagePath = reflect.TypeFor[cases.Case]().PkgPath()
 
 var operationComponentNames = sync.OnceValues(func() (map[reflect.Type]string, error) {
@@ -53,7 +59,8 @@ func componentNamesForTypes(roots ...reflect.Type) (map[reflect.Type]string, err
 	counts := make(map[string]int)
 	for typeOf := range types {
 		// Case types have fixed names, so they never add a package prefix to a released name.
-		if isComponentType(typeOf) && typeOf.PkgPath() != casePackagePath {
+		if isComponentType(typeOf) && typeOf.PkgPath() != agentMovePackagePath &&
+			typeOf.PkgPath() != casePackagePath && typeOf.PkgPath() != nativeAppsPackagePath {
 			counts[typeOf.Name()]++
 		}
 	}
@@ -201,6 +208,12 @@ func componentizeSchema(
 }
 
 func fixedSchemaComponentName(typeOf reflect.Type) string {
+	if typeOf.PkgPath() == agentMovePackagePath {
+		return "AgentInstanceMove" + typeOf.Name()
+	}
+	if typeOf.PkgPath() == nativeAppsPackagePath {
+		return "NativeApp" + typeOf.Name()
+	}
 	if typeOf.PkgPath() == reflect.TypeFor[providerproxy.Status]().PkgPath() {
 		return "ProviderProxy" + typeOf.Name()
 	}
@@ -220,6 +233,10 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "Case" + typeOf.Name()
 	}
 	switch typeOf {
+	case reflect.TypeFor[agentimport.PreviewItem]():
+		return "AgentImportItem"
+	case reflect.TypeFor[firsttask.Option]():
+		return "FirstTaskOption"
 	case reflect.TypeFor[agentinstance.ProposalDisposition]():
 		return "AgentInstanceProposalDisposition"
 	case reflect.TypeFor[session.MCP]():
@@ -234,6 +251,10 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 	case reflect.TypeFor[contract.BrowserImportSourceProfile]():
 		return "SourceProfile"
 	}
+	return registeredSchemaComponentName(typeOf)
+}
+
+func registeredSchemaComponentName(typeOf reflect.Type) string {
 	for _, component := range extensionAuthoringComponentSchemas {
 		if reflect.TypeOf(component.value) == typeOf {
 			return component.name

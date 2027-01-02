@@ -47,12 +47,15 @@ describe("Settings → Notifications (US-021)", () => {
     const notifications = await renderSettings("granted");
     expect(toggle("Needs you")).toHaveProp("value", true);
     expect(toggle("Finished")).toHaveProp("value", false);
+    expect(toggle("Agent notices")).toHaveProp("value", false);
 
     await fireEvent(toggle("Finished"), "valueChange", true);
+    await fireEvent(toggle("Agent notices"), "valueChange", true);
     await fireEvent(toggle(COMPUTER_SWITCH), "valueChange", false);
     expect(notifications.prefs()).toEqual({
       needsYou: true,
       finished: true,
+      notices: true,
       mutedComputers: [online.computer.id],
     });
   });
@@ -72,6 +75,7 @@ describe("Settings → Notifications (US-021)", () => {
     const openSystemSettings = jest.fn();
     await renderSettings("denied", { openSystemSettings });
     expect(toggle("Needs you")).toBeDisabled();
+    expect(toggle("Agent notices")).toBeDisabled();
     await fireEvent.press(screen.getByRole("button", { name: "Open Settings" }));
     expect(openSystemSettings).toHaveBeenCalledTimes(1);
   });
@@ -91,8 +95,12 @@ describe("notification summary of Settings", () => {
     expect(notificationSummary("granted", both, "en")).toBe("Needs you, Finished");
     expect(notificationSummary("granted", { ...both, finished: false }, "en")).toBe("Needs you");
     expect(notificationSummary("granted", none, "en")).toBe("Off");
+    expect(notificationSummary("granted", { ...none, notices: true }, "en")).toBe("Agent notices");
     expect(notificationSummary("denied", both, "en")).toBe("Off");
     expect(notificationSummary("granted", both, "pt-BR")).toBe("Precisa de você, Turno concluído");
+    expect(notificationSummary("granted", { ...none, notices: true }, "pt-BR")).toBe(
+      "Avisos dos agentes"
+    );
     expect(notificationSummary("denied", both, "pt-BR")).toBe("Desativadas");
   });
 });

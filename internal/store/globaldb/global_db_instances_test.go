@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -2840,9 +2841,20 @@ func TestInstanceCheckRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 
+				var events []string
+				if !manual {
+					events = []string{"trigger"}
+					_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+						(id,instance_id,trigger_id,run_id,summary,received_at)
+						VALUES ('trigger',?,'source','run','Change',?)`, instance.ID, store.FormatTimestamp(now))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
 				if ok, err := repo.Admit(
 					t.Context(),
 					heartbeat.AdmitRequest{
+						EventIDs: events,
 						Sources: []heartbeat.PolledSource{
 							{
 								Ref:        refs[0],
@@ -2865,6 +2877,16 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				); err != nil ||
 					!ok {
 					t.Fatalf("admit=%v %v", ok, err)
+				}
+				if !manual {
+					write, err := repo.Begin(t.Context(), toolspkg.CheckInAttempt{
+						ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite, Backend: toolspkg.BackendMCP,
+					}, toolspkg.CheckInPolicy{
+						InstanceID: instance.ID, OccurrenceID: occurrence, MaxToolCalls: 1, MaxWriteCalls: 1,
+					})
+					if err != nil || !write.Allowed {
+						t.Fatalf("write: %+v %v", write, err)
+					}
 				}
 				if ok, err := repo.BindTriage(
 					t.Context(),
@@ -2927,6 +2949,10 @@ func TestInstanceCheckRecovery(t *testing.T) {
 				})
 				if err := service.Recover(t.Context()); err != nil {
 					t.Fatal(err)
+				}
+				_, facts, err := repo.CollectorFacts(t.Context(), instance.ID, heartbeat.CollectorScope{})
+				if err != nil || len(facts.AutomationEvents) != 0 {
+					t.Fatalf("pending triggers after interruption: %+v %v", facts.AutomationEvents, err)
 				}
 				sources, err = repo.SourceStates(t.Context(), instance.ID, refs, true, now)
 				if err != nil || len(sources[0].State) != 0 || sources[0].Generation != 2 {
@@ -5797,6 +5823,70 @@ func TestInstanceSupersededAdmission(t *testing.T) {
 }
 
 func TestInstanceRotationPublication(t *testing.T) {
+	// IT-014: eligibility and the atomic publication fence must skip exactly the linked subtree.
+	t.Run("Should ignore linked Goal descendants but block another live child", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws, main := registerHeartbeatWorkspaceAndSession(t, db, "goal-main", "sess-goal-main")
+		repo := db.Instances()
+		instance, err := repo.Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, WorkspaceID: ws, AgentName: "coder",
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := func(name, parent string) string {
+			t.Helper()
+			_, id := registerHeartbeatWorkspaceAndSession(t, db, name, "sess-"+name)
+			if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET workspace_id=?,parent_session_id=?,
+ lineage_kind='provenance',spend_instance_id=? WHERE id=?`, ws, parent, instance.ID, id); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		goal := child("linked-goal", main)
+		child("goal-worker", goal)
+		if err := repo.ReserveGoal(ctx, main, InstanceGoal{
+			ID: "ig-rotation", InstanceID: instance.ID, SessionID: goal, RequestKey: "rotation",
+			ObjectiveDigest: "digest", StartJSON: "{}",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		assertReady := func(want bool) {
+			t.Helper()
+			ready, err := repo.RotationPersistenceReady(ctx, main)
+			if err != nil || ready != want {
+				t.Fatalf("persistence ready = %v, %v", ready, err)
+			}
+			reasons, err := repo.RotationBlockers(ctx, main)
+			if err != nil || slices.Contains(reasons, "live_descendant") == want {
+				t.Fatalf("blockers = %v, %v", reasons, err)
+			}
+		}
+		assertReady(true)
+		sibling := child("ordinary-child", main)
+		assertReady(false)
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET state='stopped' WHERE id=?", sibling); err != nil {
+			t.Fatal(err)
+		}
+		assertReady(true)
+		_, next := registerHeartbeatWorkspaceAndSession(t, db, "goal-next", "sess-goal-next")
+		if _, err := db.DB().ExecContext(ctx, "UPDATE sessions SET workspace_id=? WHERE id=?", ws, next); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.PublishRotation(ctx, agentinstance.RotationPublication{
+			InstanceID: instance.ID, PredecessorID: main, SuccessorID: next,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		ids, err := repo.SupersededSessions(ctx, instance.ID)
+		if err != nil || !slices.Equal(ids, []string{main}) {
+			t.Fatalf("cleanup targets = %v, %v", ids, err)
+		}
+	})
+
 	// UT-003. A rotation changes the main binding without copying the instance depth into the session.
 	for _, depth := range []int{0, 1} {
 		t.Run(fmt.Sprintf("Should preserve folder intent through rotation at depth %d", depth), func(t *testing.T) {
@@ -7437,4 +7527,94 @@ func TestInstanceCatalogAttention(t *testing.T) {
 			check(0, 1, 1)
 		},
 	)
+}
+
+// UT-029. Recheck ownership under the same write lock as the operation.
+func TestInstanceMoveAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason, target string
+		want                 error
+	}{
+		{"Should refuse inputs on the frozen source", "moving", "", agentinstance.ErrInstanceMoving},
+		{"Should refuse inputs on the prepared target", "arriving", "", agentinstance.ErrInstanceMoving},
+		{"Should reserve the name on the archived source", "moving", "studio", agentinstance.ErrInstanceMoved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, target, id := instanceEventTestTarget(t)
+			repo, ctx := db.Instances(), t.Context()
+			input, err := repo.Get(ctx, id)
+			if err != nil || input.OwnerGeneration != 1 {
+				t.Fatalf("initial instance = %+v, %v", input, err)
+			}
+			_, err = db.DB().
+				ExecContext(ctx, `UPDATE agent_instances SET state='paused',pause_reason=?,moved_to_computer_id=?,
+    archived_at=CASE WHEN ?<>'' THEN ? ELSE NULL END WHERE id=?`,
+					tc.reason, tc.target, tc.target, store.FormatTimestamp(time.Now()), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Resume(ctx, id, 10, true); !errors.Is(err, tc.want) {
+				t.Errorf("resume = %v", err)
+			}
+			if _, err := repo.Unarchive(ctx, id, 10, true); !errors.Is(err, tc.want) {
+				t.Errorf("unarchive = %v", err)
+			}
+			if _, ok, err := repo.AdmitCreate(ctx, input, 10); ok || !errors.Is(err, tc.want) {
+				t.Errorf("create = %v, %v", ok, err)
+			}
+			wake := heartbeat.AdmitRequest{
+				InstanceID:    id,
+				OccurrenceID:  "wake",
+				ManualCheck:   true,
+				MaxConcurrent: 1,
+				Now:           time.Now(),
+			}
+			if ok, err := repo.Admit(ctx, wake); ok || !errors.Is(err, tc.want) {
+				t.Errorf("wake = %v, %v", ok, err)
+			}
+			event := automationmodel.InstanceEvent{RunID: "run", TriggerID: "trigger"}
+			if _, err := db.InstanceEvents(time.Minute).Deliver(ctx, target, event); !errors.Is(err, tc.want) {
+				t.Errorf("event = %v", err)
+			}
+			input.WorkspaceID = ""
+			if _, created, err := repo.AdmitCreate(ctx, input, 10); !created || err != nil {
+				t.Errorf("create in another scope = %v, %v", created, err)
+			}
+		})
+	}
+}
+
+func TestInstanceMoveHistory(t *testing.T) {
+	t.Parallel()
+	t.Run("Should show the same latest move on the instance and its list row", func(t *testing.T) {
+		t.Parallel()
+		db, target, id := instanceEventTestTarget(t)
+		ctx, repo := t.Context(), db.Instances()
+		now := time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC)
+		repo.now = func() time.Time { return now }
+		for _, move := range []string{"im_z", "im_b", "im_a"} {
+			j := &instancemove.Journal{Role: instancemove.Source, Phase: instancemove.Canceled, Attempt: 1,
+				InstanceID: id, MoveID: move, Generation: 1,
+				Source: instancemove.Endpoint{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID}}
+			if err := repo.InsertMove(ctx, j); err != nil {
+				t.Fatal(err)
+			}
+			if move == "im_z" {
+				now = now.Add(time.Microsecond)
+			}
+		}
+		got, err := repo.Get(ctx, id)
+		if err != nil || got.MoveID != "im_b" {
+			t.Fatalf("get move = %q, %v", got.MoveID, err)
+		}
+		list, err := repo.List(
+			ctx,
+			agentinstance.ListQuery{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Limit: 10},
+		)
+		if err != nil || len(list) != 1 || list[0].MoveID != got.MoveID {
+			t.Fatalf("list = %+v, %v", list, err)
+		}
+	})
 }

@@ -492,5 +492,20 @@
     "web_routes_chrome_logins_paused_protection_missing": "Esta instalação não consegue proteger os logins importados. Instale ou atualize o app do CompozyOS para computador.",
     "web_routes_chrome_logins_paused_source_missing": "O perfil {name} do {browser} não existe. Os logins importados permanecem.",
     "web_routes_chrome_logins_background_profile": "{profile} (segundo plano)",
-    "web_routes_chrome_logins_desktop_profile": "{profile} (este computador)"
+    "web_routes_chrome_logins_desktop_profile": "{profile} (este computador)",
+    "web_routes_limit_switch": "Trocar de modelo no limite de uso",
+    "web_routes_limit_switch_hint": "Quando um provedor atinge o limite, a sessão continua com o próximo modelo reserva do agente. Sem um modelo reserva, a sessão espera.",
+    "web_routes_limit_wait": "Trocar só em esperas a partir de",
+    "web_routes_limit_wait_hint": "Em uma espera menor, a sessão mantém o modelo e continua quando o limite é renovado.",
+    "web_routes_checks_enabled": "Usar a etapa “Verificar antes”",
+    "web_routes_checks_enabled_hint": "Desative para parar todas as verificações. As automações que verificam antes deixam de iniciar no horário, e os gatilhos que observam um arquivo ou o GitHub param.",
+    "web_routes_checks_limits": "Verificações antes do início",
+    "web_routes_checks_timeout": "Tempo limite de uma verificação",
+    "web_routes_checks_timeout_hint": "Uma verificação que demora mais falha, e a automação não inicia.",
+    "web_routes_checks_interval": "Menor tempo entre verificações",
+    "web_routes_checks_interval_hint": "A mesma fonte não é lida de novo antes desse tempo.",
+    "web_routes_checks_failures": "Falhas antes de um aviso",
+    "web_routes_checks_failures_hint": "Você recebe um aviso depois dessa quantidade de verificações com falha em sequência.",
+    "web_routes_checks_at_once": "Verificações ao mesmo tempo",
+    "web_routes_checks_at_once_hint": "As outras verificações esperam uma vaga. A mudança vale depois que o CompozyOS reinicia."
 }

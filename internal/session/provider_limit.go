@@ -405,6 +405,10 @@ func (m *Manager) recheckProviderWakes(session *Session) {
 // waitsForProviderReset reports a wake that the daemon wrote. Human input, messages from other
 // sessions, commands and Goal prompts always run, so their author sees the refusal at once.
 func waitsForProviderReset(entry *store.SessionInputQueueEntry) bool {
+	// A route-specific gate already checked this continuation against the selected provider.
+	if entry.QuotaWait != nil && entry.QuotaWait.LimitFallback != nil {
+		return false
+	}
 	return entry.OwnerKind == store.SessionInputOwnerSynthetic && wakeWaitsForProviderReset(entry.SyntheticPrompt)
 }
 

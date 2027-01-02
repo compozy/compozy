@@ -142,7 +142,8 @@ func GoalCommandHTTPStatus(result contract.GoalCommandResult) int {
 			return 404
 		case contract.GoalReasonReplaceRequired, contract.GoalReasonReplaceStale,
 			contract.GoalReasonDraftRequiresIdle, contract.GoalReasonControlStale,
-			contract.GoalReasonPromptFenced:
+			contract.GoalReasonPromptFenced, contract.GoalReasonRequestConflict,
+			contract.GoalReasonInstancePaused, contract.GoalReasonInstanceBudgetExhausted:
 			return 409
 		default:
 			return 422
@@ -185,7 +186,7 @@ func validateGoalCommandResultPayload(result contract.GoalCommandResult) error {
 		}
 		requiresSnapshot := *result.ReasonCode == contract.GoalReasonReplaceRequired ||
 			*result.ReasonCode == contract.GoalReasonReplaceStale
-		if hasSnapshot != requiresSnapshot {
+		if *result.ReasonCode != contract.GoalReasonControlStale && hasSnapshot != requiresSnapshot {
 			return goalContractValidationError(fmt.Sprintf(
 				"Goal error reason %q requires current snapshot: %t",
 				*result.ReasonCode,

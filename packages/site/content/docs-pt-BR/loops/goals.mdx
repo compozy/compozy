@@ -11,6 +11,42 @@ Uma meta de conversa vincula a uma sessão existente uma execução persistente 
   sintéticos tratam o mesmo texto como uma mensagem comum.
 </Callout>
 
+## Inicie uma meta na conversa principal
+
+Envie `/goal` seguido do objetivo para um agente sempre ativo. O daemon inicia uma sessão vinculada.
+Você pode continuar a conversa durante a execução. Cada instância aceita uma meta aberta por vez na conversa principal.
+
+```bash
+compozy session goal set ses_main "Move the billing module to the new API" --request-id billing-1
+compozy session goal status ses_main -o json
+compozy agent instance goals assistant --workspace my-project --limit 10 -o json
+```
+
+No app, uma faixa acima da conversa principal mostra o estado da meta e onde ela é executada.
+Use **Abrir conversa** para ler o trabalho. Pause, retome ou pare a meta pela faixa enquanto a conversa principal responde.
+Um segundo `/goal` pergunta se você quer substituir a meta aberta. Quando a meta termina, o relatório chega à conversa principal.
+
+Use o ID da sessão principal atual para `status`, `pause`, `resume`, `stop`, `clear` ou `replace`, mesmo após a troca.
+O snapshot identifica a conversa com `goal_session_id`, o agente com `instance_id` e o vínculo com `link_state`.
+Em um projeto Git, o snapshot inclui `worktree_id` e `branch`. O daemon mantém a worktree e não faz merge da branch.
+Sem Git, `shared_folder: true` indica que as duas sessões usam a pasta do projeto.
+
+Para `set` ou `replace`, a CLI aceita `--request-id`. O comando por HTTP ou UDS e a ferramenta `compozy__goal_control` aceitam `request_id`.
+Reutilize o ID e o objetivo para repetir o pedido após uma reinicialização.
+
+- Outro objetivo com o mesmo ID retorna `goal_request_conflict`.
+- Se já existir uma meta aberta, um novo pedido retorna `goal_replace_required`. Para substituí-la, informe o `run_id` em `--expected-run-id`.
+- Após `instance_paused`, retome o agente. Após `instance_budget_exhausted`, aguarde a renovação do orçamento.
+- Daemons antigos podem retornar `goal_on_instance_main`. Atualize o daemon para usar uma meta vinculada. Os clientes mantêm esse código até a versão v0.10.0.
+
+Para `pause`, `resume` e `stop`, você pode informar o `run_id` exibido em `--expected-run-id`.
+Em HTTP, UDS e `compozy__goal_control`, use `expected_run_id`.
+Se a execução mudou, o daemon preserva a meta atual e retorna `goal_control_stale` (HTTP 409) com o snapshot atual.
+
+Consulte o histórico em `GET /api/agent-instances/{id}/goals` por HTTP ou UDS. A resposta contém `goals` e `next_offset`.
+Cada página traz 50 metas por padrão. Defina `limit` entre 1 e 100. Use `next_offset` em `offset` ou na opção `--offset` até receber `null`.
+Agentes podem usar `compozy__agent_instance_goals`.
+
 ## Inicie e inspecione
 
 Envie um objetivo em texto livre a uma sessão ativa.

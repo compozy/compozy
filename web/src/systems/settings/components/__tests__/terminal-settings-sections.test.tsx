@@ -416,18 +416,108 @@ describe("Always-on controls", () => {
     expect(screen.getByRole("textbox", { name: "First reminder" })).toBe(second);
     expect(second).toHaveValue("3h");
   });
-  it("Should translate the settings controls when the locale changes", () => {
+  it("Should translate the settings controls when the locale changes", async () => {
+    const user = userEvent.setup();
     const previous = getLocalePreference();
     try {
       render(<AlwaysOnHarness panel="notifications" />);
+      const notices = screen.getByRole("switch", { name: "Agent notices" });
+      expect(notices).toBeChecked();
+      await user.click(notices);
       expect(screen.getByRole("textbox", { name: "Quiet hours" })).toHaveValue("22:00-08:00");
       act(() => setLocalePreference("pt-BR"));
+      expect(screen.getByRole("switch", { name: "Avisos dos agentes" })).not.toBeChecked();
       expect(screen.getByRole("textbox", { name: "Horário de silêncio" })).toHaveValue(
         "22:00-08:00"
       );
     } finally {
       act(() => setLocalePreference(previous));
     }
+  });
+  it("Should show both move limits and keep their values when the language changes", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<AlwaysOnHarness panel="agents" />);
+      const size = screen.getByRole("textbox", { name: "Agent move size (MiB)" });
+      const timeout = screen.getByRole("textbox", { name: "Time per move step" });
+      expect(size).toHaveValue("16");
+      expect(timeout).toHaveValue("10m0s");
+      fireEvent.change(size, { target: { value: "257" } });
+      fireEvent.change(timeout, { target: { value: "59s" } });
+      expect(size).toHaveAttribute("aria-invalid", "true");
+      expect(timeout).toHaveAttribute("aria-invalid", "true");
+      act(() => setLocalePreference("pt-BR"));
+      expect(
+        screen.getByRole("textbox", { name: "Tamanho da transferência do agente (MiB)" })
+      ).toHaveValue("257");
+      expect(screen.getByRole("textbox", { name: "Tempo por etapa da transferência" })).toHaveValue(
+        "59s"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+  it("Should preserve exact bytes and accept both move limits", () => {
+    const draft = alwaysOnDraft(
+      { ...alwaysOnFixture.config, move_max_payload_bytes: 1048577 },
+      "pt-BR"
+    );
+    expect(alwaysOnPatch("agents", draft, "pt-BR").config.move_max_payload_bytes).toBe(1048577);
+    for (const [size, timeout] of [
+      ["1", "1m"],
+      ["256", "15m"],
+    ] as const) {
+      const patch = alwaysOnPatch(
+        "agents",
+        { ...draft, moveSize: size, moveTimeout: timeout },
+        "pt-BR"
+      );
+      expect(patch.errors).toEqual({});
+      expect(patch.config.move_max_payload_bytes).toBe(Number(size) * 1024 * 1024);
+      expect(patch.config.move_phase_timeout).toBe(timeout);
+    }
+    const legacy = alwaysOnPatch(
+      "agents",
+      { ...draft, moveSize: undefined, moveTimeout: undefined },
+      "pt-BR"
+    );
+    expect(legacy.config).not.toHaveProperty("move_max_payload_bytes");
+    expect(legacy.config).not.toHaveProperty("move_phase_timeout");
+  });
+  it("Should set a daily notice limit for each agent and accept zero", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="agents" />);
+    const input = screen.getByRole("textbox", { name: "Daily notices per agent" });
+    expect(input).toHaveValue("6");
+    await user.clear(input);
+    await user.type(input, "0");
+    expect(input).toHaveValue("0");
+    const draft = alwaysOnDraft(alwaysOnFixture.config, "en");
+    for (const notices of ["0", "50"]) {
+      const patch = alwaysOnPatch("agents", { ...draft, notices }, "en");
+      expect(patch.errors).toEqual({});
+      expect(patch.config.notices_per_day).toBe(Number(notices));
+    }
+    for (const notices of ["", "-1", "51", "1.2"]) {
+      expect(alwaysOnPatch("agents", { ...draft, notices }, "pt-BR").errors.notices).toBe(
+        "Digite um número inteiro de 0 a 50."
+      );
+    }
+  });
+  it("Should turn off only the memory step that uses a model", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="agents" />);
+    const tidy = screen.getByRole("switch", { name: "Join similar memory notes" });
+    expect(tidy).toBeChecked();
+    await user.click(tidy);
+    expect(tidy).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Routine suggestions" })).toBeChecked();
+
+    const draft = alwaysOnDraft({ ...alwaysOnFixture.config, memory_tidy: false }, "en");
+    expect(alwaysOnPatch("agents", draft, "en").config).toMatchObject({
+      memory_tidy: false,
+      routine_suggestions: true,
+    });
   });
   it("Should preserve argument boundaries and never submit the built-in commands", () => {
     const config = alwaysOnFixture.config;
@@ -468,13 +558,19 @@ describe("Always-on controls", () => {
       )
     ).toEqual(["delay-1", "quiet"]);
     expect(
-      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "" }, "en").config
-    ).toEqual({ reminder_delays: [], quiet_hours: "" });
+      alwaysOnPatch("notifications", { ...draft, delays: [], quiet: "", phoneNotices: false }, "en")
+        .config
+    ).toEqual({ reminder_delays: [], quiet_hours: "", notices: false });
     expect(
       Object.keys(
         alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors
       )
     ).toEqual(["tokens", "usd", "expiry"]);
+    for (const members of ["", "0", "17", "2.5"]) {
+      expect(Object.keys(alwaysOnPatch("agents", { ...draft, members }, "en").errors)).toEqual([
+        "members",
+      ]);
+    }
     expect(
       alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "pt-BR").config.monthly_usd_limit
     ).toBe(1.25);
@@ -494,6 +590,12 @@ describe("Always-on controls", () => {
       hold_timeout: "72h0m0s",
       delivery_check: true,
       routine_suggestions: true,
+      memory_tidy: true,
+      notices_per_day: 6,
+      move_max_payload_bytes: 16 * 1024 * 1024,
+      move_phase_timeout: "10m0s",
+      swarm_enabled: true,
+      swarm_max_live_members: 4,
     });
   });
 });

@@ -18,7 +18,11 @@ var userScopeMigrationInventory = []string{
 	"agent_heartbeat_snapshots",
 	"agent_heartbeat_wake_events",
 	"agent_heartbeat_wake_state",
+	"native_app_grants",
 	"agent_instances",
+	// Agent moves and phone notices are created after the User-scope migration and keep workspace provenance.
+	"agent_instance_moves",
+	"notice_pushes",
 	"agent_skill_reviews",
 	"agent_soul_revisions",
 	"agent_soul_snapshots",
@@ -28,10 +32,12 @@ var userScopeMigrationInventory = []string{
 	"forge_pull_requests",
 	"worktree_exit_ops",
 	"session_work_links",
+	"agent_delivery_sources",
 	"session_health",
 	// Checkout rewind recovery is created after the User-scope migration and keeps its workspace reference.
 	"checkout_rewind_recovery",
 	"session_prompt_admissions",
+	// native_app_stops inherits workspace ownership through sessions. It has no workspace_id.
 	"sessions",
 	"session_label_state",
 	"session_process_observations",
@@ -50,6 +56,7 @@ var userScopeMigrationInventory = []string{
 	"automation_jobs",
 	"automation_runs",
 	"automation_suggestions",
+	"first_task_runs",
 	"automation_trigger_catalog_entries",
 	"automation_triggers",
 	"automation_watch_events",

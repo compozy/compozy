@@ -3096,31 +3096,33 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		job := testJob(AutomationScopeWorkspace, "act-author", h.workspace.ID)
 		job.Enabled = false
 		job.TargetKind, job.DeliveryMode, job.Prompt = TargetKindAgentInstance, DeliveryModeAct, "Email Ana."
-		job.AuthoredBy, job.AuthorWordsJSON = "agent", `["forged"]`
+		job.AuthoredBy = "agent"
+		job.SetAuthorEvidence("", `["forged"]`)
 		created, err := manager.CreateJob(operator, job)
 		if err != nil {
 			t.Fatal(err)
 		}
 		stored, err := h.db.GetJob(h.ctx, created.ID)
 		if err != nil || stored.AuthoredBy != "operator" || stored.AuthorLevel != "" ||
-			stored.AuthorWordsJSON != `["Email Ana."]` {
+			stored.AuthorWordsJSON() != `["Email Ana."]` {
 			t.Fatalf("operator job: %+v %v", stored, err)
 		}
 		stored.Name = "Renamed"
 		renamed, err := manager.UpdateJob(agent, stored)
-		if err != nil || renamed.AuthoredBy != "operator" || renamed.AuthorWordsJSON != stored.AuthorWordsJSON {
+		if err != nil || renamed.AuthoredBy != "operator" || renamed.AuthorWordsJSON() != stored.AuthorWordsJSON() {
 			t.Fatalf("rename: %+v %v", renamed, err)
 		}
 		renamed.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1h"}
-		renamed.AuthorWordsJSON = `["forged"]`
+		renamed.SetAuthorEvidence(renamed.AuthorInstanceID(), `["forged"]`)
 		rescheduled, err := manager.UpdateJob(agent, renamed)
 		if err != nil || rescheduled.AuthoredBy != "agent" || rescheduled.AuthorLevel != "approve-reads" ||
-			rescheduled.AuthorWordsJSON != stored.AuthorWordsJSON {
+			rescheduled.AuthorWordsJSON() != stored.AuthorWordsJSON() {
 			t.Fatalf("agent time change: %+v %v", rescheduled, err)
 		}
 		rescheduled.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "2h"}
 		renamed, err = manager.UpdateJob(operator, rescheduled)
-		if err != nil || renamed.AuthoredBy != jobAuthorOperator || renamed.AuthorWordsJSON != stored.AuthorWordsJSON {
+		if err != nil || renamed.AuthoredBy != jobAuthorOperator ||
+			renamed.AuthorWordsJSON() != stored.AuthorWordsJSON() {
 			t.Fatalf("operator time change: %+v %v", renamed, err)
 		}
 		renamed.Prompt = "Email Bob."
@@ -3130,13 +3132,13 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		}
 		stored, err = h.db.GetJob(h.ctx, edited.ID)
 		if err != nil || stored.AuthoredBy != "agent" || stored.AuthorLevel != "approve-reads" ||
-			stored.AuthorWordsJSON != "[]" ||
+			stored.AuthorWordsJSON() != "[]" ||
 			stored.GrantCeiling != workspaceaccess.Unrestricted {
 			t.Fatalf("agent job: %+v %v", stored, err)
 		}
 		stored.DeliveryMode = "check"
 		checked, err := manager.UpdateJob(operator, stored)
-		if err != nil || checked.AuthoredBy != "" || checked.AuthorLevel != "" || checked.AuthorWordsJSON != "" {
+		if err != nil || checked.AuthoredBy != "" || checked.AuthorLevel != "" || checked.AuthorWordsJSON() != "" {
 			t.Fatalf("Check: %+v %v", checked, err)
 		}
 		migrated := checked
@@ -3146,7 +3148,7 @@ func TestAutomationGrantCeiling(t *testing.T) {
 			checked,
 			&migrated,
 		); err != nil ||
-			migrated.AuthorWordsJSON != "[]" {
+			migrated.AuthorWordsJSON() != "[]" {
 			t.Fatalf("mode change attributed an unverified instruction: %+v %v", migrated, err)
 		}
 		checked.Prompt = "Email Chris."
@@ -3156,7 +3158,8 @@ func TestAutomationGrantCeiling(t *testing.T) {
 		}
 		authored.DeliveryMode = DeliveryModeAct
 		converted, err := manager.UpdateJob(operator, authored)
-		if err != nil || converted.AuthoredBy != jobAuthorOperator || converted.AuthorWordsJSON != `["Email Chris."]` {
+		if err != nil || converted.AuthoredBy != jobAuthorOperator ||
+			converted.AuthorWordsJSON() != `["Email Chris."]` {
 			t.Fatalf("Check conversion lost operator words: %+v, %v", converted, err)
 		}
 	})
@@ -3873,4 +3876,42 @@ func TestManagerCancelRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// IT-030. The import creates a disabled dynamic definition in its first write.
+func TestImportedRoutine(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a paused routine out of the scheduler across restart", func(t *testing.T) {
+		t.Parallel()
+		h := newManagerHarness(t)
+		cfg := compozyconfig.AutomationConfig{Enabled: true, Timezone: DefaultTimezone,
+			MaxConcurrentJobs: DefaultMaxConcurrentJobs, DefaultFireLimit: DefaultFireLimitConfig()}
+		job := testJob(AutomationScopeGlobal, "imported", "")
+		job.Enabled = false
+		job.TargetKind = TargetKindAgent
+		for turn := range 2 {
+			manager := h.newManager(t, cfg)
+			if err := manager.Start(h.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if turn == 0 {
+				created, err := manager.CreateJob(h.ctx, job)
+				if err != nil || created.Enabled {
+					t.Fatalf("paused job creation failed: %v", err)
+				}
+			}
+			stored, err := manager.GetJob(h.ctx, job.ID)
+			if err != nil || stored.Enabled {
+				t.Fatalf("unexpected job state on start %d: %v", turn, err)
+			}
+			if state, err := manager.schedulerSnapshot().
+				State(job.ID); !errors.Is(err, ErrScheduledJobNotFound) ||
+				state.Registered {
+				t.Errorf("unexpected registration on start %d: %+v, %v", turn, state, err)
+			}
+			if err := manager.Shutdown(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }

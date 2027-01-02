@@ -4,7 +4,7 @@ area: RT
 title: Move a work session to the next configured seat before ACP acceptance
 persona: Rafa
 journey: J-route-background-work
-expected: When an agent declares fallback_chain and its first route is refused before ACP acceptance, the first prompt of a logical session (and a session-owned eager start) binds on the next accepting route, writes one session.fallback.used event before each fallback attempt carrying provider_command_fingerprint and never the raw command, leaves one provider_failure marker per refused route (next_action use_fallback for rate_limited/not_authenticated with a route remaining), never advances after acceptance, and resumes on the accepted route or restarts with context replay (accepted_route_missing) when that route is no longer configured.
+expected: When an agent declares fallback_chain and its first route is refused before ACP acceptance, the first prompt of a logical session (and a session-owned eager start) binds on the next accepting route, writes one session.fallback.used event before each fallback attempt carrying provider_command_fingerprint and never the raw command, leaves one provider_failure marker per refused route (next_action use_fallback for rate_limited/not_authenticated with a route remaining), ends startup selection at acceptance, and resumes on the accepted route or restarts with context replay (accepted_route_missing) when that route is no longer configured.
 entry_points: AGENT.md fallback_chain (or compozy agent create|update --fallback-route 'provider=…,model=…,command=…'); compozy agent info <name> -o json; compozy session new --agent <name>; compozy session prompt <id> "…"; compozy logs --session <id> --type session.fallback.used -o json; GET /api/logs?type=session.fallback.used&session_id=<id>; GET /api/sessions/{id} (runtime.effective); compozy session stop|resume <id>
 qa_status: pass
 bug_ids: BUG-20260928-route-command-env-prefix-not-launched
@@ -15,6 +15,19 @@ evidence: docs/qa/evidence/2026-09-28-session-continue-fork-b1/seat-info.json; d
 last_report: docs/qa/reports/2026-09-28-session-continue-fork-exec-b1.md
 overlaps: MS-background-role-fallback
 ---
+
+## Temporary model during a provider limit (IT-016, pending)
+
+1. Configure two routes and the default 15-minute threshold. Start a session without a personal model.
+2. Refuse the first route for 30 minutes after a tool call. Confirm one continuation and one completed tool call.
+3. Read session and instance status. Compare `limit_fallback.from` with `runtime.requested` and `to` with `runtime.effective`.
+4. Confirm that rotation and new Swarm members use the original route. Check the worktree, permissions and cumulative cost.
+5. Send a new prompt after reset. Confirm one change marker and one return marker, each with a reason and time.
+6. Repeat without tool calls. Confirm one replay and one user message. Repeat with a personal model and confirm no switch.
+7. Change the model during the episode. Verify that the timer cannot replace the new choice.
+8. Stop the daemon after a silent turn saves a replay and a late tool result. Restart with a free reserve.
+9. For a completed turn, expect no prompt. For partial work, expect one continuation without the original messages.
+10. Repeat with a write that has no result. Expect the session to wait for the operator.
 
 Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat that refuses
 `session/new` (rate limit, missing login, or a missing CLI):
@@ -30,8 +43,11 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 4. The transcript shows one `provider_failure` marker for seat one ("Provider refused route 1 · trying the
    next configured route (…)", `next_action: use_fallback`); no agent error or stop event is recorded.
 5. `compozy session show <id> -o json` `.session.runtime.effective` is the accepted route.
-6. A later rate limit during a turn keeps today's behavior (`retry`, session available) and writes no
+6. With `session.provider_fallback.on_limit=false`, a later rate limit keeps the current behavior (`retry`, session available) and writes no
    `session.fallback.used` event.
+   Repeat with **Settings → General → Sessions → Switch models at a usage limit**. Turn it off and save, then turn it on and select another
+   minimum wait. Compare both values with `compozy config get` and confirm that no restart is necessary.
+   Save the page from a linked computer also. Confirm that the save succeeds.
 7. Stop and resume the session. Confirm that it loads the native ACP session on seat two.
    Remove the route and stop the session.
    If the project `AGENT.md` changed, review it again, update its approval digest and restart the daemon.
@@ -61,3 +77,15 @@ a rate limit after acceptance writes no fallback event; the session stays availa
 (the scenario's "retry" predates the handoff offer). 7. Stop + prompt reloads the same ACP session on seat two (no new fallback event);
 after `agent update --clear-fallback-chain --command <primary>` stop + prompt restarts on the primary with a `session_recovered`
 marker carrying `fallback_reason: accepted_route_missing` and a `session.fallback.route_missing` log.
+
+## Temporary model in the app (UT-042, pending)
+
+1. Open a session during the temporary change. Confirm one line in the conversation and a label with the reserve model and the return time.
+2. Repeat without a reset time. Confirm that the line and the label give no time.
+3. Send a message. Confirm that the model request of the person does not change and the episode continues.
+4. Select **Go back now**. Confirm that `runtime.selected` is the original model and `limit_fallback` is absent.
+5. Repeat with **Stay on this model**. Confirm the reserve model. Reach its limit and confirm that the session waits.
+6. Put all routes at their limit. Confirm the time of `next_selection_at` in the notice.
+7. Clear the list. Confirm **Add a reserve model** in the wait notice. Confirm that it opens the agent page.
+8. Repeat with an agent of an extension. Confirm a link to the docs instead.
+9. Repeat at 390 px in Brazilian Portuguese with the keyboard only.

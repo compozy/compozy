@@ -1,7 +1,9 @@
 package followups
 
 import (
+	"encoding/json/v2"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,14 +185,14 @@ func TestFollowUpEvidence(t *testing.T) {
 		for _, at := range []time.Time{{}, i.EvidenceAfter.Add(-time.Hour), *i.EvidenceAfter} {
 			old := proof
 			old.ID, old.Timestamp = "previous", at
-			if got, nudge := (Check{Item: i, Messages: []Proof{old}}).Settle(
+			if got, nudge := (&Check{Item: i, Messages: []Proof{old}}).Settle(
 				now,
 				nil,
 			); got.State != stateOpen ||
 				!nudge {
 				t.Fatal(got)
 			}
-			if got, nudge := (Check{Item: i, Messages: []Proof{old, proof}}).Settle(
+			if got, nudge := (&Check{Item: i, Messages: []Proof{old, proof}}).Settle(
 				now,
 				nil,
 			); got.ClosedReason != "message:m" ||
@@ -203,7 +205,7 @@ func TestFollowUpEvidence(t *testing.T) {
 		for _, modify := range []func(*Proof){func(p *Proof) { p.Person = "Bruno Alves" }, func(p *Proof) { p.ThreadID = "other" }, func(p *Proof) { p.Account = "personal" }, func(p *Proof) { p.Received = false }} {
 			p := proof
 			modify(&p)
-			if got, nudge := (Check{Item: i, Messages: []Proof{p}}).Settle(now, nil); got.State != "open" || !nudge {
+			if got, nudge := (&Check{Item: i, Messages: []Proof{p}}).Settle(now, nil); got.State != "open" || !nudge {
 				t.Fatal(got)
 			}
 		}
@@ -217,27 +219,27 @@ func TestFollowUpEvidence(t *testing.T) {
 		sent.Sent, sent.Received = true, false
 		open := []Item{contract, proposal}
 		for _, item := range open {
-			got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open)
+			got, nudge := (&Check{Item: item, Messages: []Proof{sent}}).Settle(now, open)
 			if got.State != stateOpen || !nudge {
 				t.Fatalf("unrelated message closed %s: %+v", item.ID, got)
 			}
 		}
 		sent.Attachments = []byte(`[{"filename":"contract.pdf"}]`)
-		if got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, open); nudge ||
+		if got, nudge := (&Check{Item: contract, Messages: []Proof{sent}}).Settle(now, open); nudge ||
 			got.ClosedReason != "message:m" {
 			t.Fatal(got)
 		}
 		review := contract
 		review.Title = "Review the contract"
 		for _, item := range []Item{proposal, review} {
-			if got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open); !nudge ||
+			if got, nudge := (&Check{Item: item, Messages: []Proof{sent}}).Settle(now, open); !nudge ||
 				got.State != stateOpen {
 				t.Fatal(got)
 			}
 		}
 		other := contract
 		other.ID, other.State, other.Subject = "c", stateSnoozed, "Contract.pdf"
-		got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, []Item{contract, other})
+		got, nudge := (&Check{Item: contract, Messages: []Proof{sent}}).Settle(now, []Item{contract, other})
 		if got.State != stateOpen || !nudge {
 			t.Fatalf("ambiguous attachment: %+v", got)
 		}
@@ -260,41 +262,41 @@ func TestFollowUpEvidence(t *testing.T) {
 		}
 	})
 	t.Run("Should verify a snoozed item before another nudge [UT-011]", func(t *testing.T) {
-		item, first := (Check{Item: i}).Settle(now, nil)
+		item, first := (&Check{Item: i}).Settle(now, nil)
 		if !first {
 			t.Fatal("missing first nudge")
 		}
-		if _, again := (Check{Item: item}).Settle(now, nil); again {
+		if _, again := (&Check{Item: item}).Settle(now, nil); again {
 			t.Fatal("duplicate nudge")
 		}
 		later := now.Add(time.Hour)
-		snoozed, err := change(item, UpdateInput{State: "snoozed", SnoozedUntil: &later}, now)
+		snoozed, err := item.Change(UpdateInput{State: "snoozed", SnoozedUntil: &later}, now)
 		if err != nil || snoozed.Due(now) {
 			t.Fatal(err)
 		}
-		if got, nudge := (Check{Item: snoozed, Messages: []Proof{proof}}).Settle(
+		if got, nudge := (&Check{Item: snoozed, Messages: []Proof{proof}}).Settle(
 			later,
 			nil,
 		); got.ClosedReason != "message:m" ||
 			nudge {
 			t.Fatal(got)
 		}
-		if got, nudge := (Check{Item: item, Error: "tool_error"}).Settle(
+		if got, nudge := (&Check{Item: item, Error: "tool_error"}).Settle(
 			later,
 			nil,
 		); got.LastCheckError != "tool_error" ||
 			nudge {
 			t.Fatal(got)
 		}
-		next, err := change(item, UpdateInput{DueAt: &later}, now)
+		next, err := item.Change(UpdateInput{DueAt: &later}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, nudge := (Check{Item: next}).Settle(later, nil); !nudge || got.NudgedGeneration != 2 {
+		if got, nudge := (&Check{Item: next}).Settle(later, nil); !nudge || got.NudgedGeneration != 2 {
 			t.Fatal(got)
 		}
 		for _, state := range []string{"dismissed", "done"} {
-			_, err := change(i, UpdateInput{State: state, Agent: true}, now)
+			_, err := i.Change(UpdateInput{State: state, Agent: true}, now)
 			if !errors.Is(err, ErrForbidden) {
 				t.Fatal(err)
 			}
@@ -305,140 +307,249 @@ func TestFollowUpEvidence(t *testing.T) {
 	})
 }
 
-func TestFollowUpCalendar(t *testing.T) {
+func TestExpectedAnswer(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 30, 23, 30, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		quote, literal, expected string
-		dateOnly                 bool
-	}{
-		{"I will review on Friday 3 PRs", "on Friday", "2027-01-01T00:00:00Z", true},
-		{"Vou enviar amanhã 2 relatórios", "amanhã", "2026-12-31T00:00:00Z", true},
-		{"Vou ligar na sexta-feira", "na sexta-feira", "2027-01-01T00:00:00Z", true},
-		{"I will call this Friday", "this Friday", "2027-01-01T00:00:00Z", true},
-		{"I will call Jan 5", "Jan 5", "2027-01-05T00:00:00Z", true},
-		{"I will call 5 January", "5 January", "2027-01-05T00:00:00Z", true},
-		{"I will call in 3 days", "in 3 days", "2027-01-02T00:00:00Z", true},
-		{"Vou ligar daqui a 2 dias", "daqui a 2 dias", "2027-01-01T00:00:00Z", true},
-		{"I will call by Friday at noon", "by Friday at noon", "2027-01-01T12:00:00Z", false},
-		{"I will send it on January 5", "on January 5", "2027-01-05T00:00:00Z", true},
-		{"Vou enviar dia 5 de janeiro", "dia 5 de janeiro", "2027-01-05T00:00:00Z", true},
-		{"Vou enviar 05/01 às 14h30", "05/01 às 14h30", "2027-01-05T14:30:00Z", false},
-		{"I will call 05/01", "05/01", "2027-05-01T00:00:00Z", true},
-		{"I will call next Friday", "next Friday", "2027-01-01T00:00:00Z", true},
-		{"Vou enviar na terca-feira", "terca-feira", "2027-01-05T00:00:00Z", true},
-		{"Vou enviar no sabado", "sabado", "2027-01-02T00:00:00Z", true},
-		{"Vou enviar na próxima sexta-feira", "próxima sexta-feira", "2027-01-01T00:00:00Z", true},
-		{"I will call tomorrow morning", "tomorrow morning", "2026-12-31T00:00:00Z", true},
-		{"Vou ligar amanhã de manhã", "amanhã de manhã", "2026-12-31T00:00:00Z", true},
-		{"I will call in two hours", "in two hours", "2026-12-31T01:30:00Z", false},
-		{"Vou enviar amanhã para ver se ele aceita", "amanhã", "2026-12-31T00:00:00Z", true},
-		{"I will call Ana tomorrow to ask if she agrees", "tomorrow", "2026-12-31T00:00:00Z", true},
-		{"I will answer tomorrow", "tomorrow", "2026-12-31T00:00:00Z", true},
-		{"I will call in the next 5 days", "next 5", "", false},
-		{"I will call after the meeting", "after the meeting", "", false},
-	} {
-		t.Run("Should retain the quoted promise "+tc.quote+" [UT-010]", func(t *testing.T) {
-			turn := Turn{SessionID: "s", TurnID: "t", At: now, Operator: "About the email, " + tc.quote}
-			candidate := Candidate{Quote: tc.quote, Title: "Call", Kind: kindCommitment, Owner: ownerPerson,
-				Speaker: ownerPerson, DateQuote: tc.literal}
-			item, err := accept("i", turn, candidate)
-			if err != nil || item.Quote != tc.quote || item.DueDateOnly != tc.dateOnly {
-				t.Fatalf("item=%+v err=%v", item, err)
-			}
-			got := ""
-			if item.DueAt != nil {
-				got = item.DueAt.Format(time.RFC3339)
-			}
-			if got != tc.expected {
-				t.Fatalf("got deadline %q, want %q", got, tc.expected)
-			}
-		})
-	}
-}
-
-func TestFollowUpLocalDeadline(t *testing.T) {
-	for _, zone := range []string{"Asia/Tokyo", "America/Sao_Paulo"} {
-		t.Run("Should distinguish this Friday from next Friday in "+zone+" [UT-010]", func(t *testing.T) {
-			loc, err := time.LoadLocation(zone)
-			if err != nil {
-				t.Fatal(err)
-			}
-			morning := time.Date(2027, time.January, 1, 8, 0, 0, 0, loc)
-			for _, tc := range []struct {
-				literal   string
-				day, hour int
-				dateOnly  bool
-			}{
-				{"this Friday at 5pm", 1, 17, false},
-				{"this Friday", 1, 0, true},
-				{"next Friday at 5pm", 8, 17, false},
-				{"next Friday", 8, 0, true},
-			} {
-				quote := "I will call Ana " + tc.literal
-				turn := Turn{SessionID: "s", TurnID: "t", At: morning, Operator: quote}
-				candidate := Candidate{Quote: quote, Title: "Call Ana", Kind: kindCommitment,
-					Owner: ownerPerson, Speaker: ownerPerson, DateQuote: tc.literal}
-				item, err := accept("i", turn, candidate)
-				want := time.Date(2027, time.January, tc.day, tc.hour, 0, 0, 0, loc)
-				if err != nil || item.DueAt == nil || !item.DueAt.Equal(want) || item.DueDateOnly != tc.dateOnly {
-					t.Fatalf("%s: item=%+v err=%v, want %v", tc.literal, item, err, want)
-				}
-			}
-			quote := "I will call Ana this Friday at 7am"
-			_, err = accept("i", Turn{SessionID: "s", TurnID: "t", At: morning, Operator: quote},
-				Candidate{Quote: quote, Title: "Call Ana", Kind: kindCommitment,
-					Owner: ownerPerson, Speaker: ownerPerson, DateQuote: "this Friday at 7am"})
-			if !errors.Is(err, ErrInvalid) {
-				t.Fatalf("past deadline: %v", err)
-			}
-		})
-	}
-	t.Run("Should name the host zone after queue recovery [UT-010]", func(t *testing.T) {
-		t.Setenv("TZ", "America/Sao_Paulo")
-		at := time.UnixMilli(time.Date(2026, 12, 31, 2, 30, 0, 0, time.UTC).UnixMilli()).In(time.FixedZone("Local", 0))
-		quote := "Vou enviar amanhã às 9"
-		item, err := accept(
-			"i",
-			Turn{SessionID: "s", TurnID: "t", At: at, Operator: quote},
-			Candidate{
-				Quote:     quote,
-				Title:     "Send",
-				Kind:      kindCommitment,
-				Owner:     ownerPerson,
-				Speaker:   ownerPerson,
-				DateQuote: "amanhã às 9",
-			},
-		)
-		if err != nil || item.Timezone != "America/Sao_Paulo" || item.DueAt == nil ||
-			!item.DueAt.Equal(time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)) {
-			t.Fatalf("item=%+v err=%v", item, err)
-		}
-	})
-	t.Run("Should wait until the local date ends for an expected reply [UT-011]", func(t *testing.T) {
-		loc, err := time.LoadLocation("America/New_York")
+	at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	item := Item{ID: "first", InstanceID: "instance", Kind: kindReply, State: stateOpen, Expects: Approval,
+		SourceTool: "read", SourceAccount: "work", SourceRef: "thread", Person: "Ana", Subject: "Budget",
+		EvidenceAfter: new(at.Add(-time.Hour)), DueAt: &at, DeadlineGeneration: 1}
+	proof := func(t *testing.T, id, text string) Proof {
+		t.Helper()
+		raw, err := json.Marshal(text)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, date := range []time.Time{
-			time.Date(2026, 3, 8, 0, 0, 0, 0, loc),
-			time.Date(2026, 11, 1, 0, 0, 0, 0, loc),
+		return Proof{
+			ID:        id,
+			Timestamp: at,
+			Account:   "work",
+			Person:    "Ana",
+			ThreadID:  "thread",
+			Received:  true,
+			Text:      raw,
+		}
+	}
+	for _, tc := range []struct{ text, verdict string }{
+		{"Got it", unclear}, {"Recebi", unclear}, {"Not approved", refused}, {"Não aprovado", refused},
+		{"Approved?", unclear}, {"Approved if the price is lower", unclear}, {"Aprovado se mudar", unclear},
+		{"> Approved", unclear}, {"“Approved”", unclear}, {"On Tuesday Ana wrote:\nApproved", unclear},
+		{"Approved, thanks", accepted}, {"Aprovado", accepted}, {"Olá, aprovado! Obrigada.", accepted},
+		{"Budget: approved", accepted}, {"Aprovado\n> Não aprovado", accepted},
+		{"", unclear}, {"Approved" + strings.Repeat(" ", 8192), unclear},
+	} {
+		t.Run("Should classify "+tc.text[:min(len(tc.text), 40)]+" [UT-001]", func(t *testing.T) {
+			t.Parallel()
+			p := proof(t, "msg", tc.text)
+			got, nudge := (&Check{Item: item, Messages: []Proof{p}}).Settle(at, nil)
+			if got.AnswerVerdict != tc.verdict || got.AnswerMessageID != "msg" || len(got.AnswerText) > 500 ||
+				(got.State == stateDone) != (tc.verdict == accepted) || nudge == (tc.verdict == accepted) {
+				t.Fatal(got)
+			}
+		})
+	}
+	t.Run("Should ignore future, forwarded and incomplete approvals [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, alter := range []func(*Proof){
+			func(p *Proof) { p.Timestamp = at.Add(time.Second) },
+			func(p *Proof) { p.Subject = "Fwd: Budget" },
+			func(p *Proof) { p.Subject = "Enc: Orçamento" },
+			func(p *Proof) { p.Truncated = []byte("true") },
 		} {
-			item := Item{
-				State:              stateOpen,
-				Kind:               kindReply,
-				Timezone:           loc.String(),
-				DueAt:              new(date.UTC()),
-				DueDateOnly:        true,
-				DeadlineGeneration: 1,
+			p := proof(t, "x", "Approved")
+			alter(&p)
+			if got, nudge := (&Check{Item: item, Messages: []Proof{p}}).Settle(
+				at,
+				nil,
+			); got.State != stateOpen ||
+				!nudge {
+				t.Fatal(got)
 			}
-			next := date.AddDate(0, 0, 1).UTC()
-			if item.Due(next.Add(-time.Millisecond)) || !item.Due(next) {
-				t.Fatalf("incorrect deadline for %v", date)
+		}
+	})
+	t.Run("Should redact and bound the saved answer [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		secret := "private-example-key"
+		text := "Authorization: Bearer " + secret + "\n" + strings.Repeat("á", 500)
+		got, _ := (&Check{Item: item, Messages: []Proof{proof(t, "x", text)}}).Settle(at, nil)
+		if strings.Contains(got.AnswerText, secret) || got.AnswerText == "" || len(got.AnswerText) > 500 {
+			t.Fatal(got.AnswerText)
+		}
+	})
+	t.Run("Should keep the last decision in message order [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		yes, no, ack := proof(t, "a", "Approved"), proof(t, "b", "I withdraw my approval"), proof(t, "c", "Recebi")
+		got, _ := (&Check{Item: item, Messages: []Proof{no, yes, yes}}).Settle(at, nil)
+		if got.State != stateOpen || got.AnswerVerdict != refused || got.AnswerMessageID != "b" {
+			t.Fatal(got)
+		}
+		yes.Timestamp = at.Add(time.Minute)
+		ack.Timestamp = at.Add(2 * time.Minute)
+		got, _ = (&Check{Item: item, Messages: []Proof{ack, yes, no}}).Settle(ack.Timestamp, nil)
+		if got.State != stateDone || got.AnswerMessageID != "a" {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should honor withdrawals outside quotations after approval [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ approval, reply string }{
+			{"Approved.", "I withdraw my approval. Can we discuss this?"},
+			{"Aprovado.", "Retiro minha aprovação. Podemos conversar?"},
+			{"Approved.", "I said “approved”. I withdraw my approval."},
+			{"Aprovado.", "Retiro minha aprovação.\n> Aprovado"},
+			{"Approved.", "Wait…stop?"},
+			{"Approved.", "I withdraw my approval. See \"the note"},
+		} {
+			yes, no := proof(t, "first", tc.approval), proof(t, "last", tc.reply)
+			no.Timestamp = at.Add(time.Minute)
+			got, _ := (&Check{Item: item, Messages: []Proof{no, yes}}).Settle(no.Timestamp, nil)
+			if got.State != stateOpen || got.AnswerVerdict != refused || got.AnswerMessageID != no.ID {
+				t.Fatalf("%q: %+v", tc.reply, got)
 			}
-			item.DueDateOnly = false
-			if !item.Due(date) {
-				t.Fatal("explicit midnight was deferred")
+		}
+	})
+	t.Run("Should ignore quoted withdrawals and stop on incomplete withdrawals [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		yes := proof(t, "a", "Approved.")
+		for _, text := range []string{
+			`They wrote "I withdraw my approval."`, "‘Not approved’", "'I withdraw my approval'",
+			"Recebi «Retiro minha aprovação»", "Thanks\n> I withdraw my approval", "On Monday Ana wrote:\nStop",
+		} {
+			got, _ := (&Check{Item: item, Messages: []Proof{yes, proof(t, "b", text)}}).Settle(at, nil)
+			if got.State != stateDone || got.AnswerMessageID != yes.ID {
+				t.Fatalf("%q: %+v", text, got)
+			}
+		}
+		partial := proof(t, "b", "I withdraw my approval")
+		partial.Truncated = []byte("true")
+		for _, no := range []Proof{partial, proof(t, "b", strings.Repeat(" ", 8192)+"Stop")} {
+			got, _ := (&Check{Item: item, Messages: []Proof{yes, no}}).Settle(at, nil)
+			if got.State != stateOpen || got.AnswerVerdict != unclear || got.AnswerMessageID != no.ID {
+				t.Fatal(got)
+			}
+		}
+	})
+	t.Run("Should separate a unique subject from the approval or withdrawal [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ subject, text, verdict string }{
+			{"Go/No-Go", "Go/No-Go: approved.", accepted},
+			{"Go/No-Go", "I approve the Go/No-Go.", accepted},
+			{"Go/No-Go", "Go/No-Go: not approved.", refused},
+			{"Go/No-Go", "Go/No-Go: I withdraw my approval. Can we talk?", refused},
+			{"Go/No-Go", "Go/No-Go: approved?", unclear},
+			{"Sim/Não", "Sim/Não: aprovado.", accepted},
+			{"Sim/Não", "Aprovo o Sim/Não.", accepted},
+			{"Sim/Não", "Sim/Não: não aprovado.", refused},
+			{"Not", "Not approved.", refused},
+			{"Não", "Não aprovado.", refused},
+		} {
+			wait := item
+			wait.Subject, wait.NameRequiredUntil = tc.subject, &at
+			reply := proof(t, "x", tc.text)
+			got, _ := (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, nil)
+			if got.AnswerVerdict != tc.verdict || (got.State == stateDone) != (tc.verdict == accepted) {
+				t.Fatalf("%q: %+v", tc.text, got)
+			}
+			peer := wait
+			peer.ID = "other"
+			got, _ = (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, []Item{wait, peer})
+			if got.State != stateOpen {
+				t.Fatalf("ambiguous subject %q: %+v", tc.text, got)
+			}
+		}
+	})
+	t.Run("Should require a unique name while approvals overlap [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		other := item
+		other.ID, other.Subject, other.State = "second", "Contract", stateSnoozed
+		for _, tc := range []struct {
+			text string
+			done bool
+		}{
+			{"Approved", false}, {"Contract approved", false}, {"Budget approved", true},
+		} {
+			got, _ := (&Check{Item: item, Messages: []Proof{proof(t, "x", tc.text)}}).Settle(at, []Item{item, other})
+			if (got.State == stateDone) != tc.done {
+				t.Fatal(got)
+			}
+		}
+		named := proof(t, "a", "Budget approved")
+		otherRefusal := proof(t, "b", "Contract not approved")
+		separate, _ := (&Check{Item: item, Messages: []Proof{named, otherRefusal}}).Settle(at, []Item{item, other})
+		if separate.State != stateDone || separate.AnswerMessageID != "a" {
+			t.Fatal(separate)
+		}
+		protected := item
+		protected.NameRequiredUntil = &at
+		p := proof(t, "x", "Approved")
+		got, _ := (&Check{Item: protected, Messages: []Proof{p}}).Settle(at, nil)
+		if got.State != stateOpen {
+			t.Fatal(got)
+		}
+		p.ID, p.Timestamp = "y", at.Add(time.Second)
+		got, _ = (&Check{Item: got, Messages: []Proof{p}}).Settle(p.Timestamp, nil)
+		if got.State != stateDone {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should match replies and the expected attachment [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		c := Check{Item: item, Messages: []Proof{proof(t, "reply", "Recebi")}}
+		c.Item.Expects = kindReply
+		if got, _ := c.Settle(at, nil); got.State != stateDone {
+			t.Fatal(got)
+		}
+		c.Item.Expects = ExpectedItem
+		c.Messages[0].Attachments = []byte(`[{"filename":"invoice.pdf"}]`)
+		if got, _ := c.Settle(at, nil); got.State != stateOpen {
+			t.Fatal(got)
+		}
+		c.Messages[0].Attachments = []byte(`[{"filename":"budget.pdf"}]`)
+		if got, _ := c.Settle(at, nil); got.State != stateDone {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should default unrecognized extraction values to reply [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		turn := Turn{SessionID: "s", TurnID: "t", At: at, Operator: "I am waiting for Ana to approve the budget."}
+		for _, tc := range []struct{ input, want string }{{"", kindReply}, {"unknown", kindReply}, {Approval, Approval}} {
+			c := Candidate{Title: "Budget", Quote: turn.Operator, Kind: kindReply, Person: "Ana", Subject: "Budget",
+				Expects: tc.input, Owner: "third_party", Speaker: ownerPerson}
+			got, err := accept("instance", turn, c)
+			if err != nil || got.Expects != tc.want {
+				t.Fatalf("%+v: %v", got, err)
+			}
+		}
+	})
+	t.Run("Should keep an incomplete source as a reminder [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, mutate := range []func(*Item){
+			func(i *Item) { i.Person = " " }, func(i *Item) { i.SourceAccount = "" },
+			func(i *Item) { i.SourceRef, i.Subject = "", "" },
+		} {
+			reminder := item
+			mutate(&reminder)
+			got, nudge := (&Check{Item: reminder, Messages: []Proof{proof(t, "x", "Approved")}}).Settle(at, nil)
+			if got.State != stateOpen || !nudge || got.Bound() {
+				t.Fatal(got)
+			}
+		}
+	})
+	t.Run("Should reserve closure and weaker rules for a person [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, input := range []UpdateInput{
+			{State: stateDone, Evidence: "approved"}, {State: stateDismissed}, {Expects: kindReply},
+			{Expects: ExpectedItem, DueAt: &at}, {Expects: kindReply, ClearDue: true},
+		} {
+			if _, err := item.Change(input, at); err != nil {
+				t.Fatal(err)
+			}
+			input.Agent = true
+			for _, state := range []string{stateOpen, stateSnoozed} {
+				wait := item
+				wait.State = state
+				if _, err := wait.Change(input, at); !errors.Is(err, ErrNeedsPerson) {
+					t.Fatal(err)
+				}
 			}
 		}
 	})

@@ -9,6 +9,13 @@ export type FollowUpAction =
   | { type: "add"; body: OperationRequestBody<"addAgentInstanceFollowUp"> }
   | { type: "update"; id: string; body: OperationRequestBody<"updateAgentInstanceFollowUp"> };
 
+/**
+ * Why the last save did not give what the person asked for. `unknown`: no answer came, so the item
+ * can exist. `rule_ignored`: an older computer saved the rest. `changed`: another window changed the
+ * same field first.
+ */
+export type FollowUpSaveFailure = "failed" | "unknown" | "rule_ignored" | "changed";
+
 export interface CompanionFollowUps {
   scopeKey: string;
   items: readonly FollowUpItem[];
@@ -19,7 +26,12 @@ export interface CompanionFollowUps {
   busy: boolean;
   loading: boolean;
   loadFailed: boolean;
-  saveFailed: boolean;
+  saveFailure: FollowUpSaveFailure | null;
+  /**
+   * The computer keeps what a wait expects, and it creates one item for a repeated Add. Undefined
+   * while nothing proves it.
+   */
+  answerRules?: boolean;
   nextCheckAt?: string;
   remoteComputer?: string;
   onOpenMessage?: (id: string, search: { turn?: string; computer?: string }) => void;
@@ -71,12 +83,14 @@ export function followUpDate(
       format = new Intl.DateTimeFormat(locale, {
         dateStyle: "long",
         timeStyle: dateOnly ? undefined : "short",
+        hourCycle: "h23",
         timeZone: timeZone || undefined,
       });
     } catch {
       format = new Intl.DateTimeFormat(locale, {
         dateStyle: "long",
         timeStyle: dateOnly ? undefined : "short",
+        hourCycle: "h23",
       });
     }
     dates.set(key, format);

@@ -10,9 +10,13 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
+)
+
+const (
+	genericFailureTitle   = "Agent check failed"
+	instanceReportFailure = "failure"
 )
 
 type InstanceReportEvent struct {
@@ -61,6 +65,11 @@ func (m *Manager) PublishInstanceReport(
 				Body:           body,
 				At:             report.CreatedAt,
 			}
+			if (report.Kind == instanceReportFailure || report.Kind == "rotation_failed") &&
+				title == genericFailureTitle {
+				notification.Kind = "warning"
+				notification.Action = "review_agent_failure"
+			}
 		}
 	}
 	content, err := json.Marshal(report)
@@ -101,29 +110,11 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 		report.Payload = report.NotificationPayload
 	}
 	if report.Kind == "proposal" {
-		var payload struct {
-			Proposals []jsontext.Value `json:"proposals"`
-			Picks     []struct {
-				Actor string `json:"actor"`
-			} `json:"picks"`
-		}
-		if err := json.Unmarshal(report.Payload, &payload); err != nil {
-			return "", "", err
-		}
-		if len(payload.Proposals) > 0 && len(payload.Proposals) == len(payload.Picks) {
-			all := true
-			for _, pick := range payload.Picks {
-				all = all && pick.Actor == "auto_accept"
-			}
-			if all {
-				return "Your agent acted on a check-in", "Review the check-in report.", nil
-			}
-		}
+		return proposalNotification(report.Payload)
 	}
 	if report.Kind == "activity" {
-		// Delivery checks also produce activity. Only check-in writes warrant a change notice.
 		if report.WritesDone == 0 && report.WritesMaybe == 0 {
-			return "", "", nil
+			return briefingText(report.Payload)
 		}
 		title := fmt.Sprintf("Your agent made %d changes", report.WritesDone)
 		switch report.WritesDone {
@@ -137,10 +128,7 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 			report.WritesMaybe,
 		), nil
 	}
-	if report.Kind == "proposal" {
-		return "New agent proposal", "Review the proposed work in the agent thread.", nil
-	}
-	if report.Kind != "failure" {
+	if report.Kind != instanceReportFailure && report.Kind != "rotation_failed" {
 		return "", "", nil
 	}
 	var failure struct {
@@ -155,8 +143,51 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	case "unattended":
 		return "Agent paused", "The unattended turn limit was reached. Review the agent report before resuming.", nil
 	default:
+		return genericFailureTitle, "Review the agent report.", nil
+	}
+}
+
+func proposalNotification(data jsontext.Value) (string, string, error) {
+	var payload struct {
+		Proposals []jsontext.Value `json:"proposals"`
+		Picks     []struct {
+			Actor string `json:"actor"`
+		} `json:"picks"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return "", "", err
+	}
+	if len(payload.Proposals) > 0 && len(payload.Proposals) == len(payload.Picks) {
+		all := true
+		for _, pick := range payload.Picks {
+			all = all && pick.Actor == "auto_accept"
+		}
+		if all {
+			return "Your agent acted on a check-in", "Review the check-in report.", nil
+		}
+	}
+	return "New agent proposal", "Review the proposed work in the agent thread.", nil
+}
+
+func briefingText(payload jsontext.Value) (string, string, error) {
+	if len(payload) == 0 {
 		return "", "", nil
 	}
+	var briefing struct {
+		Title  jsontext.Value `json:"title"`
+		Detail string         `json:"detail"`
+	}
+	if err := json.Unmarshal(payload, &briefing); err != nil {
+		return "", "", err
+	}
+	if len(briefing.Title) == 0 {
+		return "", "", nil
+	}
+	var title string
+	if err := json.Unmarshal(briefing.Title, &title); err != nil {
+		return "", "", err
+	}
+	return title, briefing.Detail, nil
 }
 
 func (m *Manager) reportExhaustedContext(ctx context.Context, sessionID string, event acp.AgentEvent) error {

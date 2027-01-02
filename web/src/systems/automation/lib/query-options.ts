@@ -11,6 +11,11 @@ import {
   listAutomationTriggers,
 } from "../adapters/automation-api";
 import {
+  getAutomationRun,
+  listAutomationDiscardedEvents,
+  listAutomationTriggerTemplates,
+} from "../adapters/automation-checks-api";
+import {
   listAutomationSuggestions,
   listAutomationSuggestionsAggregate,
 } from "../adapters/automation-suggestions-api";
@@ -193,6 +198,56 @@ export function automationRunsListOptions(filters: AutomationRunListFilter = {},
     queryFn: ({ signal }) => listAutomationRuns(filters, signal),
     staleTime: DEFAULT_STALE_TIME,
     refetchInterval: RUNS_REFETCH_INTERVAL,
+    enabled,
+  });
+}
+
+/** The events that the rules of one automation stopped. A daemon without them answers 404. */
+export function automationDiscardedOptions(
+  kind: "job" | "trigger",
+  id: string,
+  scope: ProfileScopeParams,
+  enabled = true
+) {
+  return queryOptions({
+    queryKey: automationKeys.discarded(kind, id, scope),
+    queryFn: ({ signal }) => listAutomationDiscardedEvents(kind, id, scope, signal),
+    staleTime: DEFAULT_STALE_TIME,
+    refetchInterval: DEFAULT_REFETCH_INTERVAL,
+    retry: false,
+    enabled: Boolean(id) && enabled,
+  });
+}
+
+function runHasOutput(run: { session_id?: string; loop_run_id?: string; status: string }) {
+  return (
+    Boolean(run.session_id || run.loop_run_id) || !["scheduled", "running"].includes(run.status)
+  );
+}
+
+/** One run. It reads again until the run names what it produced. */
+export function automationRunOptions(id: string, scope: ProfileScopeParams) {
+  return queryOptions({
+    queryKey: automationKeys.run(id, scope),
+    queryFn: ({ signal }) => getAutomationRun(id, scope, signal),
+    staleTime: DEFAULT_STALE_TIME,
+    refetchInterval: query =>
+      query.state.data && runHasOutput(query.state.data) ? false : RUNS_REFETCH_INTERVAL,
+  });
+}
+
+/** The ready triggers of one computer. A daemon without checks and templates answers 404. */
+export function automationTriggerTemplatesOptions(
+  workspaceId: string,
+  scope: ProfileScopeParams,
+  computerId: ComputerId = LOCAL_COMPUTER_ID,
+  enabled = true
+) {
+  return queryOptions({
+    queryKey: automationKeys.forComputer(computerId).triggerTemplates(workspaceId, scope),
+    queryFn: ({ signal }) => listAutomationTriggerTemplates(scope, signal, computerId),
+    staleTime: 60_000,
+    retry: false,
     enabled,
   });
 }

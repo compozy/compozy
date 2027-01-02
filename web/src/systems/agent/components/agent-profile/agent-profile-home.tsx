@@ -10,7 +10,9 @@ import { agentCanResume } from "../../lib/agent-profile";
 import { agentPausePlain, agentPauseTitle } from "../../lib/agent-pause-copy";
 import type { AgentTeamPlace } from "../../lib/agent-team";
 import { AgentCasesLink } from "@/systems/cases";
+import { AgentDeliveriesLink } from "../agent-deliveries/agent-deliveries-link";
 import { AgentDiagnosticsBanner } from "../agent-diagnostics-banner";
+import { AgentPlaceMove } from "./agent-place-card";
 import {
   AgentActivitySection,
   AgentActivityUnavailable,
@@ -149,13 +151,17 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
             />
           ) : null}
           <Going page={page} />
-          {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
+            {identity.alwaysOn ? <AgentCasesLink agentName={identity.name} /> : null}
+            <AgentDeliveriesLink agentName={identity.name} />
+          </div>
         </div>
         <aside className="flex min-w-0 flex-col gap-6">
           <AgentFindingsPanel findings={page.findings} onOpen={page.onOpenFinding} />
           <AgentRecentWork items={page.work} onOpen={page.onOpenSession} />
           {page.fresh ? null : <AgentPlanCard provider={identity.provider} />}
           <AgentProfileSetup
+            key={identity.name}
             addPlace={
               canAddAnother ? (
                 <AgentAddAnotherProjectRow
@@ -179,6 +185,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
           />
         </aside>
       </div>
+      <AgentPlaceMove held={page.placeActions.held} />
       <AgentProfilePanels
         label={identity.label}
         name={identity.name}

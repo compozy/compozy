@@ -1,4 +1,5 @@
 import type { SessionReportData } from "@compozy/client-core";
+import { webLink } from "@compozy/client-core/always-on";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type {
@@ -243,7 +244,14 @@ function unsatisfiedReadsOf(value: unknown): UnsatisfiedRead[] {
     const raw = record(item);
     const readId = text(raw?.read_id);
     if (!raw || !readId) return [];
-    return [{ read_id: readId, reason: text(raw.reason) ?? "" }];
+    return [
+      {
+        read_id: readId,
+        reason: text(raw.reason) ?? "",
+        ...(raw.observed === true ? { observed: true } : {}),
+        ...(typeof raw.call_seq === "number" ? { call_seq: raw.call_seq } : {}),
+      },
+    ];
   });
 }
 
@@ -255,17 +263,6 @@ function eventSource(value: unknown): ReportEventSource | undefined {
   const event = text(raw.event);
   if (!triggerName && !event) return undefined;
   return { triggerName: triggerName ?? "", event: event ?? "", summary: text(raw.summary) };
-}
-
-export function webLink(value: unknown) {
-  const url = text(value);
-  if (!url) return undefined;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:" ? url : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 function itemSource(value: unknown): ReportItemSource | undefined {

@@ -5,7 +5,11 @@ main = "src/worker.ts"
 compatibility_date = "2026-07-30"
 workers_dev = false
 preview_urls = false
-routes = [{ pattern = "cloud.compozy.com", custom_domain = true }]
+routes = [
+  { pattern = "cloud.compozy.com", custom_domain = true },
+  # The link files of the phone app. Read "App links" in README.md before you remove this route.
+  { pattern = "app.compozy.com", custom_domain = true },
+]
 
 [observability]
 enabled = true

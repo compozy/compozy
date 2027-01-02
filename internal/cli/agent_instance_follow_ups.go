@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 const followUpsCommand = "follow-ups"
 const followUpReschedule = "reschedule"
+const followUpExpects = "expects"
 const autoMemoryCommand = "auto-memory"
 
 type followUpClient interface {
@@ -41,8 +43,10 @@ func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command 
 }
 
 type followUpOptions struct {
+	requestID string
 	agentInstanceOptions
-	title, due, until, evidence, kind, owner string
+	title, due, until, evidence, kind, owner                       string
+	expects, person, subject, sourceTool, sourceAccount, sourceRef string
 }
 
 func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command {
@@ -53,7 +57,7 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 		cliDoneKey:         "Complete a follow-up",
 		proposalSnooze:     "Snooze a follow-up",
 		proposalDismiss:    "Dismiss a follow-up",
-		followUpReschedule: "Change the due date of a follow-up",
+		followUpReschedule: "Change the due date or expected answer of a follow-up",
 		"on":               "Enable this feature",
 		cliOffValue:        "Disable this feature",
 	}
@@ -68,6 +72,12 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 	}
 	switch action {
 	case cliAddVerb:
+		flags.StringVar(&opts.requestID, "request-id", "", "Reuse this ID to retry the same follow-up")
+		flags.StringVar(&opts.person, "person", "", "Person who sends or receives the message")
+		flags.StringVar(&opts.subject, "subject", "", "Message subject or expected file name")
+		flags.StringVar(&opts.sourceTool, "source-tool", "", "Tool that reads the messages")
+		flags.StringVar(&opts.sourceAccount, "source-account", "", "Account that contains the messages")
+		flags.StringVar(&opts.sourceRef, "source-ref", "", "Message thread ID")
 		flags.StringVar(&opts.title, "title", "", "Follow-up title")
 		flags.StringVar(&opts.kind, "kind", "commitment", "Follow-up kind (commitment or reply)")
 		flags.StringVar(&opts.owner, "owner", "person", "Owner (person, agent or third_party)")
@@ -79,6 +89,11 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 		flags.StringVar(&opts.evidence, cliEvidenceKey, "", "Evidence of completion")
 	}
 	if action == cliAddVerb || action == followUpReschedule {
+		expected := ""
+		if action == cliAddVerb {
+			expected = "reply"
+		}
+		flags.StringVar(&opts.expects, followUpExpects, expected, "Expected answer (reply, approval or item)")
 		flags.StringVar(&opts.due, "due", "", "Due date or time")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -151,7 +166,19 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 		if strings.TrimSpace(o.title) == "" {
 			return cliErrorf("Specify a follow-up title.")
 		}
-		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner}
+		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner,
+			Expects: o.expects, Person: o.person, Subject: o.subject, SourceTool: o.sourceTool,
+			SourceAccount: o.sourceAccount, SourceRef: o.sourceRef}
+		if cmd.Flags().Changed("request-id") {
+			requestID, err := changedNonEmptyStringFlag(cmd, "request-id", o.requestID)
+			if err != nil {
+				return err
+			}
+			if err := requireFollowUpRequestID(cmd.Context(), client); err != nil {
+				return err
+			}
+			input.RequestID = requestID
+		}
 		if o.due != "" {
 			due, dateOnly, zone, err := followUpTime(o.due)
 			if err != nil {
@@ -159,8 +186,19 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 			}
 			input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
 		}
-		return writeFollowUp(cmd, client, http.MethodPost, path+"/follow-ups", input)
+		return writeFollowUp(cmd, client, http.MethodPost, path+"/follow-ups", input, "")
 	}
+}
+
+func requireFollowUpRequestID(ctx context.Context, client followUpClient) error {
+	var identity contract.RuntimeIdentityPayload
+	if err := client.doJSON(ctx, http.MethodGet, "/api/status/identity", nil, nil, &identity); err != nil {
+		return wrapCLIError("Cannot confirm support for --request-id. The CLI did not send the follow-up.", err)
+	}
+	if !slices.Contains(identity.Capabilities, contract.CapabilityFollowUpRequestID) {
+		return cliErrorf("Update the daemon to use --request-id. The CLI did not send the follow-up.")
+	}
+	return nil
 }
 
 func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, action, id string) error {
@@ -180,11 +218,20 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 	case proposalDismiss:
 		input.State = "dismissed"
 	case followUpReschedule:
-		due, dateOnly, zone, err := followUpTime(o.due)
-		if err != nil {
-			return err
+		if cmd.Flags().Changed(followUpExpects) {
+			expects, err := changedNonEmptyStringFlag(cmd, followUpExpects, o.expects)
+			if err != nil {
+				return err
+			}
+			input.Expects = expects
 		}
-		input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
+		if input.Expects == "" || cmd.Flags().Changed("due") {
+			due, dateOnly, zone, err := followUpTime(o.due)
+			if err != nil {
+				return err
+			}
+			input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
+		}
 	}
 	return writeFollowUp(
 		cmd,
@@ -192,13 +239,24 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 		http.MethodPatch,
 		"/api/agent-instances/@owner/follow-ups/"+url.PathEscape(id),
 		input,
+		input.Expects,
 	)
 }
 
-func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any) error {
+func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any, expects string) error {
 	var result contract.FollowUpResponse
 	if err := client.doJSON(cmd.Context(), method, path, nil, input, &result); err != nil {
 		return err
+	}
+	if expects != "" && result.FollowUp.Expects != expects {
+		if due := followUpDeadline(&result.FollowUp, localizedCommand(cmd)); due != "" {
+			return cliErrorf(
+				"The daemon did not confirm the expected answer %q. The saved deadline is %s.",
+				expects,
+				due,
+			)
+		}
+		return cliErrorf("The daemon did not confirm the expected answer %q.", expects)
 	}
 	return writeInstanceResult(cmd, result, func() string { return followUpText([]followups.Item{result.FollowUp}) })
 }
@@ -213,6 +271,27 @@ func followUpTime(raw string) (*time.Time, bool, string, error) {
 	return nil, false, "", cliErrorf("Specify a date, a local time or an RFC 3339 timestamp.")
 }
 
+func followUpDeadline(item *followups.Item, localized bool) string {
+	if item.DueAt == nil {
+		return ""
+	}
+	if !item.DueDateOnly {
+		if localized {
+			return humanTimePtr(item.DueAt)
+		}
+		return item.DueAt.UTC().Format(time.RFC3339)
+	}
+	zone, err := time.LoadLocation(item.Timezone)
+	if err != nil {
+		zone = time.Local
+	}
+	day := item.DueAt.In(zone).Format(time.DateOnly)
+	if localized {
+		return humanDateOnly(day)
+	}
+	return day
+}
+
 func followUpText(items []followups.Item) string {
 	if len(items) == 0 {
 		return humanLabel("No follow-ups.\n")
@@ -220,22 +299,28 @@ func followUpText(items []followups.Item) string {
 	var out strings.Builder
 	out.WriteString(humanLabel("ID\tDue\tType\tTitle\tState\n"))
 	for _, item := range items {
-		due := humanTimePtr(item.DueAt)
-		if item.DueDateOnly && item.DueAt != nil {
-			zone, err := time.LoadLocation(item.Timezone)
-			if err != nil {
-				zone = time.Local
-			}
-			due = humanDateOnly(item.DueAt.In(zone).Format(time.DateOnly))
-		}
+		due := followUpDeadline(&item, true)
 		state := humanState("follow_up.", item.State)
 		if item.SnoozedUntil != nil {
 			state += " " + humanTimePtr(item.SnoozedUntil)
 		}
-		if item.LastCheckError != "" {
+		if item.LastCheckError == followups.AnswerUnreadable {
+			state += humanLabel(", cannot read the answer")
+		} else if item.AnswerMessageID != "" {
+			state += fmt.Sprintf(humanLabel(", %s wrote %q (%s)"), item.Person, item.AnswerText,
+				humanState("follow_up.", item.AnswerVerdict))
+		}
+		if item.LastCheckError != "" && item.LastCheckError != followups.AnswerUnreadable {
 			state += fmt.Sprintf(humanLabel(", last check failed: %s"), item.LastCheckError)
 		}
-		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", item.Kind), item.Title, state)
+		kind := item.Kind
+		if item.Expects == followups.Approval {
+			kind = item.Expects
+		}
+		if item.Expects == followups.ExpectedItem {
+			kind = cliFileKey
+		}
+		fmt.Fprintf(&out, "%s\t%s\t%s\t%s\t%s\n", item.ID, due, humanState("follow_up.", kind), item.Title, state)
 	}
 	return out.String()
 }

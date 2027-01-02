@@ -39,15 +39,19 @@ export async function fetchAgentHeartbeat(
   name: string,
   workspaceId?: string | null,
   signal?: AbortSignal,
-  profile?: string
+  profile?: string,
+  computerId?: ComputerId
 ): Promise<AgentHeartbeatPayload> {
-  const { data, error, response } = await apiClient.GET("/api/agents/{name}/heartbeat", {
-    params: {
-      path: { name },
-      query: { ...workspaceIdQuery(workspaceId), ...(profile ? { profile } : {}) },
-    },
-    signal,
-  });
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/agents/{name}/heartbeat",
+    {
+      params: {
+        path: { name },
+        query: { ...workspaceIdQuery(workspaceId), ...(profile ? { profile } : {}) },
+      },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw new AgentApiError(
       defaultApiErrorMessage(

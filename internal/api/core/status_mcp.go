@@ -108,7 +108,7 @@ func mcpServerDiagnosticItem(status contract.MCPServerStatusPayload) contract.Di
 	},
 		diagnostics.WithEvidence(map[string]any{
 			"server": status.Name,
-			"state":  status.State,
+			stateKey: status.State,
 			"probe":  status.Probe,
 		}),
 	)

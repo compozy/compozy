@@ -22,6 +22,7 @@ export {
   LEGACY_REVIEW_PANEL_STORAGE_KEY,
   migrateLegacyRightRegion,
 } from "./lib/right-region-migration";
+export { openSwarmPanel } from "./lib/swarm-panel";
 export {
   requestSessionPanelToggle,
   subscribeSessionPanelToggle,

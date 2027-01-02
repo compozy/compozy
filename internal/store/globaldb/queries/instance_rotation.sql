@@ -3,10 +3,12 @@ SELECT count(*) FROM session_prompt_admissions WHERE session_id=sqlc.arg(session
 
 -- name: InstanceRotationPersistenceReady :one
 WITH RECURSIVE descendants(id) AS (
- SELECT id FROM sessions WHERE parent_session_id=sqlc.arg(session_id)
+ SELECT root.id FROM sessions root WHERE root.parent_session_id=sqlc.arg(session_id)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_goals g WHERE g.session_id=root.id)
  UNION SELECT s.id FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT EXISTS(SELECT 1 FROM sessions s WHERE s.id=sqlc.arg(session_id)
+ AND NOT (COALESCE(s.annotation_kind, '') = 'lead' AND s.annotation_outcome IS NULL)
  AND s.state='active' AND s.pending_credential_count=0
  AND trim(COALESCE(json_extract(CASE WHEN json_valid(s.activity_json) THEN s.activity_json ELSE '{}' END, '$.turn_id'), ''))='' AND s.archived_at IS NULL)
 AND NOT EXISTS(SELECT 1 FROM descendants d CROSS JOIN sessions s INDEXED BY sqlite_autoindex_sessions_1 ON s.id=d.id WHERE s.state NOT IN ('stopped','failed','crashed'))
@@ -68,9 +70,12 @@ WHERE instance_id=sqlc.arg(instance_id) AND rotation_due_session=sqlc.arg(sessio
 -- name: InstanceRotationBlockers :many
 WITH RECURSIVE descendants(id,state) AS (
  SELECT root.id,root.state FROM sessions root WHERE root.parent_session_id=sqlc.arg(session_id)
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_goals g WHERE g.session_id=root.id)
  UNION SELECT s.id,s.state FROM descendants d CROSS JOIN sessions s INDEXED BY idx_sessions_parent ON s.parent_session_id=d.id
 )
 SELECT 'queued_input' AS reason WHERE EXISTS(SELECT 1 FROM session_input_queue WHERE session_id=sqlc.arg(session_id) AND status IN ('queued','dispatching'))
+UNION ALL SELECT 'open_swarm' WHERE EXISTS(SELECT 1 FROM sessions WHERE id=sqlc.arg(session_id)
+ AND annotation_kind='lead' AND annotation_outcome IS NULL)
 UNION ALL SELECT 'active_goal' WHERE EXISTS(SELECT 1 FROM loop_runs WHERE origin_kind='session' AND origin_session_id=sqlc.arg(session_id) AND historical=0 AND status IN ('queued','running','watching','needs-approval','paused'))
 UNION ALL SELECT 'prompt_admission' WHERE EXISTS(SELECT 1 FROM session_prompt_admissions WHERE session_id=sqlc.arg(session_id) AND state IN ('reserved','dispatch_committed'))
 UNION ALL SELECT 'pending_interaction' WHERE EXISTS(SELECT 1 FROM session_pending_interactions WHERE session_id=sqlc.arg(session_id) AND status IN ('pending','orphaned'))

@@ -1,0 +1,164 @@
+import * as m from "@compozy/i18n/messages/automation";
+import { useLocale } from "@compozy/i18n/react";
+
+import { FieldDescription, PillGroup } from "@compozy/ui";
+
+import { useAutomationCheckTest } from "../../../hooks/use-automation-checks";
+import type { AutomationFormModel } from "../../../hooks/use-automation-form";
+import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
+import {
+  automationCheckChoice,
+  CHECK_KINDS,
+  checkChoiceLabel,
+  checkNeedsProject,
+  checkParams,
+  sameCheck,
+  type AutomationCheckChoice,
+} from "../../../lib/automation-precheck";
+import type { AutomationPrecheck } from "../../../types";
+import { AutomationFormSection } from "../automation-form-section";
+import { CheckKindFields, type CheckOwner } from "./check-kind-fields";
+import { CheckSwitchLine } from "./check-switch-line";
+import { CheckTestLine } from "./check-test-line";
+import { useProfileReadScope } from "@/systems/profiles";
+
+interface CheckFirstSectionProps {
+  /** The saved job. A new automation has no check to test yet. */
+  automationId?: string;
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+  number: number;
+}
+
+/** Parameters that the editor does not show. They stay when the person saves. */
+function hasOtherSettings(check: AutomationPrecheck): boolean {
+  const params = checkParams(check);
+  return Boolean(check.filter?.length) || "pointer" in params || "params" in params;
+}
+
+/** Check first (schedules): what to read before each run, and a test that changes nothing. */
+export function CheckFirstSection({ automationId, draft, form, number }: CheckFirstSectionProps) {
+  const locale = useLocale();
+  const check = draft.precheck ?? null;
+  const choice = automationCheckChoice(check);
+  const hasProject = form.effectiveScope === "workspace";
+  // Nobody can add the check of an extension here. A job that has one keeps it.
+  const choices: readonly AutomationCheckChoice[] =
+    choice === "extension" || draft.keptChecks?.extension
+      ? ["none", ...CHECK_KINDS, "extension"]
+      : ["none", ...CHECK_KINDS];
+
+  return (
+    <AutomationFormSection
+      data-testid="automation-form-check-first"
+      description={m.automation_check_first_hint({}, { locale })}
+      number={number}
+      title={m.automation_check_first({}, { locale })}
+    >
+      <PillGroup
+        aria-label={m.automation_check_first({}, { locale })}
+        className="max-w-full flex-wrap"
+        items={choices.map(value => ({
+          value,
+          label: checkChoiceLabel(value, locale),
+          disabled: value !== choice && checkNeedsProject(value) && !hasProject,
+          testId: `automation-check-${value}`,
+        }))}
+        onChange={form.onCheckKind}
+        size="sm"
+        value={choice}
+      />
+      {hasProject ? null : (
+        <FieldDescription>{m.automation_check_needs_project({}, { locale })}</FieldDescription>
+      )}
+      {check ? (
+        <CheckFields
+          automationId={automationId}
+          check={check}
+          choice={choice}
+          draft={draft}
+          form={form}
+          key={choice}
+        />
+      ) : (
+        <p className="text-small-body text-muted-foreground">
+          {m.automation_check_none_hint({}, { locale })}
+        </p>
+      )}
+    </AutomationFormSection>
+  );
+}
+
+function CheckFields({
+  automationId,
+  check,
+  choice,
+  draft,
+  form,
+}: {
+  automationId?: string;
+  check: AutomationPrecheck;
+  choice: AutomationCheckChoice;
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+}) {
+  const locale = useLocale();
+  const { destination } = useProfileReadScope();
+  const profile = form.profile ?? destination;
+  const owner = checkOwner(draft, form, profile);
+  const test = useAutomationCheckTest({
+    id: automationId ?? "",
+    profile,
+    check: form.savedCheck,
+    computerId: draft.computerId,
+  });
+  const untestable = !automationId
+    ? m.automation_check_test_after_create({}, { locale })
+    : sameCheck(check, form.savedCheck)
+      ? undefined
+      : m.automation_check_test_after_save({}, { locale });
+  const change = form.onCheckChange;
+  return (
+    <>
+      <div className="overflow-hidden rounded-lg bg-sunken">
+        <div className="flex flex-col gap-4 p-3.5">
+          <CheckKindFields
+            check={check}
+            choice={choice}
+            cleared={draft.clearedChecks?.includes(choice) ?? false}
+            computerId={draft.computerId}
+            onChange={change}
+            owner={owner}
+          />
+          <CheckSwitchLine
+            checked={check.run_on_first ?? false}
+            hint={m.automation_check_first_run_hint({}, { locale })}
+            id="automation-check-first-run"
+            label={m.automation_check_first_run({}, { locale })}
+            onChange={runOnFirst => change({ ...check, run_on_first: runOnFirst })}
+          />
+        </div>
+        <CheckTestLine disabledReason={untestable} test={test} />
+      </div>
+      <FieldDescription>
+        {choice !== "extension" && hasOtherSettings(check)
+          ? `${m.automation_check_other_settings({}, { locale })} `
+          : null}
+        {m.automation_check_manual_hint({}, { locale })}
+      </FieldDescription>
+    </>
+  );
+}
+
+/** Whose scripts and tools the check can use. */
+function checkOwner(
+  draft: AutomationFormDraft,
+  form: AutomationFormModel,
+  profile: string
+): CheckOwner {
+  return {
+    agentName: form.does === "loop" ? null : draft.agent_name.trim(),
+    workspaceId: form.effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
+    profile,
+  };
+}

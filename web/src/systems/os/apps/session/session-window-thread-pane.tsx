@@ -14,8 +14,10 @@ import {
   SessionContextControl,
   SessionEnvironmentControl,
   SessionMoveRequestDock,
+  SessionReportJumpContext,
   SessionReportSendContext,
   SessionRewindContext,
+  useSessionReportJump,
   type SessionCommandMenuCatalog,
   type SessionEnvironmentControlHandle,
   type SessionInspectorProps,
@@ -129,6 +131,7 @@ export function SessionWindowThreadPane({
     "prompt_embedded_context",
     promptRuntimeSnapshot
   );
+  const jumpToReport = useSessionReportJump({ workspaceId, sessionId, computerId });
   const renderEmptyState = alwaysOnMain
     ? ({ prefillPrompt }: { prefillPrompt: (text: string) => void }) => (
         <AlwaysOnEmptyChatContainer
@@ -156,114 +159,119 @@ export function SessionWindowThreadPane({
         />
       )}
       <SessionReportSendContext value={successorId ? null : onSendPrompt}>
-        <SessionRewindContext value={requestRewind}>
-          <SessionThread
-            {...threadAccess}
-            agentMessages={agentMessages}
-            sessionId={sessionId}
-            workspaceId={workspaceId}
-            agentName={agentName}
-            acpSessionId={session.runtime.acp_session_id}
-            sessionState={session.state}
-            failure={session.failure}
-            statusSession={session}
-            stopCompletionNote={controls.stopCompletionNote}
-            stoppedTurnProfile={controls.showStoppedTurnChildren ? session.profile_name : undefined}
-            onCancelPrompt={controls.handleCancelPrompt}
-            onQueuePrompt={controls.handleQueuePrompt}
-            onSteerPrompt={controls.handleSteerPrompt}
-            isBusyInputPending={controls.isBusyInputPending}
-            isSessionRunning={controls.isSessionRunning}
-            stopPhase={controls.stopPhase}
-            allowBusyInput={controls.allowBusyInput}
-            busyInputDefaultMode={controls.busyInputDefaultMode}
-            queuedPrompts={controls.queuedPrompts}
-            onRemoveQueuedPrompt={controls.handleRemoveQueuedPrompt}
-            onReplaceQueuedPrompt={controls.handleReplaceQueuedPrompt}
-            onSteerQueuedPrompt={controls.handleSteerQueuedPrompt}
-            onClearQueue={controls.handleClearQueue}
-            queueCap={controls.queueCap}
-            unconfirmedSends={controls.unconfirmedSends}
-            onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
-            onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
-            messageTrail={!alwaysOnMain}
-            renderEmptyState={renderEmptyState}
-            moveDock={
-              <>
-                <SessionTerminalInputDock
-                  key={`${computerId}:${sessionId}`}
-                  computerId={computerId}
-                  enabled={threadAccess.liveDataEnabled}
-                  session={session}
-                />
-                {page.browser && (
-                  <SessionBrowserNeedsYouBanner
-                    key={page.browser.sessionId}
-                    {...page.browser}
-                    agentName={agentName}
+        <SessionReportJumpContext value={jumpToReport}>
+          <SessionRewindContext value={requestRewind}>
+            <SessionThread
+              {...threadAccess}
+              agentMessages={agentMessages}
+              sessionId={sessionId}
+              workspaceId={workspaceId}
+              agentName={agentName}
+              acpSessionId={session.runtime.acp_session_id}
+              sessionState={session.state}
+              failure={session.failure}
+              statusSession={session}
+              stopCompletionNote={controls.stopCompletionNote}
+              stoppedTurnProfile={
+                controls.showStoppedTurnChildren ? session.profile_name : undefined
+              }
+              onCancelPrompt={controls.handleCancelPrompt}
+              onQueuePrompt={controls.handleQueuePrompt}
+              onSteerPrompt={controls.handleSteerPrompt}
+              isBusyInputPending={controls.isBusyInputPending}
+              isSessionRunning={controls.isSessionRunning}
+              stopPhase={controls.stopPhase}
+              allowBusyInput={controls.allowBusyInput}
+              busyInputDefaultMode={controls.busyInputDefaultMode}
+              queuedPrompts={controls.queuedPrompts}
+              onRemoveQueuedPrompt={controls.handleRemoveQueuedPrompt}
+              onReplaceQueuedPrompt={controls.handleReplaceQueuedPrompt}
+              onSteerQueuedPrompt={controls.handleSteerQueuedPrompt}
+              onClearQueue={controls.handleClearQueue}
+              queueCap={controls.queueCap}
+              unconfirmedSends={controls.unconfirmedSends}
+              onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
+              onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
+              messageTrail={!alwaysOnMain}
+              renderEmptyState={renderEmptyState}
+              moveDock={
+                <>
+                  <SessionTerminalInputDock
+                    key={`${computerId}:${sessionId}`}
+                    computerId={computerId}
+                    enabled={threadAccess.liveDataEnabled}
+                    session={session}
                   />
-                )}
-                <SessionMoveRequestDock
-                  agentName={agentName}
+                  {page.browser && (
+                    <SessionBrowserNeedsYouBanner
+                      key={page.browser.sessionId}
+                      {...page.browser}
+                      agentName={agentName}
+                    />
+                  )}
+                  <SessionMoveRequestDock
+                    agentName={agentName}
+                    computerId={computerId}
+                    openInThisWindow={sidebar.onSelectSession}
+                    session={session}
+                  />
+                </>
+              }
+              contextControl={
+                // The daemon rotates an always-on main when its context runs out and files a report.
+                alwaysOnMain ? undefined : (
+                  <SessionContextControl
+                    context={sessionContext.context}
+                    open={inspector.open}
+                    onToggle={inspector.toggle}
+                  />
+                )
+              }
+              mcpControl={<SessionComposerMCP session={session} />}
+              subagentControl={<SessionComposerSubagents session={session} onOpen={openSubagent} />}
+              monitorControl={<SessionComposerMonitors session={session} />}
+              processControl={<SessionComposerProcesses session={session} />}
+              runtimeControl={
+                <SessionComposerAgentControl
+                  agentSwitch={agentSwitch}
+                  canPrompt={controls.canPrompt}
+                />
+              }
+              environmentControl={
+                <SessionEnvironmentControl
+                  ref={environmentControl}
+                  binding={worktreeBinding}
                   computerId={computerId}
-                  openInThisWindow={sidebar.onSelectSession}
-                  session={session}
+                  sessionId={sessionId}
+                  sessionTitle={sessionTitle}
+                  workspaceId={workspaceId}
+                  workspaceName={workspaceName}
                 />
-              </>
-            }
-            contextControl={
-              // The daemon rotates an always-on main when its context runs out and files a report.
-              alwaysOnMain ? undefined : (
-                <SessionContextControl
-                  context={sessionContext.context}
-                  open={inspector.open}
-                  onToggle={inspector.toggle}
-                />
-              )
-            }
-            mcpControl={<SessionComposerMCP session={session} />}
-            subagentControl={<SessionComposerSubagents session={session} onOpen={openSubagent} />}
-            monitorControl={<SessionComposerMonitors session={session} />}
-            processControl={<SessionComposerProcesses session={session} />}
-            runtimeControl={
-              <SessionComposerAgentControl
-                agentSwitch={agentSwitch}
-                canPrompt={controls.canPrompt}
-              />
-            }
-            environmentControl={
-              <SessionEnvironmentControl
-                ref={environmentControl}
-                binding={worktreeBinding}
-                computerId={computerId}
-                sessionId={sessionId}
-                sessionTitle={sessionTitle}
-                workspaceId={workspaceId}
-                workspaceName={workspaceName}
-              />
-            }
-            commandCatalog={commandCatalog}
-            commandCatalogStatus={commandCatalogStatus}
-            onCommandCatalogOpen={refreshCommandCatalog}
-            onCommandAction={onCommandAction}
-            submitInterceptor={submitInterceptor}
-            promptImageCapability={promptImageCapability}
-            promptEmbeddedContextCapability={promptEmbeddedContextCapability}
-            subagentNavigation={{
-              openSession: sidebar.openSession,
-              // "and N more" lands on the inspector's Subagents section, as the chip does.
-              showSubagents: () => requestSessionInspectorSection(sessionId, "subagents"),
-            }}
-            subagentOrigin={subagentOriginProps(
-              derive.subagentOrigin,
-              sidebar,
-              workspaceId,
-              computerId
-            )}
-          />
-        </SessionRewindContext>
+              }
+              commandCatalog={commandCatalog}
+              commandCatalogStatus={commandCatalogStatus}
+              onCommandCatalogOpen={refreshCommandCatalog}
+              onCommandAction={onCommandAction}
+              submitInterceptor={submitInterceptor}
+              promptImageCapability={promptImageCapability}
+              promptEmbeddedContextCapability={promptEmbeddedContextCapability}
+              subagentNavigation={{
+                openSession: sidebar.openSession,
+                // "and N more" lands on the inspector's Subagents section, as the chip does.
+                showSubagents: () => requestSessionInspectorSection(sessionId, "subagents"),
+              }}
+              subagentOrigin={subagentOriginProps(
+                derive.subagentOrigin,
+                sidebar,
+                workspaceId,
+                computerId
+              )}
+            />
+          </SessionRewindContext>
+        </SessionReportJumpContext>
       </SessionReportSendContext>
       <SessionWindowTrailingBanners
+        agentMove={page.agentMove}
         computerId={computerId}
         derive={derive}
         remoteEntitlementPausedComputerName={remoteEntitlementPausedComputerName}

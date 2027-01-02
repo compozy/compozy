@@ -1605,7 +1605,8 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 
 				createTrigger := operationFor(t, doc, "/api/automation/triggers", "POST")
 				createTriggerSchema := jsonRequestSchema(t, createTrigger)
-				assertRequired(t, createTriggerSchema, "scope", "name", "agent_name", "event")
+				assertRequired(t, createTriggerSchema, "scope", "name", "agent_name")
+				assertNotRequired(t, createTriggerSchema, "event", "template_id", "template_config", "filter_rules")
 				// The prompt is optional for an agent_instance target; agent targets still need it.
 				assertNotRequired(t, createTriggerSchema, "prompt")
 				assertNotRequired(
@@ -3150,6 +3151,9 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved pacman install method: no historical install_method enums found")
 		}
 		addProviderQuotaWaitSchemas(t, baseline)
+		addAutomationPrecheckHook(t, baseline)
+		addAutomationPrecheckErrors(t, baseline)
+		assertAlwaysOnParityRequests(t, doc)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -7928,6 +7932,7 @@ func addBrowserAndLoopHookEvents(t *testing.T, baseline map[string]any) {
 		string(hooks.HookLoopExecutionFailed),
 		string(hooks.HookAgentInstanceFollowUpChanged),
 		string(hooks.HookAgentInstanceContentHeld),
+		string(hooks.HookAgentInstanceMoved),
 	}
 	changes := 0
 	var walk func(any)
@@ -8744,10 +8749,12 @@ func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 		"type":     "object",
 		"required": []any{"attempt", "message_waiting", "provider", "since", "state"},
 		"properties": map[string]any{
-			"attempt":         map[string]any{"type": "integer"},
-			"message_waiting": map[string]any{"type": "boolean"},
-			"provider":        map[string]any{"type": "string"},
-			"since":           map[string]any{"type": "string", "format": "date-time"},
+			"all_limited":       map[string]any{"type": "boolean"},
+			"attempt":           map[string]any{"type": "integer"},
+			"message_waiting":   map[string]any{"type": "boolean"},
+			"next_selection_at": map[string]any{"type": "string", "format": "date-time", "nullable": true},
+			"provider":          map[string]any{"type": "string"},
+			"since":             map[string]any{"type": "string", "format": "date-time"},
 			"state": map[string]any{
 				"type": "string",
 				"enum": []any{"waiting", "resume_off", "continuing", "attempts_ended"},

@@ -32,16 +32,31 @@ const (
 
 // pushProvider records every message and answers with result.
 type pushProvider struct {
-	mu     sync.Mutex
-	result push.Result
-	sent   []push.Message
+	mu         sync.Mutex
+	result     push.Result
+	sent       []push.Message
+	beforeSend func(context.Context, push.Message)
 }
 
-func (p *pushProvider) Send(_ context.Context, message push.Message) push.Result {
+func (p *pushProvider) Send(ctx context.Context, message push.Message) push.Result {
+	p.mu.Lock()
+	result := p.result
+	p.mu.Unlock()
+	if result.Code == "access_token_failed" {
+		return result
+	}
+	if message.BeginDispatch != nil {
+		if err := message.BeginDispatch(ctx); err != nil {
+			return push.Result{DispatchError: err}
+		}
+	}
+	if p.beforeSend != nil {
+		p.beforeSend(ctx, message)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, message)
-	return p.result
+	return result
 }
 
 func (p *pushProvider) answer(result push.Result) {
@@ -100,7 +115,7 @@ func newOutboxFixture(t *testing.T) *outboxFixture {
 
 func (f *outboxFixture) newService() *push.Service {
 	return push.New(f.store, push.Config{
-		Now: func() time.Time { return f.now }, APNs: f.provider,
+		Now: func() time.Time { return f.now }, APNs: f.provider, FCM: f.provider,
 		Entitled: func(context.Context, *store.Queries, string, time.Time) (bool, error) { return !f.free, nil },
 	})
 }
@@ -734,6 +749,213 @@ func TestPushOutbox(t *testing.T) {
 					t.Fatalf("%s lost its new token", phone.principal.DeviceID)
 				}
 			}
+		}
+	})
+}
+
+// IT-025 covers the Cloud half of notice delivery. The daemon decides when to send a summary.
+func TestPushNotices(t *testing.T) {
+	t.Parallel()
+	const (
+		queued   = remoteproto.PushStateQueued
+		dropped  = remoteproto.PushStateDropped
+		accepted = remoteproto.PushStateProviderAccepted
+	)
+	notice := func(name string, seq int64) remoteproto.PushRelayRequest {
+		input := notification(remoteproto.PushKindNotice, name, seq)
+		input.RequestID = ""
+		return input
+	}
+	t.Run("Should require explicit consent at registration and again before delivery", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.relay(t, notice("old", 1), dropped, remoteproto.PushReasonKindDisabled)
+		phone := f.phone
+		phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, phone)
+		waiting := notice("waiting", 2)
+		f.relay(t, waiting, queued, "")
+		phone.input.Prefs.Notices = false
+		f.register(t, phone)
+		f.deliver(t)
+		f.expectOutcome(t, waiting.EventID, dropped, remoteproto.PushReasonKindDisabled)
+		phone.input.Prefs.Notices = true
+		phone.input.Prefs.MutedComputers = []remoteproto.ComputerID{f.computer.ID}
+		f.register(t, phone)
+		f.relay(t, notice("muted", 3), dropped, remoteproto.PushReasonComputerMuted)
+		phone.input.Prefs.MutedComputers = nil
+		f.register(t, phone)
+		f.register(t, f.phone)
+		f.relay(t, notice("downgrade", 4), dropped, remoteproto.PushReasonKindDisabled)
+		f.expectSent(t)
+	})
+
+	t.Run("Should distinguish an expired send from an expired wait after restart", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{Notices: true}
+		f.register(t, f.phone)
+		sending, waiting := notice("sending", 1), notice("waiting", 2)
+		f.relay(t, sending, queued, "")
+		rows, err := f.store.ClaimPushOutbox(t.Context(), f.now, f.now.Add(30*time.Second), 1)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("claim = %d, err = %v", len(rows), err)
+		}
+		// Lose the process after acceptance, before it can record the result.
+		if err := f.store.BeginNoticeDispatch(t.Context(), rows[0].ID, rows[0].Attempts); err != nil {
+			t.Fatal(err)
+		}
+		if !f.provider.Send(t.Context(), push.Message{EventID: rows[0].EventID}).Accepted {
+			t.Fatal("provider refused the notice")
+		}
+		f.relay(t, waiting, queued, "")
+		f.now = f.now.Add(push.OutboxLifetime + time.Minute)
+		f.service = f.newService()
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.now = f.now.Add(25 * time.Hour)
+		f.expectOutcome(t, sending.EventID, dropped, remoteproto.PushReasonDeliveryUnknown)
+		f.expectOutcome(t, waiting.EventID, dropped, remoteproto.PushReasonExpired)
+		f.relay(t, sending, dropped, remoteproto.PushReasonDeliveryUnknown)
+		f.deliver(t)
+		f.expectSent(t, sending.EventID)
+	})
+
+	for _, tc := range []struct {
+		name       string
+		uncertain  bool
+		atDeadline bool
+	}{
+		{name: "Should count a token failure before dispatch after restart"},
+		{name: "Should remember a possible send before a token failure", uncertain: true},
+		{name: "Should count a token failure at the retry deadline", atDeadline: true},
+		{name: "Should remember a possible send at the retry deadline", uncertain: true, atDeadline: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOutboxFixture(t)
+			f.phone.input.Platform = remoteproto.PushPlatformFCM
+			f.phone.input.Prefs = &remoteproto.PushPrefs{Notices: true}
+			f.register(t, f.phone)
+			alert := notice("token", 1)
+			f.relay(t, alert, queued, "")
+			created := f.now
+			want := remoteproto.PushReasonExpired
+			if tc.uncertain {
+				f.provider.answer(push.Result{Retry: true, Code: "network"})
+				f.deliver(t)
+				f.expectSent(t, alert.EventID)
+				f.now = f.now.Add(time.Minute)
+				want = remoteproto.PushReasonDeliveryUnknown
+			}
+			if tc.atDeadline {
+				f.now = created.Add(push.OutboxLifetime - time.Second)
+			}
+			f.provider.answer(push.Result{Retry: true, Code: "access_token_failed"})
+			f.deliver(t)
+			if !tc.atDeadline {
+				f.expectOutcome(t, alert.EventID, queued, "")
+				f.now = created.Add(push.OutboxLifetime + time.Minute)
+				f.service = f.newService()
+				if err := f.service.Sweep(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.expectOutcome(t, alert.EventID, dropped, want)
+			f.relay(t, alert, dropped, want)
+		})
+	}
+
+	t.Run("Should defer a notice across workers until the request enters retry backoff", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, f.phone)
+		request := notification(remoteproto.PushKindNeedsYou, "approval", 1)
+		alert := notice("report", 2)
+		f.relay(t, alert, queued, "")
+		f.relay(t, request, queued, "")
+		started, release := make(chan struct{}), make(chan struct{})
+		f.provider.answer(push.Result{Retry: true, Code: "503"})
+		f.provider.beforeSend = func(ctx context.Context, msg push.Message) {
+			if msg.Kind == remoteproto.PushKindNeedsYou {
+				close(started)
+				select {
+				case <-ctx.Done():
+				case <-release:
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var first int
+		var firstErr error
+		var workers sync.WaitGroup
+		workers.Go(func() { first, firstErr = f.service.DeliverDue(ctx) })
+		select {
+		case <-started:
+		case <-ctx.Done():
+			workers.Wait()
+			t.Fatalf("request never started: %v", firstErr)
+		}
+		second, err := f.newService().DeliverDue(ctx)
+		close(release)
+		workers.Wait()
+		if first != 1 || second != 0 || firstErr != nil || err != nil {
+			t.Fatalf("claims = %d, %d, errors = %v, %v", first, second, firstErr, err)
+		}
+		f.expectSent(t, request.EventID)
+		f.provider.answer(push.Result{Accepted: true})
+		f.deliver(t)
+		f.expectSent(t, request.EventID, alert.EventID)
+		f.expectOutcome(t, request.EventID, queued, "")
+		f.expectOutcome(t, alert.EventID, accepted, "")
+	})
+
+	t.Run("Should replace only earlier revisions and retain a content-free receipt for 30 days", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, f.phone)
+		request := notification(remoteproto.PushKindNeedsYou, "question", 1)
+		first, next := notice("first", 2), notice("next", 3)
+		f.relay(t, request, queued, "")
+		f.relay(t, first, queued, "")
+		f.relay(t, next, queued, "")
+		f.expectOutcome(t, first.EventID, dropped, remoteproto.PushReasonSuperseded)
+		f.expectOutcome(t, request.EventID, queued, "")
+		f.deliver(t)
+		f.expectOutcome(t, request.EventID, accepted, "")
+		f.expectOutcome(t, next.EventID, queued, "")
+		f.deliver(t)
+		f.expectSent(t, request.EventID, next.EventID)
+		f.expectOutcome(t, next.EventID, accepted, "")
+		if len(f.provider.sent) != 2 || f.provider.sent[0].GroupKey == f.provider.sent[1].GroupKey {
+			t.Fatalf("expected two different collapse groups, got %v", f.provider.events())
+		}
+		f.now = f.now.Add(30*24*time.Hour - time.Minute)
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.expectOutcome(t, next.EventID, accepted, "")
+		f.relay(t, next, accepted, "")
+		f.deliver(t)
+		if rows := f.count(
+			t,
+			"SELECT count(*) FROM %s.push_outbox WHERE payload IS NOT NULL OR kind <> 'notice'",
+		); rows != 0 {
+			t.Fatalf("unexpected payload or expired request in %d rows", rows)
+		}
+		if len(f.provider.events()) != 2 {
+			t.Fatal("outcome or retry sent another alert")
+		}
+		f.now = f.now.Add(time.Minute)
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if rows := f.count(t, "SELECT count(*) FROM %s.push_outbox"); rows != 0 {
+			t.Fatalf("expired receipts = %d", rows)
 		}
 	})
 }

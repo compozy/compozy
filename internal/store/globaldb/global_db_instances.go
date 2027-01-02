@@ -14,11 +14,12 @@ import (
 
 type InstanceRepo struct {
 	*repoBase
+	sessions             *SessionRepo
 	mcpProjectionTimeout time.Duration
 }
 
 func (g *GlobalDB) Instances() *InstanceRepo {
-	return &InstanceRepo{
+	return &InstanceRepo{sessions: g.SessionRepo,
 		repoBase:             newRepoBase(g.db, g.readDB, g.now, &g.closed),
 		mcpProjectionTimeout: defaultMCPProjectionTimeout,
 	}
@@ -37,14 +38,16 @@ func (r *InstanceRepo) Get(ctx context.Context, id string) (agentinstance.Instan
 	if err := r.checkReady(ctx, "get instance"); err != nil {
 		return agentinstance.Instance{}, err
 	}
-	row, err := r.readQueries.GetAgentInstance(ctx, id)
+	row, err := r.readQueries.GetAgentInstanceWithMove(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agentinstance.Instance{}, agentinstance.ErrNotFound
 	}
 	if err != nil {
 		return agentinstance.Instance{}, err
 	}
-	return instanceFromRow(row)
+	instance, err := instanceFromRow(row.AgentInstance)
+	instance.MoveID = row.MoveID
+	return instance, err
 }
 
 // AdmitCreate serializes identity lookup, cap accounting and insertion in one immediate transaction.
@@ -65,9 +68,9 @@ func (r *InstanceRepo) AdmitCreate(
 	created := false
 	err = store.ExecuteWriteOperation(ctx, r.db, "admit instance", func(ctx context.Context, tx *store.WriteTx) error {
 		q := sqlcgen.New(tx)
-		existing, err := q.FindLiveAgentInstance(
+		existing, err := availableInstance(
 			ctx,
-			sqlcgen.FindLiveAgentInstanceParams{
+			q, sqlcgen.FindOccupiedAgentInstanceParams{
 				ProfileID:   input.ProfileID,
 				AgentName:   input.AgentName,
 				WorkspaceID: input.WorkspaceID,
@@ -91,7 +94,8 @@ func (r *InstanceRepo) AdmitCreate(
 		if err != nil {
 			return err
 		}
-		now := store.FormatTimestamp(r.now())
+		createdAt := r.now()
+		now := store.FormatTimestamp(createdAt)
 		err = q.InsertAgentInstance(
 			ctx,
 			sqlcgen.InsertAgentInstanceParams{
@@ -105,6 +109,7 @@ func (r *InstanceRepo) AdmitCreate(
 				CreatedByKind: input.CreatedByKind,
 				CreatedByID:   input.CreatedByID,
 				CreatedAt:     now,
+				IgnoreAfter:   createdAt.UnixMicro(),
 				UpdatedAt:     now,
 			},
 		)
@@ -135,15 +140,18 @@ func instanceFromRow(row sqlcgen.AgentInstance) (agentinstance.Instance, error) 
 		return agentinstance.Instance{}, err
 	}
 	result := agentinstance.Instance{
-		ID:                row.ID,
-		ProfileID:         row.ProfileID,
-		AgentName:         row.AgentName,
-		WorkspaceID:       row.WorkspaceID,
-		State:             row.State,
-		PauseReason:       row.PauseReason,
-		MainSessionID:     row.MainSessionID.String,
-		GrantCeiling:      row.GrantCeiling,
-		PermissionCeiling: row.PermissionCeiling, CreatorLimits: row.CreatorLimits,
+		OwnerGeneration:     row.OwnerGeneration,
+		MovedToComputerID:   row.MovedToComputerID,
+		MovedToComputerName: row.MovedToComputerName,
+		ID:                  row.ID,
+		ProfileID:           row.ProfileID,
+		AgentName:           row.AgentName,
+		WorkspaceID:         row.WorkspaceID,
+		State:               row.State,
+		PauseReason:         row.PauseReason,
+		MainSessionID:       row.MainSessionID.String,
+		GrantCeiling:        row.GrantCeiling,
+		PermissionCeiling:   row.PermissionCeiling, CreatorLimits: row.CreatorLimits,
 		ChecksEnabled:     row.ChecksEnabled != 0,
 		SkillAutoApprove:  row.SkillAutoApprove != 0,
 		FollowUpsEnabled:  row.FollowUpsEnabled != 0,
@@ -187,4 +195,74 @@ func instanceCeilingIntent(raw string, depth int) (string, error) {
 	}
 	encoded, err := json.Marshal(store.DecodeInstanceCeilingIntent(policy, depth))
 	return string(encoded), err
+}
+
+// A moved source keeps its identity. An ordinary archive releases its name.
+func availableInstance(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	key sqlcgen.FindOccupiedAgentInstanceParams,
+) (sqlcgen.AgentInstance, error) {
+	row, err := q.FindOccupiedAgentInstance(ctx, key)
+	if err != nil {
+		return sqlcgen.AgentInstance{}, err
+	}
+	if err := agentinstance.MoveError(row.PauseReason, row.MovedToComputerID); err != nil {
+		return sqlcgen.AgentInstance{}, err
+	}
+	return row, nil
+}
+
+func (r *InstanceRepo) List(ctx context.Context, query agentinstance.ListQuery) ([]agentinstance.Instance, error) {
+	if err := r.checkReady(ctx, "list instances"); err != nil {
+		return nil, err
+	}
+	oneProfile := query.ProfileID != ""
+	if oneProfile == query.AllProfiles || query.Limit < 1 || query.Limit > 100 {
+		return nil, errors.New("instance list requires one profile or all profiles and limit from 1 to 100")
+	}
+	all, allProfiles, includeArchived := 0, 0, 0
+	if query.AllWorkspaces {
+		all = 1
+	}
+	if query.AllProfiles {
+		allProfiles = 1
+	}
+	if query.IncludeArchived {
+		includeArchived = 1
+	}
+	rows, err := r.readQueries.ListAgentInstances(
+		ctx,
+		sqlcgen.ListAgentInstancesParams{
+			AllProfiles:     allProfiles,
+			ProfileID:       query.ProfileID,
+			WorkspaceID:     query.WorkspaceID,
+			AllWorkspaces:   all,
+			AfterID:         query.AfterID,
+			AgentName:       query.AgentName,
+			State:           query.State,
+			IncludeArchived: includeArchived,
+			PageLimit:       int64(query.Limit),
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]agentinstance.Instance, 0, len(rows))
+	for _, row := range rows {
+		instance, err := instanceFromRow(row.AgentInstance)
+		if err != nil {
+			return nil, err
+		}
+		instance.MoveID = row.MoveID
+		result = append(result, instance)
+	}
+	return result, nil
+}
+
+func (r *InstanceRepo) CountActive(ctx context.Context, profileID string) (int64, error) {
+	if err := r.checkReady(ctx, "count active instances"); err != nil {
+		return 0, err
+	}
+	return r.readQueries.CountActiveAgentInstances(ctx, profileID)
 }

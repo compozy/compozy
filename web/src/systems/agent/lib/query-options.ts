@@ -419,11 +419,15 @@ export function agentToolsOptions(name: string, workspace?: string | null, profi
 export function agentHeartbeatOptions(
   name: string,
   workspace?: string | null,
-  profile = "default"
+  profile = "default",
+  computerId?: ComputerId
 ) {
   return queryOptions({
-    queryKey: agentKeys.heartbeat(name, workspace, profile),
-    queryFn: ({ signal }) => fetchAgentHeartbeat(name, workspace, signal, profile),
+    queryKey: agentKeys.forComputer(computerId).heartbeat(name, workspace, profile),
+    queryFn: ({ signal }) =>
+      isRemoteComputerId(computerId)
+        ? fetchAgentHeartbeat(name, workspace, signal, profile, computerId)
+        : fetchAgentHeartbeat(name, workspace, signal, profile),
     staleTime: 30_000,
     enabled: !!name,
   });
@@ -487,3 +491,4 @@ export function agentActivityBatchOptions(
   });
 }
 export { automaticDecisionOptions, agentAskRulesOptions } from "./agent-decision-options";
+export { agentDayCardsOptions } from "./agent-day-card-options";

@@ -1,3 +1,4 @@
+import { webLink } from "@compozy/client-core/always-on";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import { localeFormatter, type AgentAvatarState, type PillTone } from "@compozy/ui";
@@ -12,9 +13,10 @@ import {
 } from "@/systems/agent/companion-view";
 import { describeSchedule, type AutomationJob } from "@/systems/automation/schedule-view";
 
+import type { AgentMoveNotice } from "../../../lib/agent-move-copy";
 import { monthlyHolds } from "../../../lib/companion-budget";
 import type { SessionPayload } from "../../../types";
-import { activeProposalDisposition, webLink } from "../../../lib/session-report";
+import { activeProposalDisposition } from "../../../lib/session-report";
 
 export interface CompanionScope {
   session?: Pick<SessionPayload, "id" | "effective_permissions" | "workspace_id" | "activity">;
@@ -316,8 +318,12 @@ export function companionStateBadge(
   instance: AgentInstancePayload,
   needsYouCount: number,
   archived: boolean,
-  locale: Locale
+  locale: Locale,
+  moveNotice: AgentMoveNotice | null = null
 ): { label: string; tone: PillTone; avatarState: AgentAvatarState } {
+  if (moveNotice) {
+    return { label: moveNotice.badge, tone: moveNotice.tone, avatarState: "paused" };
+  }
   if (archived) {
     return {
       label: m.session_background_archived({}, { locale }),

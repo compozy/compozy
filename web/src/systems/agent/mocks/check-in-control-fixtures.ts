@@ -4,6 +4,8 @@ import { agentInstanceFixture } from "./instance-fixtures";
 
 export function routineFixture(state: string): ProposalKinds {
   return {
+    notices_today: 0,
+    notices_per_day: 6,
     routine_model:
       state === "fallback"
         ? { model: "Opus 5.6", agent_model: "Opus 5.6", uses_agent_model: true }
@@ -19,7 +21,9 @@ export function routineFixture(state: string): ProposalKinds {
         picked: 2,
         seen: 8,
         pick_rate: 0.25,
-        ...(state === "released" ? {} : { held_until: "2030-12-29T15:00:00Z" }),
+        ...(state === "released"
+          ? { ignored: 0 }
+          : { ignored: 2, hold_reason: "ignored", held_until: "2030-12-29T15:00:00Z" }),
       },
     ],
   };

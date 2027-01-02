@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 
+	"github.com/compozy/compozy/internal/agentimport"
+
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/projectfiles"
@@ -60,6 +62,7 @@ func (d *Daemon) runtimeDeps(
 		Worktrees:           worktrees,
 		WorkspaceAccess:     state.accessPolicy,
 		WindowManagers:      state.windowManagers,
+		NativeApps:          state.nativeApps,
 		Browser:             state.browserService(),
 		BrowserLogins:       state.browserLoginService(),
 		Terminals:           state.terminals,
@@ -69,6 +72,7 @@ func (d *Daemon) runtimeDeps(
 		AgentContext:        state.situationContext,
 		AgentDefinitionSync: state.agentSkillResources,
 		AgentMemory:         state.agentMemory,
+		AgentImports:        agentimport.New(d.homePaths.AgentsDir, state.agentMemory),
 		Roles:               roles,
 		SkillsRegistry:      skillsRegistryAPI(state.skillsRegistry),
 		ToolRegistry:        state.toolRegistry,

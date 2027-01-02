@@ -4,6 +4,7 @@ import { SessionClearContext } from "../../contexts/session-clear-context-value"
 import { SessionDeriveContext } from "../../contexts/session-derive-context-value";
 import { SessionForkContext } from "../../contexts/session-fork-context-value";
 import { SessionOriginContext } from "../../contexts/session-origin-context-value";
+import { SessionReportJumpContext } from "../../lib/session-report-jump";
 import { SessionReportSendContext } from "../../lib/session-report-send";
 
 /**
@@ -18,7 +19,9 @@ export function SessionSideThreadBoundary({ children }: { children: ReactNode })
       <SessionDeriveContext value={null}>
         <SessionClearContext value={null}>
           <SessionOriginContext value={null}>
-            <SessionReportSendContext value={null}>{children}</SessionReportSendContext>
+            <SessionReportSendContext value={null}>
+              <SessionReportJumpContext value={null}>{children}</SessionReportJumpContext>
+            </SessionReportSendContext>
           </SessionOriginContext>
         </SessionClearContext>
       </SessionDeriveContext>

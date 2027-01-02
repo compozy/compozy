@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 
+	"github.com/compozy/compozy/internal/automation/model"
+
 	"github.com/spf13/cobra"
 )
 
@@ -37,11 +39,24 @@ func newAutomationTriggersCreateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(created))
+			return writeCommandOutput(cmd, automationTriggerBundle(&created))
 		},
 	}
+	bindTriggerActionError(cmd)
 	bindAutomationTriggerCreateFlags(cmd, deps, &input)
 	return cmd
+}
+
+// Return the same validation code as HTTP when a caller uses the schedule flag on a trigger.
+func bindTriggerActionError(cmd *cobra.Command) {
+	action := cmd.Flags().String("action", "", "")
+	cmd.Flags().Lookup("action").Hidden = true
+	cmd.PreRunE = func(*cobra.Command, []string) error {
+		if *action != "" {
+			return withCommandExitCode(2, model.ErrActionNeedsCheckMode)
+		}
+		return nil
+	}
 }
 
 func bindAutomationTriggerCreateFlags(
@@ -74,7 +89,7 @@ func bindAutomationTriggerCreateFlags(
 	cmd.Flags().StringVar(&input.EndpointSlug, "endpoint-slug", "", "Public endpoint slug for webhook events")
 	cmd.Flags().StringVar(&input.WebhookSecretValue, "webhook-secret-value", "", "Write-only webhook secret value")
 	mustMarkFlagRequired(cmd, automationNameKey)
-	mustMarkFlagRequired(cmd, automationEventKey)
+	input.bind(cmd, false)
 	configureProfileMutationCommand(cmd, deps)
 }
 
@@ -93,7 +108,7 @@ func newAutomationTriggersGetCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(trigger))
+			return writeCommandOutput(cmd, automationTriggerBundle(&trigger))
 		},
 	}
 	configureProfileReadCommand(cmd, deps)
@@ -101,6 +116,7 @@ func newAutomationTriggersGetCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
+	var template automationTemplateFlags
 	var (
 		name               string
 		prompt             string
@@ -127,15 +143,16 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 			request, err := buildAutomationTriggerUpdateRequest(
 				cmd,
 				automationTriggerCommandInput{
-					Prompt:             prompt,
-					Name:               name,
-					EventRaw:           eventRaw,
-					RetryRaw:           retryRaw,
-					FilterFlags:        filterFlags,
-					Enabled:            enabled,
-					WebhookID:          webhookID,
-					EndpointSlug:       endpointSlug,
-					WebhookSecretValue: webhookSecretValue,
+					automationTemplateFlags: template,
+					Prompt:                  prompt,
+					Name:                    name,
+					EventRaw:                eventRaw,
+					RetryRaw:                retryRaw,
+					FilterFlags:             filterFlags,
+					Enabled:                 enabled,
+					WebhookID:               webhookID,
+					EndpointSlug:            endpointSlug,
+					WebhookSecretValue:      webhookSecretValue,
 				},
 			)
 			if err != nil {
@@ -146,12 +163,14 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(updated))
+			return writeCommandOutput(cmd, automationTriggerBundle(&updated))
 		},
 	}
+	bindTriggerActionError(cmd)
 	cmd.Flags().StringVar(&name, automationNameKey, "", "Update the trigger name")
 	cmd.Flags().StringVar(&prompt, automationPromptKey, "", "Update the prompt template body")
 	cmd.Flags().StringVar(&eventRaw, automationEventKey, "", automationTriggerEventHelp)
+	template.bind(cmd, true)
 	cmd.Flags().
 		StringArrayVar(&filterFlags, "filter", nil, "Replace filters with key=value entries")
 	cmd.Flags().
@@ -192,7 +211,7 @@ func newAutomationTriggersDeleteCommand(deps commandDeps) *cobra.Command {
 			if err := client.DeleteAutomationTrigger(cmd.Context(), args[0]); err != nil {
 				return err
 			}
-			return writeCommandOutput(cmd, automationTriggerBundle(current))
+			return writeCommandOutput(cmd, automationTriggerBundle(&current))
 		},
 	}
 	bindConfirmFlag(cmd, &yes)

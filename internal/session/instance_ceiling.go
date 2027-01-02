@@ -18,6 +18,9 @@ import (
 
 // InstanceCeiling is the authority an instance lineage imposes on one session.
 type InstanceCeiling struct {
+	InstanceID   string
+	PauseReason  string
+	Swarm        compozyconfig.AlwaysOnSwarmConfig
 	CreatorLevel compozyconfig.PermissionMode
 	Policy       store.SessionPermissionPolicy
 	Grant        string
@@ -34,6 +37,50 @@ type InstanceCeilingReader func(ctx context.Context, sessionID, instanceID strin
 
 func (m *Manager) SetInstanceCeilingReader(reader InstanceCeilingReader) { m.instanceCeiling = reader }
 
+// ApplyOriginLimits applies the live instance ceiling and the original creator limits to a borrowed
+// session. The loop supplies the current agent policy. The origin supplies its own lineage, even
+// when the original parent is no longer the main session.
+func (m *Manager) ApplyOriginLimits(
+	ctx context.Context,
+	id string,
+	opts *CreateOpts,
+	workspace *workspacepkg.ResolvedWorkspace,
+	agent *compozyconfig.ResolvedAgent,
+	pinnedOptions []acp.SessionConfigOptionSelection,
+) error {
+	meta, err := m.readSessionMetaReadOnly(ctx, id)
+	if err != nil {
+		return err
+	}
+	spec, err := sessionStartSpecFromMeta(&meta, workspace, opts.CWD)
+	if err != nil {
+		return err
+	}
+	// Recompute the level from the live definition. The stored effective level is an output.
+	spec.permissions = opts.Permissions
+	if err := m.applyStartLimits(ctx, &spec, agent); err != nil {
+		return err
+	}
+	// The loop merged provider defaults before the ceiling could lower the permission level.
+	// Keep the pinned selections and filter inherited options as at session creation.
+	spec.acpOptions = opts.ACPOptions
+	spec.excludeInheritedUnrestrictedOptions(opts.Provider, spec.permissions, nil, pinnedOptions, true)
+	opts.ACPOptions = spec.acpOptions
+	opts.Permissions = spec.permissions
+	return nil
+}
+
+func (m *Manager) applyStartLimits(
+	ctx context.Context,
+	spec *sessionStartSpec,
+	agent *compozyconfig.ResolvedAgent,
+) error {
+	if err := m.applyInstanceCeiling(ctx, spec, agent); err != nil {
+		return err
+	}
+	return m.applyCreatorLimits(spec, agent)
+}
+
 func (m *Manager) applyInstanceCeiling(
 	ctx context.Context,
 	spec *sessionStartSpec,
@@ -42,13 +89,7 @@ func (m *Manager) applyInstanceCeiling(
 	if m.instanceCeiling == nil {
 		return nil
 	}
-	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
-	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
-		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
-		if ceiling != nil {
-			ceiling.Main = false
-		}
-	}
+	ceiling, err := m.startInstanceCeiling(ctx, spec)
 	if err != nil || ceiling == nil {
 		return err
 	}
@@ -97,12 +138,30 @@ func (m *Manager) applyInstanceCeiling(
 	return nil
 }
 
+func (m *Manager) startInstanceCeiling(ctx context.Context, spec *sessionStartSpec) (*InstanceCeiling, error) {
+	ceiling, err := m.instanceCeiling(ctx, spec.sessionID, spec.instanceID)
+	if err == nil && ceiling == nil && spec.lineage != nil && spec.lineage.ParentSessionID != "" {
+		ceiling, err = m.instanceCeiling(ctx, spec.lineage.ParentSessionID, "")
+		if ceiling != nil {
+			ceiling.Main = false
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if spec.spendInstanceID != "" && spec.annotation != nil && spec.startAction == sessionStartActionCreate &&
+		(ceiling == nil || !ceiling.ActiveMain || ceiling.InstanceID != spec.spendInstanceID) {
+		return nil, fmt.Errorf("%w: the parent is no longer the active main session", ErrValidation)
+	}
+	return ceiling, nil
+}
+
 func (m *Manager) instanceToolPolicy(
 	spec *sessionStartSpec,
 	resolved *compozyconfig.ResolvedAgent,
 	policy store.SessionPermissionPolicy,
 ) (store.SessionPermissionPolicy, error) {
-	tools, err := concreteDelegationTools(*resolved, m.toolsetCatalog, m.toolUniverse)
+	tools, err := m.DelegationTools(*resolved, policy.Tools)
 	if err != nil {
 		return store.SessionPermissionPolicy{}, err
 	}

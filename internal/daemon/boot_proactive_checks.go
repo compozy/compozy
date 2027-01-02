@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -34,6 +36,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	}
 	cfg, hb := state.cfg.Agents.AlwaysOn, state.cfg.Agents.Heartbeat
 	environment := &instanceCheckEnvironment{
+		beforeTurn:   state.beforeMovedTurn,
 		sourceConfig: hb.Sources, sourceNow: d.now, sourceMaxInterval: hb.MaxInterval,
 		instanceDigestCollector: instanceDigestCollector{
 			instances: provider.Instances(), sessions: manager, monitors: state.sessionMonitors,
@@ -49,6 +52,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		hooks:      state.notifier,
 		workspaces: workspaces,
 	}
+	bindNoticePolicy(state, environment, provider)
 	if poller, ok := state.extensions.(source.ExtensionPoller); ok {
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
@@ -78,6 +82,10 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	if err != nil {
 		return fmt.Errorf("daemon: create proactive checks: %w", err)
 	}
+	manager.SetPickAdmission(func(sessionID, entryID string) session.PickAdmission {
+		return globaldb.PickAdmission{Repo: provider.Instances(), SessionID: sessionID, EntryID: entryID,
+			Resolve: environment.ResolveCheck, Limit: state.cfg.Agents.AlwaysOn.AutoAcceptPerDay}
+	})
 	bindInstanceReportActions(state, environment, provider)
 
 	if err := bindProactiveChecks(ctx, state, service); err != nil {
@@ -86,6 +94,18 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	cleanup.add(service.Shutdown)
 	startMemoryUpkeep(ctx, state, cleanup, environment, records)
 	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
+}
+
+// bindNoticePolicy reads the live daily limit and the local day of each agent.
+func bindNoticePolicy(state *bootState, environment *instanceCheckEnvironment, provider instanceRepositoryProvider) {
+	provider.SetNoticePolicy(func() int { return state.currentConfig().Agents.AlwaysOn.NoticesPerDay },
+		func(ctx context.Context, id string) (*time.Location, error) {
+			target, err := environment.ResolveCheck(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return target.Policy.Preferences.DayLocation()
+		})
 }
 
 func bindProactiveChecks(ctx context.Context, state *bootState, service *heartbeat.CheckService) error {

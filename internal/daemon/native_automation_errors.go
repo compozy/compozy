@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/compozy/compozy/internal/admission"
+	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/store"
 
 	automationpkg "github.com/compozy/compozy/internal/automation"
@@ -13,19 +14,33 @@ import (
 )
 
 func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
+	if cause, ok := errors.AsType[*source.Error](err); ok && cause.Code == "source_params_invalid" {
+		return nativeAutomationValidationError(id, err)
+	}
 	switch {
+	case errors.Is(err, automationpkg.ErrActionNeedsCheckMode), errors.Is(err, automationpkg.ErrActionNotFound):
+		return nativeAutomationValidationError(id, err)
+	case errors.Is(err, automationpkg.ErrPrecheckNotApproved):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodePrecheckNotApproved,
+			id,
+			automationpkg.ErrPrecheckNotApproved.Error(),
+			err,
+		)
+	case errors.Is(err, automationpkg.ErrPrecheckPrivateAddress):
+		return toolspkg.NewToolError(
+			toolspkg.ErrorCodePrecheckPrivateAddress,
+			id,
+			automationpkg.ErrPrecheckPrivateAddress.Error(),
+			err,
+		)
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return toolspkg.NewToolError(toolspkg.ErrorCode("automation_job_expired"), id, err.Error(), err)
 	case errors.Is(err, store.ErrWorkspaceArchived), errors.Is(err, admission.ErrLocalExecutionDisabled):
 		return nativeHTTPStatusToolError(id, err, http.StatusConflict)
 	case err == nil:
 		return nil
-	case errors.Is(err, automationpkg.ErrJobNotFound),
-		errors.Is(err, automationpkg.ErrSuggestionNotFound),
-		errors.Is(err, automationpkg.ErrTriggerNotFound),
-		errors.Is(err, automationpkg.ErrRunNotFound),
-		errors.Is(err, automationpkg.ErrJobOverlayNotFound),
-		errors.Is(err, automationpkg.ErrTriggerOverlayNotFound):
+	case isAutomationNotFound(err):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeNotFound,
 			id,
@@ -59,13 +74,7 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 			fmt.Errorf("%w: %w", toolspkg.ErrToolUnavailable, err),
 			toolspkg.ReasonDependencyMissing,
 		)
-	case errors.Is(err, automationpkg.ErrRunActive),
-		errors.Is(err, automationpkg.ErrRunReservationConflict),
-		errors.Is(err, automationpkg.ErrFireLimitReached),
-		errors.Is(err, automationpkg.ErrSuggestionResolved), errors.Is(err, automationpkg.ErrSuggestionEqualSchedule),
-		errors.Is(err, automationpkg.ErrSuggestionPendingCap),
-		errors.Is(err, automationpkg.ErrConcurrencyLimitReached),
-		errors.Is(err, automationpkg.ErrScheduledFireAlreadyClaimed):
+	case isAutomationConflict(err):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeConflict,
 			id,
@@ -85,7 +94,33 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 	}
 }
 
+func isAutomationNotFound(err error) bool {
+	return errors.Is(err, automationpkg.ErrDiscardedEventNotFound) ||
+		errors.Is(err, automationpkg.ErrJobNotFound) ||
+		errors.Is(err, automationpkg.ErrSuggestionNotFound) ||
+		errors.Is(err, automationpkg.ErrTriggerNotFound) ||
+		errors.Is(err, automationpkg.ErrRunNotFound) ||
+		errors.Is(err, automationpkg.ErrJobOverlayNotFound) ||
+		errors.Is(err, automationpkg.ErrTriggerOverlayNotFound)
+}
+
+func isAutomationConflict(err error) bool {
+	return errors.Is(err, automationpkg.ErrRunActive) ||
+		errors.Is(err, automationpkg.ErrRunReservationConflict) ||
+		errors.Is(err, automationpkg.ErrFireLimitReached) ||
+		errors.Is(err, automationpkg.ErrSuggestionResolved) ||
+		errors.Is(err, automationpkg.ErrSuggestionEqualSchedule) ||
+		errors.Is(err, automationpkg.ErrSuggestionPendingCap) ||
+		errors.Is(err, automationpkg.ErrConcurrencyLimitReached) ||
+		errors.Is(err, automationpkg.ErrScheduledFireAlreadyClaimed)
+}
+
 func nativeAutomationValidationError(id toolspkg.ToolID, err error) error {
+	for _, code := range []error{automationpkg.ErrActionNeedsCheckMode, automationpkg.ErrActionNotFound} {
+		if errors.Is(err, code) {
+			return toolspkg.NewToolError(toolspkg.ErrorCode(code.Error()), id, code.Error(), err)
+		}
+	}
 	return toolspkg.NewToolError(
 		toolspkg.ErrorCodeInvalidInput,
 		id,

@@ -195,7 +195,7 @@ func AutomationSuggestionPayloadFromSuggestion(
 	suggestion *automationpkg.Suggestion,
 ) contract.AutomationSuggestionPayload {
 	return contract.AutomationSuggestionPayload{
-		ID: suggestion.ID, Evidence: suggestion.Evidence,
+		ID: suggestion.ID, Evidence: suggestion.Evidence, PersonOnly: suggestion.PersonOnly,
 		ProfileID:   suggestion.ProfileID,
 		WorkspaceID: suggestion.WorkspaceID,
 		Source:      suggestion.Source,

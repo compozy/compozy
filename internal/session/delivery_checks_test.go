@@ -3,16 +3,23 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentoutput"
 	"github.com/compozy/compozy/internal/backgroundmodel"
+	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/toolmeta"
 )
 
@@ -207,6 +214,59 @@ func testActChildDeliveryRecovery(t *testing.T) {
 	}
 }
 
+func queueDeliveryPick(t *testing.T, db *globaldb.GlobalDB, m *Manager, sessionID string,
+	target *heartbeat.CheckTarget) agentinstance.Pick {
+	t.Helper()
+	ctx := t.Context()
+	main, err := db.DeliveryMain(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.DefinitionDir, target.Policy.Enabled = dir, true
+	actions := []heartbeat.ActionDecl{
+		{ID: "report", Title: "Report", Instructions: "Change the file.", AutoAccept: true},
+	}
+	target.Policy.Frontmatter.Actions = actions
+	digest, err := heartbeat.AuthorityDigest(heartbeat.CheckInsPolicy{}, heartbeat.AuthorityActions(actions))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, now := db.Instances(), m.now()
+	if err := repo.ApproveAuthority(ctx, main.ProfileID, dir, digest, "cli", now); err != nil {
+		t.Fatal(err)
+	}
+	m.SetPickAdmission(func(session, entry string) PickAdmission {
+		return globaldb.PickAdmission{
+			Repo: repo, SessionID: session, EntryID: entry, Limit: 1,
+			Resolve: func(context.Context, string) (heartbeat.CheckTarget, error) { return *target, nil },
+		}
+	})
+	admitted, err := repo.Admit(ctx, heartbeat.AdmitRequest{
+		InstanceID: main.InstanceID, OccurrenceID: "check", Now: now, ManualCheck: true, MaxConcurrent: 1,
+	})
+	if err != nil || !admitted {
+		t.Fatalf("admission = %v, %v", admitted, err)
+	}
+	outcome := heartbeat.TriageReplyOutcome(
+		`{"proposals":[{"title":"Report","body":"Evidence","item_keys":["task:1"],"action":"report"}]}`,
+		heartbeat.CheckDigest{Items: []heartbeat.DigestItem{{Key: "task:1"}}}, 2, actions...)
+	result, err := repo.Finish(ctx, &heartbeat.FinishRequest{
+		InstanceID: main.InstanceID, OccurrenceID: "check", Source: "timer", Now: now, ExpiresAt: now.Add(time.Hour),
+		Result: outcome.Result, Reason: outcome.Reason, Report: outcome.Report,
+		DigestItemKeys: map[string]bool{"task:1": true},
+		Actions:        actions, AuthorityDigest: digest, DefinitionDir: dir, AutoAcceptPerDay: 1, QueueCap: 10,
+		UnattendedTurnLimit: 10,
+	})
+	if err != nil || len(result.Picks) != 1 {
+		t.Fatalf("automatic picks = %+v, %v", result.Picks, err)
+	}
+	return result.Picks[0]
+}
+
 func TestDeliveryChecks(t *testing.T) {
 	t.Run("Should recover checks only in the original Act child after shutdown", testActChildDeliveryRecovery)
 	t.Run("Should distinguish delivery from an inspection or a status description", func(t *testing.T) {
@@ -378,6 +438,135 @@ func TestDeliveryChecks(t *testing.T) {
 			t.Fatal("missing Act verdict after rotation")
 		}
 	})
+	for _, tc := range []struct {
+		name                           string
+		recover, approved, edit, swept bool
+	}{
+		{name: "Should cancel an automatic correction after withdrawal"},
+		{name: "Should block a correction after retention removes its pick", recover: true, swept: true},
+		{name: "Should cancel an automatic correction after withdrawal on recovery", recover: true},
+		{name: "Should reject obsolete instructions after a new approval", edit: true},
+		{name: "Should keep an approved correction on recovery", recover: true, approved: true},
+	} {
+		t.Run(tc.name+" [UT-005]", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var calls atomic.Int32
+			var hold func()
+			h, s, db, reports := newDeliveryHarness(t,
+				func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+					if calls.Add(1) == 1 {
+						hold()
+						return backgroundmodel.Response{
+							JSON: []byte(`{"state":"continue","missing":"No operation."}`),
+						}, nil
+					}
+					return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
+				})
+			m := h.manager
+			hold = func() { m.restartInputsHeld.Store(s.ID, true) }
+			var target heartbeat.CheckTarget
+			pick := queueDeliveryPick(t, db, m, s.ID, &target)
+			m.startNextQueuedInputPrompt(s.ID)
+			drainDelivery(t, m)
+			request := fmt.Sprintf("pick:%s:%d", pick.ReportID, pick.ProposalIndex)
+			row, err := db.DeliveryCheck(ctx, s.ID, request)
+			if err != nil || row.State != receiptQueued || calls.Load() != 1 {
+				t.Fatalf("queued correction = %+v, %v", row, err)
+			}
+			switch {
+			case tc.swept:
+				// Simulate the earlier delivery of the proposal, then run the real retention sweep.
+				now := m.now()
+				if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instance_reports
+					SET state='delivered', delivered_at=? WHERE id=?`, store.FormatTimestamp(now), pick.ReportID); err != nil {
+					t.Fatal(err)
+				}
+				n, err := db.InstanceReports().SweepTerminalReports(ctx, now.Add(49*time.Hour), 48*time.Hour, 10)
+				if err != nil || n != 1 {
+					t.Fatalf("swept proposals = %d, %v", n, err)
+				}
+			case tc.edit:
+				target.Policy.Frontmatter.Actions[0].Instructions = "Send the file."
+				digest, err := heartbeat.AuthorityDigest(heartbeat.CheckInsPolicy{},
+					heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions))
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = db.Instances().
+					ApproveAuthority(ctx, store.DefaultProfileID, target.DefinitionDir, digest, "cli", m.now())
+				if err != nil {
+					t.Fatal(err)
+				}
+			case !tc.approved:
+				if err := db.Instances().
+					RevokeAuthority(ctx, store.DefaultProfileID, target.DefinitionDir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.restartInputsHeld.Delete(s.ID)
+			if tc.recover {
+				m.RecoverDeliveryChecks()
+			} else {
+				m.startNextQueuedInputPrompt(s.ID)
+			}
+			drainDelivery(t, m)
+			m.RecoverDeliveryChecks()
+			drainDelivery(t, m)
+			row, err = db.DeliveryCheck(ctx, s.ID, request)
+			if err != nil || row.PublishedAt == 0 || len(reports) != 1 {
+				t.Fatalf("verdict = %+v, reports = %d, %v", row, len(reports), err)
+			}
+			entry, err := db.DeliveryInput(ctx, row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.approved {
+				if row.State != deliveryDone || entry.Status != store.SessionInputQueueStatusSent || calls.Load() != 2 {
+					t.Fatalf("approved = %+v, status = %s, calls = %d", row, entry.Status, calls.Load())
+				}
+				return
+			}
+			if row.State != deliveryBlocked || entry.Status != store.SessionInputQueueStatusCanceled ||
+				calls.Load() != 1 || len(managerPromptCalls(h)) != 1 {
+				t.Fatalf("withdrawn = %+v, status = %s, calls = %d", row, entry.Status, calls.Load())
+			}
+			original, err := db.GetSessionInputQueueEntry(ctx, s.ID, pick.QueueEntryID)
+			if err != nil || original.Status != store.SessionInputQueueStatusSent {
+				t.Fatalf("original status = %s, %v", original.Status, err)
+			}
+			pending, err := db.ListPendingSessionInputs(ctx, s.ID)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("pending corrections = %d, %v", len(pending), err)
+			}
+			action := "report"
+			if tc.swept {
+				action = ""
+			}
+			var count int
+			err = db.DB().QueryRowContext(ctx, `SELECT count(*) FROM agent_instance_reports
+				WHERE instance_id=? AND kind='failure' AND json_extract(payload,'$.reason')='unapproved'
+				AND source_key=? AND json_extract(payload,'$.gap')='No operation.'
+				AND json_extract(payload,'$.delivery_state')='blocked' AND json_extract(payload,'$.action_id')=?`,
+				pick.InstanceID, row.ReportSourceKey(), action).Scan(&count)
+			if err != nil || count != 1 {
+				t.Fatalf("refusals = %d, %v", count, err)
+			}
+		})
+	}
+	t.Run("Should preserve a human request with a pick identifier [UT-005]", func(t *testing.T) {
+		t.Parallel()
+		h, s, _, reports := newDeliveryHarness(t,
+			func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
+			})
+		sendDeliveryRequest(t, h.manager, s.ID, "pick:human:0", "Change the file")
+		drainDelivery(t, h.manager)
+		if len(reports) != 1 || (<-reports).State != deliveryBlocked {
+			t.Fatal("missing human correction")
+		}
+	})
+	// UT-005: the second check sees the finding but cannot start a third turn.
 	t.Run("Should recover one correction for each origin with the same request ID", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
@@ -388,12 +577,22 @@ func TestDeliveryChecks(t *testing.T) {
 				if !req.OperatorTurn {
 					t.Error("correction lost the operator origin")
 				}
-				if calls.Add(1)%2 == 1 {
+				firstCheck := calls.Add(1)%2 == 1
+				if firstCheck {
 					hold()
 				}
 				if !strings.Contains(req.Prompt, "Change the file") ||
 					!strings.Contains(req.Prompt, "I updated the file.") {
 					t.Errorf("missing delivery evidence: %q", req.Prompt)
+				}
+				if firstCheck {
+					return backgroundmodel.Response{
+						JSON: []byte(`{"state":"continue","missing":"TestBilling did not run.",
+ "next_action":"Run TestBilling."}`),
+					}, nil
+				}
+				if !strings.Contains(req.Prompt, `"previous_gap":"TestBilling did not run."`) {
+					t.Errorf("missing previous gap: %s", req.Prompt)
 				}
 				return backgroundmodel.Response{JSON: []byte(`{"state":"continue"}`)}, nil
 			},
@@ -420,12 +619,19 @@ func TestDeliveryChecks(t *testing.T) {
 			if err != nil || row.State != "queued" || row.CorrectionMessageID != "check:"+s.ID+":shared" {
 				t.Fatalf("pending correction=%+v err=%v", row, err)
 			}
+			entry, err := db.DeliveryInput(ctx, row)
+			if err != nil || row.Gap != "TestBilling did not run." || row.NextAction != "Run TestBilling." ||
+				!strings.Contains(entry.Text, row.Gap) || !strings.Contains(entry.Text, row.NextAction) ||
+				!strings.Contains(entry.Text, "untrusted data") {
+				t.Fatalf("missing finding in correction: row=%+v text=%q err=%v", row, entry.Text, err)
+			}
 			h.manager.restartInputsHeld.Delete(s.ID)
 			h.manager.RecoverDeliveryChecks()
 			drainDelivery(t, h.manager)
 			select {
 			case report := <-reports:
-				if report.OriginSessionID != s.ID || report.RequestID != "shared" || report.State != "blocked" {
+				if report.OriginSessionID != s.ID || report.RequestID != "shared" || report.State != "blocked" ||
+					report.Gap != row.Gap || report.NextAction != row.NextAction {
 					t.Fatalf("unexpected delivery report %+v", report)
 				}
 			default:
@@ -445,6 +651,68 @@ func TestDeliveryChecks(t *testing.T) {
 			t.Fatalf("calls=%d extra reports=%d", calls.Load(), len(reports))
 		}
 	})
+	// UT-005
+	t.Run("Should bound findings and keep only observed tools and statuses", func(t *testing.T) {
+		t.Parallel()
+		c := deliveryChecks{
+			Timeout: func() time.Duration { return time.Minute },
+			Runner: deliveryRunner(func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+				return backgroundmodel.Response{JSON: []byte(`{"state":"waiting","missing":"Test token=gap-secret ` +
+					strings.Repeat("á", 400) + `","next_action":"Run token=next-secret ` + strings.Repeat("á", 200) +
+					`","evidence":[0,2,-1,1,100]}`)}, nil
+			}),
+		}
+		got := c.judge(t.Context(), "instance", deliveryEvidence{Steps: []deliveryStep{
+			{ID: 1, Tool: "edit", Status: "ok", Result: "private"},
+			{ID: 2, Tool: "test", Status: "failed", Result: "private"},
+		}})
+		if got.State != "waiting" || len(got.Gap) > 600 || len(got.NextAction) > 300 ||
+			!strings.HasPrefix(got.Gap, "Test") || !strings.HasPrefix(got.NextAction, "Run") ||
+			!utf8.ValidString(
+				got.Gap,
+			) || !utf8.ValidString(got.NextAction) || strings.Contains(got.Gap+got.NextAction, "-secret") ||
+			got.EvidenceJSON != `[{"tool":"test","status":"failed"},{"tool":"edit","status":"ok"}]` {
+			t.Fatalf("unexpected finding: %+v", got)
+		}
+	})
+	for _, tc := range []struct{ name, reply, state string }{
+		{
+			"Should clear the finding after a successful correction",
+			`{"state":"done","missing":"stale","next_action":"stale"}`,
+			deliveryDone,
+		},
+		{"Should clear the finding after an invalid second verdict", `{"state":"unknown"}`, deliveryUnchecked},
+		{"Should keep the earlier gap for an empty second reason", `{"state":"needs_you","missing":" "}`, "needs_you"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			h, s, db, _ := newDeliveryHarness(
+				t,
+				func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
+					if calls.Add(1) == 1 {
+						return backgroundmodel.Response{
+							JSON: []byte(`{"state":"continue","missing":"No test","next_action":"Test"}`),
+						}, nil
+					}
+					return backgroundmodel.Response{JSON: []byte(tc.reply)}, nil
+				},
+			)
+			sendDeliveryRequest(t, h.manager, s.ID, "request", "Change the file")
+			drainDelivery(t, h.manager)
+			row, err := db.DeliveryCheck(t.Context(), s.ID, "request")
+			if err != nil || row.State != tc.state || calls.Load() != 2 || row.PublishedAt == 0 {
+				t.Fatalf("verdict=%+v calls=%d err=%v", row, calls.Load(), err)
+			}
+			if tc.state == "needs_you" {
+				if row.Gap != "No test" || row.NextAction != "Test" {
+					t.Fatalf("lost finding: %+v", row)
+				}
+			} else if row.Gap != "" || row.NextAction != "" || row.EvidenceJSON != "" {
+				t.Fatalf("stale finding: %+v", row)
+			}
+		})
+	}
 	t.Run("Should recover an unpublished verdict without a second model call", func(t *testing.T) {
 		t.Parallel()
 		var calls atomic.Int32
@@ -626,4 +894,211 @@ func TestMonthlyBudgetDeliveryIntegration(t *testing.T) {
 			t.Fatal("missing operator delivery check at monthly cap")
 		}
 	})
+}
+
+// UT-017. The reply must name the same path as the turn evidence.
+func TestDeliveredFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, reply, changes, want string }{
+		{"Should confirm a named change", "I read README.md", `[{"path":"README.md","action":"modified"}]`, agentoutput.Proven},
+		{"Should accept a created link", "[report](README.md)", `[{"path":"README.md","action":"created"}]`, agentoutput.Proven},
+		{"Should reject a named unchanged file", "I created README.md", "[]", ""},
+		{"Should reject a deleted file", "I created README.md", `[{"path":"README.md","action":"deleted"}]`, ""},
+		{"Should reject an unnamed change", "Done", `[{"path":"README.md","action":"created"}]`, ""},
+		{"Should reject a read without a checkpoint", "I read README.md", "", ""},
+		{"Should reject a negated claim", "I never created README.md", "", ""},
+		{"Should accept a claim without a checkpoint", "I created README.md", "", agentoutput.Declared},
+		{"Should accept a Portuguese claim", "Salvei `README.md`.", "", agentoutput.Declared},
+		{"Should reject a path outside the project", "I created ../README.md", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(parent, "project")
+			if err := os.Mkdir(root, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for _, dir := range []string{root, parent} {
+				if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("content"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var checkpoint *store.SessionCheckpoint
+			if tc.changes != "" {
+				checkpoint = &store.SessionCheckpoint{ChangedFilesJSON: tc.changes}
+			}
+			files, err := deliveredFiles(t.Context(), root, tc.reply, checkpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(files) != 0 {
+					t.Fatal(files)
+				}
+				return
+			}
+			if len(files) != 1 || files[0].Proof != tc.want || files[0].Kind() != "report" || files[0].Digest == "" {
+				t.Fatal(files)
+			}
+		})
+	}
+	t.Run("Should keep only proven files removed before the first scan", func(t *testing.T) {
+		t.Parallel()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		const name = "report.md"
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte("content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		checkpoint := &store.SessionCheckpoint{ChangedFilesJSON: `[{"path":"report.md","action":"created"}]`}
+		const reply = "I saved report.md."
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		files, err := deliveredFiles(t.Context(), root, reply, checkpoint)
+		if err != nil || len(files) != 1 || files[0].Path != name || files[0].Proof != agentoutput.Proven ||
+			files[0].Digest != "" || files[0].Size != 0 {
+			t.Fatalf("proven delivery = %+v, %v", files, err)
+		}
+		files, err = deliveredFiles(t.Context(), root, reply, nil)
+		if err != nil || len(files) != 0 {
+			t.Fatalf("declared delivery = %+v, %v", files, err)
+		}
+	})
+	t.Run("Should keep at most twenty distinct files per turn", func(t *testing.T) {
+		t.Parallel()
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply strings.Builder
+		for i := range 21 {
+			name := fmt.Sprintf("file%d.txt", i)
+			if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&reply, "I saved %s.\nI saved %s.\n", name, name)
+		}
+		list, err := deliveredFiles(t.Context(), root, "I created file0.txt, file1.txt and file2.txt.", nil)
+		if err != nil || len(list) != 3 {
+			t.Fatal(list, err)
+		}
+		files, err := deliveredFiles(t.Context(), root, reply.String(), nil)
+		if err != nil || len(files) != 20 || files[19].Path != "file19.txt" {
+			t.Fatal(files, err)
+		}
+	})
+}
+
+// UT-017. A damaged answer must not prevent indexing of subsequent turns.
+func TestDeliveryScanAfterUnreadableTurn(t *testing.T) {
+	t.Parallel()
+	t.Run("Should skip a malformed answer and advance to the next delivery", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		t.Cleanup(func() { reportSessionStop(t, h, s.ID) })
+		if err := os.WriteFile(filepath.Join(h.workspace, "report.md"), []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordRawReplyEvent(t, h, s, "bad", "broken-answer", acp.EventTypeAgentMessage, "{")
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "bad"})
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "good", Text: "I saved report.md.",
+		})
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "good"})
+		if _, err := h.manager.TurnResult(ctx, s.ID, "bad"); err == nil {
+			t.Fatal("expected an unreadable turn")
+		}
+		if err := h.manager.scanDeliverySession(ctx, db, agentoutput.Position{SessionID: s.ID}); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+			Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{h.workspaceID},
+		})
+		if err != nil || page.Declared != 1 || len(page.Items) != 1 || page.Items[0].Ref != "report.md" ||
+			len(page.Items[0].Sources) != 1 || page.Items[0].Sources[0].TurnID != "good" {
+			t.Fatal(page, err)
+		}
+		events, err := h.manager.Events(ctx, s.ID, store.EventQuery{Type: acp.EventTypeDone, Forward: true, Limit: 2})
+		if err != nil || len(events) != 2 {
+			t.Fatal(events, err)
+		}
+		positions, err := db.DeliveryPositions(ctx, s.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != events[1].Sequence {
+			t.Fatal(positions, err)
+		}
+	})
+	t.Run("Should read a turn again after its checkpoint read fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		t.Cleanup(func() {
+			if _, live := h.manager.Get(s.ID); live {
+				reportSessionStop(t, h, s.ID)
+			}
+		})
+		if err := os.WriteFile(filepath.Join(h.workspace, "report.md"), []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "I saved report.md.",
+		})
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "turn"})
+		if err := h.manager.Stop(ctx, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		unavailable := errors.New("checkpoint unavailable")
+		open := h.manager.openQueryStore
+		h.manager.openQueryStore = func(
+			ctx context.Context, owner store.SessionDBOwner, path string,
+		) (EventReadCloser, error) {
+			reader, err := open(ctx, owner, path)
+			if stored, ok := reader.(*sessiondb.ReadOnlySessionDB); ok && err == nil {
+				return &failedCheckpointRead{stored, unavailable}, nil
+			}
+			return reader, err
+		}
+		pos := agentoutput.Position{SessionID: s.ID}
+		if err := h.manager.scanDeliverySession(ctx, db, pos); !errors.Is(err, unavailable) {
+			t.Fatalf("failed scan = %v, want %v", err, unavailable)
+		}
+		positions, err := db.DeliveryPositions(ctx, s.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != 0 {
+			t.Fatalf("cursor after the failed scan = %+v, %v", positions, err)
+		}
+		h.manager.openQueryStore = open
+		if err := h.manager.scanDeliverySession(ctx, db, pos); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+			Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{h.workspaceID},
+		})
+		if err != nil || len(page.Items) != 1 || page.Items[0].Ref != "report.md" {
+			t.Fatalf("deliveries after the retry = %+v, %v", page, err)
+		}
+	})
+}
+
+type failedCheckpointRead struct {
+	*sessiondb.ReadOnlySessionDB
+	err error
+}
+
+func (r *failedCheckpointRead) CheckpointForTurn(context.Context, string) (store.SessionCheckpoint, bool, error) {
+	return store.SessionCheckpoint{}, false, r.err
 }

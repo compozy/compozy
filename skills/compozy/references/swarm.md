@@ -40,6 +40,15 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
 - `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Its `headline` is the result of the member in plain words. Land the member's work before retiring its working copy. From the CLI, `done` with `--session <member-session-id>` records the report as that member. The feed message and the status `assignment` then contain `reported_by: "operator"`. A CLI `post` records the operator as the author. With `--session <member-session-id>` and `"as_member":true`, the member is the author and the message keeps `reported_by: "operator"`.
 - `post` and `done` return `unread_mentions` when messages that address the caller are unread. The list has the 16 oldest numbers. Read them before you end the turn.
 
+## Lead from an always-on agent
+
+Use the active main session. The agent must permit `ext__swarm__*`.
+Select `workspace: "own"` for each member. Do not assign helpers.
+Read `team.live` and `team.limit` in `ext__swarm__status` before you add members.
+The lower of the Swarm and agent limits applies. Only the agent controls spending.
+At `daily_budget`, let current turns finish. Wait for the agent to resume before you request more work.
+Finish the Swarm to release the main session rotation block.
+
 ## Restart a member
 
 The lead restarts a member. A member restarts a helper that it added. The operator, other members and the CLI cannot
