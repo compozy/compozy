@@ -6,6 +6,13 @@ import (
 )
 
 const (
+	approvalOnce      = "approved_once"
+	sequenceExhausted = "sequence_exhausted"
+	sessionOwnerKind  = "session"
+	remoteOwnerKind   = "remote"
+)
+
+const (
 	SequenceBlock uint64 = 1 << 40
 	SequenceLimit        = 8192 * SequenceBlock
 )
@@ -46,24 +53,41 @@ const (
 	DidNotStart     EndReason = "did_not_start"
 )
 
+const (
+	RelaunchNone        = "none"
+	RelaunchPending     = "pending"
+	RelaunchStarting    = "starting"
+	RelaunchReady       = "ready"
+	RelaunchUnconfirmed = "unconfirmed"
+	RelaunchStopped     = "stopped"
+)
+
+type RelaunchWindow struct {
+	Attempts             int
+	FirstAttempt, LostAt time.Time
+}
 type Record struct {
+	ApprovedDigest string
+	Window         *RelaunchWindow
 	RunRef
-	SessionID, HomeSessionID, WorktreeID string
-	Mode                                 Mode
-	Title, Shell, Cwd, Command           string
-	Cols, Rows                           uint16
-	LaunchJSON, NotRunnableReason        string
-	OwnerKind, OwnerRef                  string
-	InstanceID                           string
-	State                                RunState
-	EndReason                            EndReason
-	PID                                  int
-	ProcessStartedAt, StartedAt, EndedAt time.Time
-	KernelToken                          string
-	SeqBase, SeqLimit, LastSeq           uint64
-	OutputState                          string
-	OutputRun                            int
-	OutputClipped, Restartable           bool
+	SessionID, HomeSessionID, WorktreeID       string
+	Mode                                       Mode
+	Title, Shell, Cwd, Command                 string
+	Cols, Rows                                 uint16
+	LaunchJSON, NotRunnableReason              string
+	OwnerKind, OwnerRef                        string
+	InstanceID                                 string
+	State                                      RunState
+	EndReason                                  EndReason
+	PID                                        int
+	ProcessStartedAt, StartedAt, EndedAt       time.Time
+	KernelToken                                string
+	SeqBase, SeqLimit, LastSeq                 uint64
+	OutputState                                string
+	OutputRun                                  int
+	Ready                                      *ReadyCheck
+	Relaunch                                   *RelaunchInfo
+	OutputClipped, Restartable, RestartableSet bool
 }
 
 type RunChange struct {
@@ -92,6 +116,9 @@ type RecordScope struct {
 }
 
 type RecordStore interface {
+	SettleInactiveTerminalRestarts(context.Context, string) error
+	UpdateTerminalRelaunch(context.Context, RunRef, RelaunchInfo) error
+	MarkTerminalRestartable(context.Context, RunRef, bool) error
 	ReserveTerminalRun(context.Context, Record) error
 	AdvanceTerminalRun(context.Context, RunRef, RunState, RunState, RunChange) (bool, error)
 	EndTerminalRuns(context.Context, string, EndReason, time.Time) ([]RunRef, error)
@@ -104,6 +131,7 @@ type RecordStore interface {
 }
 
 type RunManager interface {
+	SetRestartable(context.Context, RunRef, Actor, bool) (Info, error)
 	Relaunch(context.Context, RunRef, Actor) (Info, error)
 	Dismiss(context.Context, RunRef, Actor) error
 }
@@ -121,4 +149,16 @@ func (i Info) CheckRun(run int) error {
 		}
 	}
 	return nil
+}
+
+type ReadyCheck struct {
+	Port    int    `json:"port,omitzero"`
+	Pattern string `json:"pattern,omitempty"`
+}
+
+type RelaunchInfo struct {
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Port    int    `json:"port,omitzero"`
+	Process string `json:"process,omitempty"`
 }

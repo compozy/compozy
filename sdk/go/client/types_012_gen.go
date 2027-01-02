@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ExtensionDeclaredProfilePayload is a daemon API value.
+type ExtensionDeclaredProfilePayload struct {
+	Name                   string                         `json:"name"`
+	Exists                 bool                           `json:"exists"`
+	CreatedByExtension     bool                           `json:"created_by_extension"`
+	NeedsSetup             bool                           `json:"needs_setup"`
+	CredentialRequirements []ProfileCredentialRequirement `json:"credential_requirements,omitempty"`
+}
+
 // ExtensionDependencyConsent is a daemon API value.
 type ExtensionDependencyConsent struct {
 	ExpectedDigest  string `json:"expected_digest,omitempty"`
@@ -436,15 +445,3 @@ type FileFindMatch struct {
 	Score       int     `json:"score"`
 	MatchRanges [][]int `json:"match_ranges"`
 }
-
-// FileFindResponse is a daemon API value.
-type FileFindResponse struct {
-	Root           FileRootPayload `json:"root"`
-	Query          string          `json:"query"`
-	Results        []FileFindMatch `json:"results"`
-	IndexedFiles   int             `json:"indexed_files"`
-	IndexTruncated bool            `json:"index_truncated"`
-}
-
-// FileParseKind is a daemon API value.
-type FileParseKind string

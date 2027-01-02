@@ -13,7 +13,7 @@ import type { StateGlyphState } from "@compozy/ui";
 import type { TerminalExit, TerminalInfo, TerminalInputRequest } from "../types";
 import type { TerminalActivity } from "./terminal-contract-schema";
 import { terminalDisplayTitle, terminalExitCopy } from "./terminal-copy";
-import { terminalEndedGlyph, terminalEndedLabel } from "./terminal-ended";
+import { terminalEndedMark } from "./terminal-ended";
 
 export interface TerminalBadgeInput {
   /** `(workspace, profile)` identity these rows were read under. */
@@ -108,12 +108,10 @@ export function terminalIndicator(
   bell: boolean,
   locale: Locale
 ): TerminalIndicator | undefined {
-  if (terminal.ended) {
-    return {
-      kind: "exit",
-      state: terminalEndedGlyph(terminal.ended),
-      label: terminalEndedLabel(terminal.ended, locale),
-    };
+  const { ended, relaunch } = terminal;
+  if (ended) {
+    const { glyph, label } = terminalEndedMark({ ended, relaunch }, locale);
+    return { kind: "exit", state: glyph, label };
   }
   if (terminal.state === "exited") {
     const exit = terminal.exit;

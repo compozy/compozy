@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
 
+import { reloadDaemonServedPage } from "./navigation";
 import type { BrowserRuntime } from "./runtime";
 import { osShellSelectors } from "./selectors";
 import { expect } from "./test";
@@ -237,6 +238,18 @@ export async function pollRestartStatus(
   } catch {
     return "restarting";
   }
+}
+
+/** Restarts the daemon the way Settings does, and opens the desktop again. */
+export async function restartRuntime(page: Page, runtime: BrowserRuntime): Promise<void> {
+  const restart = await runtime.requestJSON<{ status_url: string }>(
+    "/api/settings/actions/restart",
+    { method: "POST", body: "{}" }
+  );
+  await expect
+    .poll(async () => await pollRestartStatus(runtime, restart.status_url), { timeout: 45_000 })
+    .toBe("ready");
+  await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
 }
 
 export async function routeWindowManagerStream(page: Page, initiallyBlocked: boolean) {

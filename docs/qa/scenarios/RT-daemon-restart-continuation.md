@@ -399,6 +399,21 @@ E2E-003 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1 to 3 on th
 7. Complete the turn. Verify that the next prompt has no restart note.
 8. Repeat with a test secret in the command, title and directory. Check that the note omits the secret.
 
+## Restart reports and notices
+
+1. Use an isolated daemon with two profiles. Interrupt one eligible turn and one blocked turn in each profile.
+2. Run `compozy daemon restarts --limit 1 -o json`. Record the newest ID and counts for each profile.
+3. Read that ID with `compozy daemon restarts <id> --limit 1 -o json`. Expect the blocked turn first.
+4. Pass `next_cursor` to `--cursor` with the same ID. Check that the next page has the same counts.
+5. Read the same report with `compozy__daemon_restarts` from a session. Check that hidden items expose only a count.
+6. Check that a surviving process appears once and does not increase the count of continued turns.
+7. Leave the notice unread. Restart again within 30 minutes with another blocked turn.
+8. Check that each affected profile has one notice with the newest ID and the combined count.
+9. Run `compozy session continue-interrupted --restart <newest-id>` for one profile. Check each current and earlier result.
+10. Verify that refusals remain open and that no turn in the other profile starts.
+11. Acknowledge the notice. Repeat the interruption. Expect a new notice ID.
+12. Restart with only earlier open turns. Expect no new notice.
+
 ## Restart impact and idle scheduling
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.

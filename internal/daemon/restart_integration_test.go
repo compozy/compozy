@@ -833,7 +833,7 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 
 func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
 	t.Helper()
-	return bootRestartLabWithPolicy(t, root, driver, gate, true)
+	return bootRestartLabWithPolicy(t, root, driver, gate, true, "")
 }
 
 func bootRestartLabWithPolicy(
@@ -841,6 +841,7 @@ func bootRestartLabWithPolicy(
 	root, driver string,
 	gate *restartLabTerminalGate,
 	autoContinue bool,
+	executable string,
 ) *Daemon {
 	t.Helper()
 	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
@@ -865,7 +866,11 @@ func bootRestartLabWithPolicy(
 			cfg.UserScope.WorkDir = root
 			cfg.Session.Restart.AutoContinue = autoContinue
 			cfg.Daemon.ShutdownGrace = time.Millisecond
-			cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			if executable == "" {
+				cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			} else {
+				cfg.Session.Stop = compozyconfig.DefaultSessionStopConfig()
+			}
 			cfg.Automation.Enabled = false
 			cfg.Roles.AutoTitle.Enabled = false
 			cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -879,6 +884,9 @@ func bootRestartLabWithPolicy(
 	d, err := New(WithHomePaths(home), WithConfig(&cfg), WithLogger(discardLogger()))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if executable != "" {
+		d.executable = func() (string, error) { return executable, nil }
 	}
 	if stage := os.Getenv("COMPOZY_TEST_NOTE_KILL"); stage != "" {
 		factory := d.newSessionManager
@@ -3344,7 +3352,11 @@ func TestDaemonRestartNote(t *testing.T) {
 		t.Skip("requires Unix process attribution")
 	}
 	if path := os.Getenv("COMPOZY_TEST_NOTE_LISTENER"); path != "" {
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		address := os.Getenv("TEST_DETACHED_ADDRESS")
+		if address == "" {
+			address = "127.0.0.1:0"
+		}
+		listener, err := net.Listen("tcp4", address)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3454,7 +3466,7 @@ func TestDaemonRestartNote(t *testing.T) {
 				cmd.ProcessState.ExitCode() != -1 {
 				t.Fatalf("daemon crash = %v, %s", err, log.String())
 			}
-			d := bootRestartLabWithPolicy(t, root, driver, nil, false)
+			d := bootRestartLabWithPolicy(t, root, driver, nil, false, "")
 			var got string
 			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
 				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
@@ -3532,15 +3544,32 @@ func killRestartNoteLab() error {
 
 func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, terminalID string) (int, string) {
 	t.Helper()
+	p, port := startDetachedRestartListener(t, "COMPOZY_SESSION_ID="+active.ID,
+		"COMPOZY_HOME="+d.homePaths.HomeDir, "COMPOZY_PROFILE_ID="+active.ProfileID,
+		"COMPOZY_WORKSPACE_ID="+active.WorkspaceID, "COMPOZY_TERMINAL_RUN="+terminalID+":1")
+	obs := restartListenerObservation(p, terminalID, sessionprocess.Owner{
+		SessionID: active.ID, ProfileID: active.ProfileID, WorkspaceID: active.WorkspaceID,
+	})
+	if err := d.registry.(*globaldb.GlobalDB).SaveProcessObservations(
+		t.Context(),
+		[]sessionprocess.Observation{obs},
+		nil,
+	); err != nil {
+		t.Fatal(err)
+	}
+	return p.PID, port
+}
+
+func startDetachedRestartListener(t *testing.T, env ...string) (procutil.ScannedProcess, string) {
+	t.Helper()
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "listener")
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "-test.run=^TestDaemonRestartNote$")
-	cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_LISTENER="+path, "COMPOZY_SESSION_ID="+active.ID,
-		"COMPOZY_HOME="+d.homePaths.HomeDir, "COMPOZY_PROFILE_ID="+active.ProfileID,
-		"COMPOZY_WORKSPACE_ID="+active.WorkspaceID, "COMPOZY_TERMINAL_RUN="+terminalID+":1")
+	cmd.Env = append(os.Environ(), "COMPOZY_TEST_NOTE_LISTENER="+path)
+	cmd.Env = append(cmd.Env, env...)
 	procutil.ConfigureCommandSession(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -3569,7 +3598,15 @@ func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, 
 	if p.PGID != p.PID {
 		t.Fatal("the listener did not leave the process group")
 	}
-	obs := sessionprocess.Observation{
+	return p, port
+}
+
+func restartListenerObservation(
+	p procutil.ScannedProcess,
+	terminalID string,
+	owner sessionprocess.Owner,
+) sessionprocess.Observation {
+	return sessionprocess.Observation{
 		PID:         p.PID,
 		StartedAt:   p.StartedAt,
 		KernelToken: p.KernelToken,
@@ -3578,18 +3615,831 @@ func startRestartNoteListener(t *testing.T, d *Daemon, active *session.Session, 
 		PGID:        p.PGID,
 		FirstSeen:   p.StartedAt,
 		Attribution: "lineage",
-		Owner: sessionprocess.Owner{
-			SessionID: active.ID, ProfileID: active.ProfileID, WorkspaceID: active.WorkspaceID,
-		},
+		Owner:       owner,
 	}
-	if err := d.registry.(*globaldb.GlobalDB).SaveProcessObservations(
-		t.Context(),
-		[]sessionprocess.Observation{obs},
-		nil,
-	); err != nil {
+}
+
+const restartCommandTest = "-test.run=^TestTerminalCommandRecovery$"
+
+func TestTerminalCommandRecovery(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process identity")
+	}
+	if address := os.Getenv("TEST_RESTART_LISTEN"); address != "" {
+		serveRestartCommand(t, address)
+		return
+	}
+	if root := os.Getenv("TEST_RESTART_CRASH"); root != "" {
+		crashRestartCommand(t, root)
+		return
+	}
+	for _, tc := range []struct {
+		name, stage string
+		run         int
+	}{
+		{"Should restore the same listener after a planned restart [IT-060]", "planned", 2},
+		{"Should restore the same listener after SIGKILL [IT-060]", "live", 2},
+		{"Should count a reservation interrupted by SIGKILL once [IT-063]", "starting", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			workspace := restartTerminalWorkspace{root: root}
+			port := freeTCPPort(t)
+			var db *globaldb.GlobalDB
+			if tc.stage == "planned" {
+				db = openDaemonTestGlobalDB(t)
+				before := workspace.manager(t, db, restartCommandPolicy())
+				startMarkedCommand(t, before, root, port)
+				before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+				if err := before.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				db = runRestartCrashChild(t, root, port, tc.stage)
+			}
+			after := workspace.manager(t, db, restartCommandPolicy())
+			rows, err := db.ListEndedTerminalRecords(
+				ctx,
+				terminalpkg.RecordScope{AllProfiles: true, AllWorkspaces: true},
+			)
+			if err != nil || len(rows) != 1 || rows[0].Run != tc.run-1 {
+				t.Fatalf("lost command: %+v, %v", rows, err)
+			}
+			row := rows[0]
+			policy := restartCommandReport(t, db, row.ID, tc.stage)
+			ready := make(chan struct{})
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
+				t.Fatal(err)
+			}
+			if len(after.LiveTerminals()) != 0 {
+				t.Fatal("started before readiness")
+			}
+			info, err := after.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			if err != nil || info.Ended == nil || info.Ended.CanRunAgain ||
+				info.Ended.NotRunnableReason != "relaunch_active" {
+				t.Fatalf("pending terminal: %+v, %v", info, err)
+			}
+			d := &Daemon{}
+			d.registry = db
+			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
+			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if err != nil || len(report.Items) != 1 || report.Items[0].Run != row.Run ||
+				report.Items[0].CanRunAgain == nil || *report.Items[0].CanRunAgain {
+				t.Fatalf("pending restart report: %+v, %v", report, err)
+			}
+			close(ready)
+			waitRestartCommand(t, after, row.ID, tc.run, port)
+			testutil.Eventually(t, "terminal restart report", 5*time.Second, func() bool {
+				counts, err := db.RestartCounts(ctx, policy.RestartID)
+				return err == nil && counts.Relaunched == 1 && counts.Pending == 0
+			})
+			current, err := db.ListEndedTerminalRecords(
+				ctx,
+				terminalpkg.RecordScope{
+					ID:            row.ID,
+					WorkspaceID:   row.WorkspaceID,
+					ProfileID:     row.ProfileID,
+					IncludeActive: true,
+				},
+			)
+			if err != nil || len(current) != 1 || current[0].Window.Attempts != tc.run-1 ||
+				len(after.LiveTerminals()) != 1 {
+				t.Fatalf("attempts: %+v, %v", current, err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, "starts"))
+			if err != nil || string(data) != fmt.Sprintf("%s:1\n%s:%d\n", row.ID, row.ID, tc.run) {
+				t.Fatalf("starts: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func restartCommandReport(
+	t *testing.T,
+	db *globaldb.GlobalDB,
+	id terminalpkg.ID,
+	stage string,
+) terminalpkg.RelaunchBoot {
+	t.Helper()
+	ctx := t.Context()
+	const restartID = "rst-terminal"
+	kind := "crash"
+	if stage == "planned" {
+		kind = "planned"
+	}
+	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
 		t.Fatal(err)
 	}
-	return p.PID, port
+	if err := db.PutRestartItem(ctx, store.DaemonRestartItem{
+		RestartID: restartID, Kind: "terminal", ItemID: string(id),
+		WorkspaceID: bridgeTestWorkspace, ProfileID: store.DefaultProfileID, SessionID: "session-a",
+		Outcome: store.RestartItemPending,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	state := &bootState{registry: db, restartID: restartID, logger: slog.Default()}
+	return terminalpkg.RelaunchBoot{RestartID: restartID, Report: terminalRestartReporter(state)}
+}
+
+func restartCommandPolicy() terminalpkg.Option {
+	return terminalpkg.WithRelaunchPolicy(
+		func(_ context.Context, ref terminalpkg.RunRef, owner string) (terminalpkg.RelaunchAuthority, error) {
+			if ref.WorkspaceID != bridgeTestWorkspace || ref.ProfileID != store.DefaultProfileID ||
+				owner != "session-a" {
+				return terminalpkg.RelaunchAuthority{}, terminalpkg.ErrSessionScope
+			}
+			return terminalpkg.RelaunchAuthority{Agent: "agent-a", Policy: "ask"}, nil
+		},
+	)
+}
+
+func serveRestartCommand(t *testing.T, address string) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Error(err)
+		}
+	}()
+	file, err := os.OpenFile("starts", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := fmt.Fprintln(file, os.Getenv("COMPOZY_TERMINAL_RUN"))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+		conn, err := listener.Accept()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			if _, err := os.Stat("handoff"); err == nil && strings.HasSuffix(os.Getenv("COMPOZY_TERMINAL_RUN"), ":1") {
+				if err := listener.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile("released", nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				<-time.After(time.Until(deadline))
+				return
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func startMarkedCommand(t *testing.T, manager *terminalpkg.Service, root string, port int) {
+	t.Helper()
+	startRestartFixture(t, manager, root, port, &terminalpkg.ReadyCheck{Port: port})
+}
+
+func startRestartFixture(
+	t *testing.T,
+	manager *terminalpkg.Service,
+	root string,
+	port int,
+	ready *terminalpkg.ReadyCheck,
+) {
+	t.Helper()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	result, err := manager.Exec(t.Context(), terminalpkg.ExecRequest{
+		Actor: terminalpkg.Actor{
+			Kind:       terminalpkg.ActorKindAgent,
+			ID:         "agent-a",
+			ProfileID:  store.DefaultProfileID,
+			SessionID:  "session-a",
+			RunID:      "prompt-a",
+			Generation: 1,
+		},
+		WS:          bridgeTestWorkspace,
+		Worktree:    "tree",
+		Cwd:         root,
+		Command:     binary,
+		Args:        []string{restartCommandTest},
+		Env:         map[string]string{"TEST_RESTART_LISTEN": address},
+		YieldMs:     250,
+		Restartable: true,
+		Ready:       ready,
+	})
+	if err != nil || result.TerminalID == nil {
+		t.Fatalf("start server: %+v, %v", result, err)
+	}
+	testutil.Eventually(t, "original listener", 5*time.Second, func() bool {
+		raw, err := os.ReadFile(filepath.Join(root, "starts"))
+		return err == nil && string(raw) == string(*result.TerminalID)+":1\n"
+	})
+}
+
+func waitRestartCommand(t *testing.T, manager *terminalpkg.Service, id terminalpkg.ID, run, port int) {
+	t.Helper()
+	testutil.Eventually(t, "listener of the new run", 20*time.Second, func() bool {
+		info, err := manager.Get(t.Context(), bridgeTestWorkspace, store.DefaultProfileID, id)
+		if err != nil || info.Relaunch == nil {
+			return false
+		}
+		if info.Relaunch.State == terminalpkg.RelaunchStopped {
+			t.Fatalf("start blocked: %+v", info.Relaunch)
+		}
+		return info.ID == id && info.Run == run && info.BoundRun == nil && info.Relaunch.Port == port &&
+			info.Relaunch.State == terminalpkg.RelaunchReady
+	})
+}
+
+type restartCommandCrashStore struct{ *globaldb.GlobalDB }
+
+func (s restartCommandCrashStore) ReserveTerminalRun(ctx context.Context, row terminalpkg.Record) error {
+	if err := s.GlobalDB.ReserveTerminalRun(ctx, row); err != nil {
+		return err
+	}
+	if row.Run == 2 && row.Relaunch != nil && row.Relaunch.State == terminalpkg.RelaunchStarting {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			return err
+		}
+		return self.Kill()
+	}
+	return nil
+}
+
+func crashRestartCommand(t *testing.T, root string) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := globaldb.OpenGlobalDB(ctx, filepath.Join(root, store.GlobalDatabaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := restartTerminalWorkspace{root: root}
+	before := ws.manager(t, db, restartCommandPolicy())
+	port, err := strconv.Atoi(os.Getenv("TEST_RESTART_PORT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startMarkedCommand(t, before, root, port)
+	if os.Getenv("TEST_RESTART_STAGE") == "live" {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Fatal(self.Kill())
+	}
+	before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+	if err := before.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := ws.manager(t, restartCommandCrashStore{db}, restartCommandPolicy())
+	ready := make(chan struct{})
+	close(ready)
+	if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(10 * time.Second):
+	}
+	t.Fatal("did not reach the second reservation")
+}
+
+func runRestartCrashChild(t *testing.T, root string, port int, stage string) *globaldb.GlobalDB {
+	t.Helper()
+	path := filepath.Join(root, store.GlobalDatabaseName)
+	cloneDaemonTestStoreSeed(t, path)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	child := exec.CommandContext(ctx, binary, restartCommandTest)
+	child.Env = append(
+		os.Environ(),
+		"TEST_RESTART_CRASH="+root,
+		"TEST_RESTART_PORT="+strconv.Itoa(port),
+		"TEST_RESTART_STAGE="+stage,
+	)
+	out, err := child.CombinedOutput()
+	if err == nil || ctx.Err() != nil || child.ProcessState == nil || child.ProcessState.ExitCode() != -1 {
+		t.Fatalf("crash: %v, %s", err, out)
+	}
+	db, err := openDaemonTestGlobalDBAtPath(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	return db
+}
+
+func TestTerminalRecoveryPortOwnership(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix process identity")
+	}
+	for _, tc := range []struct {
+		name, reason                     string
+		other, recorded, noPort, foreign bool
+	}{
+		{name: "Should end a detached listener with recorded identity [IT-061]", recorded: true},
+		{name: "Should leave an unrelated listener alive [IT-062]", reason: "port_in_use", foreign: true},
+		{name: "Should leave a listener of a sibling terminal alive [IT-062]", reason: "port_in_use", other: true, recorded: true},
+		{name: "Should refuse a listener with only a marker [IT-064]", reason: "previous_process_uncertain"},
+		{name: "Should refuse an unverified marker without a port [IT-064]", reason: "previous_process_uncertain", noPort: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			before := ws.manager(t, db, restartCommandPolicy())
+			port := freeTCPPort(t)
+			var check *terminalpkg.ReadyCheck
+			if !tc.noPort {
+				check = &terminalpkg.ReadyCheck{Port: port}
+			}
+			startRestartFixture(t, before, root, port, check)
+			live := before.LiveTerminals()
+			if len(live) != 1 {
+				t.Fatalf("live: %v", live)
+			}
+			id := live[0].ID
+			listenerID := string(id)
+			if tc.other {
+				listenerID = "term-bbbbbb000001"
+			}
+			var env []string
+			if !tc.foreign {
+				env = []string{"COMPOZY_SESSION_ID=session-a", "COMPOZY_TERMINAL_RUN=" + listenerID + ":1"}
+			}
+			if err := os.WriteFile(filepath.Join(root, "handoff"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Eventually(t, "original server released its port", 5*time.Second, func() bool {
+				_, err := os.Stat(filepath.Join(root, "released"))
+				return err == nil
+			})
+			env = append(env, "TEST_DETACHED_ADDRESS=127.0.0.1:"+strconv.Itoa(port))
+			p, address := startDetachedRestartListener(t, env...)
+			owner := sessionprocess.Owner{
+				SessionID:   "session-a",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: bridgeTestWorkspace,
+			}
+			if tc.recorded {
+				obs := restartListenerObservation(p, listenerID, owner)
+				if err := db.SaveProcessObservations(ctx, []sessionprocess.Observation{obs}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+			if err := before.Shutdown(ctx); err != nil {
+				t.Fatal(err)
+			}
+			held, err := strconv.Atoi(address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.noPort {
+				held = 0
+			}
+			after := ws.manager(t, db, restartCommandPolicy())
+			policy := restartCommandReport(t, db, id, "planned")
+			ready := make(chan struct{})
+			close(ready)
+			if err := after.StartRelaunch(ctx, ready, policy); err != nil {
+				t.Fatal(err)
+			}
+			if tc.reason == "" {
+				waitRestartCommand(t, after, id, 2, port)
+				if current, err := procutil.InspectProcess(
+					p.PID,
+				); err == nil && !current.Zombie &&
+					current.KernelToken == p.KernelToken {
+					t.Fatal("previous listener is still alive")
+				}
+				return
+			}
+			testutil.Eventually(t, "blocked start", 10*time.Second, func() bool {
+				info, err := after.Get(ctx, bridgeTestWorkspace, store.DefaultProfileID, id)
+				return err == nil && info.Run == 1 && info.Relaunch != nil &&
+					info.Relaunch.State == terminalpkg.RelaunchStopped &&
+					info.Relaunch.Reason == tc.reason &&
+					info.Relaunch.Port == held
+			})
+			testutil.Eventually(t, "blocked command in the restart report", 5*time.Second, func() bool {
+				var outcome, reason string
+				err := db.ReadDB().QueryRowContext(ctx, `SELECT outcome, reason FROM daemon_restart_items
+					WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, policy.RestartID, id).Scan(&outcome, &reason)
+				return err == nil && outcome == "ended" && reason == tc.reason
+			})
+			if got := restartLabProcessIdentity(
+				t,
+				p.PID,
+			); got.KernelToken != p.KernelToken ||
+				len(after.LiveTerminals()) != 0 {
+				t.Fatal("the unrelated process or the terminal changed")
+			}
+		})
+	}
+}
+
+type restartAttemptJournal struct {
+	nativeTerminalJournalStub
+	rows chan terminalpkg.CommandRow
+}
+
+func (j restartAttemptJournal) RecordQueued(ctx context.Context, _ terminalpkg.Info, row terminalpkg.CommandRow) error {
+	select {
+	case j.rows <- row:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestTerminalRelaunchFailures(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix shell commands")
+	}
+	t.Run("Should save each failed run and reset attempts on Run again [UT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		operator := terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		}
+		before := ws.manager(t, db)
+		result, err := before.Exec(ctx, terminalpkg.ExecRequest{
+			WS:          bridgeTestWorkspace,
+			Actor:       operator,
+			Command:     "sh",
+			YieldMs:     250,
+			Restartable: true,
+			Args: []string{
+				"-c",
+				`if test -f fail; then sleep 1; echo "$COMPOZY_TERMINAL_RUN"; exit 1; fi; exec sleep 90`,
+			},
+		})
+		if err != nil || result.TerminalID == nil {
+			t.Fatalf("start: %+v, %v", result, err)
+		}
+		before.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+		if err := before.Shutdown(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ws.root, "fail"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		journal := restartAttemptJournal{rows: make(chan terminalpkg.CommandRow, 4)}
+		after := ws.manager(t, db, terminalpkg.WithJournal(journal))
+		scope := terminalpkg.RecordScope{
+			ID:            *result.TerminalID,
+			ProfileID:     operator.ProfileID,
+			WorkspaceID:   bridgeTestWorkspace,
+			IncludeActive: true,
+		}
+		ready := make(chan struct{})
+		close(ready)
+		if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+			t.Fatal(err)
+		}
+		var lost, first time.Time
+		for attempt, timeout := range []time.Duration{12 * time.Second, 16 * time.Second, 42 * time.Second} {
+			run := attempt + 2
+			testutil.Eventually(t, fmt.Sprintf("output from run %d", run), timeout, func() bool {
+				rows, err := db.ListEndedTerminalRecords(ctx, scope)
+				if err != nil || len(rows) != 1 || rows[0].Run != run || rows[0].EndReason != terminalpkg.DidNotStart {
+					return false
+				}
+				row := rows[0]
+				tail, err := db.ReadTerminalOutput(ctx, row.RunRef)
+				if err != nil || !strings.Contains(string(tail.Bytes), fmt.Sprintf("%s:%d", row.ID, run)) {
+					return false
+				}
+				if attempt == 0 {
+					lost, first = row.Window.LostAt, row.Window.FirstAttempt
+				}
+				if row.Window.Attempts != attempt+1 || !row.Window.LostAt.Equal(lost) ||
+					!row.Window.FirstAttempt.Equal(first) ||
+					row.Relaunch == nil {
+					t.Fatalf("attempt %d: %+v", attempt+1, row.Window)
+				}
+				if attempt < 2 {
+					return row.Relaunch.State == terminalpkg.RelaunchPending
+				}
+				return row.Relaunch.State == terminalpkg.RelaunchStopped && row.Relaunch.Reason == "attempt_limit" &&
+					len(after.LiveTerminals()) == 0
+			})
+			entry := testutil.Receive(t, "journal entry for the failed start", 5*time.Second, journal.rows)
+			if entry.TerminalID == nil || *entry.TerminalID != scope.ID || entry.ExitCause != "exited" ||
+				entry.ExitCode == nil || *entry.ExitCode != 1 {
+				t.Fatalf("run %d: terminal=%v cause=%q code=%v", run, entry.TerminalID, entry.ExitCause, entry.ExitCode)
+			}
+		}
+		if err := os.Remove(filepath.Join(ws.root, "fail")); err != nil {
+			t.Fatal(err)
+		}
+		ref := terminalpkg.RunRef{ID: scope.ID, WorkspaceID: scope.WorkspaceID, ProfileID: scope.ProfileID, Run: 4}
+		testutil.Eventually(t, "failed command left the live registry", 5*time.Second, func() bool {
+			info, err := after.Get(ctx, ref.WorkspaceID, ref.ProfileID, ref.ID)
+			return err == nil && info.Ended != nil && info.Ended.CanRunAgain
+		})
+		if info, err := after.Relaunch(ctx, ref, operator); err != nil || info.Run != 5 {
+			t.Fatalf("manual start: %+v, %v", info, err)
+		}
+		rows, err := db.ListEndedTerminalRecords(ctx, scope)
+		if err != nil || len(rows) != 1 || rows[0].Window.Attempts != 0 || !rows[0].Window.FirstAttempt.IsZero() {
+			t.Fatalf("manual start: %+v, %v", rows, err)
+		}
+	})
+}
+
+type reportContinuationRecorder struct {
+	*fakeSessionManager
+	calls []session.InterruptionClaim
+}
+
+func (r *reportContinuationRecorder) ClaimInterruption(
+	_ context.Context,
+	c session.InterruptionClaim,
+) (session.ClaimResult, error) {
+	r.calls = append(r.calls, c)
+	if c.SessionID == "sess-refused" {
+		return session.ClaimResult{}, &session.InterruptionError{
+			Code:   session.ContinueRefusedCode,
+			Reason: "directory_missing",
+		}
+	}
+	return session.ClaimResult{Status: "continuing"}, nil
+}
+
+func reportDaemon(t *testing.T, db *globaldb.GlobalDB) (*Daemon, *reportContinuationRecorder) {
+	t.Helper()
+	recorder := &reportContinuationRecorder{fakeSessionManager: &fakeSessionManager{}}
+	d := &Daemon{}
+	d.registry, d.sessions = db, recorder
+	return d, recorder
+}
+
+func TestDaemonRestartReports(t *testing.T) {
+	t.Parallel()
+	t.Run("Should scope the history, report pages, and actions before counts and claims (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		db := openReportStore(t, paths)
+		d, recorder := reportDaemon(t, db)
+		other := reportOtherProfile(t, db, paths)
+		const id = "rst-report"
+		openReport(t, db, id)
+		putReportItem(t, db, id, store.DefaultProfileID, "turn", "turn-done", "continued", "")
+		putReportItem(t, db, id, store.DefaultProfileID, "process", "1729", "continued", "survived")
+		reportInterruption(t, db, id, store.DefaultProfileID, "sess-refused")
+		reportInterruption(t, db, id, other, "sess-private")
+		settleReport(t, db, id, time.Now())
+		notice := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+		if notice.Resource != id || notice.Action != "restart_report" ||
+			!strings.Contains(notice.Body, "Needs you: 1. Continued: 1.") {
+			t.Fatalf("notice=%+v", notice)
+		}
+		router := gin.New()
+		core.RegisterScheduledRestartRoutes(router.Group("/api"), &core.BaseHandlers{DrainController: d})
+		request := func(method, suffix string, out any) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			router.ServeHTTP(
+				w,
+				httptest.NewRequestWithContext(t.Context(), method, compozycontract.DaemonRestartsPath+suffix, nil),
+			)
+			if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "sess-private") {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body)
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var history compozycontract.RestartHistory
+		request(http.MethodGet, "?limit=1", &history)
+		if len(history.Restarts) != 1 || history.Restarts[0].Counts.NeedsYou != 1 ||
+			history.Restarts[0].Counts.Continued != 1 ||
+			history.Restarts[0].Hidden.Items != 1 {
+			t.Fatalf("history=%+v", history)
+		}
+		var report compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?limit=1", &report)
+		if len(report.Items) != 1 || report.Items[0].SessionID != "sess-refused" ||
+			report.Items[0].SessionName != "Payments" ||
+			report.NextCursor == "" ||
+			report.Hidden.Items != 1 ||
+			report.Counts != history.Restarts[0].Counts {
+			t.Fatalf("first=%+v", report)
+		}
+		native := &daemonNativeTools{deps: &daemonNativeToolsDeps{RestartReports: d}}
+		scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		raw, err := native.daemonRestarts(
+			t.Context(),
+			scope,
+			toolspkg.CallRequest{Input: []byte(`{"restart_id":"rst-report","limit":1}`)},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var nativePage compozycontract.RestartReport
+		if err := json.Unmarshal(
+			raw.Structured,
+			&nativePage,
+		); err != nil || nativePage.NextCursor != report.NextCursor || nativePage.Counts != report.Counts || len(nativePage.Items) != 1 ||
+			nativePage.Items[0].ID != report.Items[0].ID {
+			t.Fatalf("native report=%+v err=%v", nativePage, err)
+		}
+		scope.WorkspaceID = "other"
+		if _, err := d.RestartReport(
+			t.Context(),
+			scope,
+			id,
+			1,
+			report.NextCursor,
+		); !errors.Is(
+			err,
+			core.ErrRestartPage,
+		) {
+			t.Fatalf("cross-workspace cursor: %v", err)
+		}
+		var next compozycontract.RestartReport
+		request(http.MethodGet, "/"+id+"?cursor="+report.NextCursor, &next)
+		if len(next.Items) != 2 || next.NextCursor != "" || next.Counts != report.Counts {
+			t.Fatalf("second=%+v", next)
+		}
+		var result compozycontract.RestartContinueResponse
+		request(http.MethodPost, "/"+id+"/continue", &result)
+		if len(result.Results) != 1 || result.Results[0].Status != "refused" ||
+			result.Results[0].Reason != "directory_missing" ||
+			len(recorder.calls) != 1 ||
+			recorder.calls[0].InterruptionID != "int-sess-refused" {
+			t.Fatalf("results=%+v claims=%+v", result, recorder.calls)
+		}
+		row, err := db.SessionInterruption(t.Context(), "sess-refused", "")
+		if err != nil || row == nil {
+			t.Fatalf("interruption=%+v err=%v", row, err)
+		}
+		row.State = store.InterruptionClaimed
+		if err := db.ProjectInterruption(t.Context(), store.InterruptionUpdate{SessionInterruption: *row}); err != nil {
+			t.Fatal(err)
+		}
+		var pending compozycontract.RestartReport
+		request(http.MethodGet, "/"+id, &pending)
+		var refreshed compozycontract.RestartHistory
+		request(http.MethodGet, "", &refreshed)
+		if len(refreshed.Restarts) != 1 || refreshed.Restarts[0].Counts != pending.Counts ||
+			pending.Counts.NeedsYou != 0 ||
+			pending.Counts.Pending != 1 {
+			t.Fatalf("claimed report=%+v history=%+v", pending, refreshed)
+		}
+		for _, item := range pending.Items {
+			if item.InterruptionID == row.ID && (item.Outcome != "pending" || item.CanContinue || item.Reason != "") {
+				t.Fatalf("claimed=%+v", item)
+			}
+		}
+	})
+}
+
+func TestRestartReportWriter(t *testing.T) {
+	path := os.Getenv("COMPOZY_TEST_REPORT_DB")
+	if path == "" {
+		return
+	}
+	db, err := globaldb.OpenGlobalDB(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	openReport(t, db, "rst-first")
+	reportInterruption(t, db, "rst-first", store.DefaultProfileID, "sess-earlier")
+	at := time.Now().UTC()
+	if err := db.MarkRestartReady(t.Context(), "rst-first", at); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("COMPOZY_TEST_REPORT_CUT") == "after" {
+		if err := db.SettleRestart(t.Context(), "rst-first", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := killRestartNoteLab(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartReportRecovery(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"before", "after"} {
+		t.Run(
+			"Should recover a SIGKILL "+cut+" the notice transaction and keep earlier work (IT-051)",
+			func(t *testing.T) {
+				t.Parallel()
+				paths := testHomePaths(t)
+				bin, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, bin, "-test.run=^TestRestartReportWriter$")
+				cmd.Env = append(
+					os.Environ(),
+					"COMPOZY_TEST_REPORT_DB="+paths.DatabaseFile,
+					"COMPOZY_TEST_REPORT_CUT="+cut,
+				)
+				out, err := cmd.CombinedOutput()
+				exit, ok := errors.AsType[*exec.ExitError](err)
+				if !ok || ctx.Err() != nil || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
+					t.Fatalf("writer: %v %s", err, out)
+				}
+				db := openReportStore(t, paths)
+				d, recorder := reportDaemon(t, db)
+				now := time.Now().UTC()
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				first := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if first.Resource != "rst-first" {
+					t.Fatalf("notice=%+v", first)
+				}
+				if err := db.RecoverRestartDecision(t.Context(), now); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-latest")
+				reportInterruption(t, db, "rst-latest", store.DefaultProfileID, "sess-latest")
+				settleReport(t, db, "rst-latest", now.Add(time.Minute))
+				latest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if latest.NotificationID != first.NotificationID || latest.Resource != "rst-latest" ||
+					!strings.Contains(latest.Body, "Needs you: 2.") ||
+					!latest.At.After(first.At) {
+					t.Fatalf("notice=%+v", latest)
+				}
+				scope := toolspkg.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+				report, err := d.RestartReport(t.Context(), scope, latest.Resource, 20, "")
+				if err != nil || report.Earlier.NeedsYou != 1 || report.Counts.NeedsYou != 1 || len(report.Items) != 2 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+				old, err := d.ContinueRestart(t.Context(), scope, first.Resource)
+				if err != nil || len(old.Results) != 1 || old.Results[0].Status != "stale" || len(recorder.calls) != 0 {
+					t.Fatalf("old=%+v claims=%+v err=%v", old, recorder.calls, err)
+				}
+				result, err := d.ContinueRestart(t.Context(), scope, latest.Resource)
+				if err != nil || len(result.Results) != 2 || len(recorder.calls) != 2 ||
+					recorder.calls[0].SessionID == recorder.calls[1].SessionID {
+					t.Fatalf("results=%+v claims=%+v err=%v", result, recorder.calls, err)
+				}
+				owner := reportScope(store.DefaultProfileID)
+				snapshot, _, err := db.CaptureAttentionSnapshot(t.Context(), owner, []string{latest.NotificationID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := db.AcknowledgeAttentionSnapshot(
+					t.Context(),
+					owner,
+					snapshot,
+					latest.NotificationID,
+				); err != nil {
+					t.Fatal(err)
+				}
+				openReport(t, db, "rst-new")
+				reportInterruption(t, db, "rst-new", store.DefaultProfileID, "sess-new")
+				settleReport(t, db, "rst-new", now.Add(2*time.Minute))
+				newest := reportNotices(t, db, store.DefaultProfileID, 1)[0]
+				if newest.NotificationID == first.NotificationID || newest.Resource != "rst-new" {
+					t.Fatalf("new notice=%+v", newest)
+				}
+			},
+		)
+	}
 }
 
 func openRestartLabQuestion(t *testing.T, d *Daemon, id string, timeout time.Duration) store.PendingInteraction {
@@ -3630,6 +4480,10 @@ func TestDaemonRestartQuestions(t *testing.T) {
 		t.Skip("requires Unix process signals")
 	}
 	driver := acpmock.RequireDriver(t)
+	t.Run("Should retain a native question when the agent finishes after a tool error (IT-030)", func(t *testing.T) {
+		t.Parallel()
+		testRestartNativeQuestion(t, driver)
+	})
 	for _, mode := range []string{"restart", "SIGKILL"} {
 		t.Run("Should preserve and answer a question after "+mode+" (IT-030)", func(t *testing.T) {
 			t.Parallel()
@@ -3733,7 +4587,7 @@ func TestDaemonRestartQuestions(t *testing.T) {
 				t.Fatal(err)
 			}
 			startRestartQuestionPrompt(t, first, canceledID)
-			openRestartLabQuestion(t, first, canceledID, time.Minute)
+			canceled := openRestartLabQuestion(t, first, canceledID, time.Minute)
 			if err := first.sessions.(*session.Manager).Stop(ctx, canceledID); err != nil {
 				t.Fatal(err)
 			}
@@ -3749,6 +4603,11 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			}
 			if pending, err := db.ListPendingInteractions(ctx, canceledID, nil); err != nil || len(pending) != 0 {
 				t.Fatalf("canceled session regained a question: %+v, %v", pending, err)
+			}
+			if _, err := second.clarify.Answer(ctx, toolspkg.Scope{
+				Operator: true, SessionID: canceledID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+			}, canceled.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"}); !errors.Is(err, toolspkg.ErrClarifyCanceled) {
+				t.Fatalf("answer after a personal stop = %v", err)
 			}
 			if err := second.Shutdown(ctx); err != nil {
 				t.Fatal(err)
@@ -3767,6 +4626,98 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			assertRestartQuestionItem(t, db, active.ID, question.TurnID, "needs_you")
 		},
 	)
+}
+
+// The provider treats a tool error as a result, writes another message and ends its turn.
+// A shutdown must stop the provider before it can receive that result.
+func testRestartNativeQuestion(t *testing.T, driver string) {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	restartLabFixture(t, root)
+	path := filepath.Join(root, "fixture.json")
+	fixture, err := acpmock.LoadFixture(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &fixture.Agents[0]
+	agent.Turns = append(agent.Turns, acpmock.TurnFixture{
+		Name: "native-question", Match: acpmock.TurnMatch{UserText: "ask for currency"},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolCallID: "currency", ToolID: string(toolspkg.ToolIDClarify),
+				RawInput: []byte(`{"question":"Which currency?","mode":"blocking"}`)},
+			{Kind: acpmock.StepKindAssistant, Text: "Currency call returned."},
+		},
+	})
+	data, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable := e2etest.BuildCompozyBinary(t)
+	first := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	active := createRestartNoteOwner(t, first, root)
+	stream, err := first.sessions.Prompt(ctx, active.ID, "ask for currency")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := make(chan bool, 1)
+	go func() {
+		returned := false
+		for event := range stream {
+			returned = returned || strings.Contains(event.Text, "Currency call returned.")
+		}
+		delivered <- returned
+	}()
+	db := first.registry.(*globaldb.GlobalDB)
+	var question store.PendingInteraction
+	testutil.Eventually(t, "the provider to ask for currency", 15*time.Second, func() bool {
+		rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+		if err != nil || len(rows) != 1 || rows[0].Kind != store.PendingInteractionKindClarify {
+			return false
+		}
+		question = rows[0]
+		return true
+	})
+	first.mu.Lock()
+	first.restartRequested = true
+	first.mu.Unlock()
+	started := time.Now()
+	if err := first.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("shutdown with a blocked native question took %s (cooperative grace %s)",
+		time.Since(started), compozyconfig.DefaultSessionStopConfig().CooperativeGrace)
+	select {
+	case returned := <-delivered:
+		if returned {
+			t.Fatal("the provider received the question result during shutdown")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the provider stream did not close")
+	}
+	next := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	answer, err := next.clarify.Answer(ctx, toolspkg.Scope{
+		Operator: true, SessionID: active.ID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+	}, question.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"})
+	if err != nil || answer.ResolvedAnswer != "BRL" {
+		t.Fatalf("native answer = %+v, %v", answer, err)
+	}
+	testutil.Eventually(t, "the provider to use the recovered answer", 10*time.Second, func() bool {
+		rows, err := next.sessions.Events(ctx, active.ID, store.EventQuery{Type: acp.EventTypeAgentMessage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			event, err := transcript.UnmarshalAgentEvent(row.Content)
+			if err == nil && strings.Contains(event.Text, "The refund uses BRL.") {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func startRestartQuestionPrompt(t *testing.T, d *Daemon, id string) {

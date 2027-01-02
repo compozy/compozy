@@ -548,9 +548,25 @@ func TestClarifyBridgeFailurePaths(t *testing.T) {
 		t.Parallel()
 		publisher := newClarifyPublisherStub()
 		bridge := newTestClarifyBridge(t, time.Minute, publisher)
-		result := askClarification(t, bridge, testClarifyScope(), toolspkg.ClarifyQuestion{Question: "Continue?"})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		scope := testClarifyScope()
+		result := askClarificationWithContext(ctx, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
 		publisher.await(t)
 		bridge.Suspend()
+		cancel()
+		bridge.CancelSession(scope.SessionID)
+		assertClarifyBlocked(t, result)
+		if _, err := bridge.Ask(
+			t.Context(),
+			scope,
+			toolspkg.ClarifyQuestion{Question: "New?"},
+		); !errors.Is(
+			err,
+			toolspkg.ErrClarifyClosed,
+		) {
+			t.Fatalf("new question during shutdown = %v", err)
+		}
 		if err := bridge.Close(t.Context()); err != nil {
 			t.Fatal(err)
 		}

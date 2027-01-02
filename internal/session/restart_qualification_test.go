@@ -660,6 +660,30 @@ func TestRestartClaimQualification(t *testing.T) {
 
 func TestRestartNoteDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use the current relaunch state at delivery (UT-024)", func(t *testing.T) {
+		t.Parallel()
+		item := RestartNoteItem{Kind: RestartTerminal, ID: "term-note", Run: 1}
+		for state, want := range map[string]string{"pending": "starts again now", "starting": "starts again now", "ready": "runs again, ready on port 5173", "unconfirmed": "runs again, not confirmed ready", "stopped": "did not start again (port_in_use)"} {
+			current := store.RestartNoteTerminal{
+				Run:            2,
+				State:          "live",
+				Relaunch:       state,
+				ReadyJSON:      `{"port":5173}`,
+				RelaunchReason: "port_in_use",
+			}
+			if state == "pending" || state == "stopped" {
+				current.State = "ended"
+				current.Run = 1
+			}
+			if got := restartTerminalLine(
+				item,
+				current,
+			); !strings.Contains(got, want) ||
+				strings.Contains(got, "terminal_run_again") {
+				t.Errorf("%s: %q, want %q", state, got, want)
+			}
+		}
+	})
 	t.Run("Should retry a canceled note until its turn completes (UT-020)", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -828,7 +852,63 @@ func restartNoteSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session) {
 
 // The provider is fake. The question, interruption, admission and queue share the production database.
 func TestRestartBlockingQuestion(t *testing.T) {
-	for _, action := range []string{"answer", "skip", "replace", "expire"} {
+	t.Run("Should dispatch the answer to a stopped session without an interruption (UT-030)", func(t *testing.T) {
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		active := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+		stream, err := h.manager.Prompt(ctx, active.ID, "complete the first turn")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		at := h.manager.now().UTC()
+		request := toolspkg.ClarifyPending{
+			RequestID: "independent", SessionID: active.ID, AgentName: active.Info().AgentName,
+			WorkspaceID: h.workspaceID, Mode: toolspkg.ClarifyModeBlocking,
+			Question: "Which currency?", AskedAt: at, Deadline: at.Add(time.Hour),
+		}
+		if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+			Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
+			t.Fatal(err)
+		}
+		simulateDaemonRestart(h.manager)
+		if row, err := db.SessionInterruption(ctx, active.ID, ""); err != nil || row != nil {
+			t.Fatalf("unexpected interruption = %+v, %v", row, err)
+		}
+		scope := toolspkg.Scope{Operator: true, SessionID: active.ID, WorkspaceID: h.workspaceID}
+		result, err := h.manager.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			request.RequestID,
+			toolspkg.ClarifyAnswerRequest{Text: "BRL"},
+		)
+		if err != nil || result.ResolvedAnswer != "BRL" {
+			t.Fatalf("answer = %+v, %v", result, err)
+		}
+		testutil.Eventually(t, "dispatch the independent answer", 5*time.Second, func() bool {
+			return len(managerPromptCalls(h)) >= 2
+		})
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if calls := managerPromptCalls(h); len(calls) != 2 || !strings.Contains(calls[1].Message, "Response: BRL") {
+			t.Fatalf("provider prompts = %+v", calls)
+		}
+	})
+	for _, action := range []string{"answer", "skip", "replace", "expire", "provider done", "answer before stop", "cancel before stop"} {
 		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
 			ctx := t.Context()
 			db := openManagerInputQueueStore(t)
@@ -839,6 +919,13 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			active := createSession(t, h)
 			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
 			h.driver.promptHook = restartPromptUntilProcessExit(t)
+			var provider chan acp.AgentEvent
+			if action == "provider done" || action == "answer before stop" || action == "cancel before stop" {
+				provider = make(chan acp.AgentEvent, 1)
+				h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+					return provider, nil
+				}
+			}
 			stream, err := h.manager.Prompt(ctx, active.ID, "finish the refund")
 			if err != nil {
 				t.Fatal(err)
@@ -869,16 +956,38 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
 				t.Fatal(err)
 			}
+			if provider != nil {
+				finishRestartQuestionTurn(t, h, active, request, provider, action)
+				collectEvents(t, stream)
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
 				t.Fatal(err)
 			}
-			collectEvents(t, stream)
+			if provider == nil {
+				collectEvents(t, stream)
+			}
 			h.driver.mu.Lock()
 			h.driver.promptHook = nil
 			h.driver.mu.Unlock()
 			simulateDaemonRestart(h.manager)
 			if _, err := h.manager.ExpireRestartInteractions(ctx, active.ID); err != nil {
 				t.Fatal(err)
+			}
+			if provider != nil {
+				pending, err := h.manager.HasPendingRestart(ctx, active.ID)
+				if err != nil || pending != (action == "provider done") {
+					t.Fatalf("pending after done = %t, %v", pending, err)
+				}
+				if !pending {
+					rows, err := h.manager.PendingInteractions(ctx, active.ID, nil)
+					if err != nil || len(rows) != 0 {
+						t.Fatalf("settled question returned: %+v, %v", rows, err)
+					}
+					return
+				}
 			}
 			row, err := db.SessionInterruption(ctx, active.ID, "")
 			if err != nil || row == nil || row.State != store.InterruptionAsking {
@@ -920,7 +1029,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 			want := restartContinueMessage
 			switch action {
-			case "answer":
+			case "answer", "provider done":
 				want = raceRestartAnswers(t, h.manager, scope)
 			case "skip":
 				result, err := h.manager.ResolveOrphanedClarification(
@@ -973,7 +1082,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 			calls := managerPromptCalls(h)
 			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
-				(action != "answer" && strings.Contains(calls[1].Message, "The operator answered:")) {
+				(action != "answer" && action != "provider done" && strings.Contains(calls[1].Message, "The operator answered:")) {
 				t.Fatalf("provider prompts = %+v", calls)
 			}
 			final, err := h.manager.interactionForResolution(
@@ -983,10 +1092,11 @@ func TestRestartBlockingQuestion(t *testing.T) {
 				"refund",
 			)
 			expected := map[string]string{
-				"answer":  "resolved",
-				"skip":    "canceled",
-				"expire":  "timed_out",
-				"replace": "canceled",
+				"answer":        "resolved",
+				"provider done": "resolved",
+				"skip":          "canceled",
+				"expire":        "timed_out",
+				"replace":       "canceled",
 			}
 			if err != nil || final.Status != expected[action] ||
 				(action == "replace" && final.Resolution != "superseded") {
@@ -1004,6 +1114,30 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func finishRestartQuestionTurn(
+	t *testing.T,
+	h *harness,
+	active *Session,
+	request toolspkg.ClarifyPending,
+	provider chan acp.AgentEvent,
+	action string,
+) {
+	t.Helper()
+	if action != "provider done" {
+		event := toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusResolved, Request: request,
+			Answer: &toolspkg.ClarifyAnswer{Text: "BRL"}, At: h.manager.now().UTC()}
+		if action == "cancel before stop" {
+			event.Status, event.Answer = toolspkg.ClarifyStatusCanceled, nil
+		}
+		if err := h.manager.PublishClarifyEvent(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: active.CurrentTurnID(),
+		StopReason: string(acp.PromptStopReasonEndTurn), PromptStopReason: acp.PromptStopReasonEndTurn}
+	close(provider)
 }
 
 func raceRestartAnswers(t *testing.T, manager *Manager, scope toolspkg.Scope) string {

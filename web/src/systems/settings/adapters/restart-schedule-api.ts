@@ -1,12 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/restart";
 
-import {
-  apiClientFor,
-  apiRequestFailed,
-  requireResponseData,
-  type ComputerId,
-} from "@/lib/api-client";
+import { apiClientFor, type ComputerId } from "@/lib/api-client";
 
 import type {
   RestartImpact,
@@ -15,21 +10,14 @@ import type {
   ScheduledRestartAnswer,
   ScheduleRestartRequest,
 } from "../types";
-import { settingsApiErrorFromResponse } from "./settings-api-error";
-
-function unwrap<T>(result: { data?: T; error?: unknown; response: Response }, message: string): T {
-  if (apiRequestFailed(result.response, result.error)) {
-    throw settingsApiErrorFromResponse(message, result.response, result.error);
-  }
-  return requireResponseData(result.data, result.response, message);
-}
+import { unwrapSettingsResponse } from "./settings-api-error";
 
 export async function getRestartImpact(
   computerId: ComputerId,
   scope: RestartScope,
   signal?: AbortSignal
 ): Promise<RestartImpact> {
-  return unwrap(
+  return unwrapSettingsResponse(
     await apiClientFor(computerId).GET("/api/daemon/restart-impact", {
       params: { query: scope },
       signal,
@@ -44,7 +32,7 @@ export async function getOpenScheduledRestart(
   scope: RestartScope,
   signal?: AbortSignal
 ): Promise<ScheduledRestart | null> {
-  const body = unwrap(
+  const body = unwrapSettingsResponse(
     await apiClientFor(computerId).GET("/api/daemon/scheduled-restarts", {
       params: { query: scope },
       signal,
@@ -61,7 +49,7 @@ export async function getScheduledRestart(
   scope: RestartScope,
   signal?: AbortSignal
 ): Promise<ScheduledRestart | null> {
-  const body = unwrap(
+  const body = unwrapSettingsResponse(
     await apiClientFor(computerId).GET("/api/daemon/scheduled-restarts/{id}", {
       params: { path: { id }, query: scope },
       signal,
@@ -76,7 +64,7 @@ export async function scheduleRestart(
   request: ScheduleRestartRequest,
   scope: RestartScope
 ): Promise<ScheduledRestart | null> {
-  const body = unwrap(
+  const body = unwrapSettingsResponse(
     await apiClientFor(computerId).POST("/api/daemon/scheduled-restarts", {
       params: { query: scope },
       body: request,
@@ -93,7 +81,7 @@ export async function answerScheduledRestart(
   answer: ScheduledRestartAnswer,
   scope: RestartScope
 ): Promise<ScheduledRestart | null> {
-  const body = unwrap(
+  const body = unwrapSettingsResponse(
     await apiClientFor(computerId).POST("/api/daemon/scheduled-restarts/{id}/answer", {
       params: { path: { id: schedule.id }, query: scope },
       body: { answer, revision: schedule.revision },

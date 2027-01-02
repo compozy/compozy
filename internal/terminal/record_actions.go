@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"runtime"
 
 	"github.com/compozy/compozy/internal/credential"
@@ -16,7 +15,7 @@ import (
 func unavailableRun(reason string) error {
 	message := "This command cannot run again: " + reason + "."
 	switch reason {
-	case "sequence_exhausted":
+	case sequenceExhausted:
 		message = "This terminal cannot start again. Open a new one."
 	case "previous_process_uncertain":
 		message = "CompozyOS cannot confirm that the previous process ended. End it, then run the command again."
@@ -92,11 +91,12 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 	}
 	var launch launchRequest
 	if err := json.Unmarshal([]byte(encoded), &launch); err != nil || len(launch.Argv) == 0 {
-		return Info{}, unavailableRun("scope_changed")
+		return Info{}, unavailableRun(scopeChangedReason)
 	}
 	if actor.Kind == ActorKindRemoteAgent && len(launch.Credentials) > 0 {
 		return Info{}, credential.ErrRemoteUnsupported
 	}
+
 	if !m.previousGone(ctx, r) {
 		return Info{}, unavailableRun("previous_process_uncertain")
 	}
@@ -113,6 +113,7 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 		return handle.Info(), nil
 	}
 	result, err := m.Exec(ctx, ExecRequest{
+		Restartable: r.Restartable, Ready: r.readyForLaunch(),
 		previous:    &r,
 		Actor:       actor,
 		WS:          ws,
@@ -139,32 +140,19 @@ func (m *Service) previousGone(ctx context.Context, r Record) bool {
 		return true
 	}
 	var observed []sessionprocess.Observation
-	if source, ok := m.records.(observationReader); ok {
-		rows, err := source.LoadProcessObservations(ctx)
-		if err != nil {
+	if _, supported := m.records.(observationReader); supported {
+		var ok bool
+		observed, ok = m.observedRun(ctx, r)
+		if !ok {
 			return false
 		}
-		for _, row := range rows {
-			if row.TerminalID == string(r.ID) && row.TerminalRun == r.Run {
-				observed = append(observed, row)
-			}
-		}
 	}
-	for range 3 {
-		if ctx.Err() != nil {
-			return false
-		}
-		snapshot, err := m.scan(ctx)
-		if err != nil || !snapshot.Supported || !snapshot.Complete {
-			continue
-		}
-		return runAbsent(r, observed, snapshot.Processes)
-	}
-	return false
+	rows, complete := m.completeRunScan(ctx, 0)
+	return complete && runAbsent(r, observed, rows)
 }
 
 func runAbsent(r Record, observed []sessionprocess.Observation, processes []procutil.ScannedProcess) bool {
-	marker := fmt.Sprintf("%s:%d", r.ID, r.Run)
+	marker := r.runMarker()
 	for _, p := range processes {
 		if p.Zombie || p.KernelThread {
 			continue
@@ -173,16 +161,21 @@ func runAbsent(r Record, observed []sessionprocess.Observation, processes []proc
 			return false
 		}
 		if p.PID == r.PID &&
-			(p.KernelToken == "" || r.KernelToken == "" ||
-				p.KernelToken == r.KernelToken && p.StartedAt.Equal(r.ProcessStartedAt)) {
+			!differentProcess(p, r.KernelToken, r.ProcessStartedAt) {
 			return false
 		}
 		for _, o := range observed {
-			if p.PID == o.PID && p.StartedAt.Equal(o.StartedAt) &&
-				(p.KernelToken == "" || p.KernelToken == o.KernelToken) {
+			if p.PID == o.PID && !differentProcess(p, o.KernelToken, o.StartedAt) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+func (r Record) readyForLaunch() *ReadyCheck {
+	if !r.Restartable {
+		return nil
+	}
+	return r.Ready
 }

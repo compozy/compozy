@@ -78,7 +78,7 @@ export function useSessionTerminalActions({
   const agentName = useTerminalAgentName(scope.workspaceId, sessionId);
   const [listOpen, setListOpen] = useState(false);
   const windows = useSessionTerminalWindows({ windowId, scope });
-  const { create, created, runningCreated, stop, stopping, closeIdle, remove, again } =
+  const { create, created, runningCreated, stop, stopping, closeIdle, remove, again, mark } =
     useSessionTerminalControls({
       scope,
       sessionId,
@@ -141,6 +141,8 @@ export function useSessionTerminalActions({
     onStop: (row: SessionTerminal) => stop.mutate(row),
     onRunAgain: ({ terminal }: SessionTerminal) => again.runAgain(terminal),
     onRemove: (row: SessionTerminal) => remove.mutate(row),
+    onRestartableChange: ({ terminal }: SessionTerminal, restartable: boolean) =>
+      mark.setRestartable({ terminal, restartable }),
     onCreate: createAndOpen,
     onCloseIdle:
       idle.length > 1 ? () => closeIdle.mutate(idle.map(row => row.terminal)) : undefined,

@@ -3,8 +3,10 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -35,8 +37,31 @@ func (g *SessionRepo) ReserveTerminalRun(ctx context.Context, r terminal.Record)
 		return errors.New("store: invalid terminal sequence block")
 	}
 	seqBase, seqLimit := int64(base), int64(limit)
+	var ready string
+	if r.Ready != nil {
+		data, err := json.Marshal(r.Ready)
+		if err != nil {
+			return err
+		}
+		ready = string(data)
+	}
+	var window terminal.RelaunchWindow
+	if r.Window != nil {
+		window = *r.Window
+	}
+	state := terminal.RelaunchNone
+	if r.Relaunch != nil {
+		state = r.Relaunch.State
+	}
 	return g.executeWriteQuery(ctx, "globaldb.ReserveTerminalRun", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return terminalWriteResult(q.ReserveTerminalRun(ctx, sqlcgen.ReserveTerminalRunParams{
+			Restartable:       boolInt64(r.Restartable),
+			ReadyJson:         ready,
+			ApprovedDigest:    r.ApprovedDigest,
+			Relaunch:          state,
+			RelaunchAttempts:  int64(window.Attempts),
+			RelaunchFirstAt:   restartTimestamp(window.FirstAttempt),
+			LostAt:            restartTimestamp(window.LostAt),
 			TerminalID:        string(r.ID),
 			Run:               int64(r.Run),
 			WorkspaceID:       r.WorkspaceID,
@@ -278,28 +303,35 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 		return nil, fmt.Errorf("store: list ended terminals: %w", err)
 	}
 	records := make([]terminal.Record, 0, len(rows))
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		started, err := store.ParseTimestamp(r.StartedAt)
 		if err != nil {
 			return nil, err
 		}
-		var ended time.Time
-		if r.EndedAt != "" {
-			ended, err = store.ParseTimestamp(r.EndedAt)
-			if err != nil {
-				return nil, err
-			}
+		ended, err := terminalOptionalTime(r.EndedAt)
+		if err != nil {
+			return nil, err
 		}
-		var process time.Time
-		if r.ProcessStartedAt != "" {
-			process, err = store.ParseTimestamp(r.ProcessStartedAt)
-			if err != nil {
-				return nil, err
-			}
+		process, err := terminalOptionalTime(r.ProcessStartedAt)
+		if err != nil {
+			return nil, err
 		}
 		if r.Cols < 0 || r.Cols > 65535 || r.Rows < 0 || r.Rows > 65535 || r.SeqBase < 0 || r.SeqLimit < 0 ||
 			r.LastSeq < 0 {
 			return nil, errors.New("store: invalid terminal record")
+		}
+		ready, relaunch, err := terminalReadiness(r)
+		if err != nil {
+			return nil, err
+		}
+		first, err := terminalOptionalTime(r.RelaunchFirstAt)
+		if err != nil {
+			return nil, err
+		}
+		lost, err := terminalOptionalTime(r.LostAt)
+		if err != nil {
+			return nil, err
 		}
 		records = append(records, terminal.Record{
 			ID:                terminal.ID(r.TerminalID),
@@ -333,8 +365,89 @@ func (g *SessionRepo) ListEndedTerminalRecords(
 			OutputState:       r.OutputState,
 			OutputRun:         int(r.OutputRun),
 			OutputClipped:     r.OutputClipped != 0,
-			Restartable:       r.Restartable != 0,
+			Ready:             ready, ApprovedDigest: r.ApprovedDigest, Relaunch: relaunch,
+			Window:      &terminal.RelaunchWindow{Attempts: int(r.RelaunchAttempts), FirstAttempt: first, LostAt: lost},
+			Restartable: r.Restartable != 0, RestartableSet: r.RestartableSet != 0 || r.Restartable != 0,
 		})
 	}
 	return records, nil
+}
+
+func (g *SessionRepo) MarkTerminalRestartable(ctx context.Context, ref terminal.RunRef, on bool) error {
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.MarkTerminalRestartable",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return terminalWriteResult(q.MarkTerminalRestartable(ctx, sqlcgen.MarkTerminalRestartableParams{
+				TerminalID: string(
+					ref.ID,
+				),
+				Run:         int64(ref.Run),
+				WorkspaceID: ref.WorkspaceID,
+				ProfileID:   ref.ProfileID,
+				Mark:        boolInt64(on),
+			}))
+		},
+	)
+}
+
+func (g *SessionRepo) UpdateTerminalRelaunch(
+	ctx context.Context,
+	ref terminal.RunRef,
+	info terminal.RelaunchInfo,
+) error {
+	reason := info.Reason
+	if info.Process != "" {
+		reason += ":" + info.Process
+	}
+	return g.executeWriteQuery(
+		ctx,
+		"globaldb.UpdateTerminalRelaunch",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return terminalWriteResult(q.UpdateTerminalRelaunch(ctx, sqlcgen.UpdateTerminalRelaunchParams{
+				TerminalID: string(ref.ID), Run: int64(ref.Run), WorkspaceID: ref.WorkspaceID, ProfileID: ref.ProfileID,
+				Relaunch: info.State, RelaunchReason: reason,
+			}))
+		},
+	)
+}
+
+func terminalOptionalTime(value string) (time.Time, error) {
+	if value == "" {
+		return time.Time{}, nil
+	}
+	return store.ParseTimestamp(value)
+}
+func terminalReadiness(r *sqlcgen.ListEndedTerminalRecordsRow) (*terminal.ReadyCheck, *terminal.RelaunchInfo, error) {
+	var ready *terminal.ReadyCheck
+	if r.ReadyJson != "" {
+		if err := json.Unmarshal([]byte(r.ReadyJson), &ready); err != nil {
+			return nil, nil, errors.New("store: invalid terminal readiness check")
+		}
+	}
+	var relaunch *terminal.RelaunchInfo
+	if r.Relaunch != terminal.RelaunchNone {
+		reason, process, _ := strings.Cut(r.RelaunchReason, ":")
+		relaunch = &terminal.RelaunchInfo{State: r.Relaunch, Reason: reason, Process: process}
+		if ready != nil {
+			relaunch.Port = ready.Port
+		}
+	}
+	return ready, relaunch, nil
+}
+
+func (g *SessionRepo) SettleInactiveTerminalRestarts(ctx context.Context, id string) error {
+	err := g.executeWriteQuery(
+		ctx,
+		"globaldb.SettleInactiveTerminalRestarts",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return q.SettleInactiveTerminalRestarts(ctx, sqlcgen.SettleInactiveTerminalRestartsParams{
+				RestartID: id, Stamp: store.FormatTimestamp(g.now()),
+			})
+		},
+	)
+	if err != nil {
+		return err
+	}
+	return g.SettleRestart(ctx, id, g.now())
 }

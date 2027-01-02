@@ -10,6 +10,32 @@ import (
 	"strings"
 )
 
+// DuplicateAgent Duplicate one effective authored agent definition server-side
+func (c *Client) DuplicateAgent(ctx context.Context, params DuplicateAgentParams, body DuplicateAgentRequest) (*AgentResponse, error) {
+	path := "/api/agents/{name}/duplicate"
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// EditAgentMemoryEntryParams carries the path, query, and header parameters.
+type EditAgentMemoryEntryParams struct {
+	Name        string  `url:"name"`
+	EntryDigest string  `url:"entry_digest"`
+	Workspace   *string `url:"workspace"`
+	Profile     *string `url:"profile"`
+}
+
 // EditAgentMemoryEntry Edit a memory note by digest (operator only) (experimental) Experimental: pin the exact SDK version.
 func (c *Client) EditAgentMemoryEntry(ctx context.Context, params EditAgentMemoryEntryParams, body AgentMemoryEditRequest) (*AgentMemoryDocument, error) {
 	path := "/api/agents/{name}/memory/entries/{entry_digest}"
@@ -411,32 +437,6 @@ func (c *Client) ForkLoopRun(ctx context.Context, params ForkLoopRunParams, body
 		path += "?" + query.Encode()
 	}
 	var out ForkLoopResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ForkSessionParams carries the path, query, and header parameters.
-type ForkSessionParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ForkSession Fork a session with the same agent, whole or through one user message and its turn
-func (c *Client) ForkSession(ctx context.Context, params ForkSessionParams, body ForkSessionRequest) (*SessionDeriveResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/fork"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionDeriveResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

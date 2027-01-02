@@ -112,6 +112,9 @@ func (s *service) updateGeneralSection(
 	if desired.Terminal == (compozyconfig.TerminalConfig{}) {
 		desired.Terminal = cfg.Terminal
 	} else {
+		if desired.PreserveTerminalRelaunch {
+			desired.Terminal.Relaunch = cfg.Terminal.Relaunch
+		}
 		if desired.PreserveTerminalSaveOutput {
 			desired.Terminal.SaveOutput = cfg.Terminal.SaveOutput
 		}

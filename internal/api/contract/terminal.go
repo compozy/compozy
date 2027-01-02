@@ -124,6 +124,8 @@ type TerminalAttachTicketRequest struct {
 }
 
 type TerminalExecRequest struct {
+	Restartable bool                `json:"restartable,omitzero"`
+	Ready       *TerminalReadyCheck `json:"ready,omitzero"`
 	Credentials []CredentialBinding `json:"credentials,omitempty"`
 	Worktree    string              `json:"worktree,omitempty"`
 	Command     string              `json:"command"`

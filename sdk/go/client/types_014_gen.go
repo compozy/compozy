@@ -7,6 +7,25 @@ import (
 	"time"
 )
 
+// GroupedAgentCatalogItemPayload is a daemon API value.
+type GroupedAgentCatalogItemPayload struct {
+	Name             string       `json:"name"`
+	Label            string       `json:"label"`
+	Kind             string       `json:"kind"`
+	DefinitionDigest string       `json:"definition_digest"`
+	Scopes           []string     `json:"scopes"`
+	Active           int          `json:"active"`
+	Agent            AgentPayload `json:"agent"`
+}
+
+// HarvestSpec is a daemon API value.
+type HarvestSpec struct {
+	Kind string `json:"kind,omitempty"`
+}
+
+// HeartbeatActorKind is a daemon API value.
+type HeartbeatActorKind string
+
 // HeartbeatActorPayload is a daemon API value.
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
@@ -426,20 +445,4 @@ type HostResourcesResponse struct {
 	MemTotal     *uint64   `json:"mem_total"`
 	MemAvailable *uint64   `json:"mem_available"`
 	SampledAt    time.Time `json:"sampled_at"`
-}
-
-// HostedPeer is a daemon API value.
-type HostedPeer struct {
-	ComputerID ComputerID `json:"computer_id"`
-	Name       string     `json:"name"`
-	HostedURL  string     `json:"hosted_url"`
-}
-
-// HostedStatus is a daemon API value.
-type HostedStatus struct {
-	Enabled       bool    `json:"enabled"`
-	State         string  `json:"state"`
-	Hostname      *string `json:"hostname"`
-	Diagnosis     string  `json:"diagnosis,omitempty"`
-	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
 }

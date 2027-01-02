@@ -26,6 +26,8 @@ func (fields *terminalBindings) UnmarshalJSON(data []byte) error {
 }
 
 type terminalExecInput struct {
+	Restartable bool                    `json:"restartable,omitzero"`
+	Ready       *terminalpkg.ReadyCheck `json:"ready,omitzero"`
 	Workspace   string                  `json:"workspace,omitempty"`
 	Credentials terminalBindings        `json:"credentials,omitempty"`
 	Worktree    string                  `json:"worktree,omitempty"`

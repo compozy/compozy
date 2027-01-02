@@ -427,5 +427,7 @@
     "settings_forms_save_output_when_a_restart_ends_a_terminal": "Save output when a restart ends a terminal",
     "settings_forms_keeps_the_last_64_kib_for_7_days": "Keeps the last 64 KiB for 7 days.",
     "settings_forms_e_g_10m": "e.g. 10m",
-    "settings_forms_enter_a_duration_or_zero": "Enter a duration such as 10m, or 0s for never."
+    "settings_forms_enter_a_duration_or_zero": "Enter a duration such as 10m, or 0s for never.",
+    "settings_forms_start_marked_commands_again": "Start commands again after a restart",
+    "settings_forms_only_commands_an_agent_marked": "Only commands that an agent marked as safe to repeat."
 }

@@ -20,6 +20,17 @@ Read the effects of a daemon restart and the reasons to wait. Items outside your
 - Inputs · None
 - CLI · `compozy tool info compozy__daemon_restart_impact`
 
+## `compozy__daemon_restarts`
+
+**Restart reports**
+
+Read recent daemon restarts. Specify restart_id for one report. Use next_cursor as cursor for the next page. Only hidden.items counts items outside your scope.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · `cursor`, `limit`, `restart_id`
+- CLI · `compozy tool info compozy__daemon_restarts`
+
 ## `compozy__logs`
 
 **Logs**

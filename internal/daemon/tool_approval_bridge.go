@@ -210,6 +210,9 @@ func terminalApprovalPromptPolicy(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
+	if err := input.execRequest().ValidateRestartable(); err != nil {
+		return toolApprovalPromptPolicy{}, terminalToolError(toolID, err)
+	}
 	classification := terminalpkg.ClassifyExec(input.execRequest(), nil, nil)
 	if classification.Verdict == terminalpkg.CommandVerdictDenied {
 		return toolApprovalPromptPolicy{}, nativeCommandToolError(

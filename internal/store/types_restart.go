@@ -85,3 +85,20 @@ type RestartNoteTerminal struct {
 	State, Command, Cwd, OutputState, NotRunnableReason string
 	Relaunch, RelaunchReason, ReadyJSON                 string
 }
+
+func (c *RestartCounts) AddOutcome(outcome string, n int64) {
+	switch outcome {
+	case InterruptionContinued:
+		c.Continued += n
+	case "relaunched":
+		c.Relaunched += n
+	case "reopened":
+		c.Reopened += n
+	case "ended":
+		c.Ended += n
+	case InterruptionNeedsYou:
+		c.NeedsYou += n
+	case RestartItemPending:
+		c.Pending += n
+	}
+}

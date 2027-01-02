@@ -1,4 +1,5 @@
 import { getAlwaysOnSettings, updateAlwaysOnSettings } from "../settings-always-on-api";
+import { getDaemonRestart } from "../restart-report-api";
 import { alwaysOnFixture } from "../../mocks/always-on-fixtures";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import type { SettingsMarketplaceSection, SettingsMutationResult } from "../../types";
@@ -56,6 +57,7 @@ import {
   settingsObservabilitySectionFixture,
   settingsSkillsSectionFixture,
 } from "../../mocks/fixtures";
+import { restartOpenTurnFixture, restartReportFixture } from "../../mocks/restart-report-fixtures";
 import { settingsPersonaSectionFixture } from "../../mocks/layered-fixtures";
 
 const generalSectionFixture = {
@@ -881,6 +883,31 @@ describe("restart action", () => {
       method: "POST",
       path: "/api/settings/actions/restart",
     });
+  });
+
+  it("reads every page of a restart report and keeps the counts of the first one", async () => {
+    const first = restartReportFixture([restartOpenTurnFixture("one", "First")], {
+      next_cursor: "page-2",
+    });
+    const second = restartReportFixture([restartOpenTurnFixture("two", "Second")], {
+      counts: { ...first.counts, needs_you: 9 },
+    });
+    const headers = { "Content-Type": "application/json" };
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(new Response(JSON.stringify(first), { headers }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(second), { headers }));
+
+    const report = await getDaemonRestart("local", first.id, { profile: "default" });
+
+    expect(report.items.map(({ label }) => label)).toEqual(["First", "Second"]);
+    expect(report.counts).toEqual(first.counts);
+    const queries = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.map(([request]) => new URL((request as Request).url).searchParams);
+    expect(queries.map(query => [query.get("profile"), query.get("cursor")])).toEqual([
+      ["default", null],
+      ["default", "page-2"],
+    ]);
   });
 
   it("gets restart status by operation id", async () => {

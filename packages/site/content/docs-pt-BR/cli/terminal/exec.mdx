@@ -20,6 +20,9 @@ compozy terminal exec -- <command> [args...] [flags]
       --env stringArray                Definir uma variável de ambiente como K=V
       --grep string                    Manter as linhas de saída correspondentes
   -h, --help                           ajuda para exec
+      --ready-pattern string           Aguardar este padrão na saída da nova execução
+      --ready-port int                 Verificar se a nova execução aceita conexões nesta porta TCP
+      --restartable                    Iniciar este servidor ou watcher novamente após uma reinicialização
       --tail int                       Manter as últimas N linhas da saída
       --visible                        Executar em um terminal interativo que permite acompanhamento
       --workspace string               Substituir workspace (ID, nome ou caminho)

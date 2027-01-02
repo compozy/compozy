@@ -439,7 +439,7 @@ type RestartActionStatus struct {
 // RestartAnswer is a daemon API value.
 type RestartAnswer string
 
-// RestartHidden is a daemon API value.
-type RestartHidden struct {
-	Items int `json:"items"`
+// RestartContinueResponse is a daemon API value.
+type RestartContinueResponse struct {
+	Results []RestartContinueResult `json:"results"`
 }

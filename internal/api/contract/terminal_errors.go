@@ -28,6 +28,8 @@ const (
 	TerminalErrorExited                 TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeExited)
 	TerminalErrorRunChanged             TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeRunChanged)
 	TerminalErrorRunning                TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeRunning)
+	TerminalErrorRestartableSecret      TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeRestartableSecret)
+	TerminalErrorRestartableStdin       TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeRestartableStdin)
 	TerminalErrorRunAgainUnavailable    TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeRunAgainUnavailable)
 	TerminalErrorActivityChanged        TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeActivityChanged)
 	TerminalErrorExpired                TerminalErrorCode = TerminalErrorCode(terminalpkg.ErrorCodeExpired)

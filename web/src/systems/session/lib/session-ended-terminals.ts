@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/session_work";
 
 import {
   sessionTerminalTitle,
+  terminalStartsAgainNow,
   type SessionTerminal,
   type TerminalEnded,
   type TerminalInfo,
@@ -21,8 +22,8 @@ const ONE_RESTART_MS = 60_000;
 const MAX_NAMES = 3;
 
 /**
- * The terminals of this session that ended with the daemon, the last to end first. A subagent
- * shows its own terminals in its own conversation.
+ * The terminals of this session that ended with the daemon, the last to end first. One that
+ * starts again on its own is no loss. A subagent shows its own terminals in its own conversation.
  */
 export function sessionEndedTerminals(
   rows: readonly SessionTerminal[],
@@ -32,6 +33,7 @@ export function sessionEndedTerminals(
     .flatMap(({ terminal }) =>
       terminal.ended &&
       terminal.ended.reason !== "did_not_start" &&
+      !terminalStartsAgainNow(terminal) &&
       terminal.owner?.session_id === sessionId
         ? [{ terminal, ended: terminal.ended }]
         : []

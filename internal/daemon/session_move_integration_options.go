@@ -48,5 +48,5 @@ func (d *Daemon) MoveFixturePromptIdle(sessionID string) bool {
 // StopAsRestart makes the next stop an interruption by a restart. A plain stop is the decision of the
 // operator, and it keeps sessions stopped. The fixture starts the replacement itself.
 func (d *Daemon) StopAsRestart() {
-	d.claimRestart()
+	d.claimRestart("")
 }

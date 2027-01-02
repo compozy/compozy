@@ -5,7 +5,7 @@
 // and opens only once that partition's window manager is live. A retired safety-hook row opens
 // Settings → Hooks. A session or operator-notice row jumps through the shared attention jump
 // asking to reuse a Session window (#1927). Only a notice about the browser logins opens
-// Settings → Browser. An ended MCP sign-in opens Settings › MCP servers on
+// Settings → Browser. A notice about a restart opens its report in Settings › General. An ended MCP sign-in opens Settings › MCP servers on
 // its exact server: name, owner and credential scope (#2141). A terminal row of a session jumps to
 // that session and asks for the card of its request; without a session it opens its terminal.
 // Owning layer: OS navigation hook. No prior suite owned bell row selection.
@@ -429,6 +429,37 @@ describe("useMenubarAttentionSelection (Loop rows)", () => {
     expect(userOpen).toHaveBeenCalledExactlyOnceWith({
       app: "settings",
       route: { pathname: "/settings/browser", search: {} },
+    });
+  });
+
+  it.each([
+    { action: "restart_report", resource: "rst-9f2c10", restart: "rst-9f2c10" },
+    { action: "restart_paused", resource: "rst-9f2c10", restart: "rst-9f2c10" },
+    // An earlier version named no restart.
+    { action: "restart_paused", resource: "daemon", restart: "newest" },
+  ])("Should open the report for $action about $resource", ({ action, resource, restart }) => {
+    const { result } = renderHook(() => useMenubarAttentionSelection(vi.fn()));
+
+    act(() =>
+      result.current({
+        kind: "operator-notice",
+        id: "notice-restart",
+        sessionId: "",
+        action,
+        resource,
+        title: "Last restart",
+        workspaceId: "",
+        workspaceLabel: "User",
+        reason: "1 needs you.",
+        occurredAt: "2027-01-01T15:04:00Z",
+        stale: false,
+      })
+    );
+
+    expect(jumpToSession).not.toHaveBeenCalled();
+    expect(userOpen).toHaveBeenCalledExactlyOnceWith({
+      app: "settings",
+      route: { pathname: "/settings/general", search: { restart, notice: "notice-restart" } },
     });
   });
 

@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/terminal";
 import type { StateGlyphState } from "@compozy/ui";
 
 import type { TerminalEnded, TerminalInfo } from "../types";
+import { terminalRelaunchStop, terminalStartsAgainNow } from "./terminal-relaunch";
 
 /** Why a request to run the command again started nothing. */
 export type TerminalRunAgainRefusal =
@@ -14,7 +15,7 @@ export type TerminalRunAgainRefusal =
   | { kind: "failed"; message: string };
 
 /** What ended the terminal. A reason from a newer daemon gets the general text. */
-export function terminalEndedLabel({ reason }: TerminalEnded, locale: Locale): string {
+function terminalEndedLabel({ reason }: TerminalEnded, locale: Locale): string {
   switch (reason) {
     case "daemon_restarted":
     case "system_stopped":
@@ -28,9 +29,19 @@ export function terminalEndedLabel({ reason }: TerminalEnded, locale: Locale): s
   }
 }
 
-/** The mark of an ended terminal, the same in the head, on the tab and in the bar. */
-export function terminalEndedGlyph({ reason }: TerminalEnded): StateGlyphState {
-  return reason === "did_not_start" ? "failed" : "stopped";
+/** The mark of an ended terminal, the same in the head, on the tab, in a list and in the bar. */
+export function terminalEndedMark(
+  { ended, relaunch }: Pick<TerminalInfo, "relaunch"> & { ended: TerminalEnded },
+  locale: Locale
+): { glyph: StateGlyphState; label: string; line: string } {
+  if (terminalStartsAgainNow({ ended, relaunch })) {
+    const label = m.terminal_starting_again({}, { locale });
+    return { glyph: "running", label, line: label };
+  }
+  const stop = terminalRelaunchStop(relaunch, locale);
+  if (stop) return { glyph: stop.glyph, label: stop.label, line: stop.line };
+  const label = terminalEndedLabel(ended, locale);
+  return { glyph: ended.reason === "did_not_start" ? "failed" : "stopped", label, line: label };
 }
 
 /** Why the command cannot run again. */
@@ -81,8 +92,8 @@ export function terminalRunAgainLabel({ command }: TerminalEnded, locale: Locale
 export interface TerminalEndedStatus {
   glyph: StateGlyphState;
   label: string;
-  /** The bar shows when it ended, and the exit code of a command. */
-  facts: "none" | "time" | "time_and_code";
+  /** The bar shows when it ended, and the exit code of a command. `code` is a known code alone. */
+  facts: "none" | "time" | "time_and_code" | "code";
   note?: string;
   /** Absent when the command cannot run again. */
   actionLabel?: string;
@@ -90,23 +101,32 @@ export interface TerminalEndedStatus {
 
 /** What the bar under an ended terminal says and offers. */
 export function terminalEndedStatus(
-  ended: TerminalEnded,
+  { ended, relaunch }: Pick<TerminalInfo, "relaunch"> & { ended: TerminalEnded },
   refusal: TerminalRunAgainRefusal | null,
   locale: Locale
 ): TerminalEndedStatus {
-  const base = { glyph: terminalEndedGlyph(ended), label: terminalEndedLabel(ended, locale) };
+  const { glyph, label } = terminalEndedMark({ ended, relaunch }, locale);
+  const base = { glyph, label };
   if (!ended.can_run_again && refusal?.kind !== "unavailable") {
     return { ...base, facts: "time", note: notRunnableNote(ended.not_runnable_reason, locale) };
   }
   const actionLabel = terminalRunAgainLabel(ended, locale);
+  // A click is newer than the automatic start, so its refusal says more.
+  const stop = refusal ? null : terminalRelaunchStop(relaunch, locale);
+  if (stop) return { ...base, facts: stop.facts, note: stop.note, actionLabel };
   if (!refusal) {
     return { ...base, facts: ended.command === "" ? "time" : "time_and_code", actionLabel };
   }
   const note = terminalRunAgainRefusalNote(refusal, ended, locale);
   if (refusal.kind === "unavailable") return { ...base, facts: "time", note };
   if (refusal.kind === "needs_approval") {
-    const label = m.terminal_needs_your_approval({}, { locale });
-    return { glyph: "attention", label, facts: "none", note, actionLabel };
+    return {
+      glyph: "attention",
+      label: m.terminal_needs_your_approval({}, { locale }),
+      facts: "none",
+      note,
+      actionLabel,
+    };
   }
   return { ...base, facts: "time", note, actionLabel };
 }

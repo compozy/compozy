@@ -7,7 +7,7 @@ import { useRef } from "react";
 import { useScrolledToEnd } from "../hooks/use-scrolled-to-end";
 import { useTerminalMoment } from "../hooks/use-terminal-moment";
 import { terminalSavedOutputQuery, type TerminalProfileQueryScope } from "../lib/query-options";
-import { terminalStartedAgainAt } from "../lib/terminal-moment";
+import { terminalCameBackAt, terminalStartedAgainAt } from "../lib/terminal-moment";
 import { terminalRun } from "../lib/terminal-run";
 import type { TerminalInfo } from "../types";
 
@@ -67,7 +67,10 @@ export function TerminalEarlierOutput({
     ...terminalSavedOutputQuery(scope, terminal.id, run - 1),
     enabled: shown,
   });
-  const startedAgain = useTerminalMoment(terminal.created_at, terminalStartedAgainAt);
+  const startedAgain = useTerminalMoment(
+    terminal.created_at,
+    terminal.relaunch ? terminalCameBackAt : terminalStartedAgainAt
+  );
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   useScrolledToEnd(scrollerRef, data?.content);
   // A run without saved output has nothing to separate.

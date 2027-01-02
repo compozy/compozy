@@ -11,7 +11,6 @@ import { promisify, stripVTControlCharacters } from "node:util";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { reloadDaemonServedPage } from "../fixtures/navigation";
 import {
   focusUserScope,
   focusWindowThroughPalette,
@@ -19,7 +18,11 @@ import {
   setGlobalScope,
   windowID,
 } from "../fixtures/os-navigation";
-import { executeWindowManagerCommand, windowManagerPath } from "../fixtures/os-shell-wm";
+import {
+  executeWindowManagerCommand,
+  restartRuntime,
+  windowManagerPath,
+} from "../fixtures/os-shell-wm";
 import { type BrowserRuntime, type RuntimePaths } from "../fixtures/runtime";
 import {
   closeTerminalWatchers,
@@ -176,14 +179,6 @@ interface TerminalReadEnvelope {
   untrusted: boolean;
 }
 
-interface SettingsRestartAction {
-  status_url: string;
-}
-
-interface SettingsRestartStatus {
-  status: string;
-}
-
 function assertLaunchRuntime(
   runtime: BrowserRuntime
 ): asserts runtime is BrowserRuntime & { paths: RuntimePaths } {
@@ -227,25 +222,6 @@ async function restartWithTerminalSettings(
     }),
   });
   await restartRuntime(page, runtime);
-}
-
-async function restartRuntime(page: Page, runtime: BrowserRuntime): Promise<void> {
-  const restart = await runtime.requestJSON<SettingsRestartAction>(
-    "/api/settings/actions/restart",
-    { method: "POST", body: "{}" }
-  );
-  await expect
-    .poll(async () => await pollRestartStatus(runtime, restart.status_url), { timeout: 45_000 })
-    .toBe("ready");
-  await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
-}
-
-async function pollRestartStatus(runtime: BrowserRuntime, statusURL: string): Promise<string> {
-  try {
-    return (await runtime.requestJSON<SettingsRestartStatus>(statusURL)).status;
-  } catch {
-    return "restarting";
-  }
 }
 
 function shellQuote(value: string): string {

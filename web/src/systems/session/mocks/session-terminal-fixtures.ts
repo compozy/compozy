@@ -7,6 +7,8 @@ import {
   DETECTED_PASSWORD_REQUEST,
   endedByRestart,
   exitedTerminal,
+  markedServer,
+  serverDidNotStart,
 } from "@/systems/terminal/mocks/terminal-fixtures";
 
 export interface SessionTerminalsFixture {
@@ -61,6 +63,10 @@ const RESTARTED = [
   endedByRestart({ at: ago(300) }, { id: "term-restart-tests" }),
   endedByRestart({ at: ago(300), command: "" }, { id: "term-restart-shell", title: "zsh" }),
 ];
+const SERVER = markedServer({
+  created_at: ago(720),
+  foreground: { command: "bun", started_at: ago(720) },
+});
 const DAY = 86_400;
 const OLDER = [
   ["pnpm build", 2],
@@ -83,7 +89,10 @@ export type SessionTerminalsState =
   | "many"
   | "full"
   | "restarted"
-  | "restarted_many";
+  | "restarted_many"
+  | "marked"
+  | "mark_off"
+  | "not_started";
 
 export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTerminalsFixture> = {
   empty: { terminals: [], requests: [] },
@@ -92,6 +101,16 @@ export const SESSION_TERMINAL_STATES: Record<SessionTerminalsState, SessionTermi
   many: { terminals: [RUNNING, ...IDLE, ...ENDED], requests: [] },
   input: { terminals: [RUNNING, SUDO, ...IDLE, ...ENDED], requests: [PASSWORD] },
   restarted: { terminals: [RUNNING, ...RESTARTED], requests: [] },
+  marked: { terminals: [SERVER, RUNNING, IDLE[0]!], requests: [] },
+  mark_off: { terminals: [{ ...SERVER, restartable: false }, RUNNING, IDLE[0]!], requests: [] },
+  not_started: {
+    terminals: [
+      RUNNING,
+      serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" }, { at: ago(290) }),
+      ...RESTARTED,
+    ],
+    requests: [],
+  },
   restarted_many: { terminals: [RUNNING, ...RESTARTED, ...OLDER], requests: [] },
   full: {
     terminals: Array.from({ length: 117 }, (_, index) => idleTerminalFixture(`term-${index}`)),
