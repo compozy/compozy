@@ -11,6 +11,7 @@ import {
   AWAY_NOW,
   REPORT_CHOICES,
   REPORT_DELIVERY_CHECK,
+  REPORT_DELIVERY_GAP,
   REPORT_ENGINEER,
   REPORT_TRIAGE,
 } from "../../../mocks/report-fixtures";
@@ -60,6 +61,7 @@ export const meta = definePrototype({
     { id: "context-rotated", label: "Context full, new conversation" },
     { id: "delivery-needs-you", label: "Delivery check · Needs you" },
     { id: "delivery-blocked", label: "Delivery check · Blocked" },
+    { id: "delivery-gap", label: "Delivery check · Names what is missing" },
   ],
 });
 
@@ -184,6 +186,9 @@ const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
   ),
   "delivery-blocked": () => (
     <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_CHECK} />
+  ),
+  "delivery-gap": () => (
+    <DeliveryReport agent={REPORT_TRIAGE} alert="blocked" data={REPORT_DELIVERY_GAP} />
   ),
   "context-rotated": () => (
     <>

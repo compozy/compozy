@@ -114,6 +114,7 @@ export function ReportToolCalls({
   readStatus,
   readEvidence,
   unsatisfiedReads,
+  keptProposals,
   defaultOpen,
 }: {
   instance: AgentInstanceRef | undefined;
@@ -122,6 +123,8 @@ export function ReportToolCalls({
   readStatus?: AgentInstanceReadStatus | null;
   readEvidence?: readonly ReadEvidence[];
   unsatisfiedReads?: readonly UnsatisfiedRead[];
+  /** The report carries proposals, so the warning says that they stay. */
+  keptProposals?: boolean;
   defaultOpen?: boolean;
 }) {
   const locale = useLocale();
@@ -136,7 +139,11 @@ export function ReportToolCalls({
   return (
     <div className="flex flex-col gap-2">
       {hasIncomplete ? (
-        <IncompleteReadAlert readStatus={readStatus} unsatisfied={unsatisfied} />
+        <IncompleteReadAlert
+          keptProposals={keptProposals}
+          readStatus={readStatus}
+          unsatisfied={unsatisfied}
+        />
       ) : null}
       <ReportToolCallsDetail
         defaultOpen={defaultOpen ?? hasIncomplete}

@@ -20,6 +20,7 @@ import {
   morningDigestJob,
   nightlyDeliveryJob,
 } from "../../mocks/detail-fixtures";
+import { linkedActionJob } from "../../mocks/linked-action-fixtures";
 
 describe("buildAutomationRunView", () => {
   it("Should give one quiet line to many checks that found nothing, and a full row otherwise", () => {
@@ -59,6 +60,23 @@ describe("buildAutomationRunView", () => {
       buildAutomationRunView(run, morningDigestJob, undefined, "pt-BR").drawerLines[2]?.text
     ).toBe("mail.send aguarda aprovação.");
   });
+  it("Should put the result of the linked action in the details of its run", () => {
+    const run = makeDetailRun({
+      job_id: linkedActionJob.id,
+      metadata: {
+        action_id: "draft-replies",
+        action_state: "refused",
+        action_reason: "action_missing",
+      },
+    });
+    const lines = buildAutomationRunView(run, linkedActionJob, undefined, "en").drawerLines;
+    expect(lines).toContainEqual({
+      id: "linked-action",
+      text: "Action not found: draft-replies. It was renamed or removed from HEARTBEAT.md.",
+      tone: "default",
+    });
+  });
+
   it.each([
     { name: "session", run: makeDetailRun(), link: { kind: "session", id: "sess_9f2a1c" } },
     {

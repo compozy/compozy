@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeDetailJob } from "../../mocks/detail-fixtures";
 import { removedPricesTrigger } from "../../mocks/check-fixtures";
+import { linkedActionJob } from "../../mocks/linked-action-fixtures";
 import {
   automationJobToDraft,
   createAutomationJobDraft,
@@ -13,9 +14,11 @@ import {
   setJobTargetMode,
 } from "../automation-drafts";
 import {
+  automationJobToFormDraft,
   automationTriggerToFormDraft,
   buildAutomationFormRequest,
   setAutomationFormEvent,
+  setAutomationFormStart,
 } from "../automation-form-draft";
 import {
   buildAutomationJobRequest,
@@ -57,6 +60,31 @@ describe("check and source of an automation", () => {
     const older = buildAutomationJobUpdateRequest(automationJobToDraft(makeDetailJob()));
     expect(older).not.toHaveProperty("precheck");
     expect(older).not.toHaveProperty("clear_precheck");
+  });
+
+  it("Should keep a linked action, and remove it with an empty ID when the mode cannot run it", () => {
+    const draft = automationJobToFormDraft(linkedActionJob);
+    expect(buildAutomationFormRequest(draft)).toMatchObject({
+      create: { action_id: "draft-replies" },
+      update: { action_id: "draft-replies" },
+    });
+
+    const cleared = [
+      { ...draft, action_id: "" },
+      { ...draft, delivery_mode: "act" },
+      { ...draft, delivery_mode: "report_always" },
+    ];
+    for (const next of cleared) {
+      const request = buildAutomationFormRequest(next);
+      expect(request.update).toMatchObject({ action_id: "" });
+      expect(request.create).not.toHaveProperty("action_id");
+    }
+    const event = buildAutomationFormRequest(setAutomationFormStart(draft, "event"));
+    expect(JSON.stringify(event)).not.toContain("action_id");
+
+    // A schedule without a link sends no field, so an older CompozyOS accepts the request.
+    const plain = automationJobToFormDraft({ ...linkedActionJob, action_id: undefined });
+    expect(JSON.stringify(buildAutomationFormRequest(plain))).not.toContain("action_id");
   });
 
   it("Should send the source and the rules of a ready trigger, and drop them for another event", () => {

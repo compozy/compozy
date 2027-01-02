@@ -89,3 +89,16 @@ QA impact 2027-01-01 (always-on parity S27): not walked.
 6. Turn off the GitHub extension while an issue trigger is on. The trigger turns off, and the page
    says why and links to the Marketplace.
 7. A trigger without a condition has no Discarded events section.
+
+### Linked action
+
+QA impact 2027-01-01 (always-on parity S27): not walked.
+
+1. Open a schedule with an action. How it works shows Then run after Does, with the title of the action.
+2. Let the check find something. Open its run: the details say that the action was sent to the agent.
+   The action runs one time for this run.
+3. Withdraw the approval before the next turn of the agent. The run says that the action needs
+   permission, and Then run says that the schedule only reports.
+4. Rename the action in HEARTBEAT.md. The next run says Action not found, and Then run opens HEARTBEAT.md.
+5. Let the check find nothing. The run says that the check did not ask for the action.
+6. A schedule without an action has no Then run row.

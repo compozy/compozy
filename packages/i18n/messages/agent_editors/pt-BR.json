@@ -823,5 +823,10 @@
     "agent_editors_memory_source_number": "Mensagem original {number}",
     "agent_editors_memory_source_number_missing": "{number}. A sessão original está indisponível.",
     "agent_editors_memory_source_imported": "Trazida de outro aplicativo",
-    "agent_editors_memory_merge_undo_hint": "Desfazer traz de volta as notas arquivadas."
+    "agent_editors_memory_merge_undo_hint": "Desfazer traz de volta as notas arquivadas.",
+    "agent_editors_tool_did_not_finish_the_call": "A ferramenta não terminou a chamada",
+    "agent_editors_this_check_is_incomplete": "Esta verificação está incompleta",
+    "agent_editors_incomplete_check_cannot_say_nothing_new": "Algumas fontes não responderam. Por isso, esta verificação não pode afirmar que não há novidades.",
+    "agent_editors_incomplete_check_kept_proposals": "O que esta verificação encontrou continua aqui. Algumas fontes não responderam, e pode haver mais.",
+    "agent_editors_it_could_not_read_sources": "Não foi possível ler {sources}."
 }

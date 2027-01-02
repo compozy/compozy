@@ -336,6 +336,7 @@ export function AlwaysOnCompanionPanelView({
           reportsState={reportsState}
           onRetryReports={onRetryReports}
           handlers={proposalHandlers}
+          instance={instance}
           now={now}
           onPreviewRead={onPreviewRead}
           proposals={proposals}

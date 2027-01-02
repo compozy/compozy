@@ -9,6 +9,7 @@ import {
   type AutomationDeliveryMode,
 } from "../lib/automation-drafts";
 import { useAutomationTimeZone } from "./use-automation-time-zone";
+import { useThenRun } from "./use-linked-actions";
 import {
   automationFormDoes,
   automationFormScope,
@@ -185,6 +186,11 @@ export function useAutomationForm({
     does
   );
 
+  const thenRun = useThenRun(draft, {
+    workspaceId: effectiveScope === "workspace" ? (draft.workspace_id ?? "") : "",
+    profile,
+  });
+
   const sentence = describeAutomation(
     automationFormSentenceDraft(draft, { daysCleared }),
     {
@@ -199,6 +205,7 @@ export function useAutomationForm({
     automationFormReady(
       draft,
       {
+        actionMissing: thenRun?.block === "missing",
         daysCleared,
         loopCompatible: loopCatalog.status === "compatible",
         mode,
@@ -292,6 +299,8 @@ export function useAutomationForm({
     conditionProblems: incompleteConditionRows(draft.conditions),
     ruleProblems: incompleteRuleRows(draft.rules ?? []),
     savedCheck,
+    /** The actions of the agent, or `null` when this schedule cannot run one. */
+    thenRun,
     /** The ready trigger that the draft uses. */
     readyTrigger: draft.start === "event" ? readyTriggerOf(draft) : null,
     agentMissing: agentTouched && draft.agent_name.trim() === "",
@@ -339,16 +348,24 @@ export function useAutomationForm({
 
     onAgentChange: (agent_name: string) => {
       setAgentTouched(true);
-      patch({ agent_name });
+      // An action is of one agent in one place, so another agent or place starts without one.
+      patch({ agent_name, action_id: undefined });
     },
     onPromptChange: (prompt: string) => patch({ prompt }),
     /** Moves the trigger to the scope of the always-on instance it names; `""` is Global. */
     onInstanceScope: (workspaceId: string) =>
       patch(
         workspaceId
-          ? { scope: "workspace", workspace_id: workspaceId, target_instance_scope: "" }
-          : { scope: "global", target_instance_scope: "" }
+          ? {
+              scope: "workspace",
+              workspace_id: workspaceId,
+              target_instance_scope: "",
+              action_id: undefined,
+            }
+          : { scope: "global", target_instance_scope: "", action_id: undefined }
       ),
+    /** An empty ID removes the action. */
+    onActionChange: (action_id: string) => patch({ action_id }),
     onLoopTargetChange: (next: LoopTargetDraft) =>
       patch({ loop_target: { ...next, workspace_id: loopWorkspaceId } }),
 

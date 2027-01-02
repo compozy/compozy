@@ -823,5 +823,10 @@
     "agent_editors_memory_source_number": "Original message {number}",
     "agent_editors_memory_source_number_missing": "{number}. The original session is unavailable.",
     "agent_editors_memory_source_imported": "Brought from another app",
-    "agent_editors_memory_merge_undo_hint": "Undo brings the archived notes back."
+    "agent_editors_memory_merge_undo_hint": "Undo brings the archived notes back.",
+    "agent_editors_tool_did_not_finish_the_call": "The tool did not finish the call",
+    "agent_editors_this_check_is_incomplete": "This check is incomplete",
+    "agent_editors_incomplete_check_cannot_say_nothing_new": "Some sources did not answer, so this check cannot say that nothing is new.",
+    "agent_editors_incomplete_check_kept_proposals": "What this check found stays. Some sources did not answer, so there can be more.",
+    "agent_editors_it_could_not_read_sources": "It could not read {sources}."
 }

@@ -7,7 +7,7 @@ import type { CompanionNeeds } from "../../../hooks/use-companion-needs";
 import type { useCompanionFollowUps } from "../../../hooks/use-companion-follow-ups";
 import type { useCompanionUncertain } from "../../../hooks/use-companion-uncertain";
 import { UncertainActionRow } from "../../uncertain-action-row";
-import { FollowUpRow } from "./always-on-companion-follow-ups";
+import { FollowUpRow } from "./follow-up-row";
 import { CompanionSuspiciousItem } from "./companion-suspicious-item";
 
 export interface NeedsSources {

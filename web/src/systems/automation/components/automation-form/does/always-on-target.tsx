@@ -20,6 +20,7 @@ import {
 import { scheduleDeliveryMode } from "../../../lib/automation-drafts";
 import { AutomationDelivery } from "./automation-delivery";
 import { AlwaysOnScheduleFields } from "./always-on-schedule-fields";
+import { ThenRun } from "./then-run";
 import { useAgentInstancesState } from "@/systems/agent";
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -204,6 +205,20 @@ export function AlwaysOnTarget({
         </FieldDescription>
       ) : null}
       <AutomationDelivery start={draft.start} value={delivery} onChange={form.onDeliveryMode} />
+      {form.thenRun ? (
+        <ThenRun
+          action={draft.action_id ?? ""}
+          actions={form.thenRun}
+          agent={{
+            name: agent,
+            label: model.agents.find(option => option.name === agent)?.label ?? agent,
+            workspaceId,
+            profile,
+            computerId: draft.computerId,
+          }}
+          onActionChange={form.onActionChange}
+        />
+      ) : null}
       {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}
       <Field>
         <FieldLabel htmlFor="automation-always-on-prompt">

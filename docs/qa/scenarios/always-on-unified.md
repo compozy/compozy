@@ -63,9 +63,12 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
    - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
    - Without rules, let a read time out. Check the tool name, `observed`, `call_seq` and `call_incomplete` in the occurrence.
+   - In the panel and in the report, expect the source and the tool in words, without the `mcp__` ID.
+     Two equal failures give one row. The panel names the time of the next check.
    - Repeat with different input, then identical input. Only the successful identical retry clears the failure.
    - Repeat a failed briefing three times. Expect one failure report, no pause and no unattended turns.
    - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
+     Its card must say that there can be more.
    - Verify that a possible write stops retries. A different job must show its own failure.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
@@ -140,12 +143,15 @@ its name saves.
    Compare `gap`, `next_action` and `evidence` in `compozy agent instance reports` and `compozy__agent_instance_reports`.
    Check that each evidence item contains only the tool and status. Verify that the hook excludes all three fields.
    Repeat with a test token in both text fields. Verify that the correction and report omit the token.
+   In the conversation, expect a card with the title “Not finished”, the gap and the next step.
+   Open **Show evidence**. Each step shows its tool and its result. **Open the checked reply** goes to the checked turn.
+   Open the same delivery in the Activity panel. Expect the gap and the next step. Repeat in Portuguese.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
 7. Ask for work that the agent completes. Verify that the conversation shows no card for the check.
-8. Ask for work that needs your answer. Verify one "<agent> needs you" card below the reply.
+8. Ask for work that needs your answer. Verify one "<agent> needs you" card below the reply, with the gap.
 9. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
 
 ## Approval results after a restart
