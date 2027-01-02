@@ -40,6 +40,8 @@ export function packagedDriver(directory: string, socket: string, manifest: stri
     "XAUTHORITY",
     "XDG_RUNTIME_DIR",
     "XDG_SESSION_TYPE",
+    "XDG_SESSION_ID",
+    "XDG_CURRENT_DESKTOP",
     "DBUS_SESSION_BUS_ADDRESS",
   ]) {
     const value = process.env[key];

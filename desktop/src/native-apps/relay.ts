@@ -4,6 +4,7 @@ import type { Duplex } from "node:stream";
 
 import { openNativeAppTransport } from "../browser/uds-transport";
 import { watchInput } from "./detector";
+import { environmentRefusal } from "./x11";
 import { DesktopDriver } from "./desktop-driver";
 import type { Command, Result } from "./protocol";
 
@@ -69,6 +70,13 @@ class DesktopInput {
     const generation = this.generation;
     await this.closing;
     if (generation !== this.generation) return { error: { code: "operator_active" } };
+    if (process.platform === "linux") {
+      const state = environmentRefusal(process.env);
+      if (state)
+        return command.op === "status"
+          ? { status: { state, apps: [] } }
+          : { error: { code: state } };
+    }
     const driver = this.start();
     const busy = () => performance.now() - this.lastInput < command.quiet_ms;
     if (command.op === "status") {
@@ -193,7 +201,7 @@ let owner: AbortController | undefined;
 
 export function attachDesktopApps(product: number, browser: Duplex) {
   if (
-    !["darwin", "win32"].includes(process.platform) ||
+    !["darwin", "win32", "linux"].includes(process.platform) ||
     !process.resourcesPath ||
     browser.destroyed
   )

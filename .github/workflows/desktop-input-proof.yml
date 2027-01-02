@@ -33,7 +33,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxi-dev libxtst-dev xvfb xauth
+          sudo apt-get install -y libxres-dev libxi-dev libxtst-dev xvfb xauth
       - name: Verify the archive and compile the packaged detector
         run: bun desktop/scripts/stage-native-apps.ts
       - name: Classify 500 native Quartz events without a global event tap

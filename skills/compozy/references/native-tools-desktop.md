@@ -106,9 +106,11 @@ on a command, inside or outside the turn, pair `terminal_exec` with `compozy__mo
 ## Desktop apps
 
 Use these tools only in an active session on the local computer.
-Use macOS or Windows x64. Windows requires a direct executable in Program Files.
+Use macOS, Windows x64 or Linux x64 with a local Xorg session.
+Windows requires a direct executable in Program Files. Linux requires a native executable in `/usr/bin`.
+Wayland, XWayland and shells with hidden authentication prompts return `unsupported_platform`.
 Use the exact `app_id` from the grant. A path, shortcut or display name cannot replace it.
-Windows has no macOS permission list. Stop on a remote session, elevated app or security prompt.
+Only macOS lists system permissions. Stop on a remote session, elevated app or security prompt.
 Only the operator can enable desktop apps, grant or remove permission, or stop input.
 Full access and remembered approvals cannot replace the permission for this agent and app.
 
