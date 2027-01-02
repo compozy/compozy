@@ -92,7 +92,7 @@ type bootState struct {
 	restartID            string
 	recoveredRestart     *hookspkg.DaemonRestartSettledPayload
 	restartBootAt        time.Time
-	restartCrashAt       time.Time
+	restartInterruptedAt time.Time
 	restartPaused        bool
 	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
 	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.

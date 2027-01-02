@@ -20,6 +20,7 @@ var baseRegistryEntries = []Metadata{
 	info(SessionTurnQuiesced, "session", ComponentSession),
 	info(SessionRestartInterrupted, "session", ComponentSession),
 	info(SessionRestartAttempt, "session", ComponentSession),
+	warning(SessionRestartAttemptFailed, "session", ComponentSession),
 	info(SessionRestartResumed, "session", ComponentSession),
 	info(SessionRestartSkipped, "session", ComponentSession),
 	warning(SessionStopEscalated, "session", ComponentSession),

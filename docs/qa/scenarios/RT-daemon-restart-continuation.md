@@ -27,8 +27,10 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 4. Restart during a blocking question. Answer it or select Cancel. Verify that exactly one turn continues.
    Repeat with a permission request. Verify that restart cancels it and the agent requests permission again.
    Approve only the new request. Verify that the old request stays canceled.
-5. Repeat with changed provider command, selected runtime, tool permissions, or worktree; an
-   archived session; and an interrupted maintenance command. Each requires review.
+5. Change the model or reasoning effort during a turn. Restart before the turn ends.
+   Verify that the interrupted turn uses its original runtime. Send a message and verify the new selection.
+   Change the provider command, tool permissions or worktree. Each change must prevent automatic continuation.
+   Repeat with an archived session and an interrupted maintenance command. Both require review.
 6. Set `session.restart.auto_continue = false`, then restart; no continuation runs. Restore the
    default and request four planned restarts within five minutes. The per-session limit pauses the fourth attempt.
 7. Explicitly stop a session and then stop the daemon. Start again: neither automatically resumes.
@@ -100,6 +102,43 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 17. Queue input before the last turn finishes during shutdown. Verify that recovery dispatches it without repeating the completed turn.
     If a newer turn wins, verify `session.restart_skipped` with reason `superseded` and the next prompt's interruption notice.
 
+18. Make a provider or MCP start fail once. Confirm that readiness and another session proceed.
+    Check `session.restart_attempt_failed` for a cause code without credentials. Restore the dependency.
+    During the retry, verify one pending report item and the waiting badge.
+    Verify one continuation after readiness. Repeat with a human message during the delay. Only that message runs.
+    Repeat with a persistent failure and two allowed attempts. Verify that the report needs attention and Continue is available.
+    Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
+    Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
+    Restore storage. Expect one refusal, one warning and no extra automatic start.
+    Block the queue cancellation write. Resume the session and send a new manual prompt. Queue another prompt during that turn.
+    Verify that both new prompts run in order while the refused prompt stays queued.
+    Restore queue writes. Check that the refused prompt is canceled. Repeat with immediate cancellation and compare the provider calls.
+    Block the failed-start event write. Verify that recovery saves the event before another provider start.
+    Set the limit to five. Block workspace resolution for three attempts. Restore access and verify one continuation.
+    Repeat with a limit of two. Verify one refusal after the second failure.
+    Block three move journal reads. Restore access and verify that the first attempt still runs.
+    Block the parent metadata read for a side session descendant. Restore access. Verify that no warning appears.
+    Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
+19. Interrupt a Loop action. Make its workspace unavailable during boot.
+    Verify that the node pauses for review and the daemon reaches readiness.
+20. Restart while a queued prompt waits for quota. Verify that its provider starts only after quota becomes available.
+
+## A second crash during continuation
+
+1. Stop the daemon after it claims a continuation and before it records the input. Start the daemon again.
+2. Verify that the turn requires attention. Select Continue twice. Verify one new turn.
+3. Repeat with an answered question. Verify that the provider receives the saved answer once.
+4. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
+5. Verify one interruption in the new report. Only the second turn can continue automatically.
+6. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.
+
+## First restart after an upgrade
+
+1. Interrupt a turn without a monitor. Stop the daemon and replace its interruption row with the migration 292 placeholder.
+2. Start the daemon. Read the session status during admission. Verify that the turn has an interruption ID.
+3. Check for one provider start, one continuation and one continued item in the restart report.
+4. Repeat with a personal stop, an open question and an expired interruption. Verify that each blocks automatic continuation.
+
 ## System interruption and explicit stop
 
 Use a disposable daemon with a running turn and a timer monitor.
@@ -113,6 +152,11 @@ Use a disposable daemon with a running turn and a timer monitor.
    Let an interrupted Loop lease expire. Verify that the node stays unpaused and no retry starts until a healthy boot.
 6. Send input to one paused session. Verify that another pending turn continues on a healthy restart within 24 hours.
 7. Force exit during a planned restart. Verify that the helper removes stale discovery only after the original process releases the lock.
+8. Start a turn and two restartable commands. Keep one command in `launching` and the other in `live`.
+   Request `compozy daemon stop`. Force exit before the daemon saves checkpoints.
+   Start the daemon while the CLI holds the stop intent. Repeat after the CLI writes the stop receipt.
+   In both cases, verify that neither command starts and the turn stays interrupted. Check for `operator_stop`.
+   Select **Continue** and **Run again**. Verify one continuation and one new run per command.
 
 ## User service installation and restart
 
@@ -419,11 +463,15 @@ E2E-003 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1 to 3 on th
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.
 2. Compare the output with `GET /api/daemon/restart-impact`. Expect the turn to continue, the build to end and the timer to reopen.
+   Start another turn in a workspace with `session.restart.auto_continue = false`. Repeat the preview.
+   Verify **Ends** for that turn and **Continues** for the first turn. Both must report `running_turn` in `waits_for`.
 3. Limit the profile and workspace. Confirm that only the hidden count reflects work outside this scope.
 4. Set `daemon.restart.ask_after` to `"5m"` in the lab home and restart. Start a long turn.
 5. Run `compozy daemon restart --when-idle --wait`. Check the schedule ID with `compozy daemon restart --status` in another shell.
 6. Ignore two questions. Verify that admission stays open. Answer an older revision and confirm HTTP 409 with `schedule_changed`.
-7. Type in the terminal. Finish the turn. Verify the two-minute grace period and the ten-minute total limit.
+7. Open two terminals. Finish the turn and type in the first terminal during the final idle check.
+   Confirm that the schedule stays in `waiting` and admission opens again. Check that the terminal receives the key.
+   Verify the two-minute wait after the last key and the ten-minute total limit across both terminals.
 8. Confirm that the replacement completes the same schedule. Check that the waiting command returns 0.
 9. Repeat with Cancel and confirm exit 1. A second cancellation must leave a later schedule unchanged.
 10. Repeat with a scheduled app update. Kill the disposable daemon after acceptance and confirm one operation after recovery.

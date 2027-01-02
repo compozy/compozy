@@ -172,7 +172,7 @@ func retainsRawPayload(eventType string) bool {
 		events.SessionTurnQuiesced, events.SessionStopEscalated, events.SessionStopVerificationFailed,
 		events.SessionQueueCleared, events.SessionQueueClearFailed,
 		events.TranscriptMarkerCreated, events.TranscriptMarkerRedacted,
-		events.SessionRestartInterrupted, events.SessionRestartAttempt,
+		events.SessionRestartInterrupted, events.SessionRestartAttempt, events.SessionRestartAttemptFailed,
 		events.SessionRestartResumed, events.SessionRestartSkipped:
 		return true
 	default:

@@ -50,7 +50,7 @@ func (m *Manager) PrepareDaemonShutdown(ctx context.Context, restart bool) error
 func (m *Manager) CaptureRestartInterruptions(ctx context.Context, infos []*Info) error {
 	var errs []error
 	for _, info := range infos {
-		if info.StopReason != store.StopShutdown {
+		if !isDaemonShutdownStop(info.StopReason, info.StopActor, info.StopDetail) {
 			continue
 		}
 		if err := m.captureStoppedSession(ctx, info.ID); err != nil {
@@ -68,39 +68,59 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if sessionMetaStopReason(&meta) != store.StopShutdown {
+	stop := sessionMetaStopReason(&meta)
+	if !isDaemonShutdownStop(stop, meta.StopActor, meta.StopDetail) {
 		return nil
+	}
+	if err := m.reconcileRestartDispatch(ctx, &meta); err != nil {
+		return err
 	}
 	// A pause prevents dispatch, but the report must include a checkpoint that survived a crash.
 	checkpoint, pending, err := m.unsettledRestartCheckpoint(ctx, &meta)
 	if err != nil {
 		return err
 	}
+	forced := stop == store.StopUserCanceled
 	if !pending {
-		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
+		if err := m.captureRestartInterruption(ctx, &meta, daemonShutdownCaptureReason(!forced)); err != nil {
 			return err
 		}
 		checkpoint, pending, err = m.unsettledRestartCheckpoint(ctx, &meta)
 	}
-	if err != nil || !pending || checkpoint.Reason == restartUserStopReason {
+	if err != nil || !pending || (!forced && checkpoint.Reason == restartUserStopReason) {
+		return err
+	}
+	if forced && checkpoint.Reason != restartPendingInteractionReason {
+		checkpoint.Reason = restartUserStopReason
+	}
+	// Resolve only a candidate with a durable turn. The upgrade batch handles idle sessions.
+	if _, err := m.checkedInterruption(ctx, id, false); err != nil {
 		return err
 	}
 	// Repair a crash between the durable checkpoint and the catalog update before qualification.
 	if err := m.projectRestartEvent(ctx, &meta, restartInterruptedEvent, checkpoint); err != nil {
 		return err
 	}
+	m.reserveBootTurn(ctx, &meta, checkpoint)
+	return nil
+}
+
+func (m *Manager) reserveBootTurn(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+) {
 	// Child owners decide when to resume, but their parents still need the interruption record.
-	if !m.bootProcessesCheckpoint(&meta, checkpoint) ||
+	if !m.bootProcessesCheckpoint(meta, checkpoint) ||
 		!restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
-		return nil
+		return
 	}
 	// Leave manual admission available when recovery already requires operator input.
 	// A stopped parent can still reopen before its child enters the pool.
-	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
-	if err == nil && (reason == "" || reason == restartParentStoppedReason) {
-		m.reserveRestartInput(id)
+	reason, err := m.restartSkipReason(ctx, meta, checkpoint)
+	if err != nil || reason == "" || reason == restartParentStoppedReason {
+		m.reserveRestartInput(meta.ID)
 	}
-	return err
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {
@@ -113,7 +133,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 		return err
 	}
 	if interrupted {
-		if reason != "" {
+		if reason != "" && m.daemonShuttingDown() {
 			checkpoint.Reason = reason
 			return m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint, "Stopped by user.")
 		}

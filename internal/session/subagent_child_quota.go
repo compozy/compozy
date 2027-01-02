@@ -25,7 +25,7 @@ func (m *Manager) settleCanceledQuotaWait(ctx context.Context, child string) {
 // onQuotaWaitCanceled settles child. The canceled row does not come back, so a second cancellation cannot
 // repair a failed settlement. A failure thus gets one more attempt after the state of the child is readable.
 func (s *subagentService) onQuotaWaitCanceled(ctx context.Context, child string) error {
-	_, err := s.settleChildAndParents(ctx, child, true)
+	_, err := s.settleChildAndParents(ctx, child, true, nil)
 	if err != nil {
 		s.retryChildQuotaSettlement(child, true)
 	}
@@ -37,7 +37,7 @@ func (s *subagentService) onQuotaWaitCanceled(ctx context.Context, child string)
 func (s *subagentService) retryChildQuotaSettlement(child string, quotaCanceled bool) {
 	s.retryAfterChildQuotaRead("settle", child, quotaCanceled,
 		func(ctx context.Context, _ *store.SessionSubagent, quotaCanceled bool) error {
-			_, err := s.settleChildAndParents(ctx, child, quotaCanceled)
+			_, err := s.settleChildAndParents(ctx, child, quotaCanceled, nil)
 			return err
 		})
 }

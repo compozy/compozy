@@ -56,11 +56,31 @@ If a turn finishes during shutdown, eligible sessions reopen for queued input wi
 If a newer turn starts first, the daemon records `session.restart_skipped` with reason `superseded`.
 The next prompt tells the agent about the interruption.
 
-Automatic continuation pauses for an open question, changed runtime selection, provider binding,
-permissions or worktree, maintenance commands, archived sessions, or an exhausted retry budget. A
-completed turn is never continued again. The default limit is three recovery attempts in five minutes;
-inspect the session before sending a fresh prompt after a pause.
+If you change the runtime during a turn, CompozyOS continues that turn with its original settings.
+The next turn uses your new selection.
+
+The daemon retries temporary workspace, worktree, route, provider and MCP failures after startup.
+The delay doubles between attempts, up to one minute. Other sessions can continue.
+If the workspace configuration is unavailable, the daemon uses the attempt limit and window from the saved checkpoint.
+A failed resume records `session.restart_attempt_failed` without the provider error text.
+When the limit applies, `session.restart_skipped` identifies the last cause.
+Select **Continue** or send a new message to replace an automatic retry.
+Check the session warning. After you correct the problem, send a new message to continue.
+
+Automatic continuation pauses for an open blocking question, changes to the
+provider binding, permissions or worktree, maintenance commands, archived sessions, or
+an exhausted retry budget. A completed turn is never continued again. The default limit is three
+recovery attempts in five minutes; inspect the session before sending a fresh prompt after a pause.
 Subagents and Loops retain their existing recovery owners and apply the same restart safety checks.
+If CompozyOS cannot resolve the workspace or route for an interrupted Loop action, the node pauses for review.
+The daemon continues startup.
+
+CompozyOS reopens an eligible idle parent if a delegated subagent still has work or a notification awaits delivery.
+A result that arrives later can also reopen the parent. The parent receives each notification once.
+An explicit stop, an archive or a pause prevents automatic recovery.
+
+The daemon waits for parent recovery before it stops a worker because its parent stopped for shutdown.
+The worker's TTL still applies during recovery.
 
 Workers created with `compozy__session_spawn` also continue interrupted work and recover their
 monitors. Their TTL, spawn limits, archive state, and `auto_stop_on_parent` still apply. An expired

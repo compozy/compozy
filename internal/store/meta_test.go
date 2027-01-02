@@ -128,6 +128,8 @@ func TestWriteSessionMetaAndReadBack(t *testing.T) {
 			NoticeDeliveredFor: "turn-superseded",
 			PolicyDigest:       "policy",
 			RuntimeRevision:    4,
+			MaxAttempts:        5,
+			WindowNanos:        (9 * time.Minute).Nanoseconds(),
 		}
 		if err := WriteSessionMeta(path, &readBack); err != nil {
 			t.Fatal(err)

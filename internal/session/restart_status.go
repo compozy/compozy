@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/telemetry"
@@ -30,6 +31,8 @@ const (
 )
 
 const (
+	restartPublicAttemptLimit         = "attempt_limit"
+	restartRuntimeUnavailableReason   = "runtime_unavailable"
 	restartBindingChangedReason       = "binding_changed"
 	restartAgentFailureReason         = "agent_failure"
 	restartMaintenanceCommandReason   = "maintenance_command"
@@ -59,6 +62,7 @@ type RestartStatus struct {
 }
 
 type InterruptionClaim struct {
+	failedInputID  string
 	Question       *store.PendingInteractionTransition
 	Message        string
 	SessionID      string
@@ -137,9 +141,10 @@ var restartReasons = map[string]struct{ text, override string }{
 	"interruption_too_old":           {"the interruption is at least 24 hours old", restartBothActors},
 	store.RestartOperatorStop:        {"the operator stopped the daemon", restartOperator},
 	restartCrashLoopReason:           {"the daemon stopped repeatedly", restartOperator},
-	"attempt_limit":                  {"the session reached the attempt limit", restartBothActors},
+	restartPublicAttemptLimit:        {"the session reached the attempt limit", restartBothActors},
 	"disabled":                       {"automatic continuation is off", restartOperator},
 	store.RestartQuestionExpired:     {"the question expired", restartOperator},
+	restartDispatchFailed:            {"the previous continuation did not complete", restartBothActors},
 	restartArchivedReason:            {"the session is archived", ""},
 	restartPermissionsChangedReason:  {"the permissions changed", ""},
 	restartDirectoryMissingReason:    {"the project directory is missing", ""},
@@ -197,14 +202,17 @@ func restartReasonText(reason string) string {
 }
 
 func publicRestartReason(reason string) string {
+	if strings.HasPrefix(reason, restartAttemptLimitReason+"_") {
+		return restartPublicAttemptLimit
+	}
 	switch reason {
 	case restartUserStopReason:
 		return store.RestartOperatorStop
 	case "interruption_expired":
 		return "interruption_too_old"
-	case "restart_limit":
-		return "attempt_limit"
-	case "runtime_unavailable", restartRouteChangedReason:
+	case restartAttemptLimitReason:
+		return restartPublicAttemptLimit
+	case restartRuntimeUnavailableReason, restartRouteChangedReason:
 		return restartProviderUnavailableReason
 	case restartWorkspaceUnavailableReason:
 		return restartDirectoryMissingReason

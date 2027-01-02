@@ -36,6 +36,7 @@ import (
 	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 func TestRestartStoreRoundTripAndReadyTransition(t *testing.T) {
@@ -2623,6 +2624,13 @@ func TestRestartBootHistory(t *testing.T) {
 		if state.restartHistory.StoppedThrough.IsZero() || len(state.restartHistory.Unclean) != 0 {
 			t.Fatalf("late receipt replaced the operator stop: %+v", state.restartHistory)
 		}
+		if !state.restartInterruptedAt.Equal(state.restartHistory.StoppedThrough) {
+			t.Fatalf(
+				"receipt interruption = %v, stop boundary = %v",
+				state.restartInterruptedAt,
+				state.restartHistory.StoppedThrough,
+			)
+		}
 		if _, err := ReadInfo(StopReceiptPath(paths.DaemonInfo, last)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("consumed receipt: %v", err)
 		}
@@ -2664,6 +2672,38 @@ func TestRestartBootHistory(t *testing.T) {
 		}
 		if err != nil || state.restartHistory.StoppedThrough.IsZero() || len(state.restartHistory.Unclean) != 0 {
 			t.Fatalf("boot before receipt: history=%+v err=%v", state.restartHistory, err)
+		}
+		if !state.restartInterruptedAt.Equal(state.restartHistory.StoppedThrough) {
+			t.Fatalf(
+				"intent interruption = %v, stop boundary = %v",
+				state.restartInterruptedAt,
+				state.restartHistory.StoppedThrough,
+			)
+		}
+	})
+	t.Run("Should use the last heartbeat for a crash after an operator stop", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		d, db, first := firstReportBoot(t, false)
+		if err := first.restartHistory.save(ctx, db, operatorExit); err != nil {
+			t.Fatal(err)
+		}
+		second := &bootState{startedAt: time.Now().UTC()}
+		if err := d.recordBoot(ctx, second, db); err != nil {
+			t.Fatal(err)
+		}
+		heartbeat := second.restartBootAt.Add(time.Minute)
+		if err := db.TouchRestart(ctx, second.restartID, heartbeat); err != nil {
+			t.Fatal(err)
+		}
+		d.now = func() time.Time { return heartbeat.Add(time.Minute) }
+		third := &bootState{startedAt: d.now()}
+		if err := d.recordBoot(ctx, third, db); err != nil {
+			t.Fatal(err)
+		}
+		if !third.restartInterruptedAt.Equal(heartbeat) ||
+			!third.restartHistory.StoppedThrough.Equal(second.restartBootAt) {
+			t.Fatalf("crash interruption = %v, history = %+v", third.restartInterruptedAt, third.restartHistory)
 		}
 	})
 	t.Run(
@@ -2795,6 +2835,47 @@ func TestRestartBootHistory(t *testing.T) {
 	)
 }
 
+type impactWorkspaceResolver struct {
+	workspacepkg.RuntimeResolver
+	reads map[string]int
+}
+
+func (r impactWorkspaceResolver) ResolveForProfile(
+	_ context.Context,
+	ref, name string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	r.reads[ref]++
+	if ref == "missing" || name != daemonDefaultProfileName {
+		return workspacepkg.ResolvedWorkspace{}, errors.New("workspace unavailable")
+	}
+	var result workspacepkg.ResolvedWorkspace
+	result.Config.Session.Restart.AutoContinue = ref == "enabled"
+	return result, nil
+}
+
+type impactWorkRegistry struct{ recordingRegistry }
+
+func (*impactWorkRegistry) RestartWork(context.Context) ([]store.RestartWork, error) {
+	return []store.RestartWork{
+		{SessionID: "waiting", WorkspaceID: "disabled", TurnID: "held"},
+		{SessionID: "accepted", WorkspaceID: "disabled", TurnID: "claimed", Claimed: true},
+		{SessionID: "queued", WorkspaceID: "disabled"},
+	}, nil
+}
+
+func (*impactWorkRegistry) ListUnfinalizedNative(context.Context) ([]store.SessionSubagent, error) {
+	return []store.SessionSubagent{{
+		ID: "worker", ParentSessionID: "parent", ChildSessionID: new("child"),
+		Status: store.SubagentStatusRunning, WorkState: store.SubagentWorkStateWorking,
+	}}, nil
+}
+
+type impactSessions struct{ fakeSessionManager }
+
+func (*impactSessions) InputQueueSummary(context.Context, string) (session.InputQueueSummary, error) {
+	return session.InputQueueSummary{PendingInputs: 1}, nil
+}
+
 func TestRestartImpact(t *testing.T) {
 	t.Parallel()
 	scope := tools.Scope{ProfileID: "p", WorkspaceID: "w", SessionID: "s"}
@@ -2803,6 +2884,71 @@ func TestRestartImpact(t *testing.T) {
 	)
 	watch := restartItem("p", "w", "s", "monitor", "m", "PR", "reopens", "")
 	turn := restartItem("p", "w", "s", "turn", "turn", "Payments", "continues", "running_turn")
+	t.Run("Should apply each workspace policy once and wait for every running turn (UT-040)", func(t *testing.T) {
+		t.Parallel()
+		paths := testHomePaths(t)
+		cfg := testConfig(t, paths)
+		d := newTestDaemon(t, paths, &cfg)
+		resolver := impactWorkspaceResolver{reads: make(map[string]int)}
+		d.workspaceResolver = resolver
+		d.registry = &impactWorkRegistry{}
+		sessions := &impactSessions{}
+		sessions.infos = []*session.Info{
+			{ID: "active", WorkspaceID: "enabled", Prompting: true},
+			{ID: "parent", WorkspaceID: "disabled", Prompting: true},
+			{ID: "child", WorkspaceID: "disabled", Prompting: true},
+			{ID: "orphan", WorkspaceID: "missing", Prompting: true},
+		}
+		d.sessions = sessions
+		got, err := d.RestartImpact(t.Context(), tools.Scope{Operator: true, AllProfiles: true})
+		if err != nil || got.Counts.Continues != 3 || got.Counts.Ends != 5 {
+			t.Fatalf("impact = %+v, %v", got, err)
+		}
+		want := map[string]contract.RestartImpactEffect{
+			"active": "continues", "parent": "ends", "child": "ends", "orphan": "ends",
+			"worker": "ends", "held": "ends", "claimed": "continues", "queued": "continues",
+		}
+		for _, item := range got.Items {
+			if item.Effect != want[item.ID] {
+				t.Fatalf("effect for %s = %s, want %s", item.ID, item.Effect, want[item.ID])
+			}
+			delete(want, item.ID)
+		}
+		if len(want) != 0 || resolver.reads["enabled"] != 1 || resolver.reads["disabled"] != 1 ||
+			resolver.reads["missing"] != 1 {
+			t.Fatalf("missing effects = %v, workspace reads = %v", want, resolver.reads)
+		}
+		waits := make(map[string]contract.RestartWaitReason)
+		for _, wait := range got.WaitsFor {
+			if wait.Reason == "running_turn" {
+				waits[wait.SessionID] = wait.Reason
+			}
+		}
+		for _, info := range sessions.infos {
+			if waits[info.ID] != "running_turn" {
+				t.Fatalf("missing wait for %s: %+v", info.ID, got.WaitsFor)
+			}
+		}
+	})
+	t.Run("Should apply the policy only to work that owns the active turn (UT-040)", func(t *testing.T) {
+		t.Parallel()
+		resolver := impactWorkspaceResolver{reads: make(map[string]int)}
+		infos := map[string]*session.Info{
+			"owner": {WorkspaceID: "disabled", ActiveTurnID: "current", Prompting: true},
+		}
+		loop := restartItem("", "enabled", "owner", "loop", "node", "", "continues", "loop_claim")
+		loop.turnSession = "owner"
+		act := restartItem("", "enabled", "owner", "automation", "act", "", "continues", "automation_run")
+		act.turnSession, act.turnID = "owner", "current"
+		queued := act
+		queued.turnID = "later"
+		rows := []impactRecord{loop, act, queued}
+		applyRestartPolicy(t.Context(), rows, infos, resolver, nil)
+		if rows[0].Effect != "ends" || rows[1].Effect != "ends" || rows[2].Effect != "continues" ||
+			resolver.reads["disabled"] != 1 || resolver.reads["enabled"] != 0 {
+			t.Fatalf("work = %+v, reads = %v", rows, resolver.reads)
+		}
+	})
 	t.Run("Should distinguish a marked server from a build (UT-065)", func(t *testing.T) {
 		t.Parallel()
 		server := terminalImpact(

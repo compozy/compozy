@@ -104,7 +104,7 @@ func (m *Manager) continuationSourceTurn(ctx context.Context, sessionID, id, wak
 	if turnID, ok := strings.CutPrefix(id, "restart:"); ok {
 		return turnID, nil
 	}
-	interruption, ok := strings.CutPrefix(id, "interruption:")
+	interruption, ok := restartMessageSource(id)
 	if !ok || wakeEventID == "" {
 		return "", nil
 	}

@@ -42,6 +42,7 @@ func (d *Daemon) bootSpawnReaper(
 			}, nil)
 		})
 	}
+	reaper.recoveringParents.Store(true)
 	report, err := reaper.Sweep(ctx)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return errors.Join(ctxErr, reaper.shutdown(context.WithoutCancel(ctx)))

@@ -360,8 +360,10 @@ func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 		)
 		awaitWaitTimerCount(t, clock, 1)
 		assertWaitsPending(t, h.manager.waitRegistry, child.ID, 1)
-		h.manager.reserveRestartInput(child.ID)
-		defer h.manager.releaseBootReservations()
+		hold := h.manager.claimRestartInput(child.ID)
+		if hold == nil {
+			t.Fatal("expected restart claim")
+		}
 		claim := InterruptionClaim{
 			SessionID:      child.ID,
 			InterruptionID: interruptionID(child.ID, cp.TurnID),
@@ -371,7 +373,7 @@ func TestWaitForBadgeMatchesSnapshotsAndEdges(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertWaitsPending(t, h.manager.waitRegistry, child.ID, 1)
-		h.manager.finishRestartInput(t.Context(), child.ID, true)
+		h.manager.finishRestartInput(t.Context(), child.ID, hold, true, false)
 		got := awaitWaitCall(t, wait)
 		if got.err != nil || got.outcome.Outcome != WaitResultStateReached ||
 			(got.outcome.State != BadgeIdle && got.outcome.State != BadgeDone) {

@@ -219,6 +219,37 @@ func testRemoteActor() Actor {
 // TestManagerAdmissionAndScope verifies terminal admission, actor identity, and workspace isolation across launch paths.
 func TestManagerAdmissionAndScope(t *testing.T) {
 	t.Parallel()
+	t.Run("Should count only human input before the PTY write completes", func(t *testing.T) {
+		t.Parallel()
+		clock := newTestClock()
+		item, proc, actor, _ := openIdlePrompt(t, WithClock(clock.Now))
+		for _, other := range []Actor{testAgentActor(), {Kind: ActorKindSystem, ID: "system", ProfileID: actor.ProfileID}} {
+			if err := item.Write(t.Context(), other, []byte("x")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if at := item.manager.LastOperatorInputAt(); !at.IsZero() {
+			t.Fatalf("automated input changed the operator time to %v", at)
+		}
+		started, release := make(chan struct{}), make(chan struct{})
+		proc.blockWrites(started, release, nil)
+		done := make(chan error, 1)
+		go func() { done <- item.Write(t.Context(), actor, []byte("x")) }()
+		select {
+		case <-started:
+		case err := <-done:
+			t.Fatalf("write returned before the PTY received input: %v", err)
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("operator input did not reach the PTY")
+		}
+		at := item.manager.LastOperatorInputAt()
+		close(release)
+		if err := <-done; err != nil || !at.Equal(clock.Now()) {
+			t.Fatalf("operator time during write = %v, want %v, write error = %v", at, clock.Now(), err)
+		}
+	})
+
 	t.Run("Should expose only successful operator input in live snapshots", func(t *testing.T) {
 		t.Parallel()
 		item, _, actor, _ := openIdlePrompt(t)

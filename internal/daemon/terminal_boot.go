@@ -42,7 +42,7 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	if err != nil {
 		return fmt.Errorf("daemon: create terminal manager: %w", err)
 	}
-	if err := manager.RecoverRecordsAt(ctx, state.restartCrashAt); err != nil {
+	if err := manager.RecoverRecordsAt(ctx, state.restartInterruptedAt); err != nil {
 		return fmt.Errorf("daemon: recover terminal records: %w", err)
 	}
 	if err := manager.Start(ctx); err != nil {

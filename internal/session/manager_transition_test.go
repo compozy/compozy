@@ -3945,10 +3945,8 @@ func newScopedOrphanResolutionHarness(
 	cleanupTestManager(t, h.manager)
 	catalog := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, catalog, h)
-	var (
-		target      *Session
-		restartOpts []Option
-	)
+	var restartOpts []Option
+	create := &CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}
 	if userScope {
 		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
 		if err != nil {
@@ -3958,25 +3956,19 @@ func newScopedOrphanResolutionHarness(
 		restartOpts = append(restartOpts, WithWorkspaceResolver(
 			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
 		))
-		// The owner records the User session and its creation witness in the shared catalog,
-		// which Global ownership requires on restart.
-		owner := newManagerWithHarness(t, h, append(restartOpts,
-			WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
-		)...)
-		cleanupTestManager(t, owner)
-		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
-		if err != nil {
-			t.Fatalf("Create(User scope) error = %v", err)
-		}
-		if err := owner.Stop(ctx, target.ID); err != nil {
-			t.Fatalf("Stop() error = %v", err)
-		}
-	} else {
-		target = createSession(t, h)
-		if err := h.manager.Stop(ctx, target.ID); err != nil {
-			t.Fatalf("Stop() error = %v", err)
-		}
-		registerManagerInputQueueSession(t, catalog, h, target)
+		create = &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"}
+	}
+	// Both scopes need the creation identity that the original manager registers.
+	owner := newManagerWithHarness(t, h, append(restartOpts,
+		WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
+	)...)
+	cleanupTestManager(t, owner)
+	target, err := owner.Create(ctx, create)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if err := owner.Stop(ctx, target.ID); err != nil {
+		t.Fatalf("Stop() error = %v", err)
 	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		InteractionID:     "interaction-orphan",
@@ -4022,10 +4014,11 @@ func newScopedOrphanResolutionHarness(
 	if _, err := restarted.Resume(ctx, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !restarted.claimRestartInput(target.ID) {
+	hold := restarted.claimRestartInput(target.ID)
+	if hold == nil {
 		t.Fatal("could not hold the answer queue")
 	}
-	t.Cleanup(func() { restarted.finishRestartInput(testutil.Context(t), target.ID, false) })
+	t.Cleanup(func() { restarted.finishRestartInput(testutil.Context(t), target.ID, hold, false, false) })
 	return h, restarted, catalog, target.ID
 }
 
@@ -4697,6 +4690,17 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				AgentName:   target.Info().AgentName,
 				Operator:    true,
 			}
+			var release func()
+			if !cancel {
+				hold := manager.claimRestartInput(target.ID)
+				if hold == nil {
+					t.Fatal("could not hold questionnaire input")
+				}
+				release = sync.OnceFunc(
+					func() { manager.finishRestartInput(testutil.Context(t), target.ID, hold, false, false) },
+				)
+				t.Cleanup(release)
+			}
 			first, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
 			if err != nil {
 				t.Fatal(err)
@@ -4770,6 +4774,23 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 
 			if !cancel && (len(retry.Answers) != 20 || retry.Answers[0].Text != first.Answers[0].Text) {
 				t.Fatalf("retry changed winner: %#v", retry)
+			}
+			if !cancel {
+				release()
+				waitForCondition(
+					t,
+					"one answer on the idle session",
+					func() bool { return len(managerPromptCalls(h)) >= 1 },
+				)
+				if err := manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if calls := managerPromptCalls(
+					h,
+				); len(calls) != 1 ||
+					!strings.Contains(calls[0].Message, queued[0].Text) {
+					t.Fatalf("questionnaire deliveries = %d", len(calls))
+				}
 			}
 		})
 	}

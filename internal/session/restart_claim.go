@@ -52,11 +52,12 @@ func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim
 func (m *Manager) claimOpenInterruption(
 	ctx context.Context, repo interruptionStore, row *store.SessionInterruption, claim InterruptionClaim,
 ) (ClaimResult, error) {
-	if !m.claimRestartInput(claim.SessionID) {
+	hold := m.claimRestartInput(claim.SessionID)
+	if hold == nil {
 		return ClaimResult{}, ErrPromptInProgress
 	}
 	var started bool
-	defer func() { m.finishRestartInput(ctx, claim.SessionID, started) }()
+	defer func() { m.finishRestartInput(ctx, claim.SessionID, hold, started, false) }()
 	meta, err := m.readMetaWithContext(ctx, claim.SessionID)
 	if err != nil {
 		return ClaimResult{}, err
@@ -73,7 +74,9 @@ func (m *Manager) claimOpenInterruption(
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	if !eligible || !isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail) {
+	retryLive := row.Reason == restartDispatchFailed && State(meta.State) == StateActive
+	if !eligible ||
+		(!retryLive && !isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail)) {
 		return ClaimResult{}, &InterruptionError{Code: StaleInterruptionCode}
 	}
 	reason, err := m.evaluateInterruption(ctx, &meta, row, cp, claim)
@@ -84,6 +87,11 @@ func (m *Manager) claimOpenInterruption(
 		refusal := &InterruptionError{Code: ContinueRefusedCode, Reason: publicRestartReason(reason)}
 		m.warnRestartFailure(ctx, claim.SessionID, refusal)
 		return ClaimResult{}, refusal
+	}
+	if row.Reason == restartDispatchFailed {
+		if err := m.prepareRestartRetry(ctx, row, &claim); err != nil {
+			return ClaimResult{}, err
+		}
 	}
 	started, err = m.startRestartClaim(ctx, &meta, cp, claim)
 	if errors.Is(err, store.ErrStaleInterruption) {
@@ -119,6 +127,9 @@ func (m *Manager) evaluateInterruption(
 		}
 		cp.Reason = ""
 	}
+	if row.Reason == restartDispatchFailed && row.QuestionID != "" && cp.Reason == restartPendingInteractionReason {
+		cp.Reason = ""
+	}
 	if row.Reason == store.RestartQuestionExpired && restartOverride(claim.Actor, row.Reason) {
 		cp.Reason = ""
 	}
@@ -132,7 +143,7 @@ func (m *Manager) evaluateInterruption(
 	case restartDirectoryMissingReason,
 		restartWorktreeMissingReason,
 		restartProviderUnavailableReason,
-		"continuation_failed":
+		restartDispatchFailed:
 		if publicRestartReason(cp.Reason) == row.Reason {
 			cp.Reason = ""
 		}
@@ -243,4 +254,109 @@ func missingRestartDirectory(root string, meta *store.SessionMeta) string {
 		return cwd
 	}
 	return ""
+}
+
+func (m *Manager) startRestartClaim(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+	claim InterruptionClaim,
+) (bool, error) {
+	id := meta.ID
+	active, live, err := m.openRestartProvider(ctx, meta, checkpoint, claim)
+	if err != nil {
+		return false, err
+	}
+	current := active.Meta()
+	digest, digestErr := restartPolicyDigest(active.AgentDefinition())
+	if digestErr != nil || !sameRestartBinding(checkpoint, &current) ||
+		(checkpoint.PolicyDigest != "" && digest != checkpoint.PolicyDigest) {
+		if live {
+			return false, store.ErrStaleInterruption
+		}
+		return false, errors.Join(m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review."),
+			digestErr, m.skipRestartContinuation(ctx, &current, checkpoint, "binding_changed_during_resume"))
+	}
+	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
+	if err != nil {
+		if live || m.daemonShuttingDown() {
+			return false, err
+		}
+		if claim.Question != nil || errors.Is(err, store.ErrStaleInterruption) {
+			return false, m.stopUnclaimedRestart(ctx, active, claim, err)
+		}
+		if errors.Is(err, ErrDaemonShuttingDown) {
+			return false, err
+		}
+		if errors.Is(err, ErrPromptInProgress) {
+			return false, m.skipRestartContinuation(ctx, &current, checkpoint, restartSupersededReason)
+		}
+		stopErr := m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review.")
+		return false, errors.Join(err, stopErr,
+			m.skipRestartContinuation(ctx, &current, checkpoint, "continuation_dispatch_uncertain"))
+	}
+	return m.finishRestartClaim(ctx, &current, result, checkpoint, claim)
+}
+
+func (m *Manager) finishRestartClaim(ctx context.Context, current *store.SessionMeta, result SendPromptResult,
+	checkpoint store.SessionRestartCheckpoint, claim InterruptionClaim,
+) (bool, error) {
+	if result.Events != nil {
+		m.startTrackedPromptTask(func() {
+			drainPromptSource(result.Events)
+		})
+	}
+	m.publishRestartChange(current)
+	if result.MessageID == claim.restartMessageID() {
+		// The sent receipt records the resume. A queued claim can still lose to a human message.
+		return true, nil
+	}
+	settleCtx, finish := detachedPromptStopContext(ctx, m)
+	defer finish()
+	if err := m.appendRestartEvent(
+		settleCtx,
+		current,
+		restartResumedEvent,
+		checkpoint,
+		"Resumed after CompozyOS restart.",
+	); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+func (m *Manager) openRestartProvider(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+	claim InterruptionClaim,
+) (*Session, bool, error) {
+	id := meta.ID
+	row, err := m.checkedInterruption(ctx, id, false)
+	if err != nil {
+		return nil, false, err
+	}
+	if row == nil || row.ID != claim.InterruptionID || row.TurnID != checkpoint.TurnID ||
+		row.State == store.InterruptionClaimed || row.InputID != claim.failedInputID || (claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
+		(row.State == store.InterruptionAsking) != (claim.Question != nil) {
+		return nil, false, store.ErrStaleInterruption
+	}
+	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
+		return nil, false, err
+	}
+	active, live := m.Get(id)
+	if live {
+		if claim.failedInputID == "" || active.IsPrompting() || active.Info().State != StateActive {
+			return nil, false, store.ErrStaleInterruption
+		}
+	} else {
+		active, err = m.resume(ctx, id, resumeInterruptedTurn)
+		if errors.Is(err, store.ErrStaleInterruption) {
+			return nil, false, err
+		}
+		if err != nil {
+			return nil, false, m.recordRestartStartFailure(ctx, meta, checkpoint, err)
+		}
+	}
+	return active, live, nil
 }

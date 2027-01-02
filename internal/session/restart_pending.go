@@ -122,7 +122,7 @@ func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID 
 		}
 		if row != nil {
 			// Only Continue can recover an expired question. Preserve its original reason across boots.
-			if row.Reason == store.RestartQuestionExpired {
+			if row.Reason == store.RestartQuestionExpired || row.Reason == restartDispatchFailed {
 				return true, nil
 			}
 			switch row.State {
@@ -131,10 +131,8 @@ func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID 
 			}
 		}
 	}
-	for _, eventType := range []string{restartResumedEvent, restartSkippedEvent} {
-		if settled, err := m.restartEventExists(ctx, sessionID, turnID, eventType); err != nil || settled {
-			return settled, err
-		}
+	if settled, err := m.restartEventExists(ctx, sessionID, turnID, restartResumedEvent); err != nil || settled {
+		return settled, err
 	}
-	return false, nil
+	return m.repairRestartRefusal(ctx, sessionID, turnID)
 }

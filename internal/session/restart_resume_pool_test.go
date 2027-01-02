@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"slices"
 	"strings"
@@ -9,8 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 // Invariant: restart recovery resumes eligible ordinary sessions with bounded concurrency while
@@ -352,6 +355,26 @@ func TestRestartResumePool(t *testing.T) {
 // The session manager owns qualification. SQLite arbitrates the queue entry and the receipt.
 func TestRestartClaimCompetition(t *testing.T) {
 	t.Parallel()
+	for _, proof := range []bool{false, true} {
+		name := "Should require one explicit retry after a crash without a continuation input"
+		if proof {
+			name = "Should settle the first receipt before capturing the second interruption"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testRestartDispatchCrash(t, proof)
+		})
+	}
+	for _, claimed := range []bool{false, true} {
+		name := "Should repair a held interruption from its saved refusal"
+		if claimed {
+			name = "Should preserve a claim that won before refusal repair"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testRestartRefusalRepair(t, claimed)
+		})
+	}
 	for _, replace := range []bool{false, true} {
 		name := "Should admit one continuation during competing boot and Continue requests (UT-006)"
 		if replace {
@@ -448,5 +471,226 @@ func TestRestartClaimCompetition(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Pause between the queue lease and the sent receipt. A real synthetic event
+// distinguishes a new turn from a lease that never reached prompt recording.
+func testRestartDispatchCrash(t *testing.T, proof bool) {
+	t.Helper()
+	ctx := t.Context()
+	h, target := interruptedRestartSession(t)
+	m := h.manager
+	db := m.inputQueueStore.(*globaldb.GlobalDB)
+	openRestart := func(id string) {
+		t.Helper()
+		m.SetRestartLedger(id, time.Time{})
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: id, Kind: "crash"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.AttachRestartInterruptions(ctx, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	openRestart("rst-first")
+	row, err := db.SessionInterruption(ctx, target.ID, "")
+	if err != nil || row == nil {
+		t.Fatalf("first interruption = %+v, %v", row, err)
+	}
+	active, entry := leaseRestartInput(t, m, row, nil)
+	if proof {
+		if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
+			t.Fatal(err)
+		}
+		synthetic, err := syntheticPromptMeta(entry.SyntheticPrompt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := acp.AgentEvent{TurnID: entry.TurnID, Type: acp.EventTypeSyntheticReentry, Synthetic: synthetic,
+			Text: entry.Text, Timestamp: m.now()}
+		if err := m.recordEvent(ctx, active, event.WithMessageID(entry.MessageID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.StopWithCause(WithDaemonStopActor(ctx), target.ID, CauseShutdown, daemonRestartStopDetail); err != nil {
+		t.Fatal(err)
+	}
+	m.releaseBootReservations()
+	openRestart("rst-second")
+	if err := m.captureStoppedSession(ctx, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := m.RecoverStaleInputDispatches(ctx); err != nil || failed != 0 {
+		t.Fatalf("later lease pass = %d, %v", failed, err)
+	}
+	old, err := db.SessionInterruption(ctx, target.ID, row.ID)
+	if err != nil || old == nil {
+		t.Fatalf("first receipt = %+v, %v", old, err)
+	}
+	counts, err := db.RestartCounts(ctx, "rst-first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proof {
+		next, err := db.SessionInterruption(ctx, target.ID, "")
+		if err != nil || old.State != store.InterruptionContinued || counts.Continued != 1 ||
+			next == nil || next.TurnID != entry.TurnID || next.RestartID != "rst-second" || next.State != store.InterruptionHeld {
+			t.Fatalf("original = %+v, next = %+v, report = %+v, %v", old, next, counts, err)
+		}
+		if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || !started {
+			t.Fatalf("next continuation = %t, %v", started, err)
+		}
+	} else {
+		if old.State != store.InterruptionNeedsYou || old.Reason != restartDispatchFailed || counts.NeedsYou != 1 {
+			t.Fatalf("uncertain dispatch = %+v, report = %+v", old, counts)
+		}
+		if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || started {
+			t.Fatalf("automatic retry = %t, %v", started, err)
+		}
+		retryFailedRestart(t, m, old)
+	}
+	waitForCondition(
+		t,
+		"one continuation after the second boot",
+		func() bool { return len(managerPromptCalls(h)) >= 2 },
+	)
+	if err := m.WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if calls := managerPromptCalls(h); len(calls) != 2 {
+		t.Fatalf("provider prompts = %d", len(calls))
+	}
+	id := row.ID
+	if proof {
+		id = interruptionID(target.ID, entry.TurnID)
+	}
+	final, err := db.SessionInterruption(ctx, target.ID, id)
+	if err != nil || final == nil || final.State != store.InterruptionContinued || final.InputID == entry.ID {
+		t.Fatalf("last dispatch = %+v, %v", final, err)
+	}
+}
+
+func leaseRestartInput(
+	t *testing.T,
+	m *Manager,
+	row *store.SessionInterruption,
+	question *store.PendingInteractionTransition,
+) (*Session, store.SessionInputQueueEntry) {
+	t.Helper()
+	ctx := t.Context()
+	m.reserveRestartInput(row.SessionID)
+	active, err := m.resume(ctx, row.SessionID, resumeInterruptedTurn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := *active.Meta().RestartBoundary
+	claim := InterruptionClaim{
+		Actor:          restartOperator,
+		SessionID:      row.SessionID,
+		InterruptionID: row.ID,
+		Question:       question,
+	}
+	if _, err := m.admitRestartContinuation(ctx, active, cp, claim); err != nil {
+		t.Fatal(err)
+	}
+	entry, ok, err := m.inputQueue.ClaimNext(ctx, row.SessionID)
+	if err != nil || !ok || entry.SyntheticPrompt == nil {
+		t.Fatalf("leased input = %t, %v", ok, err)
+	}
+	return active, entry
+}
+
+func retryFailedRestart(t *testing.T, m *Manager, row *store.SessionInterruption) {
+	t.Helper()
+	ctx := t.Context()
+	info, err := m.Status(ctx, row.SessionID)
+	if err != nil || info.Restart == nil || !info.Restart.CanContinue {
+		t.Fatalf("retry status = %+v, %v", info, err)
+	}
+	var group sync.WaitGroup
+	for range 2 {
+		group.Go(func() {
+			result, err := m.ClaimInterruption(
+				ctx,
+				InterruptionClaim{Actor: restartOperator, SessionID: row.SessionID, InterruptionID: row.ID},
+			)
+			if err != nil || result.InputID == "" || result.InputID == row.InputID {
+				t.Errorf("new claim = %+v, %v", result, err)
+			}
+		})
+	}
+	group.Wait()
+}
+
+func testRestartRefusalRepair(t *testing.T, claimed bool) {
+	t.Helper()
+	ctx := t.Context()
+	h, target := interruptedRestartSession(t)
+	m := h.manager
+	db := m.inputQueueStore.(*globaldb.GlobalDB)
+	const restartID = "rst-refusal"
+	m.SetRestartLedger(restartID, time.Time{})
+	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: "crash"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AttachRestartInterruptions(ctx, restartID, ""); err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.SessionInterruption(ctx, target.ID, "")
+	if err != nil || row == nil {
+		t.Fatalf("held = %+v, %v", row, err)
+	}
+	meta := readMeta(t, target.MetaPath())
+	cp := *meta.RestartBoundary
+	cp.Reason = restartAttemptLimitReason + "_" + restartResumeFailedReason
+	raw, err := json.Marshal(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := marshalAgentEvent(acp.AgentEvent{Type: restartSkippedEvent, SessionID: target.ID,
+		TurnID: cp.TurnID, Raw: raw, Timestamp: m.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, inserted, err := m.appendDurableSessionEvent(ctx, target.ID, store.SessionEvent{
+		ID: restartEventID(cp.TurnID, restartSkippedEvent), Type: restartSkippedEvent,
+		SessionID: target.ID, AgentName: meta.AgentName, TurnID: cp.TurnID, Content: content, Timestamp: m.now(),
+	})
+	if err != nil || !inserted {
+		t.Fatalf("saved refusal = %t, %v", inserted, err)
+	}
+	if claimed {
+		_, entry := leaseRestartInput(t, m, row, nil)
+		defer m.releaseBootReservations()
+		// The transaction must recheck a read that preceded the winning claim.
+		update := m.interruptionUpdate(&meta, cp)
+		update.RequireHeld = true
+		if err := db.ProjectInterruption(ctx, update); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.repairRestartRefusal(ctx, target.ID, row.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		winner, err := db.SessionInterruption(ctx, target.ID, row.ID)
+		if err != nil || winner == nil || winner.State != store.InterruptionClaimed || winner.InputID != entry.ID {
+			t.Fatalf("winning claim = %+v, %v", winner, err)
+		}
+		return
+	}
+	if err := m.captureStoppedSession(ctx, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	cp.Reason = restartArchivedReason
+	if err := m.appendRestartEvent(ctx, &meta, restartSkippedEvent, cp, ""); err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.Status(ctx, target.ID)
+	if err != nil || info.Restart == nil || !info.Restart.CanContinue ||
+		info.Restart.Reason != restartPublicAttemptLimit {
+		t.Fatalf("repaired status = %+v, %v", info, err)
+	}
+	counts, err := db.RestartCounts(ctx, restartID)
+	if err != nil || counts.NeedsYou != 1 || counts.Pending != 0 {
+		t.Fatalf("report = %+v, %v", counts, err)
 	}
 }

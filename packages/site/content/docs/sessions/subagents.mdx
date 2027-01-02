@@ -182,7 +182,9 @@ compozy session list --subagents exclude
   for you". Open it and answer there.
 - **Restarts preserve work.** Results and pending wake-ups survive a CompozyOS restart or crash.
   Eligible interrupted subagents reload their native sessions and continue once, then deliver their
-  results to the parent. Pending approvals, changed permissions or runtime bindings, and repeated
+  results to the parent.
+  The daemon resumes the parent before its children. A temporary failure keeps the delegation open
+  during retries. The parent receives no intermediate result. Pending approvals, changed permissions or runtime bindings, and repeated
   restart failures pause automatic continuation. Explicitly stopping CompozyOS or the parent cancels
   the work; it does not automatically resume on the next start. See [Resume](/docs/sessions/resume)
   for recovery controls and the attempt limit.

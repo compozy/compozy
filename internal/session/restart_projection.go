@@ -87,7 +87,7 @@ func (m *Manager) projectRestartEvent(
 		}
 		u.QuestionID = row.QuestionID
 	}
-	if cp.Reason == restartPendingInteractionReason {
+	if cp.Reason == restartPendingInteractionReason || cp.Reason == restartUserStopReason {
 		if err := m.projectRestartQuestion(ctx, &u); err != nil {
 			return err
 		}
@@ -97,6 +97,42 @@ func (m *Manager) projectRestartEvent(
 	}
 	m.publishRestartChange(meta)
 	return nil
+}
+
+// The event is durable before the catalog transaction. Replay the saved
+// decision only while the same turn still waits for its first decision.
+func (m *Manager) repairRestartRefusal(ctx context.Context, id, turn string) (bool, error) {
+	rows, err := m.Events(ctx, id, store.EventQuery{ID: restartEventID(turn, restartSkippedEvent), Limit: 1})
+	if err != nil || len(rows) == 0 {
+		return false, err
+	}
+	repo := m.interruptions()
+	if repo == nil {
+		return true, nil
+	}
+	row, err := repo.SessionInterruption(ctx, id, "")
+	if err != nil || row == nil || row.TurnID != turn || row.State != store.InterruptionHeld {
+		return true, err
+	}
+	cp, err := decodeRestartCheckpoint(rows[0])
+	if err != nil {
+		return true, err
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil {
+		return true, err
+	}
+	update := m.interruptionUpdate(&meta, cp)
+	update.RequireHeld = true
+	update.QuestionID = row.QuestionID
+	if update.State != store.InterruptionClosed {
+		update.State, update.Reason = store.InterruptionNeedsYou, publicRestartReason(cp.Reason)
+	}
+	if err := repo.ProjectInterruption(ctx, update); err != nil {
+		return true, err
+	}
+	m.publishRestartChange(&meta)
+	return true, nil
 }
 
 func (m *Manager) publishRestartChange(meta *store.SessionMeta) {
@@ -136,6 +172,10 @@ func (m *Manager) checkUpgradeInterruption(
 	}
 	u := m.interruptionUpdate(&meta, store.SessionRestartCheckpoint{})
 	u.UncheckedID = row.ID
+	// A concurrent status read cannot classify the stop during provider startup.
+	if State(meta.State) == StateStarting {
+		return nil
+	}
 	if State(meta.State) != StateStopped || !isDaemonShutdownStop(u.StopReason, meta.StopActor, meta.StopDetail) {
 		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
@@ -157,14 +197,8 @@ func (m *Manager) checkUpgradeInterruption(
 	if err := m.projectRestartQuestion(ctx, &u); err != nil {
 		return err
 	}
-	if u.State == store.InterruptionHeld {
-		reason, err := m.restartSkipReason(ctx, &meta, cp)
-		if err != nil {
-			return err
-		}
-		if reason != "" {
-			u.State, u.Reason = store.InterruptionNeedsYou, publicRestartReason(reason)
-		}
+	if err := m.qualifyUpgrade(ctx, &meta, cp, &u); err != nil {
+		return err
 	}
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
 		return err
@@ -179,6 +213,25 @@ func (m *Manager) checkUpgradeInterruption(
 		if !errors.Is(err, ErrRestartContinuationSkipped) {
 			return err
 		}
+	}
+	return nil
+}
+
+func (m *Manager) qualifyUpgrade(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	cp store.SessionRestartCheckpoint,
+	u *store.InterruptionUpdate,
+) error {
+	if u.State != store.InterruptionHeld {
+		return nil
+	}
+	reason, err := m.restartSkipReason(ctx, meta, cp)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		u.State, u.Reason = store.InterruptionNeedsYou, publicRestartReason(reason)
 	}
 	return nil
 }

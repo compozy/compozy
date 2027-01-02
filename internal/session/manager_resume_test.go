@@ -38,6 +38,40 @@ import (
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
+func newSubagentRestartParent(t *testing.T, cause StopCause) (*deriveHarness, *Session, SubagentService) {
+	t.Helper()
+	h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option { return WithSessionInputQueueStore(db) })
+	parent := createSession(t, h.harness)
+	t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+	stream, err := h.manager.Prompt(t.Context(), parent.ID, "wait for the result")
+	if err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	if err := h.manager.StopWithCause(t.Context(), parent.ID, cause, "test stop"); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewSubagentService(h.db, h.manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.SetSubagentService(service)
+	return h, parent, service
+}
+
+func reserveRestartDelegate(t *testing.T, h *deriveHarness, parent string) store.SessionSubagent {
+	t.Helper()
+	row, _, err := h.db.ReserveSubagent(t.Context(), &store.SessionSubagent{
+		ID: "sub-waiting", WorkspaceID: h.workspaceID, ParentSessionID: parent, ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "delegate", RequestFingerprint: "task",
+		Title: "Review", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+
 // Invariant: restart recovery admits one continuation per interrupted turn and honors explicit stops and opt-out.
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
@@ -418,6 +452,77 @@ func TestResumeInterruptedSession(t *testing.T) {
 			t.Fatalf("history opens = %v, want only the session without proof", opened)
 		}
 	})
+	for _, tc := range []struct {
+		name                                                     string
+		wake                                                     string
+		userStop, renamedAfterStop, archived, paused, wantResume bool
+	}{
+		{name: "Should reopen an idle parent with an unfinished delegate", wantResume: true},
+		{name: "Should reopen a parent with an open wake before input admission", wake: store.SubagentWakeStateOpen, wantResume: true},
+		{name: "Should reopen a parent with a dispatched wake", wake: store.SubagentWakeStateDispatched, wantResume: true},
+		{name: "Should leave a parent with a settled wake stopped", wake: store.SubagentWakeStateSettled},
+		{name: "Should respect an explicit stop while a delegate runs", userStop: true},
+		{name: "Should keep an idle parent stopped after a rename past the operator stop", renamedAfterStop: true},
+		{name: "Should leave an archived parent stopped while a delegate runs", archived: true},
+		{name: "Should leave a paused parent stopped while a delegate runs", paused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			cause := CauseShutdown
+			if tc.userStop {
+				cause = CauseUserRequested
+			}
+			h, parent, _ := newSubagentRestartParent(t, cause)
+			if tc.renamedAfterStop {
+				cutoff := h.manager.now()
+				if _, err := h.manager.Rename(ctx, h.workspaceID, parent.ID, "Review after restart"); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.SetRestartPolicy(h.manager.now(), cutoff, false)
+			}
+			row := reserveRestartDelegate(t, h, parent.ID)
+			if tc.wake != "" {
+				if _, _, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+					ID: row.ID, Status: store.SubagentStatusCompleted,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				wake, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, "wake")
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch tc.wake {
+				case store.SubagentWakeStateDispatched:
+					if err := h.db.MarkWakeDispatched(ctx, wake.WakeMessageID); err != nil {
+						t.Fatal(err)
+					}
+				case store.SubagentWakeStateSettled:
+					if _, err := h.db.SettleWake(ctx, wake.WakeMessageID, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if tc.archived {
+				if _, err := h.db.SetSessionArchived(ctx, h.workspaceID, parent.ID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.paused {
+				h.manager.SetInstanceCeilingReader(func(context.Context, string, string) (*InstanceCeiling, error) {
+					return &InstanceCeiling{Main: true}, nil
+				})
+			}
+			filter := NewCheckpointResumeFilter().WithSettledRestarts(func(string) bool { return true })
+			if err := h.manager.ResumeInterruptedSessions(ctx, filter); err != nil {
+				t.Fatal(err)
+			}
+			_, live := h.manager.Get(parent.ID)
+			if live != tc.wantResume || len(h.promptMessages()) != 1 {
+				t.Fatalf("parent live = %t, prompts = %v", live, h.promptMessages())
+			}
+		})
+	}
 	t.Run("Should leave an idle parent stopped when its idle worker has no continuation", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
@@ -1003,6 +1108,7 @@ type restartSkipFaultRecorder struct {
 	query, slow   bool
 	beforeCapture func()
 	skipID        string
+	failType      string
 	attempts      atomic.Int32
 	entered       chan struct{}
 	release       <-chan struct{}
@@ -1022,7 +1128,7 @@ func (r *restartSkipFaultRecorder) AppendEventIfAbsent(
 	if event.Type == restartInterruptedEvent && r.beforeCapture != nil {
 		r.beforeCapture()
 	}
-	if !r.query && event.ID == r.skipID && r.attempts.Add(1) == 1 {
+	if !r.query && (event.ID == r.skipID || event.Type == r.failType) && r.attempts.Add(1) == 1 {
 		if !r.slow {
 			return store.SessionEvent{}, false, errors.New("transient restart skip write failure")
 		}
@@ -4100,7 +4206,13 @@ func TestResumeRouteChangeRebuildsEffectiveOptions(t *testing.T) {
 			acpOptions:      []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}},
 			selectedRuntime: &RuntimeSelection{Provider: agyProviderName},
 		}
-		(&Manager{}).applyResumeRouteAffinity(testutil.Context(t), spec, compozyconfig.AgentDef{})
+		if err := (&Manager{}).applyResumeRouteAffinity(
+			testutil.Context(t),
+			spec,
+			compozyconfig.AgentDef{},
+		); err != nil {
+			t.Fatal(err)
+		}
 		if len(spec.acpOptions) != 0 || spec.resumeReplay {
 			t.Fatalf("resume spec = options %+v replay %v, want the confirmed empty selection without replay",
 				spec.acpOptions, spec.resumeReplay)

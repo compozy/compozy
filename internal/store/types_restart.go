@@ -64,6 +64,8 @@ type SessionInterruption struct {
 
 type InterruptionUpdate struct {
 	SessionInterruption
+	// A saved refusal can repair only a held interruption of the same turn.
+	RequireHeld bool
 	// Verify the catalog version before replacing an upgrade placeholder.
 	UncheckedID                         string
 	StopSeq                             int64

@@ -130,6 +130,7 @@ func (g *SessionRepo) RestartWork(ctx context.Context) ([]store.RestartWork, err
 				ProfileID:   c.ProfileID,
 				WorkspaceID: c.WorkspaceID,
 				TurnID:      c.TurnID,
+				Claimed:     c.State == store.InterruptionClaimed,
 				Label:       c.Label,
 			},
 		)

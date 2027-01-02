@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -12,14 +13,18 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/events"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/retention"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 type recordingLeaseRecoverer struct {
@@ -824,6 +829,28 @@ func (s *recordingBootRecoveryStore) ReconcileLoopCoordinatorsOnBoot(
 	return nil, nil
 }
 
+type interruptedLoopBootStore struct {
+	*recordingBootRecoveryStore
+	looppkg.NodePauseStore
+	action execution.Execution
+	paused []looppkg.NodePauseMutation
+}
+
+func (s *interruptedLoopBootStore) ListExecutionsByStatus(
+	context.Context,
+	[]execution.Status,
+) ([]execution.Execution, error) {
+	return []execution.Execution{s.action}, nil
+}
+
+func (s *interruptedLoopBootStore) PauseNode(
+	_ context.Context,
+	mutation looppkg.NodePauseMutation,
+) (looppkg.NodePauseResult, error) {
+	s.paused = append(s.paused, mutation)
+	return looppkg.NodePauseResult{Applied: true}, nil
+}
+
 func TestRecoverBootLoopExecutionsEnforcesRecoveryOrder(t *testing.T) {
 	t.Run("Should defer interrupted nodes without pausing or requeuing their leases", func(t *testing.T) {
 		t.Parallel()
@@ -903,4 +930,95 @@ func TestRecoverBootLoopExecutionsEnforcesRecoveryOrder(t *testing.T) {
 	if !slices.Equal(order, want) {
 		t.Fatalf("boot recovery order = %s, want %s", strings.Join(order, " -> "), strings.Join(want, " -> "))
 	}
+	// Boot must fence an interrupted action even if its workspace is temporarily unavailable.
+	t.Run("Should pause only the interrupted Loop action when workspace resolution fails", func(t *testing.T) {
+		ctx := t.Context()
+		home := testHomePaths(t)
+		route := &store.SessionAcceptedRoute{Provider: "mock"}
+		meta := &store.SessionMeta{
+			ID:              "sess-loop-restart",
+			ProfileID:       store.DefaultProfileID,
+			WorkspaceID:     "ws-loop",
+			AgentName:       "coder",
+			Provider:        route.Provider,
+			SessionType:     string(session.SessionTypeSystem),
+			State:           string(session.StateStopped),
+			StopReason:      new(store.StopShutdown),
+			RuntimeStatus:   store.SessionRuntimeReady,
+			AcceptedRoute:   route,
+			RestartBoundary: &store.SessionRestartCheckpoint{TurnID: "interrupted", Route: route},
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}
+		dir := filepath.Join(home.SessionsDir, meta.ID)
+		if err := store.WriteSessionMeta(store.SessionMetaFile(dir), meta); err != nil {
+			t.Fatal(err)
+		}
+		content, err := transcript.MarshalAgentEvent(
+			acp.AgentEvent{
+				Type:      acp.EventTypeUserMessage,
+				Text:      "run action",
+				TurnID:    meta.RestartBoundary.TurnID,
+				Timestamp: now,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history, err := sessiondb.OpenSessionDB(
+			ctx,
+			store.SessionDBOwner{SessionID: meta.ID, WorkspaceID: meta.WorkspaceID},
+			store.SessionDBFile(dir),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = history.Record(
+			ctx,
+			store.SessionEvent{
+				ID:        "ev-action",
+				SessionID: meta.ID,
+				AgentName: meta.AgentName,
+				TurnID:    meta.RestartBoundary.TurnID,
+				Type:      acp.EventTypeUserMessage,
+				Content:   content,
+				Timestamp: now,
+			},
+		)
+		if err := errors.Join(err, history.Close(ctx)); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := session.NewManager(session.WithHomePaths(home), session.WithLogger(discardLogger()),
+			session.WithWorkspaceResolver(&loopAPIWorkspaceResolverErrorStub{err: errors.New("workspace busy")}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := manager.CaptureRestartInterruptions(
+			ctx,
+			[]*session.Info{{ID: meta.ID, StopReason: store.StopShutdown}},
+		); err != nil {
+			t.Fatal(err)
+		}
+		actions := &interruptedLoopBootStore{recordingBootRecoveryStore: recoveryStore, action: execution.Execution{
+			ID: "exec-restart", LoopRunID: "run-restart", SessionID: meta.ID, Status: execution.StatusRunning,
+			Metadata: []byte(`{"generation":1,"node_id":"worker","item_index":0,"attempt":1,"epoch":0}`),
+		}}
+		state.loops.actions.store, state.loops.actions.sessions = actions, manager
+		if err := recoverBootLoopExecutions(ctx, state, executions, recoveryStore, nowFn); err != nil {
+			t.Fatal(err)
+		}
+		if len(actions.paused) != 1 || actions.paused[0].NodeID != "worker" ||
+			actions.paused[0].RunID != "run-restart" {
+			t.Fatalf("paused nodes = %+v", actions.paused)
+		}
+		rows, err := manager.Events(ctx, meta.ID, store.EventQuery{Type: events.SessionRestartSkipped, Limit: 2})
+		if err != nil || len(rows) != 1 || !strings.Contains(rows[0].Content, "workspace_unavailable") {
+			t.Fatalf("workspace refusal = %+v, %v", rows, err)
+		}
+	})
 }

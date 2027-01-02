@@ -15,16 +15,20 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspace"
 )
 
 const (
+	restartImpactEnds   = "ends"
 	restartInputKind    = "input"
 	restartTerminalKind = "terminal"
 )
 
 type impactRecord struct {
 	contract.RestartImpactItem
-	profile, reason string
+	profile, reason     string
+	claimed             bool
+	turnSession, turnID string
 }
 
 func (r impactRecord) visible(scope tools.Scope) bool {
@@ -53,10 +57,10 @@ func projectImpact(rows []impactRecord, scope tools.Scope) contract.RestartImpac
 		func(a, b impactRecord) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID)) },
 	)
 	counts := map[contract.RestartImpactEffect]*int{
-		"continues":  &result.Counts.Continues,
-		"reopens":    &result.Counts.Reopens,
-		"ends":       &result.Counts.Ends,
-		"comes_back": &result.Counts.ComesBack,
+		"continues":       &result.Counts.Continues,
+		"reopens":         &result.Counts.Reopens,
+		restartImpactEnds: &result.Counts.Ends,
+		"comes_back":      &result.Counts.ComesBack,
 	}
 	for _, r := range rows {
 		if !r.visible(scope) {
@@ -115,6 +119,11 @@ func (d *Daemon) restartImpactRows(
 ) ([]impactRecord, error) {
 	d.mu.Lock()
 	sessions, registry, terms, automations, loops := d.sessions, d.registry, d.terminals, d.automation, d.loops
+	workspaces := d.workspaceResolver
+	var profiles session.ProfileNameResolver
+	if d.profiles != nil {
+		profiles = d.profiles
+	}
 	d.mu.Unlock()
 	var rows []impactRecord
 	byID := make(map[string]*session.Info)
@@ -135,12 +144,64 @@ func (d *Daemon) restartImpactRows(
 	if terms != nil {
 		rows = append(rows, d.liveTerminalImpact(terms.LiveTerminals(), schedule)...)
 	}
+	// Scheduling needs only the wait reasons. Never load project configuration under the admission lease.
+	if schedule == nil {
+		applyRestartPolicy(ctx, rows, byID, workspaces, profiles)
+	}
 	if names && len(rows) > 0 {
 		if err := addImpactNames(ctx, registry, rows, byID); err != nil {
 			return nil, err
 		}
 	}
 	return rows, nil
+}
+
+func applyRestartPolicy(
+	ctx context.Context, rows []impactRecord, byID map[string]*session.Info,
+	resolver workspace.RuntimeResolver, profiles session.ProfileNameResolver,
+) {
+	type owner struct{ workspaceID, profileID string }
+	allowed := make(map[owner]bool)
+	for i := range rows {
+		row := &rows[i]
+		key := owner{row.WorkspaceID, cmp.Or(row.profile, store.DefaultProfileID)}
+		if row.turnSession != "" {
+			// A Loop, automation or subagent can own work that has not entered a turn yet.
+			info := byID[row.turnSession]
+			if info == nil || !info.Prompting || row.turnID != "" && row.turnID != info.ActiveTurnID {
+				continue
+			}
+			key = owner{info.WorkspaceID, cmp.Or(info.ProfileID, store.DefaultProfileID)}
+		} else if row.Kind != store.RestartItemTurn || row.claimed {
+			// A committed claim already belongs to queue recovery.
+			continue
+		}
+		if _, found := allowed[key]; !found {
+			allowed[key] = restartAutoContinue(ctx, resolver, profiles, key.workspaceID, key.profileID)
+		}
+		if !allowed[key] {
+			row.Effect = restartImpactEnds
+		}
+	}
+}
+
+func restartAutoContinue(
+	ctx context.Context, resolver workspace.RuntimeResolver, profiles session.ProfileNameResolver,
+	ref, profileID string,
+) bool {
+	if ref == "" || workspace.ParseRef(ref).Kind == workspace.RefUser {
+		user, ok := resolver.(workspace.UserRuntimeResolver)
+		if !ok {
+			return false
+		}
+		resolved, err := user.ResolveUser(ctx, profileID)
+		return err == nil && resolved.Config.Session.Restart.AutoContinue
+	}
+	if profileID == store.DefaultProfileID {
+		profiles = nil
+	}
+	resolved, err := resolveRuntimeProfileWorkspace(ctx, resolver, profiles, ref, profileID)
+	return err == nil && resolved.ArchivedAt == nil && resolved.Config.Session.Restart.AutoContinue
 }
 
 func addImpactNames(ctx context.Context, registry Registry, rows []impactRecord, byID map[string]*session.Info) error {
@@ -160,7 +221,7 @@ func addImpactNames(ctx context.Context, registry Registry, rows []impactRecord,
 		if parent := byID[row.SessionID]; parent != nil && parent.ProfileID == row.profile &&
 			parent.WorkspaceID == row.WorkspaceID {
 			row.SessionName = redact.String(parent.Name)
-		} else if row.Kind == restartInputKind || row.Kind == "turn" {
+		} else if row.Kind == restartInputKind || row.Kind == store.RestartItemTurn {
 			row.SessionName = redact.String(row.Label)
 		}
 	}
@@ -172,19 +233,10 @@ func liveSessionImpact(infos []*session.Info, byID map[string]*session.Info, inc
 	for _, info := range infos {
 		byID[info.ID] = info
 		if info.Prompting {
-			rows = append(
-				rows,
-				restartItem(
-					info.ProfileID,
-					info.WorkspaceID,
-					info.ID,
-					"turn",
-					cmp.Or(info.ActiveTurnID, info.ID),
-					info.Name,
-					"continues",
-					"running_turn",
-				),
-			)
+			rows = append(rows, restartItem(
+				info.ProfileID, info.WorkspaceID, info.ID, store.RestartItemTurn, cmp.Or(info.ActiveTurnID, info.ID),
+				info.Name, "continues", "running_turn",
+			))
 		}
 		if !includePending {
 			continue
@@ -192,7 +244,7 @@ func liveSessionImpact(infos []*session.Info, byID map[string]*session.Info, inc
 		for _, pending := range info.PendingInteractions {
 			kind, effect := "question", "reopens"
 			if pending.Kind == store.PendingInteractionKindPermission {
-				kind, effect = "permission", "ends"
+				kind, effect = "permission", restartImpactEnds
 			}
 			rows = append(
 				rows,
@@ -228,7 +280,7 @@ func pendingWorkImpact(
 			return nil, err
 		}
 		for _, item := range work {
-			kind, id, reason := "turn", item.TurnID, "continuation"
+			kind, id, reason := store.RestartItemTurn, item.TurnID, "continuation"
 			if id == "" {
 				queue, err := sessions.InputQueueSummary(ctx, item.SessionID)
 				if err != nil {
@@ -239,9 +291,11 @@ func pendingWorkImpact(
 				}
 				kind, id, reason = restartInputKind, item.SessionID, "queued_input"
 			}
-			rows = append(rows, restartItem(
+			row := restartItem(
 				item.ProfileID, item.WorkspaceID, item.SessionID, kind, id, item.Label, "continues", reason,
-			))
+			)
+			row.claimed = item.Claimed
+			rows = append(rows, row)
 		}
 	}
 	if source, ok := registry.(interface {
@@ -256,19 +310,14 @@ func pendingWorkImpact(
 			parent := byID[agent.ParentSessionID]
 			if parent != nil && agent.Status == store.SubagentStatusRunning &&
 				agent.WorkState == store.SubagentWorkStateWorking {
-				rows = append(
-					rows,
-					restartItem(
-						parent.ProfileID,
-						parent.WorkspaceID,
-						parent.ID,
-						"subagent",
-						agent.ID,
-						agent.Title,
-						"continues",
-						"running_subagent",
-					),
+				row := restartItem(
+					parent.ProfileID, parent.WorkspaceID, parent.ID, "subagent", agent.ID,
+					agent.Title, "continues", "running_subagent",
 				)
+				if agent.ChildSessionID != nil && agent.PendingTask == nil {
+					row.turnSession = *agent.ChildSessionID
+				}
+				rows = append(rows, row)
 			}
 		}
 	}
@@ -321,19 +370,14 @@ func runtimeImpact(
 		}
 		for i := range claims {
 			claim := &claims[i]
-			rows = append(
-				rows,
-				restartItem(
-					claim.ProfileID,
-					claim.WorkspaceID,
-					claim.SessionID,
-					"loop",
-					claim.ID,
-					claim.LoopName,
-					"continues",
-					"loop_claim",
-				),
+			row := restartItem(
+				claim.ProfileID, claim.WorkspaceID, claim.SessionID, "loop", claim.ID,
+				claim.LoopName, "continues", "loop_claim",
 			)
+			if claim.LoopRunID != "" {
+				row.turnSession = claim.SessionID
+			}
+			rows = append(rows, row)
 		}
 	}
 	if automations == nil {
@@ -376,19 +420,13 @@ func automationImpact(ctx context.Context, automations automationRuntime, names 
 		if run.WorkspaceID != nil {
 			ws = *run.WorkspaceID
 		}
-		rows = append(
-			rows,
-			restartItem(
-				run.ProfileID,
-				ws,
-				run.SessionID,
-				"automation",
-				run.ID,
-				jobNames[run.JobID],
-				"continues",
-				"automation_run",
-			),
+		row := restartItem(
+			run.ProfileID, ws, run.SessionID, "automation", run.ID, jobNames[run.JobID], "continues", "automation_run",
 		)
+		if run.QueueSessionID == "" || run.TurnID != "" {
+			row.turnSession, row.turnID = run.SessionID, run.TurnID
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
 }
@@ -435,7 +473,7 @@ func terminalImpact(item terminal.Info) impactRecord {
 	if item.Restartable {
 		return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "comes_back", "")
 	}
-	return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "ends", "")
+	return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, restartImpactEnds, "")
 }
 
 func (n *daemonNativeTools) restartImpact(
