@@ -1402,6 +1402,93 @@ func TestInspectSessionModels(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should wait for a model announced by a late catalog update", func(t *testing.T) {
+		t.Parallel()
+		inspection, err := InspectSessionModels(testutil.Context(t), SessionInspectionRequest{
+			AgentName: "helper", Command: helperCommand(t), Cwd: t.TempDir(),
+			Env:                 helperEnv("model_catalog_late", "150ms"),
+			WaitForModelCatalog: true,
+			ModelCatalogBudget:  2 * time.Second,
+		})
+		if err != nil {
+			t.Fatalf("InspectSessionModels() error = %v", err)
+		}
+		assertConfigOption(
+			t,
+			inspection.Options,
+			"model",
+			"new-model",
+			"new-model",
+			"other-model",
+			"catalog-late-model",
+		)
+		if _, ok := inspection.Models["catalog-late-model"]; !ok {
+			t.Fatalf("late model options missing: %v", inspection.Models)
+		}
+		if err := inspection.ModelErrors["catalog-late-model"]; err != nil {
+			t.Fatalf("ModelErrors[catalog-late-model] = %v, want none", err)
+		}
+	})
+	t.Run("Should fall back to the advertised catalog when no late update arrives", func(t *testing.T) {
+		t.Parallel()
+		started := time.Now()
+		inspection, err := InspectSessionModels(testutil.Context(t), SessionInspectionRequest{
+			AgentName: "helper", Command: helperCommand(t), Cwd: t.TempDir(),
+			Env:                 helperEnv("model_catalog_late", "never"),
+			WaitForModelCatalog: true,
+			ModelCatalogBudget:  150 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("InspectSessionModels() error = %v", err)
+		}
+		if elapsed := time.Since(started); elapsed > 3*time.Second {
+			t.Fatalf("InspectSessionModels() waited %s, want the 150ms catalog budget", elapsed)
+		}
+		assertConfigOption(t, inspection.Options, "model", "new-model", "new-model", "other-model")
+		model, ok := ModelConfigOption(inspection.Options)
+		if !ok {
+			t.Fatalf("advertised model option missing: %#v", inspection.Options)
+		}
+		for _, value := range model.Values {
+			if value.Value == "catalog-late-model" {
+				t.Fatal("fallback catalog unexpectedly contains the late model")
+			}
+		}
+		for _, modelID := range []string{"new-model", "other-model"} {
+			if _, ok := inspection.Models[modelID]; !ok {
+				t.Fatalf("builtin model %q options missing: %v", modelID, inspection.Models)
+			}
+			if err := inspection.ModelErrors[modelID]; err != nil {
+				t.Fatalf("ModelErrors[%q] = %v, want none", modelID, err)
+			}
+		}
+		if _, ok := inspection.Models["catalog-late-model"]; ok {
+			t.Fatal("fallback inspection published the late model")
+		}
+	})
+	t.Run("Should retain the advertised catalog when the caller deadline expires", func(t *testing.T) {
+		t.Parallel()
+		driver := New()
+		proc := startHelperProcess(t, driver, "model_catalog_late", "never", StartOpts{
+			Inspection: true,
+		})
+		defer stopProcess(t, driver, proc)
+		initial, ok := ModelConfigOption(proc.CapsSnapshot().ConfigOptions)
+		if !ok {
+			t.Fatalf("advertised model option missing: %#v", proc.CapsSnapshot().ConfigOptions)
+		}
+		ctx, cancel := context.WithTimeout(testutil.Context(t), 100*time.Millisecond)
+		defer cancel()
+		started := time.Now()
+		options, err := awaitModelCatalogUpdate(ctx, proc, initial, 5*time.Second)
+		if err != nil {
+			t.Fatalf("awaitModelCatalogUpdate() error = %v, want advertised catalog fallback", err)
+		}
+		if elapsed := time.Since(started); elapsed > 2*time.Second {
+			t.Fatalf("awaitModelCatalogUpdate() waited %s, want the 100ms caller deadline", elapsed)
+		}
+		assertConfigOption(t, options, "model", "new-model", "new-model", "other-model")
+	})
 }
 
 func TestStopCancelsANonInspectionSession(t *testing.T) {
@@ -1457,9 +1544,12 @@ func TestStartUsesSetConfigOptionForPreferredModelWhenAvailable(t *testing.T) {
 func TestRuntimeModelSwitchDoesNotWaitForTheCatalog(t *testing.T) {
 	t.Parallel()
 
-	// The catalog wait exists for the fresh startup bind only. A runtime switch or an
-	// inspection holds the runtime config lock, so a budget there would stall the
-	// session for a provider that never publishes a late catalog.
+	// The catalog wait exists for the fresh startup bind, which awaits a deferred
+	// model catalog within the model catalog budget. Runtime switches stay immediate
+	// while holding runtimeConfigMu so a provider that never publishes a late catalog
+	// does not stall the session. InspectSessionModels keeps immediate snapshots by
+	// default and waits only when SessionInspectionRequest opts in with
+	// WaitForModelCatalog (OpenCode discovery).
 	driver := newTestDriverWithCatalogBudget(t, 30*time.Second)
 	proc := startHelperProcess(t, driver, "config_options", "", StartOpts{})
 	defer stopProcess(t, driver, proc)

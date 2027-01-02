@@ -97,7 +97,11 @@ func openCodeV2ModelRow(providerID string, entry *openCodeV2Model, now time.Time
 	efforts := make([]ReasoningEffort, 0, len(entry.Variants))
 	seen := make(map[ReasoningEffort]struct{}, len(entry.Variants))
 	for _, variant := range entry.Variants {
-		effort := ReasoningEffort(strings.TrimSpace(variant.ID))
+		trimmed := strings.TrimSpace(variant.ID)
+		if trimmed == providerDefaultOption {
+			continue
+		}
+		effort := ReasoningEffort(trimmed)
 		if !IsValidEffort(string(effort)) {
 			return ModelRow{}, false, errors.New("has invalid variant identifier")
 		}

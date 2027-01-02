@@ -711,6 +711,13 @@ function shellEscape(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+function openCodeCallArgs(raw: string): string[] {
+  return raw
+    .split("\n")
+    .filter(line => line.startsWith("args="))
+    .map(line => line.slice("args=".length));
+}
+
 async function writeOpenCodeBrowserData(dataDir: string, major: "1" | "2"): Promise<void> {
   await writeFile(path.join(dataDir, "major"), `${major}\n`, "utf8");
   await writeFile(
@@ -731,18 +738,86 @@ async function writeOpenCodeBrowserData(dataDir: string, major: "1" | "2"): Prom
   );
   await writeFile(
     path.join(dataDir, "v2.json"),
-    [
-      '{"location":{},"data":[',
-      '{"providerID":"openrouter","id":"acme/coding-default","name":"Coding default","enabled":true,',
-      '"capabilities":{"tools":true},"limit":{"context":262144,"input":200000,"output":32768},',
-      '"variants":[{"id":"high"},{"id":"low"}]},',
-      '{"providerID":"openai","id":"qa-next","name":"QA Next","enabled":true,"limit":{"context":128000},"variants":[]}',
-      "]}",
-      "",
-    ].join("\n"),
+    JSON.stringify({
+      data: [
+        {
+          providerID: "openai",
+          id: "qa-next",
+          name: "QA Next",
+          enabled: true,
+          limit: { context: 400000, input: 200000, output: 64000 },
+          capabilities: { tools: true },
+          variants: [{ id: "high" }, { id: "low" }],
+          status: "active",
+        },
+        {
+          providerID: "openrouter",
+          id: "acme/coding-default",
+          name: "Coding default",
+          enabled: true,
+          limit: { context: 300000, input: 200000, output: 64000 },
+          capabilities: { tools: true },
+          variants: [{ id: "high" }, { id: "low" }],
+        },
+      ],
+    }),
     "utf8"
   );
 }
+
+const openCodeBrowserV2Helper = `const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+if (!process.argv.slice(2).includes("serve")) {
+  process.exit(1);
+}
+const dataDir = process.env.OPENCODE_BROWSER_DATA_DIR || "";
+if (!dataDir) {
+  process.exit(1);
+}
+const expectedAuth = "Basic " + Buffer.from("opencode:" + (process.env.OPENCODE_SERVER_PASSWORD || "")).toString("base64");
+const server = http.createServer((req, res) => {
+  if (req.headers.authorization !== expectedAuth) {
+    res.writeHead(401, { "WWW-Authenticate": 'Basic realm="opencode"' });
+    res.end();
+    return;
+  }
+  if ((req.url || "").startsWith("/api/plugin")) {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ data: [{ id: "fixture-plugin" }] }));
+    return;
+  }
+  if ((req.url || "").startsWith("/api/model")) {
+    try {
+      const body = fs.readFileSync(path.join(dataDir, "v2.json"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(body);
+    } catch {
+      res.writeHead(500);
+      res.end();
+    }
+    return;
+  }
+  res.writeHead(404);
+  res.end();
+});
+server.listen(0, "127.0.0.1", () => {
+  const address = server.address();
+  process.stdout.write("opencode fixture banner\\n");
+  process.stdout.write(JSON.stringify({ url: "http://127.0.0.1:" + address.port }) + "\\n");
+});
+let stopping = false;
+const stop = () => {
+  if (stopping) return;
+  stopping = true;
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 250).unref();
+};
+process.stdin.resume();
+process.stdin.on("end", stop);
+process.stdin.on("close", stop);
+`;
 
 async function installOpenCodeBrowserFixture(input: {
   homeDir: string;
@@ -752,6 +827,8 @@ async function installOpenCodeBrowserFixture(input: {
 }): Promise<string> {
   const driverPath = path.join(input.homeDir, "bin", "acpmock-driver");
   const opencodePath = path.join(input.homeDir, "bin", "opencode");
+  const v2HelperPath = path.join(input.dataDir, "opencode-v2-helper.cjs");
+  await writeFile(v2HelperPath, openCodeBrowserV2Helper, "utf8");
   const script = [
     "#!/bin/sh",
     `printf 'exe=%s\\nargs=%s\\n' "$0" "$*" >> ${shellEscape(input.callsLog)}`,
@@ -760,7 +837,9 @@ async function installOpenCodeBrowserFixture(input: {
     'case "$1" in',
     '  --version) cat "$data/version";;',
     '  models) if [ "$major" = "1" ]; then cat "$data/v1.txt"; else echo "unexpected opencode discovery: $* (fixture major $major)" >&2; exit 1; fi;;',
-    '  api) if [ "$major" = "2" ]; then cat "$data/v2.json"; else echo "unexpected opencode discovery: $* (fixture major $major)" >&2; exit 1; fi;;',
+    '  serve) if [ "$major" != "2" ]; then echo "unexpected opencode serve: $* (fixture major $major)" >&2; exit 1; fi',
+    `    export OPENCODE_BROWSER_DATA_DIR="$data"`,
+    `    exec ${shellEscape(process.execPath)} ${shellEscape(v2HelperPath)} "$@";;`,
     '  acp) if [ "$#" -ne 1 ]; then echo "unexpected opencode acp args: $*" >&2; exit 1; fi',
     `    exec ${shellEscape(driverPath)} --fixture ${shellEscape(openCodeBrowserFixture)} --agent opencode-browser --diagnostics ${shellEscape(input.diagnosticsPath)} --provider opencode;;`,
     '  *) echo "unexpected opencode command: $*" >&2; exit 1;;',
@@ -922,6 +1001,18 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
       },
     ],
   });
+  // Automatic title child sessions spawn extra acp calls; disable them so call-log counts isolate discovery.
+  const roles = await runtime.requestJSON<{
+    config: { auto_title: Record<string, unknown> & { enabled?: boolean } };
+  }>("/api/settings/roles");
+  if (roles.config.auto_title.enabled !== false) {
+    await runtime.requestJSON("/api/settings/roles", {
+      method: "PATCH",
+      body: JSON.stringify({
+        config: { auto_title: { ...roles.config.auto_title, enabled: false } },
+      }),
+    });
+  }
 
   const ui = sessionLifecycleSelectors(appPage);
   const workspaceRoot = await mkdtemp(
@@ -1069,22 +1160,81 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
 
   const calls = await readFile(callsLog, "utf8");
   expect(calls).toContain(`exe=${opencodePath}`);
-  expect(calls).toContain("args=acp");
+  const acpCallsBeforeV2 = openCodeCallArgs(calls).filter(arg => arg === "acp").length;
+  expect(acpCallsBeforeV2).toBeGreaterThan(0);
 
   await writeOpenCodeBrowserData(dataDir, "2");
   await runtimeTrigger.click();
   await expect(appPage.getByTestId("runtime-selector-popup")).toBeVisible();
   await appPage.locator('[data-rail="opencode"]').click();
+  const v2RefreshResponsePromise = appPage.waitForResponse(
+    response =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/model-catalog/models/refresh",
+    { timeout: 30_000 }
+  );
   await appPage.getByTestId("runtime-selector-refresh").click();
+  const v2RefreshResponse = await v2RefreshResponsePromise;
+  expect(v2RefreshResponse.status()).toBe(200);
   const v2Row = appPage.locator(
     `[data-provider="opencode"][data-model="${openCodeJourneyV2Model}"]`
   );
   await expect(v2Row).toBeVisible({ timeout: 30_000 });
+  const callsAfterV2Refresh = await readFile(callsLog, "utf8");
+  expect(callsAfterV2Refresh).toContain(`exe=${opencodePath}`);
+  const discoveryArgs = openCodeCallArgs(callsAfterV2Refresh);
+  expect(discoveryArgs).toContain("serve --stdio --port 0");
+  expect(discoveryArgs.filter(arg => arg === "acp")).toHaveLength(acpCallsBeforeV2);
+  expect(discoveryArgs.filter(arg => arg === "--version").length).toBeGreaterThanOrEqual(2);
+  discoveryArgs.forEach((arg, index) => {
+    if (arg === "--version") {
+      expect(["models --verbose", "serve --stdio --port 0"]).toContain(
+        discoveryArgs[index + 1] ?? ""
+      );
+    }
+  });
+  expect(callsAfterV2Refresh).not.toContain("args=api");
+  const v2Catalog = await runtime.requestJSON<{
+    models: Array<{
+      provider_id: string;
+      model_id: string;
+      display_name?: string;
+      curated: boolean;
+      deprecated: boolean;
+      context_window?: number;
+      max_input_tokens?: number;
+      max_output_tokens?: number;
+      supports_tools?: boolean;
+      supports_reasoning?: boolean;
+      reasoning_efforts?: string[];
+      default_reasoning_effort?: string;
+      availability_state: string;
+    }>;
+  }>("/api/model-catalog/models?view=all&include_stale=true");
+  const v2CatalogRow = v2Catalog.models.find(model => model.model_id === openCodeJourneyV2Model);
+  expect(v2CatalogRow).toMatchObject({
+    provider_id: "opencode",
+    model_id: openCodeJourneyV2Model,
+    display_name: "QA Next",
+    curated: false,
+    deprecated: false,
+    context_window: 400000,
+    max_input_tokens: 200000,
+    max_output_tokens: 64000,
+    supports_tools: true,
+    supports_reasoning: true,
+    reasoning_efforts: ["low", "high"],
+    availability_state: "available_live",
+  });
+  expect(v2CatalogRow?.default_reasoning_effort ?? null).toBeNull();
   await expect(appPage.getByTestId("runtime-selector-search")).toHaveValue("");
   await expect(appPage.locator('[data-provider="opencode"][data-model]')).toHaveCount(3);
+  await expect(v2Row).toContainText("QA Next");
   await expect(v2Row.getByText("openai", { exact: true })).toBeVisible();
   await v2Row.click();
   await appPage.keyboard.press("Escape");
+  const promptTurnsBeforeV2 = await countOpenCodePromptTurns(diagnosticsPath, created.session.id);
+  expect(promptTurnsBeforeV2).toBeGreaterThanOrEqual(2);
   await composer.fill("opencode browser v2 prompt");
   const v2PromptRequestPromise = appPage.waitForRequest(
     request => request.method() === "POST" && request.url().endsWith("/prompt")
@@ -1104,6 +1254,12 @@ test("operator discovers, selects, and completes prompts on both native OpenCode
       timeout: 30_000,
     })
     .toMatchObject({ provider: "opencode", model: openCodeJourneyV2Model });
+  // Only the acp fixture branch invokes the mock driver that appends this diagnostic turn.
+  await expect
+    .poll(() => countOpenCodePromptTurns(diagnosticsPath, created.session.id), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(promptTurnsBeforeV2);
   await assertOpenCodeJourneyParity(runtime, workspace.id, created.session.id, {
     provider: "opencode",
     model: openCodeJourneyV2Model,

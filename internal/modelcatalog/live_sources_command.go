@@ -23,16 +23,42 @@ const (
 	discoveryPipeDelay    = time.Second
 )
 
+// DiscoveryCommandRequest describes one timeout-bound discovery subprocess.
+type DiscoveryCommandRequest struct {
+	ProviderID string
+	Command    string
+	Args       []string
+	Dir        string
+	Env        []string
+	Timeout    time.Duration
+}
+
+// DiscoveryCommandResult captures safe subprocess output for parsing.
+type DiscoveryCommandResult struct {
+	Stdout   string
+	Stderr   string
+	ExitCode int
+}
+
+// DiscoveryCommandExecutor runs a provider discovery command.
+type DiscoveryCommandExecutor interface {
+	RunDiscoveryCommand(ctx context.Context, req DiscoveryCommandRequest) (DiscoveryCommandResult, error)
+}
+
+// ExecDiscoveryCommandExecutor runs discovery commands as subprocesses.
+type ExecDiscoveryCommandExecutor struct{}
+
+var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
+
 // discoveryFailure returns the redacted discovery failure diagnostic, or nil on success.
 func discoveryFailure(
 	providerID string,
 	result DiscoveryCommandResult,
 	runErr error,
-	stdoutDetail bool,
 ) error {
 	if runErr != nil {
 		detail := firstNonEmptyLine(result.Stderr)
-		if detail == "" && stdoutDetail {
+		if detail == "" {
 			detail = firstNonEmptyLine(result.Stdout)
 		}
 		if detail != "" {
@@ -42,7 +68,7 @@ func discoveryFailure(
 	}
 	if result.ExitCode != 0 {
 		detail := firstNonEmptyLine(result.Stderr)
-		if detail == "" && stdoutDetail {
+		if detail == "" {
 			detail = firstNonEmptyLine(result.Stdout)
 		}
 		if detail == "" {
@@ -77,7 +103,7 @@ func (s *LiveProviderSource) listCommand(
 		Env:        env,
 		Timeout:    timeout,
 	})
-	if failure := discoveryFailure(s.providerID, result, err, true); failure != nil {
+	if failure := discoveryFailure(s.providerID, result, err); failure != nil {
 		return nil, failure
 	}
 	rows, err := parseLiveModelPayload(s.providerID, []byte(result.Stdout), now)

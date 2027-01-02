@@ -2,8 +2,9 @@ package modelcatalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,25 +79,29 @@ func (s *LiveProviderSource) listOpenCode(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	listArgs := append(append([]string(nil), base.Args...), "models", "--verbose")
-	decode := parseOpenCodeV1ModelRows
-	stdoutDetail := true
 	if major == 2 {
-		values := url.Values{}
-		values.Set("location[directory]", s.workingDir)
-		listArgs = append(
-			append([]string(nil), base.Args...),
-			"api", "--standalone", "GET", "/api/model?"+values.Encode(),
-		)
-		decode = parseOpenCodeV2ModelRows
-		// The v2 envelope may carry provider-specific settings; it never becomes a diagnostic.
-		stdoutDetail = false
+		if s.openCodeV2Probe == nil {
+			return nil, errors.New("model catalog: OpenCode v2 model probe is required")
+		}
+		payload, err := s.openCodeV2Probe.FetchModels(ctx, OpenCodeV2ProbeRequest{
+			ProviderID: s.providerID,
+			Executable: base.Executable,
+			Args:       slices.Clone(base.Args),
+			Cwd:        strings.TrimSpace(s.workingDir),
+			Env:        slices.Clone(runEnv),
+			Timeout:    timeout,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return parseOpenCodeV2ModelRows(s.providerID, payload, now)
 	}
-	listOutput, err := s.runOpenCodeList(ctx, base.Executable, listArgs, runEnv, timeout, stdoutDetail)
+	listArgs := append(append([]string(nil), base.Args...), "models", "--verbose")
+	listOutput, err := s.runOpenCodeList(ctx, base.Executable, listArgs, runEnv, timeout)
 	if err != nil {
 		return nil, err
 	}
-	return decode(s.providerID, listOutput, now)
+	return parseOpenCodeV1ModelRows(s.providerID, listOutput, now)
 }
 
 func (s *LiveProviderSource) openCodeDiscoveryRequest(
@@ -144,20 +149,19 @@ func (s *LiveProviderSource) runOpenCodeVersion(
 	return result.Stdout, nil
 }
 
-// runOpenCodeList runs one version-selected catalog command with shared redaction.
+// runOpenCodeList runs the OpenCode v1 `models --verbose` catalog command with shared redaction.
 func (s *LiveProviderSource) runOpenCodeList(
 	ctx context.Context,
 	command string,
 	args []string,
 	env []string,
 	timeout time.Duration,
-	stdoutDetail bool,
 ) (string, error) {
 	result, err := s.commandExecutor.RunDiscoveryCommand(
 		ctx,
 		s.openCodeDiscoveryRequest(command, args, env, timeout),
 	)
-	if failure := discoveryFailure(s.providerID, result, err, stdoutDetail); failure != nil {
+	if failure := discoveryFailure(s.providerID, result, err); failure != nil {
 		return "", failure
 	}
 	return result.Stdout, nil

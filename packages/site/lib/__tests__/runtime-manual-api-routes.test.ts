@@ -21,6 +21,10 @@ type ManualDoc = {
 
 const ignoredExternalPrefixes = ["/api/v1"];
 
+// OpenCode's disposable loopback server endpoints (not CompozyOS daemon routes).
+const openCodeServerRoutes = new Set(["/api/model", "/api/plugin"]);
+const openCodeDiscoveryDocs = /^docs(?:-pt-BR)?\/agents\/(?:model-catalog|providers)\.mdx$/;
+
 // Retired endpoints appear only as migration references.
 const retiredMemoryRoutes =
   /^\/api\/(?:memory|settings\/memory|workspaces\/\{[^}]+\}\/memory)(?:\/|$)/;
@@ -153,6 +157,7 @@ func registerSessionReadRoutes(reads gin.IRouter, handlers *Handlers) {
                 retiredTaskRoutes.test(route))
             )
         )
+        .filter(route => !(openCodeDiscoveryDocs.test(doc.path) && openCodeServerRoutes.has(route)))
         .map(route => `${doc.path} -> ${route}`)
     );
 

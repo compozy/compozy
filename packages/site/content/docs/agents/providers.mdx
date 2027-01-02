@@ -444,11 +444,18 @@ logical model IDs, and keeps the alias bindings private. Models without a declar
 prefer the lowest supported normal, non-Thinking effort when no bare transport exists; see the
 [selection rule](/docs/agents/model-catalog). The selector displays that catalog default before
 applying the model selection. OpenCode probes the selected
-installation with `--version`, then lists v1 models with `models --verbose` or v2 models through
-`opencode api --standalone`, using the workspace-scoped `model.list` operation from
-[OpenCode's API](https://opencode.ai/v2/docs/api/). The inherited launch prefers an
-installed `opencode acp` and uses the `npx -y opencode-ai@latest acp` runner only when no native
-executable exists. An explicit `command` (including `VAR=value` prefixes and wrapper commands) keeps
+installation with `--version`, then lists v1 models with `models --verbose` or starts a disposable
+`opencode serve --stdio --port 0` server on the same resolved installation, requiring no
+pre-started background service. V2 waits for loopback `/api/plugin` readiness (`404` falls through
+for older v2), then reads `/api/model` once with ephemeral Basic Auth. It publishes clean native
+display names, token limits, tool support, status, and per-model effort levels (stripping the
+`"default"` sentinel), while lower-priority `models.dev` rows only fill fields the live row leaves
+unknown. Failed v2 discovery is atomic and redacted, preserving prior rows as stale. Session prompts
+continue to run over ACP on the same installation. Explicit `models.discovery.command` or
+`models.discovery.endpoint` overrides run unchanged without version detection or v2 server
+discovery. The inherited launch prefers an installed `opencode acp` and uses the
+`npx -y opencode-ai@latest acp` runner only when no native executable exists. An explicit `command`
+(including `VAR=value` prefixes and wrapper commands) keeps
 its installation selector and never gains an npm fallback; refresh re-detects the version without
 replacing an active session. An opaque wrapper has no derivable discovery command: configure
 `models.discovery.command` or `models.discovery.endpoint` so its catalog can refresh. At launch,
