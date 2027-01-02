@@ -12,9 +12,16 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-const ProtocolHeader = "X-Compozy-Agent-Move-Protocol"
+const (
+	ProtocolHeader = "X-Compozy-Agent-Move-Protocol"
+	opAdmit        = "admit"
+	opPayload      = "payload"
+	opDecide       = "decide"
+	opAbort        = "abort"
+	opInspect      = "inspect"
+)
 
-var PeerOperations = []string{"admit", Prepare, "payload", "decide", Activate, "inspect", "abort", Complete}
+var PeerOperations = []string{opAdmit, Prepare, opPayload, opDecide, Activate, opInspect, opAbort, Complete}
 
 type Bridge interface {
 	RoundTrip(context.Context, remoteproto.ComputerID, *http.Request) (*http.Response, error)
@@ -35,7 +42,7 @@ func (c Client) Capabilities(ctx context.Context, id string) ([]string, error) {
 
 func (c Client) Send(ctx context.Context, id, op string, m *Message, payload []byte) (Reply, error) {
 	content := "application/octet-stream"
-	if op != "payload" {
+	if op != opPayload {
 		raw, err := json.Marshal(m)
 		if err != nil {
 			return Reply{}, err
@@ -82,7 +89,7 @@ func (c Client) request(ctx context.Context, id, path, content string, data []by
 		}
 		switch failure.Code {
 		case Blocked, InProgress, Lost, Invalid, Unsupported, "move_project_not_found", "move_profile_unavailable",
-			"move_requires_pro", "move_source_key_invalid", "move_committed":
+			requiresPro, invalidSourceKey, alreadyCommitted:
 			return refuse(failure.Code)
 		case "remote_scope_denied":
 			return refuse("move_scope_missing")

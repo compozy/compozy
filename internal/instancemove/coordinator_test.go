@@ -31,7 +31,7 @@ func (p *movePair) stopAt(t *testing.T, phase string) *Journal {
 			return j
 		}
 		if phase == Prepare && j.Phase == Export {
-			h.failAt = "payload"
+			h.failAt = opPayload
 			if err := h.advance(ctx, j); Code(err) != Unavailable || j.Phase != Prepare {
 				t.Fatal("expected interrupted payload", err)
 			}
@@ -111,7 +111,7 @@ func TestMoveRecovery(t *testing.T) {
 		if !p.source.row.CanRetry() || p.source.mode != "archived" {
 			t.Fatal("source did not archive before retry")
 		}
-		if _, err := p.source.Cancel(t.Context(), j.MoveID); Code(err) != "move_committed" {
+		if _, err := p.source.Cancel(t.Context(), j.MoveID); Code(err) != alreadyCommitted {
 			t.Fatal(err)
 		}
 		p.target.offline = false
@@ -121,7 +121,7 @@ func TestMoveRecovery(t *testing.T) {
 		}
 		p.source.workers.Wait()
 		for range 2 {
-			r, err := p.source.send(t.Context(), p.source.row, "decide", nil)
+			r, err := p.source.send(t.Context(), p.source.row, opDecide, nil)
 			if err != nil || r.Phase != Completed {
 				t.Fatal("confirmation replay", err)
 			}
@@ -145,7 +145,7 @@ func TestMoveRecovery(t *testing.T) {
 		t.Parallel()
 		p := newMovePair(t)
 		j := p.stopAt(t, Prepare)
-		_, err := p.target.Dispatch(t.Context(), j.MoveID, "payload", bytes.NewBufferString("wrong"))
+		_, err := p.target.Dispatch(t.Context(), j.MoveID, opPayload, bytes.NewBufferString("wrong"))
 		if Code(err) != Invalid || p.target.mode != "" {
 			t.Fatal("imported data with the wrong digest")
 		}
@@ -177,7 +177,7 @@ func TestMoveCancellation(t *testing.T) {
 			}
 		})
 	}
-	for _, phase := range []string{Freeze, Export, Prepare, "payload", Reserve, InProgress, Confirm, Archive, Complete} {
+	for _, phase := range []string{Freeze, Export, Prepare, opPayload, Reserve, InProgress, Confirm, Archive, Complete} {
 		t.Run("Should recover after an error at "+phase, func(t *testing.T) {
 			t.Parallel()
 			p := newMovePair(t)
@@ -211,7 +211,7 @@ func TestMoveCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 		p.outage = false
-		if _, err := p.source.Cancel(t.Context(), j.MoveID); Code(err) != "move_committed" {
+		if _, err := p.source.Cancel(t.Context(), j.MoveID); Code(err) != alreadyCommitted {
 			t.Fatal(err)
 		}
 		p.source.recoverAtBoot(t)

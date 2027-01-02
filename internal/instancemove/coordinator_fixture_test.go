@@ -115,7 +115,7 @@ func (h *moveHost) Send(ctx context.Context, id, op string, m *Message, data []b
 	if id != target.id || target.offline || h.failAt == op {
 		return Reply{}, refuse(Unavailable)
 	}
-	if op != "payload" {
+	if op != opPayload {
 		var err error
 		data, err = json.Marshal(m)
 		if err != nil {

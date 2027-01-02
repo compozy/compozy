@@ -4052,9 +4052,15 @@ func TestAgentInstanceMoveAccess(t *testing.T) {
 		f.Handlers.RegisterInstanceMoves(f.Engine.Group("/api"))
 		ctx := t.Context()
 		j := &instancemove.Journal{
-			Transfer: instancemove.Transfer{MoveID: "im_access", InstanceID: a.ID, Generation: 1,
-				Source: instancemove.Endpoint{ProfileID: a.ProfileID, WorkspaceID: a.WorkspaceID, ComputerID: "local"},
-				Target: instancemove.Endpoint{ComputerID: "target"}},
+			MoveID:     "im_access",
+			InstanceID: a.ID,
+			Generation: 1,
+			Source: instancemove.Endpoint{
+				ProfileID:   a.ProfileID,
+				WorkspaceID: a.WorkspaceID,
+				ComputerID:  "local",
+			},
+			Target:       instancemove.Endpoint{ComputerID: "target"},
 			Phase:        instancemove.Freeze,
 			Role:         instancemove.Source,
 			Attempt:      1,

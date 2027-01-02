@@ -93,9 +93,9 @@ func (d *Daemon) instanceMovedHook(state *bootState) func(context.Context, *inst
 			return
 		}
 		_, err := lifecycle.DispatchAgentInstance(ctx, hooks.AgentInstancePayload{
-			PayloadBase: hooks.PayloadBase{Event: hooks.HookAgentInstanceMoved, Timestamp: d.now()},
-			SessionContext: hooks.SessionContext{ProfileID: t.Source.ProfileID, WorkspaceID: t.Source.WorkspaceID,
-				AgentName: t.AgentName, State: "archived"},
+			Event: hooks.HookAgentInstanceMoved, Timestamp: d.now(),
+			ProfileID: t.Source.ProfileID, WorkspaceID: t.Source.WorkspaceID,
+			AgentName: t.AgentName, State: "archived",
 			InstanceID: t.InstanceID, ActionID: t.MoveID, Reason: t.Target.ComputerID,
 		})
 		if err != nil {

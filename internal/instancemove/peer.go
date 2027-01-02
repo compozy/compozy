@@ -81,10 +81,10 @@ func (c *Coordinator) sign(ctx context.Context, j *Journal, phase string, genera
 func (c *Coordinator) send(ctx context.Context, j *Journal, op string, payload []byte) (Reply, error) {
 	m := &Message{Transfer: j.Transfer, AccountID: j.AccountID, Token: j.Token, Operation: op,
 		Preparation: j.Preparation, Confirmation: j.Confirmation, Digest: j.Digest}
-	if op == "admit" || op == Prepare {
+	if op == opAdmit || op == Prepare {
 		m.Definition = j.Definition
 	}
-	if op != "payload" {
+	if op != opPayload {
 		raw, err := json.Marshal(m, json.Deterministic(true))
 		if err != nil {
 			return Reply{}, err
@@ -103,15 +103,20 @@ func (c *Coordinator) send(ctx context.Context, j *Journal, op string, payload [
 	return c.Peer.Send(ctx, j.Target.ComputerID, op, m, payload)
 }
 
+func (m *Message) addressedTo(local Computer) bool {
+	return local.ID != "" && local.ID == m.Target.ComputerID && local.AccountID != "" &&
+		local.AccountID == m.AccountID && m.Generation >= 1 && len(m.Token) >= 26 && len(m.Token) <= 256 &&
+		m.InstanceID != "" && validDefinition(m.Definition)
+}
+
 func (c *Coordinator) verify(ctx context.Context, m *Message) error {
 	local := c.Local()
-	if local.ID == "" || local.ID != m.Target.ComputerID || local.AccountID == "" || local.AccountID != m.AccountID ||
-		m.Generation < 1 || len(m.Token) < 26 || len(m.Token) > 256 || m.InstanceID == "" || !validDefinition(m.Definition) {
+	if !m.addressedTo(local) {
 		return refuse(Invalid)
 	}
 	source, err := c.Lookup(ctx, m.Source.ComputerID)
 	if err != nil || source.AccountID != local.AccountID || source.SigningJWK == nil {
-		return refuse("move_source_key_invalid")
+		return refuse(invalidSourceKey)
 	}
 	proof, err := remoteproto.VerifyAgentMoveProof(m.Signature, *source.SigningJWK)
 	ref := remoteproto.AgentMoveRef{AccountID: m.AccountID, OriginID: m.InstanceID, MoveID: m.MoveID, Token: m.Token}
@@ -140,7 +145,7 @@ func (c *Coordinator) Dispatch(ctx context.Context, id, op string, body io.Reade
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.Config().PhaseTimeout)
 	defer cancel()
-	if op == "payload" {
+	if op == opPayload {
 		return c.receive(ctx, id, body)
 	}
 	var m Message
@@ -156,7 +161,7 @@ func (c *Coordinator) Dispatch(ctx context.Context, id, op string, body io.Reade
 	if err := c.verify(ctx, &m); err != nil {
 		return Reply{}, err
 	}
-	if op == "admit" {
+	if op == opAdmit {
 		return c.admit(ctx, &m)
 	}
 	defer c.lock(id)()
@@ -177,7 +182,7 @@ func (c *Coordinator) Dispatch(ctx context.Context, id, op string, body io.Reade
 
 func (c *Coordinator) admit(ctx context.Context, m *Message) (Reply, error) {
 	if c.Local().Plan != "pro" {
-		return Reply{}, refuse("move_requires_pro")
+		return Reply{}, refuse(requiresPro)
 	}
 	if c.Resolve != nil {
 		if err := c.Resolve(ctx, &m.Transfer); err != nil {
@@ -255,27 +260,10 @@ func (c *Coordinator) receive(ctx context.Context, id string, body io.Reader) (R
 
 func (c *Coordinator) targetOperation(ctx context.Context, j *Journal, m *Message) (Reply, error) {
 	switch m.Operation {
-	case "inspect", Prepare:
-	case "abort":
-		if j.Phase == Canceled {
-			return receipt(j), nil
-		}
-		if j.Phase != Arriving && j.Phase != Prepared {
-			return Reply{}, refuse("move_committed")
-		}
-		if j.Phase == Prepared {
-			d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
-			if err != nil && !errors.Is(err, ErrMissing) {
-				return Reply{}, err
-			}
-			if err == nil && d.State != remoteproto.AgentMoveReleased {
-				return Reply{}, refuse("move_committed")
-			}
-		}
-		if err := c.remove(ctx, j, Canceled); err != nil {
-			return Reply{}, err
-		}
-	case "decide", Activate, Complete:
+	case opInspect, Prepare:
+	case opAbort:
+		return c.abortArrival(ctx, j)
+	case opDecide, Activate, Complete:
 		if j.Phase == Superseded {
 			return Reply{}, refuse(Lost)
 		}
@@ -298,6 +286,28 @@ func (c *Coordinator) targetOperation(ctx context.Context, j *Journal, m *Messag
 		}
 	default:
 		return Reply{}, refuse(Invalid)
+	}
+	return receipt(j), nil
+}
+
+func (c *Coordinator) abortArrival(ctx context.Context, j *Journal) (Reply, error) {
+	if j.Phase == Canceled {
+		return receipt(j), nil
+	}
+	if j.Phase != Arriving && j.Phase != Prepared {
+		return Reply{}, refuse(alreadyCommitted)
+	}
+	if j.Phase == Prepared {
+		d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+		if err != nil && !errors.Is(err, ErrMissing) {
+			return Reply{}, err
+		}
+		if err == nil && d.State != remoteproto.AgentMoveReleased {
+			return Reply{}, refuse(alreadyCommitted)
+		}
+	}
+	if err := c.remove(ctx, j, Canceled); err != nil {
+		return Reply{}, err
 	}
 	return receipt(j), nil
 }

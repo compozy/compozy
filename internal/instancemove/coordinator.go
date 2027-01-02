@@ -90,13 +90,13 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	cfg := c.Config()
 	ctx, cancel := context.WithTimeout(ctx, cfg.PhaseTimeout)
 	defer cancel()
-	c.recordPhase(ctx, "preflight")
+	c.recordPhase(ctx, preflightPhase)
 	local := c.Local()
 	switch {
 	case local.AccountID == "" || local.ID == "":
 		return nil, refuse("move_requires_linked_computer")
 	case local.Plan != "pro":
-		return nil, refuse("move_requires_pro")
+		return nil, refuse(requiresPro)
 	case t.Target.ComputerID == "":
 		return nil, refuse("invalid_request")
 	case local.ID == t.Target.ComputerID:
@@ -129,9 +129,9 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	if !validDefinition(plan.Definition) {
 		return nil, refuse(Blocked)
 	}
-	j := &Journal{Transfer: *t, Plan: plan, AccountID: local.AccountID, Phase: "preflight", Role: Source,
+	j := &Journal{Transfer: *t, Plan: plan, AccountID: local.AccountID, Phase: preflightPhase, Role: Source,
 		Attempt: 1, Timeout: cfg.PhaseTimeout, Token: rand.Text()}
-	reply, err := c.send(ctx, j, "admit", nil)
+	reply, err := c.send(ctx, j, opAdmit, nil)
 	// Only admission needs the requested names. Persist the missing names from the reply.
 	j.Definition.VaultNames, j.Definition.MCPLogins = nil, nil
 	if err != nil {
@@ -236,7 +236,7 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (*Journal, error) {
 		return current, nil
 	}
 	if !current.CanCancel() && current.Phase != Canceling {
-		return nil, refuse("move_committed")
+		return nil, refuse(alreadyCommitted)
 	}
 	c.mu.Lock()
 	if cancel := c.work[id]; cancel != nil {
@@ -252,9 +252,9 @@ func (c *Coordinator) Cancel(ctx context.Context, id string) (*Journal, error) {
 		return j, nil
 	}
 	if !j.CanCancel() && j.Phase != Canceling {
-		return nil, refuse("move_committed")
+		return nil, refuse(alreadyCommitted)
 	}
-	j.Code = "move_aborted"
+	j.Code = abortedByOperator
 	if err := c.rollback(ctx, j); err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (c *Coordinator) prepare(ctx context.Context, j *Journal) error {
 	if _, err := c.send(ctx, j, Prepare, nil); err != nil {
 		return err
 	}
-	reply, err := c.send(ctx, j, "payload", payload.Data)
+	reply, err := c.send(ctx, j, opPayload, payload.Data)
 	if err != nil {
 		return err
 	}
@@ -411,7 +411,7 @@ func decided(d remoteproto.AgentMoveDecision) bool {
 }
 
 func (c *Coordinator) deliver(ctx context.Context, j *Journal) error {
-	if _, err := c.send(ctx, j, "decide", nil); err != nil {
+	if _, err := c.send(ctx, j, opDecide, nil); err != nil {
 		// The target can claim directly from Cloud while the source is offline.
 		d, readErr := c.Cloud.ReadAgentMove(ctx, j.ref())
 		if readErr == nil && (d.OwnerGeneration > j.Generation ||
