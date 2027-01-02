@@ -4,13 +4,9 @@ package globaldb
 
 import (
 	"context"
-<<<<<<< HEAD
+	"errors"
 	"fmt"
 	"math/big"
-||||||| 1756cdac47
-=======
-	"errors"
->>>>>>> feat/always-on-parity
 	"path/filepath"
 	"testing"
 	"time"
