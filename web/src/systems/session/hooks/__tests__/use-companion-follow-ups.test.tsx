@@ -161,8 +161,11 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     return { client, dialog, user };
   }
 
-  async function fillApproval({ dialog, user }: Awaited<ReturnType<typeof open>>) {
-    await user.type(dialog.getByRole("textbox", { name: "Title" }), "Budget");
+  async function fillApproval(
+    { dialog, user }: Pick<Awaited<ReturnType<typeof open>>, "dialog" | "user">,
+    title = "Budget"
+  ) {
+    await user.type(dialog.getByRole("textbox", { name: "Title" }), title);
     await user.click(dialog.getByRole("button", { name: "Approval" }));
     await user.type(dialog.getByRole("textbox", { name: "Person" }), "Ana");
     await user.type(dialog.getByRole("textbox", { name: "Subject" }), "Budget 2027");
@@ -211,7 +214,7 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     expect(writes.map(write => write.body)).toEqual([{ expects: "reply" }]);
   });
 
-  it("Should keep one request key for each content until an Add succeeds", async () => {
+  it("Should keep the request key of each content until its own Add succeeds", async () => {
     const view = await open("Add");
     const { dialog, user } = view;
     await fillApproval(view);
@@ -233,16 +236,52 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     await user.click(dialog.getByRole("button", { name: "Add" }));
     await closed();
 
-    await user.click(screen.getByRole("button", { name: "Follow-up options" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Add" }));
-    await fillApproval({ ...view, dialog: within(await screen.findByRole("dialog")) });
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
-    await closed();
+    for (const again of ["Budgets", "Budget"]) {
+      await user.click(screen.getByRole("button", { name: "Follow-up options" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Add" }));
+      const next = within(await screen.findByRole("dialog"));
+      await fillApproval({ user, dialog: next }, again);
+      await user.click(next.getByRole("button", { name: "Add" }));
+      await closed();
+    }
     const keys = writes.map(write => write.body.request_id);
-    expect(keys[0]).toEqual(expect.stringMatching(/./));
-    expect(keys[2]).toBe(keys[0]);
-    expect(new Set(keys).size).toBe(3);
     expect(keys).toEqual(keys.map(() => expect.stringMatching(/./)));
+    const [budget, budgets, , , later] = keys;
+    expect(keys).toEqual([budget, budgets, budget, budgets, later]);
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  it("Should repeat the key of a lost Add after a refusal of the next attempt", async () => {
+    const view = await open("Add");
+    const { dialog, user } = view;
+    await fillApproval(view, "Travel plan");
+    const add = dialog.getByRole("button", { name: "Add" });
+    const uncertain = /^I do not know if this was saved\./;
+    answer = async () => {
+      throw new TypeError("The connection closed");
+    };
+    await user.click(add);
+    expect(await dialog.findByText(uncertain)).toBeVisible();
+    for (const status of [429, 409]) {
+      const count = writes.length;
+      let refuse!: (response: Response) => void;
+      const refusal = new Promise<Response>(resolve => {
+        refuse = resolve;
+      });
+      answer = () => refusal;
+      await user.click(add);
+      await waitFor(() => expect(writes).toHaveLength(count + 1));
+      await waitFor(() => expect(add).toBeDisabled());
+      refuse(Response.json({ error: "Refused", code: "refused" }, { status }));
+      await waitFor(() => expect(add).toBeEnabled());
+      expect(await dialog.findByText(uncertain)).toBeVisible();
+    }
+    answer = async () => Response.json({ follow_up: { ...wait, id: "travel" } }, { status: 201 });
+    await user.click(add);
+    await closed();
+    expect(writes).toHaveLength(4);
+    expect(new Set(writes.map(write => write.body.request_id)).size).toBe(1);
+    expect(writes[0]!.body.request_id).toEqual(expect.stringMatching(/./));
   });
 
   it("Should ask for an update of an older computer and still save a deadline there", async () => {

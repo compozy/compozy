@@ -25,20 +25,27 @@ interface FollowUpSave {
   seen?: FollowUpItem;
   /** Only an Add has a key. */
   requestId?: string;
+  /** An earlier attempt with this key has no known result. */
+  uncertain: boolean;
+}
+
+interface OpenAdd {
+  requestId: string;
+  uncertain: boolean;
 }
 
 /**
- * The key of each content without a known result, for each list. An equal Add repeats its key, and
- * the computer answers with the same item. The keys outlive the panel, which can close before.
+ * Each Add that the computer did not save yet, by its list and its content. An equal Add repeats
+ * the key, and the computer answers with the same item. Only the saved item of a key removes that
+ * key: a refusal can come from a gateway, or after an attempt that worked. The keys outlive the
+ * panel, which can close before.
  */
-const openAdds = new Map<string, Map<string, string>>();
+const openAdds = new Map<string, OpenAdd>();
 
-function addKey(scopeKey: string, content: string): string {
-  const keys = openAdds.get(scopeKey) ?? new Map<string, string>();
-  openAdds.set(scopeKey, keys);
-  const requestId = keys.get(content) ?? createClientId();
-  keys.set(content, requestId);
-  return requestId;
+function openAdd(key: string): OpenAdd {
+  const add = openAdds.get(key) ?? { requestId: createClientId(), uncertain: false };
+  openAdds.set(key, add);
+  return add;
 }
 
 const NO_INSTANCE = { id: "", profile_name: "" };
@@ -105,7 +112,7 @@ export function useCompanionFollowUps(scope: CompanionScope): CompanionFollowUps
     loading: query.isLoading,
     loadFailed: query.isError,
     saveFailure: mutation.isError
-      ? followUpSaveFailure(mutation.variables.action, mutation.error)
+      ? followUpSaveFailure(mutation.variables.action, mutation.error, mutation.variables.uncertain)
       : null,
     busy: mutation.isPending,
     onOpenMessage: (id, search) => void navigate({ to: "/session/$id", params: { id }, search }),
@@ -115,18 +122,26 @@ export function useCompanionFollowUps(scope: CompanionScope): CompanionFollowUps
     onAction: async action => {
       if (locked || mutation.isPending || client.isMutating({ mutationKey: options.queryKey }))
         return false;
-      const content = action.type === "add" ? JSON.stringify(action.body) : undefined;
-      const requestId = content === undefined ? undefined : addKey(scopeKey, content);
+      const key = action.type === "add" ? JSON.stringify([scopeKey, action.body]) : "";
+      const add = key ? openAdd(key) : undefined;
+      const uncertain = add?.uncertain ?? false;
       const seen =
         action.type === "update" ? query.data?.find(row => row.id === action.id) : undefined;
       try {
-        await mutation.mutateAsync({ owner: target, action, seen, requestId });
-        if (content !== undefined) openAdds.delete(scopeKey);
+        await mutation.mutateAsync({
+          owner: target,
+          action,
+          seen,
+          requestId: add?.requestId,
+          uncertain,
+        });
+        openAdds.delete(key);
         return true;
       } catch (error) {
-        if (content !== undefined && followUpSaveFailure(action, error) !== "unknown") {
-          openAdds.get(scopeKey)?.delete(content);
-        }
+        const failure = followUpSaveFailure(action, error, uncertain);
+        // The computer saved the item without its rule, so this key has its result.
+        if (failure === "rule_ignored") openAdds.delete(key);
+        else if (add && failure === "unknown") add.uncertain = true;
         return false;
       }
     },
