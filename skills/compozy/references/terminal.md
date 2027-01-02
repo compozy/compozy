@@ -51,10 +51,9 @@ operator and authorized agents in the same profile can interact with it concurre
 **Stop** ends the terminal for all viewers. Human terminals retain the exit screen until closure or pruning.
 The desktop removes agent terminal windows on exit. The journal and recording retention rules still apply.
 
-After a restart, the window and the session list keep each recorded terminal. The window shows any saved output.
-The operator can run an eligible command again under the same terminal ID or close the window.
-Closing that window deletes the record and its output. Do not open a second terminal to replace it
-before you check the list.
+Recorded terminals stay in the session list after a restart. Their windows show any saved output.
+The operator can repeat an eligible command with the same terminal ID.
+Closing the window deletes the record and output. Check the list before you open another terminal.
 
 Native `compozy__window_close` and CLI/API window close remain view-only. Detaching a stream or
 closing the browser does not terminate the process. A closed managed window does not reopen
