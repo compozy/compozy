@@ -590,7 +590,8 @@ WHERE delegation_id = ?17
  AND (result_json = '' OR result_json = ?13) AND phase = ?18
  AND revision = ?19 AND updated_at = ?20
  AND cancel_requested_at = ?21
- AND source_computer_id = ?22
+ AND (CAST(?22 AS TEXT) = '' OR last_seen_at = ?22)
+ AND source_computer_id = ?23
 `
 
 type UpdateTargetDelegationParams struct {
@@ -615,6 +616,7 @@ type UpdateTargetDelegationParams struct {
 	OldRevision       int64  `json:"old_revision"`
 	OldUpdatedAt      string `json:"old_updated_at"`
 	OldCancel         string `json:"old_cancel"`
+	SilentSince       string `json:"silent_since"`
 	SourceComputerID  string `json:"source_computer_id"`
 }
 
@@ -641,6 +643,7 @@ func (q *Queries) UpdateTargetDelegation(ctx context.Context, arg UpdateTargetDe
 		arg.OldRevision,
 		arg.OldUpdatedAt,
 		arg.OldCancel,
+		arg.SilentSince,
 		arg.SourceComputerID,
 	)
 	if err != nil {

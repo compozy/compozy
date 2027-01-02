@@ -73,11 +73,10 @@ func (t *Target) expire(ctx context.Context, row *store.TargetDelegation) error 
 	if err != nil {
 		return err
 	}
-	if e.row.LastSeenAt != row.LastSeenAt {
+	if e.row.CancelRequestedAt == "" && e.row.LastSeenAt != row.LastSeenAt {
 		return nil
 	}
-	_, err = t.stop(ctx, e)
-	return err
+	return t.stopSilent(ctx, e)
 }
 
 func (t *Target) retryRow(ctx context.Context, r *store.TargetDelegation) error {

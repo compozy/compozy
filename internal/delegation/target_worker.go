@@ -106,8 +106,7 @@ func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
 		return false, err
 	}
 	if e.row.CancelRequestedAt != "" || !t.Now().Before(last.Add(24*time.Hour)) {
-		_, err := t.stop(ctx, e)
-		return false, err
+		return false, t.stopSilent(ctx, e)
 	}
 	if e.row.Phase == running {
 		if err := t.Children.Resume(ctx, e.row.SessionID); err != nil {

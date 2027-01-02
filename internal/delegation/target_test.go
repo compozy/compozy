@@ -287,7 +287,46 @@ func (directSlots) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (c
 	return ctx, func() {}, nil
 }
 
+type recentContact struct {
+	Journals
+	at string
+}
+
+func (db recentContact) CancelSilentTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if err := db.TouchTargetDelegation(ctx, old.SourceComputerID, old.DelegationID, db.at); err != nil {
+		return err
+	}
+	return db.Journals.CancelSilentTargetDelegation(ctx, old, next)
+}
+
 func TestTargetRecovery(t *testing.T) {
+	t.Run("Should preserve a contact that races the silence timeout (UT-031)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		now := time.Now().UTC()
+		target.Now = func() time.Time { return now }
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		e.progress.Child, e.progress.Prompt = true, true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24 * time.Hour)
+		at := timestamp(now.Add(-time.Second))
+		target.DB = recentContact{target.DB, at}
+		if _, err := target.step(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.row.LastSeenAt != at || got.row.CancelRequestedAt != "" || child.stops != 0 {
+			t.Fatalf("unexpected timeout: %+v %v", got, err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil || child.stops != 1 {
+			t.Fatalf("explicit stop: %+v %v", child, err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should serialize start and cancel between child creation and prompt admission (UT-046)", func(t *testing.T) {
 		t.Parallel()
