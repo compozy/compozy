@@ -3,7 +3,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -17,8 +16,6 @@ import (
 type AgentMove struct {
 	Generation                      int64
 	Source, Target                  remoteproto.ComputerID
-	RelinkedSource                  remoteproto.ComputerID
-	SourceTokenDigest               []byte
 	MoveID, State, RestoredFrom     string
 	TokenDigest, ConfirmationDigest []byte
 }
@@ -41,7 +38,6 @@ func agentMove(row sqlcgen.AgentOwnerGeneration, err error) (AgentMove, error) {
 	}
 	return AgentMove{
 		Generation: row.Generation, State: row.State, MoveID: row.MoveID,
-		RelinkedSource: remoteproto.ComputerID(row.RelinkedSourceID.String), SourceTokenDigest: row.SourceTokenDigest,
 		Source: remoteproto.ComputerID(row.SourceComputerID), Target: remoteproto.ComputerID(row.TargetComputerID),
 		TokenDigest: row.TokenDigest, ConfirmationDigest: row.ConfirmationDigest, RestoredFrom: row.RestoredFrom.String,
 	}, nil
@@ -95,18 +91,10 @@ func (q *Queries) AgentOwnership(
 		AccountID: ref.AccountID, OriginID: ref.OriginID,
 	}))
 	if errors.Is(err, ErrNotFound) {
-		return AgentMove{Generation: 1, Target: cmp.Or(latest.RelinkedSource, latest.Source)}, latest, nil
+		// Until the first confirmation, only the original source can reserve again.
+		return AgentMove{Generation: 1, Target: latest.Source}, latest, nil
 	}
 	return owner, latest, err
-}
-
-func (q *Queries) RelinkAgentMoveSource(
-	ctx context.Context, ref remoteproto.AgentMoveRef, generation int64, id remoteproto.ComputerID,
-) error {
-	_, err := q.generated.RelinkAgentMoveSource(ctx, sqlcgen.RelinkAgentMoveSourceParams{
-		AccountID: ref.AccountID, OriginID: ref.OriginID, Generation: generation, ComputerID: string(id),
-	})
-	return err
 }
 
 func (q *Queries) CreateAgentMove(
@@ -119,7 +107,6 @@ func (q *Queries) CreateAgentMove(
 		AccountID: ref.AccountID, OriginID: ref.OriginID, MoveID: move.MoveID, Generation: move.Generation,
 		SourceComputerID: string(move.Source), TargetComputerID: string(move.Target), State: move.State,
 		TokenDigest: digest[:], RestoredFrom: dbText(move.RestoredFrom),
-		SourceTokenDigest: move.SourceTokenDigest,
 	}))
 }
 

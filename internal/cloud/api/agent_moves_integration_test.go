@@ -362,15 +362,13 @@ func TestAgentMoveRaces(t *testing.T) {
 	})
 }
 
-// IT-017. A new computer key needs proof from the installation that canceled the first preparation.
+// IT-017. Only released generations permit a new source after unlink.
 func TestAgentMoveAfterNewLink(t *testing.T) {
 	t.Parallel()
 	h := newAgentMoveLab(t)
 	ctx := t.Context()
-	const installation = "ins_source"
-	old := h.linkInstallation(t, installation)
+	old := h.linkInstallation(t, "ins_source")
 	first := h.request("first", 1, h.b)
-	first.SourceToken = rand.Text()
 	first.SourceComputerID = old.id
 	first.Proof = moveProof(t, old, first, 2, remoteproto.AgentMovePrepare)
 	if _, err := h.client.ReleaseAgentMove(ctx, old.id, old.key, first); err != nil {
@@ -378,57 +376,70 @@ func TestAgentMoveAfterNewLink(t *testing.T) {
 	}
 	_, err := h.client.ReserveAgentMove(ctx, old.id, old.key, first)
 	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	refuseSource := func(source hostedComputer, request remoteproto.AgentMoveRequest) {
+		t.Helper()
+		_, err := h.client.PreflightAgentMove(ctx, source.id, source.key, request)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		_, err = h.client.ReserveAgentMove(ctx, source.id, source.key, request)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		_, err = h.client.ReleaseAgentMove(ctx, source.id, source.key, request)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	}
 	next := h.request("next", 1, h.b)
-	next.SourceToken, next.BindSource = first.SourceToken, true
-	stillLinked := h.linkInstallation(t, installation)
-	_, err = h.client.PreflightAgentMove(ctx, stillLinked.id, stillLinked.key, next)
-	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
-	h.unlink(t, stillLinked)
+	refuseSource(h.c, next)
 	h.unlink(t, old)
-	other := h.linkInstallation(t, "ins_other")
-	_, err = h.client.PreflightAgentMove(ctx, other.id, other.key, next)
-	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
-	current := h.linkInstallation(t, installation)
+	refuseSource(h.b, h.request("from-target", 1, h.c))
+	current := h.linkInstallation(t, "ins_source")
 	if current.id == old.id {
 		t.Fatal("link reused the retired computer ID")
 	}
 	next.SourceComputerID = current.id
-	for _, token := range []string{"", rand.Text(), first.Token} {
-		wrong := next
-		wrong.SourceToken = token
-		_, err = h.client.PreflightAgentMove(ctx, current.id, current.key, wrong)
-		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	got, err := h.client.PreflightAgentMove(ctx, current.id, current.key, next)
+	if err != nil || got.State != remoteproto.AgentMoveEligible || got.OwnerGeneration != 1 {
+		t.Fatalf("preflight = %+v, %v", got, err)
 	}
-	for _, bind := range []bool{false, true} {
-		next.BindSource = bind
-		got, err := h.client.PreflightAgentMove(ctx, current.id, current.key, next)
-		if err != nil || got.State != remoteproto.AgentMoveEligible || got.OwnerGeneration != 1 {
-			t.Fatalf("preflight = %+v, %v", got, err)
-		}
-		if !bind {
-			_, err = h.client.ReserveAgentMove(ctx, current.id, current.key, next)
-			expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
-		}
-	}
-	stale := h.request("stale", 1, h.b)
-	stale.SourceComputerID = old.id
-	stale.Proof = moveProof(t, old, stale, 2, remoteproto.AgentMovePrepare)
-	first.SourceToken = ""
-	for _, m := range []remoteproto.AgentMoveRequest{first, stale} {
-		_, err = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, m)
-		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
-	}
-	next.BindSource = false
-	if _, err := h.client.ReleaseAgentMove(ctx, current.id, current.key, next); err != nil {
+	_, err = h.client.ReadAgentMove(ctx, next.AgentMoveRef)
+	expectHostedRefusal(t, err, http.StatusUnauthorized, "unauthorized")
+	_, err = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, first)
+	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	h.reserve(t, current, next, 3)
+	h.confirm(t, current, next, 3)
+	h.read(t, first.AgentMoveRef, remoteproto.AgentMoveReleased, 3)
+	if _, err := h.client.ActivateAgentMove(ctx, h.b.id, h.b.key, next.AgentMoveRef); err != nil {
 		t.Fatal(err)
 	}
+	h.unlink(t, h.b)
+	replacement := h.linkInstallation(t, "ins_target")
+	refuseSource(replacement, h.request("after-confirm", 3, h.c))
+	h.read(t, next.AgentMoveRef, remoteproto.AgentMoveActive, 3)
+}
+
+func TestAgentMoveReleaseAfterNewLink(t *testing.T) {
+	t.Parallel()
+	h := newAgentMoveLab(t)
+	ctx := t.Context()
+	old := h.linkInstallation(t, "ins_source")
+	first := h.request("first", 1, h.b)
+	if _, err := h.client.ReleaseAgentMove(ctx, old.id, old.key, first); err != nil {
+		t.Fatal(err)
+	}
+	prepared := h.request("interrupted", 1, h.b)
+	prepared.SourceComputerID = old.id
+	proof := moveProof(t, old, prepared, 2, remoteproto.AgentMovePrepare)
+	h.unlink(t, old)
+	current := h.linkInstallation(t, "ins_source")
+	for range 2 {
+		got, err := h.client.ReleaseAgentMove(ctx, current.id, current.key, prepared)
+		if err != nil || got.State != remoteproto.AgentMoveReleased || got.Generation != 3 || got.OwnerGeneration != 1 {
+			t.Fatalf("release = %+v, %v", got, err)
+		}
+	}
+	prepared.Proof = proof
+	_, err := h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, prepared)
+	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
 	h.read(t, first.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
-	h.read(t, next.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
-	retry := h.request("retry", 1, h.b)
-	retry.SourceToken = next.SourceToken
-	h.reserve(t, current, retry, 4)
-	h.confirm(t, current, retry, 4)
-	h.read(t, first.AgentMoveRef, remoteproto.AgentMoveReleased, 4)
+	h.read(t, prepared.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+	h.reserve(t, current, h.request("retry", 1, h.b), 4)
 }
 
 func TestAgentMoveRecovery(t *testing.T) {

@@ -38,9 +38,6 @@ type AgentMoveRequest struct {
 	// Reserve uses the source's current generation, not the next unused number.
 	OwnerGeneration  int64      `json:"owner_generation,omitzero"`
 	TargetComputerID ComputerID `json:"target_computer_id,omitempty"`
-	// Only the source and Cloud share this installation credential. Never send it to the target.
-	SourceToken string `json:"source_token,omitempty"`
-	BindSource  bool   `json:"bind_source,omitzero"`
 	// Confirm uses the signed confirmation. Restore before reserve uses the signed preparation.
 	Proof            string     `json:"proof,omitempty"`
 	SourceComputerID ComputerID `json:"source_computer_id,omitempty"`

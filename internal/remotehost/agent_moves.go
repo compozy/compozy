@@ -3,10 +3,6 @@ package remotehost
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"net/http"
 
@@ -62,37 +58,6 @@ func (m AgentMoveCloud) Sign(ctx context.Context, p remoteproto.AgentMoveProof) 
 	return remoteproto.SignAgentMoveProof(key, p)
 }
 
-// Unlink retires the signing key. The installation keeps a separate secret in
-// the keyring. Cloud receives only a token scoped to the agent and account.
-func (m AgentMoveCloud) sourceToken(r remoteproto.AgentMoveRequest, create bool) (string, error) {
-	installation := m.Host.account.Status().InstallationID
-	if installation == "" {
-		return "", nil
-	}
-	ref := "agent-move-source-" + remoteproto.AgentMoveDigest(r.AccountID+"\x00"+installation)
-	m.Host.moveSecretMu.Lock()
-	defer m.Host.moveSecretMu.Unlock()
-	secret, found, err := m.Host.account.GetHostSecret(ref)
-	if err != nil || (!found && !create) {
-		return "", err
-	}
-	if !found {
-		secret, err = GenerateOpaqueSecret(rand.Reader, "")
-		if err != nil {
-			return "", err
-		}
-		if err := m.Host.account.PutHostSecret(ref, secret); err != nil {
-			return "", err
-		}
-	}
-	if !ValidOpaqueSecret(secret, "") {
-		return "", ErrNotLinked
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(r.OriginID))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
-}
-
 func (m AgentMoveCloud) Change(
 	ctx context.Context,
 	op string,
@@ -104,17 +69,8 @@ func (m AgentMoveCloud) Change(
 		return d, err
 	}
 	defer clear(key)
-	if op == remoteproto.AgentMovePreflight || op == remoteproto.AgentMoveReserve ||
-		op == remoteproto.AgentMoveRelease {
-		if r.SourceComputerID != id {
-			return d, ErrNotLinked
-		}
-		if r.OwnerGeneration == 1 {
-			r.SourceToken, err = m.sourceToken(r, op != remoteproto.AgentMovePreflight || r.BindSource)
-			if err != nil {
-				return d, err
-			}
-		}
+	if (op == remoteproto.AgentMovePreflight || op == remoteproto.AgentMoveReserve) && r.SourceComputerID != id {
+		return d, ErrNotLinked
 	}
 	switch op {
 	case remoteproto.AgentMovePreflight:

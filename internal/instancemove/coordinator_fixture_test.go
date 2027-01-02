@@ -23,7 +23,7 @@ type movePair struct {
 	restoreErr                error
 	outage, loseConfirmation  bool
 	oldCloud, losePreparation bool
-	noPreflight, verifiedLink bool
+	noPreflight, retiredOwner bool
 	ownerID                   remoteproto.ComputerID
 	lastReleased              int64
 	releaseErr                error
@@ -178,11 +178,8 @@ func (h *moveHost) Change(
 	}
 	switch op {
 	case remoteproto.AgentMovePreflight:
-		if r.SourceComputerID != remoteproto.ComputerID(h.id) || (r.SourceComputerID != p.ownerID && !p.verifiedLink) {
+		if r.SourceComputerID != remoteproto.ComputerID(h.id) || !p.eligible() {
 			return *d, refuse(Lost)
-		}
-		if r.BindSource {
-			p.ownerID = r.SourceComputerID
 		}
 		return remoteproto.AgentMoveDecision{
 			State: remoteproto.AgentMoveEligible, OwnerGeneration: r.OwnerGeneration,
@@ -241,9 +238,13 @@ func (p *movePair) restoreMove() (remoteproto.AgentMoveDecision, error) {
 	return p.restore, nil
 }
 
+func (p *movePair) eligible() bool {
+	return p.ownerID == remoteproto.ComputerID(p.source.id) || p.retiredOwner && p.source.id != p.target.id
+}
+
 func (p *movePair) allocate(op string, r remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
 	d := &p.decision
-	if r.SourceComputerID != p.ownerID {
+	if !p.eligible() || (op == Reserve && r.SourceComputerID != remoteproto.ComputerID(p.source.id)) {
 		return *d, refuse(Lost)
 	}
 	if op == Reserve {
@@ -265,6 +266,7 @@ func (p *movePair) allocate(op string, r remoteproto.AgentMoveRequest) (remotepr
 		if r.OwnerGeneration < 1 || string(r.TargetComputerID) != p.target.id {
 			return *d, refuse(Invalid)
 		}
+		p.ownerID, p.retiredOwner = remoteproto.ComputerID(p.source.id), false
 		d.Generation, d.OwnerGeneration = max(p.lastReleased, r.OwnerGeneration)+1, r.OwnerGeneration
 		d.State = remoteproto.AgentMoveReserved
 	}

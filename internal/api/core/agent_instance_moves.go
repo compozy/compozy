@@ -211,6 +211,9 @@ func respondInstanceMoveError(c *gin.Context, err error, blockers []instancemove
 		status = http.StatusForbidden
 	}
 	payload := contract.ErrorPayload{Code: code, Error: "The agent move could not continue."}
+	if code == instancemove.Lost {
+		payload.Error = "Another computer owns this agent."
+	}
 	if failure, ok := errors.AsType[*instancemove.Refusal](err); ok && failure.ComputerID != "" {
 		payload.Details = map[string]string{
 			"owner_computer_id":   failure.ComputerID,

@@ -69,6 +69,12 @@ func (c *Coordinator) abortPeer(ctx context.Context, j *Journal) {
 	if !j.CleanupPending {
 		return
 	}
+	// The old key cannot sign an abort after a new link. The target reads the
+	// durable release at restart or reconnection and discards its own import.
+	if c.Local().ID != j.Source.ComputerID {
+		j.CleanupPending = false
+		return
+	}
 	_, err := c.send(ctx, j, opAbort, nil)
 	j.CleanupPending = err != nil && !errors.Is(err, ErrMissing)
 }

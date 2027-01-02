@@ -36,9 +36,9 @@ The table keeps ownership decisions and token digests. It contains no agent cont
 The daemon requires signed preflight before it pauses the source.
 It reports `move_unsupported_version` if Cloud lacks the route.
 
-After a canceled first move, a new link needs the original account, installation ID and keyring secret.
-Cloud verifies the agent token against the digest from the previous link. It also checks that the previous link ended.
-Without that digest or secret, Cloud refuses the new link as a move source. Keep the release record.
+After a canceled first move, Cloud permits a new source only when the previous source has left the account.
+The new source must sign the request in the same account. The previous target cannot become the source.
+A new link cannot replace a confirmed owner. Keep the release records.
 
 For rollback, stop new moves. Keep a compatible replica set available for decisions, activation and recovery.
 Downgrade the schema only if `agent_owner_generations` is empty. A released reservation still protects its generation number.

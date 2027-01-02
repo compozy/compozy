@@ -149,7 +149,6 @@ type Host struct {
 	version    string
 	webhook    atomic.Pointer[http.Handler]
 
-	moveSecretMu   sync.Mutex // Serializes the first use of the installation secret across agents.
 	linkMu         sync.Mutex // Serializes link and unlink through the config commit.
 	mu             sync.Mutex
 	config         config.RemoteConfig

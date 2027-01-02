@@ -56,6 +56,9 @@ Walk this scenario after integrating the host, controller, and hosted browser UI
 3. Start the move again. Cancel after B prepares the import. Restart both computers.
 4. Check that only A runs the agent and its original jobs. Check that B cannot restore either canceled import.
 5. Complete a new move. Restart both computers. Only B must run the agent.
-6. Repeat with a different installation that has the same installation ID but lacks the original keyring secret.
-7. Check that Cloud refuses the move before either computer pauses.
-8. Repeat with a Cloud version without the preflight route. Expect `move_unsupported_version` before either computer pauses.
+6. Unlink B and link it again. Try to move the agent from B to A.
+7. Expect `move_superseded` and “Another computer owns this agent.” A new link cannot replace a confirmed owner.
+8. With another agent, unlink A after B prepares the import and before Cloud receives the reservation.
+9. Link A again. Cancel the move. Restart both computers. Check that only A runs the agent.
+10. Repeat without canceling. Check that the restart releases the preparation and B discards the import.
+11. Try an older Cloud without preflight. Expect `move_unsupported_version` before either computer pauses.

@@ -55,65 +55,45 @@ func TestAgentMoveCloudRead(t *testing.T) {
 	}
 }
 
-// IT-017. The installation can prove continuity after unlink retires its signing key.
-// The host fixture sets COMPOZY_CLOUD_URL for the process.
+// IT-017. This fixture sets COMPOZY_CLOUD_URL for the process.
 func TestAgentMoveCloudNewLink(t *testing.T) {
 	lab := newStartFaultLab(t)
 	host := lab.open(t)
 	ctx := t.Context()
-	requests := make(chan remoteproto.AgentMoveRequest, 4)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req remoteproto.AgentMoveRequest
-		if err := json.UnmarshalRead(r.Body, &req); err != nil {
-			t.Error(err)
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if req.MoveID == "old-cloud" {
+		switch r.URL.Path {
+		case "/v1/computers/cmp_1/agent-instance-moves/preflight":
 			w.WriteHeader(http.StatusNotFound)
-			return
+		case "/v1/computers/cmp_2/agent-instance-moves/release":
+			writeRenameJSON(t, w, remoteproto.AgentMoveDecision{
+				State: remoteproto.AgentMoveReleased, Generation: 2, OwnerGeneration: 1,
+			})
+		default:
+			t.Errorf("unexpected move request %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
 		}
-		requests <- req
-		writeRenameJSON(t, w, remoteproto.AgentMoveDecision{State: remoteproto.AgentMoveEligible, OwnerGeneration: 1})
 	}))
 	t.Cleanup(server.Close)
 	client, err := cloudclient.New(cloudclient.WithBaseURL(server.URL))
 	remoteOK(t, err)
 	cloud := remotehost.AgentMoveCloud{Client: client, Host: host}
 	req := remoteproto.AgentMoveRequest{
-		AgentMoveRef:     remoteproto.AgentMoveRef{AccountID: "acc_fixture", OriginID: "agent", MoveID: "old-cloud"},
+		AgentMoveRef:     remoteproto.AgentMoveRef{AccountID: "acc_fixture", OriginID: "agent", MoveID: "first"},
 		SourceComputerID: "cmp_1", TargetComputerID: "target", OwnerGeneration: 1,
 	}
 	_, err = cloud.Change(ctx, remoteproto.AgentMovePreflight, req)
 	remoteEqual(t, instancemove.Unsupported, instancemove.Code(err))
-	send := func(op string) string {
-		t.Helper()
-		_, err := cloud.Change(ctx, op, req)
-		remoteOK(t, err)
-		got := testutil.Receive(t, "move request", 5*time.Second, requests)
-		remoteEqual(t, req.SourceComputerID, got.SourceComputerID)
-		return got.SourceToken
-	}
-	req.MoveID, req.BindSource = "first", true
-	token := send(remoteproto.AgentMovePreflight)
-	req.BindSource = false
-	if token == "" || send(remoteproto.AgentMoveRelease) != token {
-		t.Fatal("the release did not carry the original installation proof")
-	}
 	remoteOK(t, host.Unlink(ctx))
 	linked, err := host.Link(ctx, "second-link")
 	remoteOK(t, err)
 	remoteEqual(t, remoteproto.ComputerID("cmp_2"), linked.ComputerID)
 	host.Close()
 	cloud.Host = lab.open(t)
-	req.MoveID, req.SourceComputerID = "second", linked.ComputerID
-	if send(remoteproto.AgentMovePreflight) != token {
-		t.Fatal("the installation lost its proof after unlink and restart")
-	}
-	req.OriginID = "other"
-	if send(remoteproto.AgentMovePreflight) == token {
-		t.Fatal("two agents shared the same installation proof")
-	}
+	_, err = cloud.Change(ctx, remoteproto.AgentMoveReserve, req)
+	remoteErrorIs(t, err, remotehost.ErrNotLinked)
+	d, err := cloud.Change(ctx, remoteproto.AgentMoveRelease, req)
+	remoteOK(t, err)
+	remoteEqual(t, remoteproto.AgentMoveReleased, d.State)
 }
 
 func TestRemoteHostListeners(t *testing.T) {

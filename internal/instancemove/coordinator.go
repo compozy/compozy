@@ -153,12 +153,10 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	return j, nil
 }
 
-// A preview checks the source without changing ownership. Bind a verified new link
-// before the target can receive a signed preparation for that link.
+// The public decision read also works after unlink. Only a signed request can
+// check the current computer under the same lock as reservation and release.
 func (c *Coordinator) probeCloud(ctx context.Context, j *Journal) error {
-	r := j.request()
-	r.BindSource = j.Phase == Export
-	d, err := c.Cloud.Change(ctx, remoteproto.AgentMovePreflight, r)
+	d, err := c.Cloud.Change(ctx, remoteproto.AgentMovePreflight, j.request())
 	if err != nil {
 		return err
 	}
