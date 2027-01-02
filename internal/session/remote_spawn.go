@@ -64,23 +64,7 @@ func (s *subagentService) checkRemoteSpawn(
 	}
 	r.remoteSpawnChecked = true
 	if n := decision.narrowing; n != nil {
-		var limits SubagentPermissionNarrowing
-		if req.Narrowing != nil {
-			limits = *req.Narrowing
-		}
-		if n.Tools != nil {
-			limits.Tools = n.Tools
-		}
-		if n.MCPServers != nil {
-			limits.MCPServers = n.MCPServers
-		}
-		if n.Skills != nil {
-			limits.Skills = n.Skills
-		}
-		if n.WorkspacePaths != nil {
-			limits.WorkspacePaths = n.WorkspacePaths
-		}
-		req.Narrowing = &limits
+		req.Narrowing = mergeNarrowing(req.Narrowing, n)
 		_, policy, authority, err := s.delegationPermissions(ctx, parent, *req, SubagentPermissionLimit{Mode: r.limit})
 		if err != nil {
 			return err
@@ -88,6 +72,27 @@ func (s *subagentService) checkRemoteSpawn(
 		r.policy, r.authority = policy, authority
 	}
 	return nil
+}
+
+// Each list of the hook replaces the requested list. A nil list keeps the request.
+func mergeNarrowing(requested, hook *SubagentPermissionNarrowing) *SubagentPermissionNarrowing {
+	var limits SubagentPermissionNarrowing
+	if requested != nil {
+		limits = *requested
+	}
+	if hook.Tools != nil {
+		limits.Tools = hook.Tools
+	}
+	if hook.MCPServers != nil {
+		limits.MCPServers = hook.MCPServers
+	}
+	if hook.Skills != nil {
+		limits.Skills = hook.Skills
+	}
+	if hook.WorkspacePaths != nil {
+		limits.WorkspacePaths = hook.WorkspacePaths
+	}
+	return &limits
 }
 
 // RemoteSpawnPolicy runs the same policy on each computer. Only changed categories become explicit lists.

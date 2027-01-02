@@ -193,21 +193,7 @@ func guardIndependentSubagentArchive(
 	}
 	q := sqlcgen.New(exec)
 	if current.Lineage.RemoteSubagentRoot(current.ID) {
-		by := current.StartedBy
-		if by.Kind != "computer" || by.ComputerID == "" || by.SessionID == "" {
-			return store.ErrSubagentNotArchivable
-		}
-		live, err := q.HasLiveTargetDelegation(ctx, current.ID)
-		if err != nil {
-			return err
-		}
-		if live {
-			return store.ErrSubagentArchiveRequiresSettled
-		}
-		if archived && current.State != globalDBSessionStateStopped {
-			return store.ErrSubagentArchiveNeedsIdleStop
-		}
-		return nil
+		return guardRemoteSubagentArchive(ctx, q, current, archived)
 	}
 	row, err := q.GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -245,6 +231,27 @@ func guardIndependentSubagentArchive(
 	}
 	if parent.ArchivedAt != nil {
 		return store.ErrSubagentUnarchiveParentArchived
+	}
+	return nil
+}
+
+// A remote subagent has no roster row here. Its delegation journal reports live work.
+func guardRemoteSubagentArchive(
+	ctx context.Context, q *sqlcgen.Queries, current *store.SessionInfo, archived bool,
+) error {
+	by := current.StartedBy
+	if by.Kind != "computer" || by.ComputerID == "" || by.SessionID == "" {
+		return store.ErrSubagentNotArchivable
+	}
+	live, err := q.HasLiveTargetDelegation(ctx, current.ID)
+	if err != nil {
+		return err
+	}
+	if live {
+		return store.ErrSubagentArchiveRequiresSettled
+	}
+	if archived && current.State != globalDBSessionStateStopped {
+		return store.ErrSubagentArchiveNeedsIdleStop
 	}
 	return nil
 }

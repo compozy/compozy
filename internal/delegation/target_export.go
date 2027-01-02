@@ -248,23 +248,9 @@ func (t *Target) closeReturn(ctx context.Context, e *entry, dir string, received
 			return Answer{}, err
 		}
 	}
-	if slices.Contains(receivedParts, bundlePart) && e.progress.Child && e.progress.Path != "" &&
-		!e.progress.PinsReleased {
-		if err := t.dropPins(ctx, e); err != nil {
+	if slices.Contains(receivedParts, bundlePart) {
+		if err := t.releaseReturnedPins(ctx, e); err != nil {
 			return Answer{}, err
-		}
-		if e.row.Phase == closed {
-			// A late receipt must not restart the retention period.
-			next := e.row
-			raw, err := encode(&e.progress)
-			if err != nil {
-				return Answer{}, err
-			}
-			next.ProgressJSON = raw
-			if err := t.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
-				return Answer{}, err
-			}
-			e.row = next
 		}
 	}
 	if e.row.Phase != closed {
@@ -273,4 +259,25 @@ func (t *Target) closeReturn(ctx context.Context, e *entry, dir string, received
 		}
 	}
 	return Answer{State: &e.state}, nil
+}
+
+func (t *Target) releaseReturnedPins(ctx context.Context, e *entry) error {
+	if !e.progress.Child || e.progress.Path == "" || e.progress.PinsReleased {
+		return nil
+	}
+	if err := t.dropPins(ctx, e); err != nil || e.row.Phase != closed {
+		return err
+	}
+	// A late receipt must not restart the retention period.
+	next := e.row
+	raw, err := encode(&e.progress)
+	if err != nil {
+		return err
+	}
+	next.ProgressJSON = raw
+	if err := t.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
+		return err
+	}
+	e.row = next
+	return nil
 }
