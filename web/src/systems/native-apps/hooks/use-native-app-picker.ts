@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { foldSearchText } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { agentsListOptions } from "@/systems/agent";
 import { useSelectedWorkspaceId, workspacesListOptions } from "@/systems/workspace";
@@ -29,7 +29,7 @@ export function useNativeAppPicker(
   const holder: NativeAppHolder | null = agent ? { agentName: agent.name, workspaceId } : null;
 
   const wanted = foldSearchText(query.trim());
-  const found = apps.filter(app => foldSearchText(app.display_name || app.app_id).includes(wanted));
+  const found = apps.filter(app => searchTextIncludes(app.display_name || app.app_id, wanted));
 
   return {
     projects,
