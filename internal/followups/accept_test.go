@@ -445,13 +445,13 @@ func TestExpectedAnswer(t *testing.T) {
 			wait := item
 			wait.Subject, wait.NameRequiredUntil = tc.subject, &at
 			reply := proof(t, "x", tc.text)
-			got, _ := (Check{Item: wait, Messages: []Proof{reply}}).Settle(at, nil)
+			got, _ := (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, nil)
 			if got.AnswerVerdict != tc.verdict || (got.State == stateDone) != (tc.verdict == accepted) {
 				t.Fatalf("%q: %+v", tc.text, got)
 			}
 			peer := wait
 			peer.ID = "other"
-			got, _ = (Check{Item: wait, Messages: []Proof{reply}}).Settle(at, []Item{wait, peer})
+			got, _ = (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, []Item{wait, peer})
 			if got.State != stateOpen {
 				t.Fatalf("ambiguous subject %q: %+v", tc.text, got)
 			}
