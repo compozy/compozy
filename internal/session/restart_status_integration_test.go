@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,19 +83,27 @@ func TestRestartCatalogProjection(t *testing.T) {
 	})
 	t.Run("Should match Go and SQL on each restart page (IT-001)", func(t *testing.T) {
 		for i, tc := range []struct {
-			phase string
-			want  Badge
-			quota int
+			phase                                  string
+			want                                   Badge
+			quota                                  int
+			daemonStop, archived, parked, returned bool
 		}{
 			{phase: "held", want: BadgeWaiting}, {phase: "claimed", want: BadgeWaiting},
 			{phase: "needs_you", want: BadgeNeedsAttention}, {phase: "asking", want: BadgeWaitingForInput},
 			{phase: "unchecked", want: BadgeIdle}, {want: BadgeStopped}, {want: BadgeDone}, {want: BadgeFailed},
 			{phase: "needs_you", want: BadgeWaiting, quota: 1},
 			{phase: "needs_you", want: BadgeNeedsAttention, quota: quotaGateMaxRefusals},
+			{daemonStop: true, want: BadgeDone},
+			{phase: "asking", archived: true, want: BadgeIdle},
+			{phase: "needs_you", parked: true, want: BadgeIdle},
+			{returned: true, want: BadgeNeedsAttention},
+			{quota: 1, returned: true, want: BadgeNeedsAttention},
 		} {
 			id := fmt.Sprintf("restart-%d", i)
 			reason, actor := "shutdown", "daemon"
-			if tc.want == BadgeStopped {
+			if tc.daemonStop {
+				reason = "user_canceled"
+			} else if tc.want == BadgeStopped {
 				reason, actor = "user_canceled", "human"
 			}
 			if _, err := db.DB().
@@ -122,7 +131,11 @@ func TestRestartCatalogProjection(t *testing.T) {
 					t.Fatalf("quota wait = %t, %v", created, err)
 				}
 			}
+			execSessionListFixture(ctx, t, db, `UPDATE sessions SET
+ archived_at = CASE WHEN ? THEN updated_at END, parked_at = CASE WHEN ? THEN updated_at END,
+ later_returned_at = CASE WHEN ? THEN updated_at END WHERE id = ?`, tc.archived, tc.parked, tc.returned, id)
 			q := query
+			q.Archive, q.Later = ArchiveInclude, LaterInclude
 			q.AgentName = "restart-test"
 			q.Badges = []string{string(tc.want)}
 			page, err := db.PageSessions(ctx, q)
@@ -135,11 +148,47 @@ func TestRestartCatalogProjection(t *testing.T) {
 				if got := BadgeForInfo(info); got != tc.want {
 					t.Fatalf("%s SQL=%s Go=%s", info.ID, tc.want, got)
 				}
-				found = found || info.ID == id
+				if info.ID != id {
+					continue
+				}
+				found = true
+				row := &page.Sessions[j]
+				if got := sessionCatalogBadge(row); got != tc.want {
+					t.Fatalf("%s cursor badge = %s, want %s", id, got, tc.want)
+				}
+				assertRestartCatalogCursor(t, db, q, row)
 			}
 			if !found {
 				t.Fatalf("%s missing from %s page", id, tc.want)
 			}
 		}
 	})
+}
+
+// Moving only the timestamp must cross the SQL boundary in the same rank or band.
+func assertRestartCatalogCursor(
+	t *testing.T,
+	db store.SessionCatalogPager,
+	q store.SessionCatalogPageQuery,
+	row *store.SessionInfo,
+) {
+	t.Helper()
+	for _, sort := range []string{ListSortAttention, ListSortNavigator} {
+		q.Sort = sort
+		position := sessionCatalogPosition(row, sort)
+		q.After = &position
+		for _, before := range []bool{false, true} {
+			if before {
+				position.PrimaryAt = position.PrimaryAt.Add(time.Second)
+			}
+			page, err := db.PageSessions(t.Context(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := slices.ContainsFunc(page.Sessions, func(r store.SessionInfo) bool { return r.ID == row.ID })
+			if found != before {
+				t.Fatalf("%s %s cursor disagrees with SQL at %+v", row.ID, sort, position)
+			}
+		}
+	}
 }

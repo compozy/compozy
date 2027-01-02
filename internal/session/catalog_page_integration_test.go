@@ -13,6 +13,44 @@ import (
 
 func TestCatalogRowsManagerParity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should page interrupted, daemon-stopped and quota sessions exactly once", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		manager := newWorkspaceSessionReadFixture(t, 3, 1)
+		db := manager.sessionCatalog.(*globaldb.GlobalDB)
+		execSessionListFixture(ctx, t, db, `UPDATE sessions SET stop_reason='user_canceled',
+ stop_actor='daemon', stop_detail='daemon stopped by user', last_settled_revision=1;
+ INSERT INTO session_interruptions(id,session_id,workspace_id,profile_id,interrupted_at,state,updated_at)
+ SELECT 'interrupted',id,workspace_id,profile_id,updated_at,'needs_you',updated_at
+ FROM sessions WHERE id='sess-read-001';
+ INSERT INTO session_input_queue(id,session_id,status,mode,text,session_generation,enqueued_at,updated_at,quota_wait_json)
+ SELECT 'quota',id,'queued','queue','resume',input_generation,updated_at,updated_at,'{"attempt":1}'
+ FROM sessions WHERE id='sess-read-002'`)
+		for _, sort := range []string{ListSortAttention, ListSortNavigator} {
+			q := ListQuery{
+				ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID}, WorkspaceID: "ws-read-00",
+				Sort: sort, Limit: 1, SkipDecorations: true,
+			}
+			want := []string{"sess-read-001", "sess-read-000", "sess-read-002"}
+			for i, id := range want {
+				page, err := manager.ListPage(ctx, q)
+				if err != nil || len(page.Sessions) != 1 || page.Sessions[0].ID != id ||
+					page.HasMore != (i+1 < len(want)) {
+					t.Fatalf(
+						"%s page %d = %v, more %t, error %v, want %s",
+						sort,
+						i,
+						sessionListFixtureIDs(page.Sessions),
+						page.HasMore,
+						err,
+						id,
+					)
+				}
+				q.Cursor = page.NextCursor
+			}
+		}
+	})
+
 	t.Run("Should preserve decorated pages and cursors for a mixed live and durable catalog", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

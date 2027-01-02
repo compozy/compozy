@@ -20,6 +20,33 @@ CREATE UNIQUE INDEX idx_session_interruptions_open ON session_interruptions(sess
     WHERE state NOT IN ('continued','closed');
 CREATE INDEX idx_session_interruptions_state ON session_interruptions(state, updated_at, session_id);
 
+-- Only one interruption can be open for each session.
+CREATE TRIGGER session_interruption_catalog_insert AFTER INSERT ON session_interruptions
+WHEN NEW.state NOT IN ('continued','closed')
+BEGIN
+    UPDATE sessions SET open_interruption_state = NEW.state
+    WHERE id = NEW.session_id AND open_interruption_state <> NEW.state;
+END;
+
+CREATE TRIGGER session_interruption_catalog_update AFTER UPDATE OF state, session_id ON session_interruptions
+WHEN OLD.state <> NEW.state OR OLD.session_id <> NEW.session_id
+BEGIN
+    UPDATE sessions SET open_interruption_state = ''
+    WHERE id = OLD.session_id AND OLD.state NOT IN ('continued','closed')
+      AND (OLD.session_id <> NEW.session_id OR NEW.state IN ('continued','closed'))
+      AND open_interruption_state <> '';
+    UPDATE sessions SET open_interruption_state = NEW.state
+    WHERE id = NEW.session_id AND NEW.state NOT IN ('continued','closed')
+      AND open_interruption_state <> NEW.state;
+END;
+
+CREATE TRIGGER session_interruption_catalog_delete AFTER DELETE ON session_interruptions
+WHEN OLD.state NOT IN ('continued','closed')
+BEGIN
+    UPDATE sessions SET open_interruption_state = ''
+    WHERE id = OLD.session_id AND open_interruption_state <> '';
+END;
+
 CREATE TABLE daemon_restarts (
     id TEXT PRIMARY KEY NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('planned','system','crash','operator_stop')),

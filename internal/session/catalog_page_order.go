@@ -76,25 +76,8 @@ func catalogLastActivity(info *store.SessionInfo) time.Time {
 
 // Sorting borrows the badge inputs without cloning the row's lineage, policy or runtime options.
 func sessionCatalogBadge(row *store.SessionInfo) Badge {
-	info := Info{
-		CatalogInstance:        row.CatalogInstance,
-		State:                  State(strings.TrimSpace(row.State)),
-		StopVerificationFailed: row.StopVerificationFailed,
-		Failure:                row.Failure,
-		Liveness:               row.Liveness,
-		RuntimeRecovery:        row.RuntimeRecoveryValue(),
-	}
-	if attention := row.Attention; attention != nil {
-		info.BlockerState = attention.BlockerState
-		info.PendingCredentialCount = attention.PendingCredentialCount
-		info.PendingPermissionCount = attention.PendingPermissionCount
-		info.PendingClarifyCount = attention.PendingClarifyCount
-		info.EndedEarlyTurnID = attention.EndedEarlyTurnID
-		info.LaterReturnedAt = attention.LaterReturnedAt
-		info.FailureSeenAt = attention.FailureSeenAt
-		info.LastSettledRevision = attention.LastSettledRevision
-		info.LastSeenRevision = attention.LastSeenRevision
-	}
+	var info Info
+	applyCatalogBadgeFields(&info, row)
 	return BadgeForInfo(&info)
 }
 
