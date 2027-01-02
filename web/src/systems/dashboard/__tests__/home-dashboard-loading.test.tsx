@@ -531,7 +531,7 @@ async function openTask(user: ReturnType<typeof userEvent.setup>, goal: RegExp, 
 const runButton = () => screen.getByTestId("home-first-task-run");
 
 describe("First task of Home [UT-035]", () => {
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   beforeEach(() => openForAgent.mockClear());
   afterEach(() => server.resetHandlers());
   afterAll(() => server.close());

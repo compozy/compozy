@@ -72,7 +72,7 @@ export function useFirstTaskStart(scope: FirstTaskScope, store: FirstRunViewStor
       }
       if (refusal !== null) {
         void queryClient.invalidateQueries({
-          queryKey: [...dashboardKeys.firstTasks(scope), "catalog"],
+          queryKey: dashboardKeys.firstTaskCatalogs(scope),
         });
       }
     },

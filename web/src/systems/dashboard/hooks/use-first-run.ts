@@ -99,7 +99,7 @@ export function useFirstRun(scope: FirstTaskScope) {
     onSuccess: run => queryClient.setQueryData(dashboardKeys.firstTaskRun(scope, run.id), run),
   });
 
-  const inventory = providersQuery.data ?? [];
+  const inventory = providersQuery.data?.providers ?? [];
   const catalog = catalogQuery.data;
   const run = ref ? runQuery.data : undefined;
 

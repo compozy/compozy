@@ -739,7 +739,7 @@ describe("Bring an agent from another app [UT-036]", () => {
   const plans: PlanAgentImportParams[] = [];
   const applies: { id: string; body: ApplyAgentImportParams }[] = [];
 
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   afterEach(() => {
     server.resetHandlers();
     plans.length = 0;
