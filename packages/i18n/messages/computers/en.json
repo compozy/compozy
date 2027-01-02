@@ -434,6 +434,8 @@
     "computers_load_balancing": "Load balancing",
     "computers_enable_load_balancing": "Enable load balancing",
     "computers_adds_auto_to_run_on_so_new_sessions": "Adds Auto to Run on. New sessions start on this computer and use another one when this one is full.",
+    "computers_use_other_computers_for_subagents": "Use other computers for subagents",
+    "computers_subagents_with_their_own_worktree_can_run_below": "Subagents with their own worktree can run on the computers below when this one is full.",
     "computers_load_balancing_preference_for_name": "Load balancing preference for {name}",
     "computers_hosted_routes_on_your_account": "Hosted routes on your account",
     "computers_close_computer_menu": "Close computer menu",

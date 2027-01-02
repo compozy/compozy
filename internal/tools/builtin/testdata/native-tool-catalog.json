@@ -1412,7 +1412,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
-    "output_schema_digest": "dce5da94039ade23af8958898e46752cb95c05e2579fda6b32fcefdd8b6e268d",
+    "output_schema_digest": "39609f41beabc3ff9de20620187aa09109bc33065a22e566e76185cdc244e82c",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },

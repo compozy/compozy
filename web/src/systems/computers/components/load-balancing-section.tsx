@@ -23,9 +23,12 @@ export interface LoadBalancingSectionProps {
   hostResources: ReadonlyMap<ComputerId, HostResourcesResponse>;
   automaticLimits: ReadonlyMap<ComputerId, HostLimitsResponse>;
   enabled: boolean;
+  /** Subagents with their own worktree can use the computers below. Applies only while `enabled`. */
+  distributeSubagents: boolean;
   defaultOpen?: boolean;
   isPending?: boolean;
   onToggleEnabled: (next: boolean) => void;
+  onToggleDistributeSubagents: (next: boolean) => void;
   onChangeLocalWeight: (weight: LoadBalancingWeight) => void;
   onChangeComputerWeight: (computerId: string, weight: LoadBalancingWeight) => void;
   /** Receives 0 for the calculated limit. */
@@ -70,9 +73,11 @@ export function LoadBalancingSection({
   hostResources,
   automaticLimits,
   enabled,
+  distributeSubagents,
   defaultOpen = false,
   isPending = false,
   onToggleEnabled,
+  onToggleDistributeSubagents,
   onChangeLocalWeight,
   onChangeComputerWeight,
   onChangeAutomaticLimit,
@@ -123,6 +128,24 @@ export function LoadBalancingSection({
           description={m.computers_adds_auto_to_run_on_so_new_sessions({}, { locale })}
           label={m.computers_enable_load_balancing({}, { locale })}
         />
+
+        {enabled ? (
+          <SettingRow
+            control={
+              <Switch
+                aria-label={m.computers_use_other_computers_for_subagents({}, { locale })}
+                checked={distributeSubagents}
+                disabled={isPending}
+                onCheckedChange={checked => onToggleDistributeSubagents(checked)}
+              />
+            }
+            description={m.computers_subagents_with_their_own_worktree_can_run_below(
+              {},
+              { locale }
+            )}
+            label={m.computers_use_other_computers_for_subagents({}, { locale })}
+          />
+        ) : null}
 
         {rows.map(computer => (
           <LoadBalancingRow

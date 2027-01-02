@@ -344,7 +344,7 @@ func (c *Client) PatchHostLimits(ctx context.Context, body PatchHostLimitsReques
 	return &out, nil
 }
 
-// PatchLocalComputer Update local execution and load balancing
+// PatchLocalComputer Update local execution, load balancing, and subagent distribution
 func (c *Client) PatchLocalComputer(ctx context.Context, body PatchLocalComputerRequest) (*LocalComputer, error) {
 	path := "/api/computers/local"
 	var out LocalComputer

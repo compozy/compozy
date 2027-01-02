@@ -126,6 +126,7 @@ var (
 		toolSurfaceAgentsHeartbeatSessionHealthStaleAfterPath:      ConfigValueDuration,
 		toolSurfaceAgentsHeartbeatSessionHealthHookMinIntervalPath: ConfigValueDuration,
 		"computers.automatic_limit":                                ConfigValueInt,
+		"computers.distribute_subagents":                           ConfigValueBool,
 		"limits.max_concurrent_agents":                             ConfigValueInt,
 		"session.limits.timeout":                                   ConfigValueDuration,
 		"session.stop.cooperative_grace":                           ConfigValueDuration,

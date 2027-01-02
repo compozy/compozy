@@ -24219,6 +24219,9 @@
           "device_kind": {
             "type": "string"
           },
+          "distribute_subagents": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -24245,6 +24248,7 @@
           }
         },
         "required": [
+          "distribute_subagents",
           "load_balancing",
           "load_balancing_weight",
           "run_agents"
@@ -35328,6 +35332,10 @@
       },
       "PatchLocalComputerRequest": {
         "properties": {
+          "distribute_subagents": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "load_balancing": {
             "nullable": true,
             "type": "boolean"
@@ -92721,7 +92729,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Update local execution and load balancing",
+        "summary": "Update local execution, load balancing, and subagent distribution",
         "tags": [
           "computers"
         ],

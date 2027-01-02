@@ -23,6 +23,7 @@ type LocalComputer struct {
 	Version             string     `json:"version,omitempty"`
 	RunAgents           bool       `json:"run_agents"`
 	LoadBalancing       bool       `json:"load_balancing"`
+	DistributeSubagents bool       `json:"distribute_subagents"`
 	LoadBalancingWeight int        `json:"load_balancing_weight"`
 }
 

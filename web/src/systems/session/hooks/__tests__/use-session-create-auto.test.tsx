@@ -158,7 +158,12 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
   it("US-015: resolves Auto → studio from placement preview, submits computer='auto', and navigates to placed computer_id", async () => {
     const user = userEvent.setup();
     vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: true, load_balancing: true, load_balancing_weight: 50 },
+      local: {
+        run_agents: true,
+        load_balancing: true,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [STUDIO_COMPUTER],
     });
     vi.spyOn(computersApi, "fetchHostResources").mockResolvedValue({
@@ -281,7 +286,12 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
   it("UT-106: with local execution off and every connected computer Manual only or missing repo, enters no_eligible_computer and disables Send", async () => {
     const user = userEvent.setup();
     vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: false, load_balancing: true, load_balancing_weight: 50 },
+      local: {
+        run_agents: false,
+        load_balancing: true,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [{ ...STUDIO_COMPUTER, load_balancing_weight: 0 }],
     });
     vi.spyOn(computersApi, "fetchHostResources").mockResolvedValue({
@@ -355,7 +365,12 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
       { ...WORKSPACE_API, repository_key: repositoryKey },
     ]);
     vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: false, load_balancing: true, load_balancing_weight: 50 },
+      local: {
+        run_agents: false,
+        load_balancing: true,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [{ ...STUDIO_COMPUTER, scopes }],
     });
     vi.spyOn(computersApi, "fetchHostResources").mockRejectedValue(new Error("No answer"));

@@ -43,8 +43,10 @@ const meta = {
     hostResources: HOST_RESOURCES,
     automaticLimits: HOST_LIMITS,
     enabled: true,
+    distributeSubagents: true,
     defaultOpen: true,
     onToggleEnabled: fn(),
+    onToggleDistributeSubagents: fn(),
     onChangeLocalWeight: fn(),
     onChangeComputerWeight: fn(),
     onChangeAutomaticLimit: fn(),
@@ -57,5 +59,5 @@ type Story = StoryObj<typeof meta>;
 /** Calculated, set, lowered, read-only, on battery, low disk, older version, offline. */
 export const EachState: Story = {};
 
-/** Load balancing is off, so no computer has a limit field. */
+/** Load balancing is off, so the subagent switch and the limit fields are absent. */
 export const Off: Story = { args: { enabled: false } };

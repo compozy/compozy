@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { appWindow, sessionWindow, switchWorkspace } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  sessionSidebar,
+  sessionWindow,
+  switchWorkspace,
+} from "../fixtures/os-navigation";
 import {
   cliSessionPrompt,
   reconnectComputer,
@@ -578,12 +583,13 @@ linkedTest.describe("a subagent on another computer", () => {
   linkedTest.use({ scenario: "session-move", locale: "en-US" });
 
   linkedTest(
-    "computer-distribution E2E-002: the row names the computer, survives a disconnect and returns one commit",
+    "computer-distribution E2E-002: the row names the computer, survives a disconnect, returns one commit and has one place in Separate",
     async ({ page, lab }) => {
       linkedTest.setTimeout(360_000);
       const host = lab.computers[0];
       const { barrier_dir: barriers, session_id: parentId, workspace_id: workspaceId } = lab;
-      if (!host?.id || !barriers || !parentId || !workspaceId) {
+      const { session_title: parentTitle, source_computer: source } = lab;
+      if (!host?.id || !barriers || !parentId || !parentTitle || !source || !workspaceId) {
         throw new Error(
           "The lab must link a computer and seed a parent session with its barriers."
         );
@@ -628,6 +634,21 @@ linkedTest.describe("a subagent on another computer", () => {
       await expect(code).toContainText("1 commit · 1 changed file");
       await expect(code).toContainText("CHECKLIST.md");
       await expect(code).toContainText("Merges cleanly");
+
+      // Separate is the default: the parent is in the section of this computer, and the subagent
+      // is one time in the section of the computer that runs it.
+      await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+      const sidebar = await sessionSidebar(appWindow(page, "session"));
+      const here = sidebar.locator('[data-computer-section="local"]');
+      const there = sidebar.locator(`[data-computer-section="${host.id}"]`);
+      const listRow = '[data-slot="session-list-row"]';
+      await expect(here.locator(listRow).filter({ hasText: parentTitle })).toHaveCount(1, {
+        timeout: 20_000,
+      });
+      const remoteRow = there.locator(listRow).filter({ hasText: remoteTitle });
+      await expect(remoteRow).toHaveCount(1, { timeout: 20_000 });
+      await expect(remoteRow).toContainText(`Subagent of ${parentTitle} on ${source}`);
+      await expect(here.locator(listRow).filter({ hasText: remoteTitle })).toHaveCount(0);
     }
   );
 });

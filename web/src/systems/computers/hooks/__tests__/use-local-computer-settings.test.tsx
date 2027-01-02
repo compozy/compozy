@@ -1,6 +1,7 @@
 // Suite: Settings → Computers local execution and load balancing mutations (US-014, US-015)
 // Invariant: Turning off local execution opens a confirmation dialog when local sessions are active,
-//            writes PATCH /api/computers/local for run_agents, load_balancing, and local weight,
+//            writes PATCH /api/computers/local for run_agents, load_balancing,
+//            distribute_subagents (UT-033), and local weight,
 //            and writes PATCH /api/computers/{id} for per-computer load balancing weights.
 // Boundary IN: useLocalComputerSettings hook over computers-api adapters.
 // Boundary OUT: Backend daemon config persistence (covered by Go UT-100, UT-101, IT-090).
@@ -49,6 +50,7 @@ describe("useLocalComputerSettings (US-014, US-015)", () => {
     const patchLocalSpy = vi.spyOn(computersApi, "patchLocalComputer").mockResolvedValue({
       run_agents: false,
       load_balancing: false,
+      distribute_subagents: false,
       load_balancing_weight: 50,
     });
 
@@ -79,7 +81,7 @@ describe("useLocalComputerSettings (US-014, US-015)", () => {
     });
   });
 
-  it("patches load_balancing and weights on /api/computers/local and /api/computers/{id}", async () => {
+  it("patches load_balancing, distribute_subagents and weights on /api/computers/local and /api/computers/{id}", async () => {
     getSessions.mockResolvedValue({
       data: {
         sessions: [],
@@ -91,6 +93,7 @@ describe("useLocalComputerSettings (US-014, US-015)", () => {
     const patchLocalSpy = vi.spyOn(computersApi, "patchLocalComputer").mockResolvedValue({
       run_agents: true,
       load_balancing: true,
+      distribute_subagents: true,
       load_balancing_weight: 100,
     });
     const patchComputerSpy = vi.spyOn(computersApi, "patchComputer").mockResolvedValue({
@@ -120,12 +123,14 @@ describe("useLocalComputerSettings (US-014, US-015)", () => {
 
     act(() => {
       result.current.handleToggleLoadBalancing(true);
+      result.current.handleToggleDistributeSubagents(true);
       result.current.handleChangeLocalWeight(100);
       result.current.handleChangeComputerWeight("cmp_devbox", 25);
     });
 
     await waitFor(() => {
       expect(patchLocalSpy).toHaveBeenCalledWith({ load_balancing: true });
+      expect(patchLocalSpy).toHaveBeenCalledWith({ distribute_subagents: true });
       expect(patchLocalSpy).toHaveBeenCalledWith({ load_balancing_weight: 100 });
       expect(patchComputerSpy).toHaveBeenCalledWith("cmp_devbox", { load_balancing_weight: 25 });
     });

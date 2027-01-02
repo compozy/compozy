@@ -434,6 +434,8 @@
     "computers_load_balancing": "Balanceamento de carga",
     "computers_enable_load_balancing": "Ativar balanceamento de carga",
     "computers_adds_auto_to_run_on_so_new_sessions": "Adiciona Automático a Executar em. Novas sessões começam neste computador e usam outro quando este está cheio.",
+    "computers_use_other_computers_for_subagents": "Usar outros computadores para subagentes",
+    "computers_subagents_with_their_own_worktree_can_run_below": "Subagentes com worktree própria podem ser executados nos computadores abaixo quando este está cheio.",
     "computers_load_balancing_preference_for_name": "Preferência de balanceamento de carga de {name}",
     "computers_hosted_routes_on_your_account": "Rotas hospedadas na sua conta",
     "computers_close_computer_menu": "Fechar menu de computadores",

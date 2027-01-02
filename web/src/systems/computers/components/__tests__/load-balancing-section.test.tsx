@@ -2,8 +2,9 @@
 // Invariant: Load balancing stays hidden with fewer than 2 connected computers when off, shows
 //            a collapsed summary, toggles load balancing, updates this-computer and per-computer
 //            weights, omits this computer when local execution is off, and marks stale/null
-//            resource samples as Unsampled. Each row shows its agents and automatic limit, and
-//            never an old value of a computer that does not answer.
+//            resource samples as Unsampled. The subagent switch needs load balancing. Each row
+//            shows its agents and automatic limit, and never an old value of a computer that
+//            does not answer.
 // Boundary IN: LoadBalancingSection and toHostLoadView.
 // Boundary OUT: Daemon HTTP mutations (covered in use-local-computer-settings.test.tsx).
 
@@ -24,17 +25,24 @@ import {
 import { LoadBalancingSection } from "../load-balancing-section";
 
 type SectionProps = Parameters<typeof LoadBalancingSection>[0];
-type CapacityProps = "hostResources" | "automaticLimits" | "onChangeAutomaticLimit";
+type DefaultedProps =
+  | "hostResources"
+  | "automaticLimits"
+  | "onChangeAutomaticLimit"
+  | "distributeSubagents"
+  | "onToggleDistributeSubagents";
 
 function renderSection(
-  props: Omit<SectionProps, CapacityProps> & Partial<Pick<SectionProps, CapacityProps>>
+  props: Omit<SectionProps, DefaultedProps> & Partial<Pick<SectionProps, DefaultedProps>>
 ) {
   return render(
     <TooltipProvider>
       <LoadBalancingSection
         automaticLimits={new Map()}
+        distributeSubagents={false}
         hostResources={new Map()}
         onChangeAutomaticLimit={vi.fn()}
+        onToggleDistributeSubagents={vi.fn()}
         {...props}
       />
     </TooltipProvider>
@@ -141,6 +149,37 @@ describe("LoadBalancingSection (US-015)", () => {
     expect(screen.getByTestId("computers-load-balancing-summary")).toHaveTextContent("Off");
     expect(screen.queryByTestId("load-balancing-weight-local")).not.toBeInTheDocument();
     expect(screen.getByTestId("load-balancing-weight-cmp_1c9d0a2b")).toBeDisabled();
+  });
+
+  it("UT-033: the subagent switch is absent while load balancing is off and reports its next value", () => {
+    const onToggleDistributeSubagents = vi.fn();
+    const props = {
+      local: LOCAL_COMPUTER,
+      computers: COMPUTERS_PRO,
+      defaultOpen: true,
+      onToggleEnabled: vi.fn(),
+      onToggleDistributeSubagents,
+      onChangeLocalWeight: vi.fn(),
+      onChangeComputerWeight: vi.fn(),
+    };
+    const name = "Use other computers for subagents";
+
+    // A stored value does not show the switch while load balancing is off.
+    const off = renderSection({ ...props, enabled: false, distributeSubagents: true });
+    expect(screen.getByRole("switch", { name: "Enable load balancing" })).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name })).not.toBeInTheDocument();
+    off.unmount();
+
+    const on = renderSection({ ...props, enabled: true, distributeSubagents: false });
+    expect(screen.getByRole("switch", { name })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name }));
+    expect(onToggleDistributeSubagents).toHaveBeenLastCalledWith(true);
+    on.unmount();
+
+    renderSection({ ...props, enabled: true, distributeSubagents: true });
+    expect(screen.getByRole("switch", { name })).toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name }));
+    expect(onToggleDistributeSubagents).toHaveBeenLastCalledWith(false);
   });
 
   it("UT-026: the load balancing section shows calculated, set, lowered and read-only limits", async () => {

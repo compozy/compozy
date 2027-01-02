@@ -4,7 +4,13 @@ import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { sessionWindowSelectors } from "../fixtures/selectors";
-import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  openCommandPalette,
+  sessionSidebar,
+  setGlobalScope,
+  windowID,
+} from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
   cliOnboardingComplete,
@@ -22,16 +28,6 @@ async function openSettings(page: Page, section: "computers" | "account"): Promi
   const settings = appWindow(page, "settings");
   await expect(settings).toBeVisible();
   return settings;
-}
-
-async function sessionSidebar(session: Locator): Promise<Locator> {
-  const sidebar = session.getByTestId("session-sidebar");
-  await expect(sidebar).toBeAttached();
-  if ((await sidebar.getAttribute("data-state")) === "closed") {
-    await session.getByRole("button", { name: "Open sessions sidebar" }).click();
-  }
-  await expect(sidebar).toHaveAttribute("data-state", "open");
-  return sidebar;
 }
 
 async function installPurchaseTurnstile(context: BrowserContext) {

@@ -8,6 +8,7 @@ type ComputersConfig struct {
 	AutomaticLimit           int  `toml:"automatic_limit"`
 	LocalRunAgents           bool `toml:"local_run_agents"`
 	LoadBalancing            bool `toml:"load_balancing"`
+	DistributeSubagents      bool `toml:"distribute_subagents"`
 	LocalLoadBalancingWeight int  `toml:"local_load_balancing_weight"`
 }
 
@@ -35,6 +36,7 @@ type computersOverlay struct {
 	AutomaticLimit           *int  `toml:"automatic_limit"`
 	LocalRunAgents           *bool `toml:"local_run_agents"`
 	LoadBalancing            *bool `toml:"load_balancing"`
+	DistributeSubagents      *bool `toml:"distribute_subagents"`
 	LocalLoadBalancingWeight *int  `toml:"local_load_balancing_weight"`
 }
 
@@ -44,6 +46,9 @@ func (o computersOverlay) apply(dst *ComputersConfig) {
 	}
 	if o.LocalRunAgents != nil {
 		dst.LocalRunAgents = *o.LocalRunAgents
+	}
+	if o.DistributeSubagents != nil {
+		dst.DistributeSubagents = *o.DistributeSubagents
 	}
 	if o.LoadBalancing != nil {
 		dst.LoadBalancing = *o.LoadBalancing
