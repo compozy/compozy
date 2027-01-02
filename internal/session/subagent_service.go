@@ -131,6 +131,7 @@ type subagentFlight struct {
 
 type subagentService struct {
 	remote             RemoteDelegator
+	fallbacks          map[string]localFallback
 	files              subagentFiles
 	starts             *subagentStartQueue
 	worktrees          SubagentWorktrees

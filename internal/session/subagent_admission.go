@@ -105,7 +105,9 @@ func (s *subagentService) scheduleSubagent(
 	if !ok || !parent.permitsSubagentStart(&start.opts) {
 		return false, ErrSubagentParentNotActive
 	}
-	start.opts.queuedGrant = newSubagentStartGrant(parent, start.parent, start.opts.resolvedParentAuthority)
+	if start.opts.queuedGrant == nil {
+		start.opts.queuedGrant = newSubagentStartGrant(parent, start.parent, start.opts.resolvedParentAuthority)
+	}
 	if !parent.permitsSubagentStart(&start.opts) {
 		return false, ErrSubagentParentNotActive
 	}
@@ -401,15 +403,17 @@ func (q *subagentStartQueue) trackWait(start *subagentStart, queued bool) {
 	if start.req.Mode != SubagentModeWait {
 		return
 	}
-	parent := start.row.ParentSessionID
+	start.yield, start.endWait = q.trackParentWait(start.row.ParentSessionID, queued)
+}
+
+func (q *subagentStartQueue) trackParentWait(parent string, queued bool) (bool, func()) {
 	_, capacity := q.capacity()
 	if queued && capacity > 0 && q.waiting[parent] == 0 && len(q.waiting)+1 >= capacity {
-		start.yield = true
-		return
+		return true, nil
 	}
 	q.waiting[parent]++
 	endWait := q.manager.TrackSlotWait(parent)
-	start.endWait = func() {
+	return false, func() {
 		endWait()
 		q.mu.Lock()
 		defer q.mu.Unlock()
@@ -418,4 +422,24 @@ func (q *subagentStartQueue) trackWait(start *subagentStart, queued bool) {
 			delete(q.waiting, parent)
 		}
 	}
+}
+
+// A remote waiter already tracks its automatic slot. Join the local waiters only after takeover.
+func (s *subagentService) waitForFallback(row *store.SessionSubagent, current *Subagent) (bool, func()) {
+	if current.RemoteJSON != "" {
+		return remoteSlotWait(current), nil
+	}
+	if row.RemoteJSON == "" || current.Status != store.SubagentStatusQueued || s.starts == nil {
+		return false, nil
+	}
+	defer s.lock(row.ParentSessionID)()
+	q := s.starts
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, start := range q.pending {
+		if start.row.ID == row.ID && start.row.CreatedAt.Equal(row.CreatedAt) {
+			return q.trackParentWait(row.ParentSessionID, true)
+		}
+	}
+	return false, nil
 }

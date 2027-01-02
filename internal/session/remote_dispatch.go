@@ -45,7 +45,7 @@ type RemoteRoster interface {
 	ReleaseRemoteInput(context.Context, *store.SourceDelegation, string, string) (bool, error)
 	BindRemote(RemoteDelegator)
 	RemoteChanged(context.Context, *store.SessionSubagent)
-	ScheduleLocal(context.Context, SubagentRequest, string, func() error) error
+	ScheduleLocal(context.Context, SubagentRequest, string, func() (*store.SessionSubagent, error)) error
 }
 
 func (s *subagentService) BindRemote(d RemoteDelegator) { s.remote = d }
@@ -53,6 +53,9 @@ func (s *subagentService) BindRemote(d RemoteDelegator) { s.remote = d }
 func (s *subagentService) RemoteChanged(ctx context.Context, saved *store.SessionSubagent) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
 	defer cancel()
+	if saved.Status != store.SubagentStatusQueued {
+		defer s.forgetFallback(saved.ID, saved.CreatedAt)
+	}
 	unlock, err := s.lockContext(ctx, saved.ParentSessionID)
 	if err != nil {
 		s.deferRemoteTerminal(ctx, saved, err)
@@ -139,57 +142,70 @@ func (s *subagentService) retryRemoteTerminals(ctx context.Context, parent strin
 	return published
 }
 
+// A remote attempt can return to the local queue only in the runtime that authorized it.
+type localFallback struct {
+	grant   *subagentStartGrant
+	created time.Time
+}
+
+func (s *subagentService) forgetFallback(id string, created time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if saved, ok := s.fallbacks[id]; ok && saved.created.Equal(created) {
+		delete(s.fallbacks, id)
+	}
+}
+
 // ScheduleLocal transfers ownership under the parent lock before the queue sees the row.
 func (s *subagentService) ScheduleLocal(
 	ctx context.Context,
 	req SubagentRequest,
 	id string,
-	detach func() error,
+	detach func() (*store.SessionSubagent, error),
 ) error {
 	unlock := s.lock(req.Caller.SessionID)
 	defer unlock()
-	snap, err := s.runtime.Snapshot(ctx, req.Caller.SessionID)
+	s.mu.Lock()
+	fallback := s.fallbacks[id]
+	s.mu.Unlock()
+	if fallback.grant == nil || s.inFlight(id) {
+		return ErrSubagentParentNotActive
+	}
+	opts := &SpawnOpts{ParentTurnID: req.Caller.TurnID, queuedGrant: fallback.grant}
+	snap, err := s.delegationParent(ctx, req.Caller, opts)
 	if err != nil {
 		return err
-	}
-	if snap.Info == nil || snap.Info.State != StateActive {
-		return ErrSubagentParentNotActive
 	}
 	resolution, err := s.resolveDelegationTarget(ctx, snap.Info, req)
 	if err != nil {
 		return err
 	}
-	if err := detach(); err != nil {
-		return err
-	}
-	row, err := s.store.GetSubagentByID(ctx, id)
+	row, err := detach()
 	if err != nil {
 		return err
 	}
-	if row.Status != store.SubagentStatusQueued || row.RemoteJSON != "" || s.inFlight(id) {
-		return store.ErrDelegationConflict
-	}
-	req.Mode = SubagentModeAsync
+	// From this point the journal can only cancel earlier attempts. Every outcome belongs to the queue.
+	s.forgetFallback(id, fallback.created)
 	if row.PendingTask != nil {
 		req.Task = *row.PendingTask
 	}
-	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
+	start := s.prepareDelegationStart(ctx, &req, snap.Info, row, &resolution)
+	start.opts.queuedGrant = fallback.grant
+	start.opts.resolvedParentAuthority = nil
+	if start.opts.Permissions == "" {
+		start.opts.Permissions = resolution.limit
+	}
+	s.mu.Lock()
+	s.flights[id].grant = fallback.grant
+	s.mu.Unlock()
 	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
-	if err != nil {
-		if slot, ok := ctx.Value(subagentSlotKey{}).(subagentReservation); ok && start.reservation.grant.ID == "" {
+	if err != nil && start.reservation.grant.ID == "" {
+		if slot, ok := ctx.Value(subagentSlotKey{}).(subagentReservation); ok {
 			err = errors.Join(err, s.starts.manager.ReleaseSlot(slot.grant.Owner, slot.grant.ID))
 		}
-		start.finish()
-		s.launch(func() {
-			_, failure := s.failDelegation(s.ctx, &row, "", err)
-			s.logError(s.ctx, "local_fallback", failure)
-		})
-		return nil
 	}
 	if !queued {
-		s.launch(
-			func() { _, failure := s.runSubagentStart(s.ctx, start); s.logError(s.ctx, "local_fallback", failure) },
-		)
+		s.launch(func() { s.runQueuedSubagent(start, err) })
 	}
 	return nil
 }
@@ -223,7 +239,11 @@ func (s *subagentService) requestRemoteStop(ctx context.Context, row *store.Sess
 	if s.remote == nil {
 		return ErrSubagentTargetUnavailable
 	}
-	return s.remote.Cancel(ctx, row.ID, reason)
+	if err := s.remote.Cancel(ctx, row.ID, reason); err != nil {
+		return err
+	}
+	s.forgetFallback(row.ID, row.CreatedAt)
+	return nil
 }
 
 func (s *subagentService) stopRemoteRows(ctx context.Context, rows []store.SessionSubagent) error {
@@ -330,16 +350,36 @@ func (s *subagentService) reservePlacement(ctx context.Context, req *SubagentReq
 		return store.SessionSubagent{}, false, err
 	}
 	resolution.plan = plan
-	if _, err := s.caller(ctx, req.Caller); err != nil {
+	snap, err := s.caller(ctx, req.Caller)
+	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	if plan.Reserve != nil {
-		return plan.Reserve(ctx)
+		return s.reserveRemote(ctx, row, snap.Info, resolution)
 	}
 	if plan.BaseRef != "" {
 		req.BaseRef = plan.BaseRef
 	}
 	return s.store.ReserveSubagent(ctx, row)
+}
+
+func (s *subagentService) reserveRemote(ctx context.Context, row *store.SessionSubagent, info *Info,
+	resolution *subagentResolution) (store.SessionSubagent, bool, error) {
+	parent, ok := s.starts.manager.Get(row.ParentSessionID)
+	if !ok || !parent.permitsSubagentStart(&SpawnOpts{ParentTurnID: row.ParentTurnID}) {
+		return store.SessionSubagent{}, false, ErrSubagentParentNotActive
+	}
+	grant := newSubagentStartGrant(parent, info, resolution.authority)
+	saved, created, err := resolution.plan.Reserve(ctx)
+	if err == nil && created {
+		s.mu.Lock()
+		if s.fallbacks == nil {
+			s.fallbacks = make(map[string]localFallback)
+		}
+		s.fallbacks[saved.ID] = localFallback{grant: grant, created: saved.CreatedAt}
+		s.mu.Unlock()
+	}
+	return saved, created, err
 }
 
 func (s *subagentService) planDelegation(ctx context.Context, req *SubagentRequest, row *store.SessionSubagent,
