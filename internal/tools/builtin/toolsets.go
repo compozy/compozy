@@ -187,6 +187,7 @@ var builtinToolsets = []toolspkg.Toolset{
 			toolspkg.ToolIDAgentInstanceMovePropose.String(),
 			toolspkg.ToolIDAgentInstanceMoveStatus.String(),
 			toolspkg.ToolIDAgentInstanceDayCards.String(),
+			toolspkg.ToolIDAgentInstanceGoals.String(),
 			toolspkg.ToolIDAgentInstanceReports.String(),
 			toolspkg.ToolIDAgentActivity.String(),
 			toolspkg.ToolIDAgentDeliveries.String(),

@@ -28,6 +28,8 @@ compozy agent instance show triage --workspace my-project -o json
 
 Use `--global` instead of `--workspace` for the User scope. See the [instance commands](/docs/cli/agent/instance).
 
+[Move the agent to another computer](/docs/agents/move-to-computer) to keep schedules active when you close your laptop.
+
 ## Return to the main session
 
 One instance has one current main session. The agent receives a reminder as context use approaches the configured threshold.
@@ -83,6 +85,7 @@ Pick a proposal of that kind or select **Return to normal pace** to end the wait
 
 By default, each agent sends up to six notices per local day. Reports and direct notices share this limit.
 The day card shows excess notices without an alert. For a direct notice, `compozy__notify` then returns `held-daily`.
+The **Today** block of the companion panel shows the count, for example **4 of 6 notices today**. At the limit, select **Change limit** to open the settings.
 Questions, approvals, access failures, follow-up deadlines, failure reports and skill reviews bypass both waits and the daily limit.
 
 List the kinds before you release one. Replace `source/calendar` with a kind from the list.

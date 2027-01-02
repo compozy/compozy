@@ -41,6 +41,7 @@ export function notificationSummary(
       ? [
           prefs.needsYou && m.mobile_notifications_needs_you({}, { locale }),
           prefs.finished && m.mobile_notifications_finished({}, { locale }),
+          prefs.notices && m.mobile_notifications_notices({}, { locale }),
         ].filter(Boolean)
       : [];
   return kinds.join(", ") || m.mobile_notifications_off({}, { locale });

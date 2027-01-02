@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
-import { proposalKindLabel } from "@/systems/agent/companion-view";
-import { Button, Time } from "@compozy/ui";
+import { ProposalPace, proposalKindLabel } from "@/systems/agent/companion-view";
+import { Button } from "@compozy/ui";
 import { useState, type ReactNode } from "react";
 import type { CompanionNeeds } from "../../../hooks/use-companion-needs";
 import type { useCompanionFollowUps } from "../../../hooks/use-companion-follow-ups";
@@ -113,27 +113,20 @@ export function HeldKinds({ needs, readOnly }: { needs?: CompanionNeeds; readOnl
   return (
     <div className="flex flex-col gap-2" data-testid="companion-held-kinds">
       <CompanionRows
-        rows={needs.heldKinds.map(({ kind, held_until }) => (
-          <div
-            key={kind}
-            className="flex flex-wrap items-center justify-between gap-1 text-small-body text-muted-foreground"
-          >
-            <span>
-              {m.session_background_needs_paused(
-                {
-                  kind: proposalKindLabel(kind, locale),
-                },
-                { locale }
-              )}{" "}
-              {held_until && <Time mode="absolute" iso={held_until} />}
+        rows={needs.heldKinds.map(row => (
+          <div key={row.kind} className="flex min-w-0 flex-col items-start gap-0.5 wrap-anywhere">
+            <span className="text-small-body font-medium text-fg first-letter:uppercase">
+              {proposalKindLabel(row.kind, locale)}
             </span>
+            <ProposalPace className="text-muted-foreground" row={row} />
             {!readOnly && needs.onReleaseKind ? (
               <Button
+                className="px-0"
                 type="button"
                 variant="link"
                 size="xs"
                 disabled={needs.busy}
-                onClick={() => needs.onReleaseKind?.(kind)}
+                onClick={() => needs.onReleaseKind?.(row.kind)}
               >
                 {m.session_background_needs_again({}, { locale })}
               </Button>

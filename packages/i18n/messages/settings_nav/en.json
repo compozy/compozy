@@ -1,6 +1,6 @@
 {
     "settings_nav_general": "General",
-    "settings_nav_general_keywords": "defaults session defaults new sessions profile agent provider model reasoning effort smooth streaming permissions session timeout update version runtime socket editor open vscode usage limit fallback model",
+    "settings_nav_general_keywords": "defaults session defaults new sessions profile agent provider model reasoning effort smooth streaming permissions session timeout update version runtime socket editor open vscode usage limit fallback reserve model",
     "settings_nav_terminal": "Terminal",
     "settings_nav_terminal_keywords": "inspection commands terminal shell scrollback recording retention detached ttl subscribers daemon workspace default_shell",
     "settings_nav_browser": "Browser",

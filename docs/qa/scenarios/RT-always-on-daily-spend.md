@@ -69,7 +69,7 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context; RT-always-on-d
      Confirm that the editor explains why the event cannot start autonomous work.
    - Compare the routine model with the account catalog. Remove its price and confirm that the saving disappears.
      Select **Change** and confirm that the Roles settings open. Remove the economy model and check the fallback.
-   - Open a paused proposal kind. Check the pick rate, select **Show again**, and reopen the editor.
+   - Open a slower proposal kind. Check the pick rate, the reason and the end time, select **Return to normal pace**, and reopen the editor.
      Confirm that the hold ended only for the selected kind and agent.
    - `Preview read` runs an isolated `mode: "read_preview"` check (honoring an active
      daily budget hold, never mixing with live `Run check`), displaying `Zero writes`,

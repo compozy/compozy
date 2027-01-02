@@ -494,7 +494,7 @@
     "web_routes_chrome_logins_background_profile": "{profile} (segundo plano)",
     "web_routes_chrome_logins_desktop_profile": "{profile} (este computador)",
     "web_routes_limit_switch": "Trocar de modelo no limite de uso",
-    "web_routes_limit_switch_hint": "Quando um provedor atinge o limite, a sessão continua com o próximo modelo alternativo do agente. Sem alternativa, a sessão espera.",
+    "web_routes_limit_switch_hint": "Quando um provedor atinge o limite, a sessão continua com o próximo modelo reserva do agente. Sem um modelo reserva, a sessão espera.",
     "web_routes_limit_wait": "Trocar só em esperas a partir de",
     "web_routes_limit_wait_hint": "Em uma espera menor, a sessão mantém o modelo e continua quando o limite é renovado.",
     "web_routes_checks_enabled": "Usar a etapa “Verificar antes”",

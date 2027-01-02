@@ -204,9 +204,12 @@ Esses payloads contêm IDs, digests e dados do autor sem conteúdo sensível. El
 | `agent.instance.paused`            | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é pausado.                                              |
 | `agent.instance.resumed`           | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on pausado é retomado.                                     |
 | `agent.instance.archived`          | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é arquivado.                                            |
+| `agent_instance.moved`             | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que o serviço confirma a mudança do agente para outro computador.               |
 | `agent.instance.proposal.picked`   | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma pessoa escolhe uma proposta de um relatório de check-in.                |
 | `agent.instance.follow_up.changed` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando um acompanhamento muda de estado.                                               |
 | `agent.instance.content.held`      | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Quando o daemon separa conteúdo suspeito de um agente sempre ativo.                    |
+
+Em `agent_instance.moved`, `action_id` identifica a mudança e `reason` contém o ID do computador de destino.
 
 Use `follow_up_id` para identificar o acompanhamento. Para conteúdo suspeito, use `content_id` e `reason`. O evento omite o texto suspeito.
 

@@ -113,6 +113,7 @@ func remoteSessionTool(id toolspkg.ToolID) bool {
 		toolspkg.ToolIDAgentInstanceMovePropose,
 		toolspkg.ToolIDAgentInstanceMoveStatus,
 		toolspkg.ToolIDAgentInstanceDayCards,
+		toolspkg.ToolIDAgentInstanceGoals,
 		toolspkg.ToolIDAgentInstanceCheckIns, toolspkg.ToolIDAgentInstanceQuietCheckIns,
 		toolspkg.ToolIDAgentInstanceCheck, toolspkg.ToolIDAgentInstanceChecks, toolspkg.ToolIDAgentInstanceOccurrence,
 		toolspkg.ToolIDAgentInstanceCreate, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain,

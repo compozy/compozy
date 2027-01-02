@@ -31,6 +31,9 @@ func (h *BaseHandlers) doctorPayload(
 	if err := h.registerCredentialDoctorProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
+	if err := h.registerAlwaysOnDoctorProbes(registry); err != nil {
+		return contract.DoctorPayload{}, err
+	}
 	if err := h.registerCaseDoctorProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}

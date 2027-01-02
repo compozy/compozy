@@ -1,4 +1,6 @@
 {
+    "daemon_errors_automation_precheck_failed": "An automation precheck failed. Review the source in automation history.",
+    "daemon_errors_native_app_permission": "Check the desktop app permissions.",
     "daemon_errors_move_blocked": "Resolve the blockers before you move the agent.",
     "daemon_errors_move_superseded": "Another computer owns this agent.",
     "daemon_errors_move_in_progress": "A linked computer is moving this agent.",
@@ -248,8 +250,8 @@
     "daemon_errors_instance_event_queue_full": "This agent has too many pending events.",
     "daemon_errors_trigger_target_instance_not_found": "The agent of this automation no longer exists.",
     "daemon_errors_automation_target_retired": "This automation starts a task, and CompozyOS no longer has Tasks. Change what it starts.",
-    "daemon_errors_precheck_not_approved": "Ask the operator to approve the precheck again.",
-    "daemon_errors_precheck_private_address": "Use a public HTTPS address for the precheck.",
+    "daemon_errors_precheck_not_approved": "Ask the operator to approve the check again.",
+    "daemon_errors_precheck_private_address": "Use a public HTTPS address for the check.",
     "daemon_errors_automation_job_expired": "This automation expired.",
     "daemon_errors_invalid_schedule_timezone": "This time zone is not valid.",
     "daemon_errors_invalid_schedule_time": "The time of a one-time schedule must be in the future.",
@@ -1201,7 +1203,7 @@
     "daemon_errors_suggestion_pending_cap": "You have too many pending suggestions. Accept or dismiss one, then try again.",
     "daemon_errors_invalid_first_task": "This task or its input is not valid.",
     "daemon_errors_first_task_preview_changed": "The task details changed. Check them again before you run the task.",
-    "daemon_errors_first_task_running": "A first task is already running in this project. Wait for it or cancel it.",
+    "daemon_errors_first_task_running": "A first task is already running in this profile. Wait for it or cancel it.",
     "daemon_errors_first_task_not_found": "The project or the task run does not exist.",
     "daemon_errors_read_only_unsupported": "This provider cannot guarantee read-only access. Choose a different provider.",
     "daemon_errors_first_task_unavailable": "First tasks are not available now. Try again later."

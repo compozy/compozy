@@ -1,34 +1,15 @@
 import type { SessionReportData } from "@compozy/client-core";
+import { reportDay } from "@compozy/client-core/always-on";
 import { createThreadStableValue } from "@compozy/client-core/transcript";
 
-import type { AgentDayCard, AgentInstanceReport } from "@/systems/agent";
+import type { AgentInstanceReport } from "@/systems/agent";
 
 import { reportPartData, type ReportPayload } from "./session-report";
 
-/** The day of a report: the first one keeps the card, and a later one points to it. */
-export interface ReportDay {
-  day: string;
-  anchorId: string;
-  revision: number;
-  card: AgentDayCard | null;
-}
-
-type DayFields = Pick<AgentInstanceReport, "day_card" | "day_card_ref">;
-
-/** `null` for a report from before the day card, which keeps its own card. */
-export function reportDay(data: Pick<SessionReportData, "payload">): ReportDay | null {
-  const payload = data.payload as DayFields | null | undefined;
-  const card = payload?.day_card;
-  if (card?.anchor_report_id && Array.isArray(card.sections)) {
-    return { day: card.day, anchorId: card.anchor_report_id, revision: card.revision, card };
-  }
-  const ref = payload?.day_card_ref;
-  if (!ref?.anchor_report_id) return null;
-  return { day: ref.day, anchorId: ref.anchor_report_id, revision: ref.revision, card: null };
-}
-
 /** A day card or its line tells this report, so nothing else repeats it. */
-export function isDayReport(report: DayFields): boolean {
+export function isDayReport(
+  report: Pick<AgentInstanceReport, "day_card" | "day_card_ref">
+): boolean {
   return reportDay({ payload: report }) !== null;
 }
 

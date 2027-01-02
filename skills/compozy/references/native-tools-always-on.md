@@ -93,6 +93,12 @@ Further dismissals double the interval to seven days at most. A pick releases th
 Questions, approvals, access failures, deadlines, failure reports and skill reviews bypass waits and the daily limit.
 Only the operator can change Always ask rules or manually release a kind.
 
+## Read the Goal history
+
+Use `compozy__agent_instance_goals` with `id`, or with `agent` and `workspace`, to list the Goals that started from the main session.
+The default limit is 50. Set `limit` from 1 to 100. Pass `next_offset` as `offset` until it is null.
+The tool is read-only. Use `compozy__goal_control` in the current main session to change the open Goal.
+
 ## Track a follow-up
 
 Use `instance_id` or the `agent` and `workspace` pair in one profile.
@@ -183,6 +189,25 @@ Use `{"workspace":"site","suggestion_id":"sug_7"}` for either action.
 - `compozy__automation_suggestions_accept` accepts an eligible unedited suggestion.
   Only the operator can accept a routine or submit an edited job. Stop on `person_only`.
 - `compozy__automation_suggestions_dismiss` dismisses the suggestion. A routine can return after 30 days.
+
+## Move an always-on agent to another computer
+
+Use `compozy__agent_instance_move_propose` with `id` and `target_computer_id`.
+Supply `target_profile_id` and `target_workspace_id` when the destination requires them.
+This tool reads the plan. Only a person can start, cancel or restore a move.
+
+Report `moves`, `stays`, `missing` (connections to establish again), `usage` and `blockers`.
+Use `session_id` and `resource_id` to identify blocked work. Never request a secret value in chat.
+If `eligible` is false, resolve the blockers before another proposal.
+
+For a started move, use `compozy__agent_instance_move_status` with its `move_id`.
+Read `can_cancel`, `can_retry` and `can_restore` before you suggest an action.
+If the person must restore a copy, show `copy_at` and explain that later changes are absent.
+The observation hook `agent_instance.moved` reports the confirmed move in `action_id` and the destination computer ID in `reason`.
+
+Do not resume, unarchive or recreate an agent with a move pause (`moving` or `arriving`).
+Retry an input that returned `instance_moving` after the move ends.
+For `instance_moved`, use `moved_to_computer_id` to find the agent on the destination.
 
 ## Paused instances and unattended turns
 

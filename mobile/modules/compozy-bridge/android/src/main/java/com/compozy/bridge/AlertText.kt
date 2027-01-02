@@ -16,6 +16,7 @@ class AlertText(context: Context) {
 
   val needsYouChannel: String get() = words.getString("channel_needs_you")
   val finishedChannel: String get() = words.getString("channel_finished")
+  val noticeChannel: String get() = words.getString("channel_notice")
 
   /** The title without the session. No computer name means that the title must not show one. */
   fun title(kind: String, computer: String?): String =

@@ -570,7 +570,7 @@ Use fresh item keys for each check. Keep the same source ID for proposals of one
 8. Dismiss two visible proposals in sequence. Expect a 24-hour hold for their kind. Restart the daemon and compare `held_until`.
 9. During the hold, submit new items, a login failure, an approval request and an overdue follow-up.
 10. Expect the last three to stay visible. Other proposal kinds remain available. The paused kind adds no pending count.
-11. Select **Show again**. Check the group of still valid proposals. A dismissed duplicate must remain suppressed for seven days.
+11. Select **Return to normal pace**. Check the group of still valid proposals. A dismissed duplicate must remain suppressed for seven days.
 12. Repeat with successive dismissals after each hold ends. Expect intervals of one, two, four and seven days at most.
 13. Pick a proposal of the same kind. Confirm the next single dismissal creates no hold. Compare the pick rate with visible proposals.
 14. Repeat the release through the CLI as an operator. An agent must not release a kind or change another instance.

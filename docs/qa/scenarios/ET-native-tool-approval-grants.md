@@ -308,6 +308,10 @@ Check 1,000 characters in TextEdit. Force a deadline between parts and compare t
 
 List permissions with `compozy native-apps list` as the operator. Check each agent and workspace in the selected profile.
 Repeat as an agent. Check that the agent sees only its permissions in its workspace.
+Run `compozy doctor --only runtime.native_apps` in both languages. Compare the result with `compozy native-apps status`.
+On macOS, revoke Screen Recording. Expect `native_app_permission` with `state=permission_missing` and `screen_recording=false` in JSON.
+Restore the permission. Verify the new state. Confirm that the report excludes app names and window titles.
+
 Read `compozy native-apps status` between calls. Check the session, workspace and agent in `status.active`.
 Move the mouse. Check that `waiting` stays true until the quiet interval ends.
 Check that activity disappears after 15 idle seconds or at the end of the run.

@@ -5,10 +5,14 @@ import { localeFormatter } from "@compozy/ui";
 import type { AgentInstanceCheckIn, AgentInstancePayload } from "../types";
 import { summarizeToolCalls, toolsStatusLabel, unreadSources } from "./agent-check-in-tool-calls";
 
+/** The daemon names the kind of a proposal after its source when the agent gave none. */
+const SOURCE_KIND = "source/";
+
 export function proposalKindLabel(kind: string, locale: Locale) {
-  return kind === "stale_sessions"
-    ? background.session_background_needs_stale({}, { locale })
-    : kind.replaceAll(/[_-]/g, " ");
+  if (kind === "stale_sessions") return background.session_background_needs_stale({}, { locale });
+  const source = kind.startsWith(SOURCE_KIND) ? kind.slice(SOURCE_KIND.length) : "";
+  const words = (source || kind).replaceAll(/[_-]/g, " ");
+  return source ? m.agent_editors_routine_source_kind({ source: words }, { locale }) : words;
 }
 
 export type DayCell = "quiet" | "told" | "failed" | "next" | "later";
