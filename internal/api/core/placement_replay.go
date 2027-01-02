@@ -43,7 +43,7 @@ type placementBindings struct {
 	entries map[sessionCreateKey]*placementBinding
 }
 
-func (b *placementBindings) claim(
+func (r *SessionCreateRegistry) claimPlacement(
 	ctx context.Context,
 	key sessionCreateKey,
 	req contract.CreateSessionRequest,
@@ -52,6 +52,7 @@ func (b *placementBindings) claim(
 	if key.id == "" {
 		return &placementBinding{}, func() {}, nil
 	}
+	b := &r.placements
 	for {
 		b.mu.Lock()
 		maps.DeleteFunc(
@@ -78,19 +79,50 @@ func (b *placementBindings) claim(
 				continue
 			}
 		}
+		if entry.decision.Chosen.ComputerID == computers.LocalID {
+			// Another create can prune expired records while this replay resolves its caller.
+			r.sessionCreates.mu.Lock()
+			record := r.sessionCreates.entries[key]
+			if record != nil {
+				record.heldByPlacement = true
+			}
+			r.sessionCreates.mu.Unlock()
+			if record == nil {
+				err := &placementReplayExpired{computer: entry.decision.Chosen.Name}
+				b.mu.Unlock()
+				return nil, nil, err
+			}
+		}
 		entry.busy = make(chan struct{})
 		b.mu.Unlock()
-		return entry, func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if entry.decision.Chosen.ComputerID == "" {
-				delete(b.entries, key)
-			}
-			entry.expires = now().Add(sessionCreateReplayTTL)
-			close(entry.busy)
-			entry.busy = nil
-		}, nil
+		return entry, func() { r.finishPlacement(key, entry, now()) }, nil
 	}
+}
+
+func (r *SessionCreateRegistry) finishPlacement(key sessionCreateKey, entry *placementBinding, now time.Time) {
+	r.placements.mu.Lock()
+	defer r.placements.mu.Unlock()
+	r.sessionCreates.mu.Lock()
+	defer r.sessionCreates.mu.Unlock()
+	record := r.sessionCreates.entries[key]
+	if record != nil {
+		record.heldByPlacement = false
+	}
+	switch entry.decision.Chosen.ComputerID {
+	case "":
+		delete(r.placements.entries, key)
+	case computers.LocalID:
+		// Settlement and a successful replay set the actual local deadline.
+		if record == nil {
+			delete(r.placements.entries, key)
+		} else {
+			entry.targetUntil, entry.expires = record.expiresAt, record.expiresAt
+		}
+	default:
+		entry.expires = now.Add(sessionCreateReplayTTL)
+	}
+	close(entry.busy)
+	entry.busy = nil
 }
 
 type placementOutcome uint8
@@ -123,7 +155,7 @@ func (h *BaseHandlers) placeAutoSession(
 	profile string,
 	send placementSender,
 ) error {
-	binding, finish, err := h.placements.claim(ctx, key, in.request, h.nowUTC)
+	binding, finish, err := h.claimPlacement(ctx, key, in.request, h.nowUTC)
 	if err != nil {
 		return err
 	}
@@ -135,7 +167,7 @@ func (h *BaseHandlers) placeAutoSession(
 	if replay && in.reach != nil && !in.reach(d.Chosen.ComputerID) {
 		return computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): hostNotPermitted})
 	}
-	if replay && !h.nowUTC().Before(binding.targetUntil) {
+	if replay && d.Chosen.ComputerID != computers.LocalID && !h.nowUTC().Before(binding.targetUntil) {
 		return &placementReplayExpired{computer: d.Chosen.Name}
 	}
 	for {
@@ -150,8 +182,8 @@ func (h *BaseHandlers) placeAutoSession(
 		// cannot prove that a repeat reached it, so keep the earlier bound.
 		sent := h.nowUTC()
 		result := sendPlacedSession(send, in.request, d, grant, replay)
-		if !replay || result.outcome == placementAccepted {
-			binding.targetUntil = sent.Add(sessionCreateTTL(d.Chosen.ComputerID != computers.LocalID))
+		if d.Chosen.ComputerID != computers.LocalID && (!replay || result.outcome == placementAccepted) {
+			binding.targetUntil = sent.Add(sessionCreateTTL(true))
 		}
 		if result.outcome == placementAccepted || result.outcome == placementUnconfirmed {
 			return nil

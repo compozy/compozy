@@ -40,11 +40,12 @@ type sessionCreateKey struct {
 
 // sessionCreateReplay is one keyed create request. Its result is final when done closes.
 type sessionCreateReplay struct {
-	request   contract.CreateSessionRequest
-	done      chan struct{}
-	sessionID string
-	folderID  string
-	expiresAt time.Time
+	request         contract.CreateSessionRequest
+	done            chan struct{}
+	sessionID       string
+	folderID        string
+	expiresAt       time.Time
+	heldByPlacement bool
 }
 
 // sessionCreateReplays lets a client that lost the answer of a create request send the request
@@ -89,7 +90,7 @@ func (r *sessionCreateReplays) reserve(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	maps.DeleteFunc(r.entries, func(_ sessionCreateKey, entry *sessionCreateReplay) bool {
-		return entry.sessionID != "" && !now.Before(entry.expiresAt)
+		return entry.sessionID != "" && !entry.heldByPlacement && !now.Before(entry.expiresAt)
 	})
 	if entry, found := r.entries[key]; found {
 		return entry, false

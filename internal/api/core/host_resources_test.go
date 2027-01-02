@@ -450,7 +450,7 @@ func TestPlacementProtocol(t *testing.T) {
 			Computer: computers.AutoPlacement, Workspace: "source", IdempotencyKey: key.id,
 			PlacementRuntime: &contract.PlacementRuntime{Provider: "private"},
 		}}
-		entry, finish, err := h.placements.claim(t.Context(), key, in.request, h.nowUTC)
+		entry, finish, err := h.claimPlacement(t.Context(), key, in.request, h.nowUTC)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -491,6 +491,64 @@ func TestPlacementProtocol(t *testing.T) {
 			t.Fatalf("retry: %v, sends %d", err, sends)
 		}
 	})
+	t.Run("Should keep ten minutes from local acceptance and hold the key during replay [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		now := time.Unix(1000, 0)
+		h := BaseHandlers{
+			SessionCreateRegistry: &SessionCreateRegistry{}, Now: func() time.Time { return now },
+			Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{ID: id}, nil
+			}},
+		}
+		key := sessionCreateKey{id: "slow-local"}
+		input := autoSessionRequest{request: contract.CreateSessionRequest{
+			IdempotencyKey: key.id, Computer: computers.AutoPlacement, Workspace: "ws",
+			NewWorktree: &contract.NewSessionWorktreeRequest{},
+		}}
+		entry, finish, err := h.claimPlacement(t.Context(), key, input.request, h.nowUTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.decision.Chosen = computers.PlacementCandidate{
+			ComputerID:  computers.LocalID,
+			WorkspaceID: input.request.Workspace,
+		}
+		_, _, settle, err := h.claimCreateResult(t.Context(), key, input.request, sessionCreateReplayTTL, true)
+		if err != nil || settle == nil {
+			t.Fatalf("local claim: %v", err)
+		}
+		now = now.Add(15 * time.Second)
+		settle(&session.Info{ID: "accepted"}, "")
+		expires := now.Add(sessionCreateReplayTTL)
+		now = now.Add(time.Second)
+		finish()
+		if !entry.expires.Equal(expires) || !entry.targetUntil.Equal(expires) {
+			t.Fatalf("binding expires %v, target %v, want %v", entry.expires, entry.targetUntil, expires)
+		}
+		now = expires.Add(-10 * time.Second)
+		send := func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+			if !replay || d.Chosen.ComputerID != computers.LocalID {
+				t.Fatal("expected a local replay")
+			}
+			// Cross the old deadline during caller resolution. A different key triggers pruning.
+			now = expires.Add(time.Second)
+			other := sessionCreateKey{id: "other"}
+			h.sessionCreates.reserve(other, contract.CreateSessionRequest{}, now)
+			h.sessionCreates.settle(other, nil, "", now, sessionCreateReplayTTL)
+			placed.Placed = nil
+			info, _, create, err := h.claimCreateResult(t.Context(), key, *placed, sessionCreateReplayTTL, true)
+			if err != nil || create != nil || info == nil || info.ID != "accepted" {
+				t.Fatalf("local replay: %+v, %v", info, err)
+			}
+			return placementAttempt{outcome: placementAccepted}
+		}
+		if err := h.placeAutoSession(t.Context(), key, input, "default", send); err != nil {
+			t.Fatal(err)
+		}
+		if !entry.expires.Equal(now.Add(sessionCreateReplayTTL)) || h.sessionCreates.entries[key].heldByPlacement {
+			t.Fatalf("local replay did not refresh and release its record: %+v", entry)
+		}
+	})
 	t.Run("Should extend the target window only after confirmed delivery [IT-002]", func(t *testing.T) {
 		t.Parallel()
 		controllerNow := time.Unix(8000, 0)
@@ -501,7 +559,7 @@ func TestPlacementProtocol(t *testing.T) {
 		}
 		key := sessionCreateKey{id: "lost"}
 		input := autoSessionRequest{request: contract.CreateSessionRequest{IdempotencyKey: key.id}}
-		entry, finish, err := h.placements.claim(t.Context(), key, input.request, h.nowUTC)
+		entry, finish, err := h.claimPlacement(t.Context(), key, input.request, h.nowUTC)
 		if err != nil {
 			t.Fatal(err)
 		}
