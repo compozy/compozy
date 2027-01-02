@@ -390,7 +390,7 @@ func TestDoctorAlwaysOnLanguage(t *testing.T) {
 				Code:          contract.CodeNativeAppPermission,
 				Category:      contract.CategoryDaemon,
 				Title:         "Desktop app permissions",
-				Message:       "Check Accessibility and Screen Recording for CompozyOS in System Settings.",
+				Message:       "Check Accessibility, Screen Recording and Input Monitoring in System Settings.",
 				Severity:      contract.SeverityWarn,
 				DataFreshness: contract.FreshnessLive,
 			}, diagnosticspkg.WithEvidence(map[string]any{"state": "permission_missing"}))

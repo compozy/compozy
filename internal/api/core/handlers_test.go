@@ -11022,7 +11022,7 @@ func (doctorDesktopDriver) Exchange(context.Context, nativeapps.Command) (native
 		State: "permission_missing",
 		Permissions: []nativeapps.Permission{
 			{Name: "accessibility", Granted: true},
-			{Name: "screen_recording"},
+			{Name: "screen_recording"}, {Name: "input_monitoring", Granted: true},
 			{Name: "private-app"},
 		},
 		Apps: []nativeapps.App{{DisplayName: "private-app"}},
@@ -11064,6 +11064,7 @@ func TestDoctorAlwaysOn(t *testing.T) {
 		if len(items) != 1 || items[0].Code != contract.CodeNativeAppPermission ||
 			items[0].Severity != contract.SeverityWarn || items[0].Evidence["state"] != "permission_missing" ||
 			items[0].Evidence["accessibility"] != true || items[0].Evidence["screen_recording"] != false ||
+			items[0].Evidence["input_monitoring"] != true ||
 			items[0].SuggestedCommand != "compozy native-apps status" {
 			t.Fatalf("desktop permissions = %+v", items)
 		}

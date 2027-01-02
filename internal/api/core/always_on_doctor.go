@@ -42,7 +42,7 @@ func desktopPermissionItem(status *nativeapps.Status) contract.DiagnosticItem {
 	facts := map[string]any{"state": status.State, "enabled": status.Enabled, "platform": status.Platform}
 	for _, p := range status.Permissions {
 		switch p.Name {
-		case "accessibility", "screen_recording":
+		case "accessibility", "screen_recording", "input_monitoring":
 			facts[p.Name] = p.Granted
 		}
 	}
@@ -62,7 +62,7 @@ func desktopPermissionText(state string) (string, string) {
 	case nativeapps.Active:
 		return contract.SeverityOK, "The person is using the computer. Wait before the next action."
 	case "permission_missing":
-		return contract.SeverityWarn, "Check Accessibility and Screen Recording for CompozyOS in System Settings."
+		return contract.SeverityWarn, "Check Accessibility, Screen Recording and Input Monitoring in System Settings."
 	case "desktop_app_required":
 		return contract.SeverityWarn, "Open the CompozyOS desktop app on this computer."
 	case "desktop_app_update_required":
