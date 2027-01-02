@@ -136,13 +136,33 @@ func (s *Service) resolveGitDir(ctx context.Context, root string) (string, error
 }
 
 func (s *Service) readWorktreeList(ctx context.Context, root, commonDir string) ([]GitWorktree, error) {
+	if _, ok := s.runner.(GitBudgetStreamRunner); ok {
+		budget, cancel := context.WithTimeout(ctx, defaultGitTimeout)
+		defer cancel()
+		return s.streamWorktreeList(budget, root, commonDir)
+	}
 	stdout, stderr, err := s.runner.Run(ctx, root, "--git-dir", commonDir, "worktree", "list", "--porcelain", "-z")
+	if err == nil && len(stdout) >= maxGitOutputBytes {
+		return nil, errors.New("worktree: the worktree list reached the Git output limit")
+	}
+	return parseGitWorktrees(stdout, stderr, err)
+}
+
+func (s *Service) streamWorktreeList(ctx context.Context, root, commonDir string) ([]GitWorktree, error) {
+	return parseGitWorktrees(s.checkoutCommand(ctx, root, true,
+		gitDirFlag, commonDir, worktreeDescriptorName, "list", "--porcelain", "-z"))
+}
+
+func parseGitWorktrees(stdout, stderr []byte, err error) ([]GitWorktree, error) {
 	if err != nil {
 		return nil, fmt.Errorf(
 			"worktree: list Git worktrees: %s: %w",
 			diagnostics.RedactAndBound(string(stderr), 2048),
 			err,
 		)
+	}
+	if len(stdout) != 0 && stdout[len(stdout)-1] != 0 {
+		return nil, errors.New("worktree: incomplete Git listing")
 	}
 	return ParseWorktreeList(stdout)
 }

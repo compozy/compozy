@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -73,4 +74,11 @@ func cloneIdentity(info os.FileInfo) (cloneFileIdentity, bool) {
 		return cloneFileIdentity{}, false
 	}
 	return cloneFileIdentity{dev: stat.Dev, ino: stat.Ino}, true
+}
+
+func checkCloneAttributes(*os.File) error { return nil }
+
+func setCloneTimes(file *os.File, modified time.Time) error {
+	stamp := unix.NsecToTimeval(modified.UnixNano())
+	return unix.Futimes(int(file.Fd()), []unix.Timeval{stamp, stamp})
 }
