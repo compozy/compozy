@@ -185,17 +185,8 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		ActionID: row.ActionID, LinkedBy: row.ActionLinkedBy, Revision: row.ActionRevision}
 	req.DeliveryMode = row.DeliveryMode
 	status, code := scheduledReadStatus(req, completed)
-	if completed == 0 {
-		// A retry can repeat an effect even when the model failed to submit read evidence.
-		summary, err := q.CheckInToolCallSummary(ctx, req.OccurrenceID)
-		if err != nil {
-			return err
-		}
+	if completed == 0 && !req.HasWrites {
 		switch {
-		case summary.WritesDone+summary.WritesMaybe > 0:
-			if err := consumeFinishedInstanceEvents(ctx, q, req, 1); err != nil {
-				return err
-			}
 		case row.AttemptCount >= 3:
 			if req.Report == nil || req.Report.Kind != instanceReportKindFailure {
 				req.Report = &agentinstance.ReportInput{

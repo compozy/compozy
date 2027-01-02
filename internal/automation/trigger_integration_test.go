@@ -452,9 +452,7 @@ func TestFileTemplateDiscardReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			verifyReplayOnce(t, m, byName["new-00.csv"].ID)
-			if calls := h.sessions.creator.promptCalls(); len(calls) != 1 || calls[0].message != "Review new-00.csv" {
-				t.Fatalf("replay prompts = %+v", calls)
-			}
+			assertTemplateMessage(t, h.sessions.creator.promptCalls(), tr.Prompt, "path", "new-00.csv")
 		})
 	}
 }

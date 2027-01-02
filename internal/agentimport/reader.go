@@ -128,7 +128,7 @@ func (r *reader) open(path string) *os.File {
 	if d != r.root {
 		defer closeImportFile(d)
 	}
-	f, err := d.OpenRegularFile(filepath.Base(path))
+	f, err := d.OpenSingleLinkFile(filepath.Base(path))
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) || !errors.Is(err, os.ErrNotExist) && isDatabaseFile(path) {
 			r.err = ErrUnavailable

@@ -102,7 +102,8 @@ func (s FirstTaskScope) open(path string) (*os.File, error) {
 }
 
 func (o *StartOpts) RestrictFirstTask(scope *FirstTaskScope) error {
-	if scope == nil || o.PreferredModel == "" || !providerexec.IsClaudeAgentBridge(o.Command) || o.ManagedProviderMCP {
+	if scope == nil || o.PreferredModel == "" || !providerexec.IsDirectClaudeAgentBridge(o.Command) ||
+		o.ManagedProviderMCP {
 		return ErrTriageUnsupported
 	}
 	o.SetExecutionPolicy(ExecutionPolicyTriage)

@@ -2,8 +2,11 @@ package globaldb
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/followups"
@@ -110,8 +113,29 @@ func checkFollowUpSource(ctx context.Context, q *sqlcgen.Queries, instanceID, se
 	return nil
 }
 
+// The prefix identifies the request. The suffix keeps its original content digest after an edit.
+func followUpIdentity(item *followups.Item) (id, prefix string, err error) {
+	if item.RequestID == "" {
+		id, err = store.NewID("fup")
+		return id, "", err
+	}
+	key := sha256.Sum256([]byte(item.InstanceID + "\x00" + item.RequestID))
+	prefix = fmt.Sprintf("fup_%x_", key[:16])
+	payload, err := json.Marshal(followups.CreateInput{
+		Title: item.Title, Kind: item.Kind, Owner: item.Owner, Expects: item.Expects,
+		DueAt: item.DueAt, DueDateOnly: item.DueDateOnly, Timezone: item.Timezone,
+		Person: item.Person, Subject: item.Subject, SourceTool: item.SourceTool,
+		SourceAccount: item.SourceAccount, SourceRef: item.SourceRef,
+	})
+	if err != nil {
+		return "", "", err
+	}
+	digest := sha256.Sum256(payload)
+	return fmt.Sprintf("%s%x", prefix, digest[:16]), prefix, nil
+}
+
 func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) (followups.Item, bool, error) {
-	id, err := store.NewID("fup")
+	id, prefix, err := followUpIdentity(&item)
 	if err != nil {
 		return followups.Item{}, false, err
 	}
@@ -153,6 +177,18 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		}
 		if i.ArchivedAt.Valid || item.Origin == "conversation" && i.FollowUpsEnabled == 0 {
 			return followups.ErrConflict
+		}
+		if prefix != "" {
+			// Hexadecimal suffixes sort before "g" in the primary key index.
+			saved, err = q.GetManualFollowUpByRequest(ctx, sqlcgen.GetManualFollowUpByRequestParams{
+				InstanceID: item.InstanceID, FirstID: prefix, EndID: prefix + "g",
+			})
+			if err == nil && saved.ID != id {
+				return followups.ErrConflict
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		if item.Origin == "conversation" {
 			if err := checkFollowUpSource(ctx, q, item.InstanceID, item.SourceSessionID); err != nil {

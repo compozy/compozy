@@ -9,6 +9,7 @@ import {
 } from "@/lib/api-client";
 import { AgentInstanceApiError } from "@/systems/agent";
 import type { FollowUpAction } from "../lib/companion-follow-ups";
+import { FollowUpSaveError } from "../lib/follow-up-save";
 
 export interface FollowUpTarget {
   computerId: ComputerId;
@@ -35,13 +36,14 @@ export async function fetchCompanionFollowUps(
   return data.follow_ups;
 }
 
+/** Fails when the computer saved the change without the answer that the request asked for. */
 export async function changeCompanionFollowUp(
   { computerId, id, profile }: FollowUpTarget,
   action: FollowUpAction
 ) {
   const client = apiClientFor(computerId);
   const params = { path: { id }, query: { profile } };
-  const { response, error } = await change();
+  const { data, response, error } = await change();
   if (apiRequestFailed(response, error)) {
     const fallback = m.session_background_follow_save_error({}, { locale: getLocale() });
     throw new AgentInstanceApiError(
@@ -50,6 +52,10 @@ export async function changeCompanionFollowUp(
       apiErrorCode(error)
     );
   }
+  // An older computer ignores a field that it does not know and still answers 200.
+  const expects = action.type === "toggle" ? undefined : action.body.expects;
+  const saved = data && "follow_up" in data ? data.follow_up.expects : undefined;
+  if (expects && saved !== expects) throw new FollowUpSaveError("rule_ignored");
 
   function change() {
     switch (action.type) {

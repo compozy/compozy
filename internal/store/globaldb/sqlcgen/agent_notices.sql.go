@@ -60,6 +60,23 @@ func (q *Queries) GetInstanceIgnoreAfter(ctx context.Context, id string) (int64,
 	return ignore_after, err
 }
 
+const getNoticeReservation = `-- name: GetNoticeReservation :one
+SELECT instance_id, producer, decision FROM agent_notices WHERE notice_id = ?
+`
+
+type GetNoticeReservationRow struct {
+	InstanceID string `json:"instance_id"`
+	Producer   string `json:"producer"`
+	Decision   string `json:"decision"`
+}
+
+func (q *Queries) GetNoticeReservation(ctx context.Context, noticeID string) (GetNoticeReservationRow, error) {
+	row := q.db.QueryRowContext(ctx, getNoticeReservation, noticeID)
+	var i GetNoticeReservationRow
+	err := row.Scan(&i.InstanceID, &i.Producer, &i.Decision)
+	return i, err
+}
+
 const insertAgentNotice = `-- name: InsertAgentNotice :exec
 INSERT INTO agent_notices (notice_id, instance_id, producer, day, decision, counted, at)
 VALUES (?, ?, ?, ?, ?, ?, ?)

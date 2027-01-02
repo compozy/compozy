@@ -70,7 +70,7 @@ func deliveryReport(check store.DeliveryCheck) (agentinstance.ReportInput, error
 	payload, err := json.Marshal(fields)
 	return agentinstance.ReportInput{
 		Kind:      kind,
-		SourceKey: "turn:delivery:" + check.OriginSessionID + ":" + check.CheckedTurnID,
+		SourceKey: check.ReportSourceKey(),
 		Payload:   payload,
 	}, err
 }

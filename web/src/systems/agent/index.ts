@@ -7,6 +7,7 @@ export type {
   AgentInstanceProposalDisposition,
   AgentInstanceReadStatus,
   AgentDayCard,
+  AgentDayCards,
   AgentInstanceReport,
   AgentInstanceReportKind,
   CheckSummary,

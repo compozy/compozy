@@ -172,6 +172,17 @@ func (r DispatchRequest) prompt() (string, error) {
 	return renderTriggerPrompt(source, r.Envelope)
 }
 
+// The pre-fire hook can edit rendered text. Only the stored template is an instruction.
+func (r *DispatchRequest) sessionMessage(rendered string) (string, error) {
+	if r.Trigger == nil || r.Trigger.TemplateID == "" {
+		return rendered, nil
+	}
+	return withSourceData(r.Trigger.Prompt, struct {
+		Prompt   string              `json:"prompt"`
+		Envelope *ActivationEnvelope `json:"envelope"`
+	}{Prompt: rendered, Envelope: r.Envelope})
+}
+
 // CapacityAvailable wakes existing schedule loops when the shared admission gate opens.
 func (d *Dispatcher) CapacityAvailable() <-chan struct{} {
 	d.capacityMu.Lock()

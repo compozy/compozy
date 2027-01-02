@@ -12,6 +12,7 @@ import (
 )
 
 type dayCardReader interface {
+	CurrentDay(context.Context, string) (string, error)
 	ListDayCards(context.Context, string, int) ([]agentinstance.DayCard, error)
 }
 
@@ -29,6 +30,10 @@ func (api *AgentInstanceAPI) DayCards(
 		limit = agentinstance.DefaultDayCardLimit
 	}
 	cards, err := reader.ListDayCards(ctx, id, limit)
+	if err != nil {
+		return result, err
+	}
+	result.Today, err = reader.CurrentDay(ctx, id)
 	if err != nil {
 		return result, err
 	}

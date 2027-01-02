@@ -264,6 +264,9 @@ Draft never queues, steers, interrupts, or consumes a Goal turn; busy admission 
 `goal_draft_requires_idle`. Lowercase line-oriented `verify:` and `constraints:` clauses become the
 synthetic agent-judge rubric. `verify:` text is never executed as a command.
 
+For `pause`, `resume` or `stop`, send the displayed `run_id` as `expected_run_id`.
+If the daemon returns `goal_control_stale`, inspect the current snapshot before you act on a replacement.
+
 Agents can control a Goal without composing prompt text. `compozy__goal_control` accepts one typed
 `operation` (`set`, `replace`, `status`, `pause`, `resume`, `stop`, or `clear`), a required target
 `session_id`, and an optional `runtime` selection for `set` or `replace`. Its caller is the

@@ -1253,18 +1253,48 @@ describe("Companion day card [UT-031]", () => {
 
   it("Should read the day in the zone of the computer and never show an earlier day as today", () => {
     const lastMinute = Date.parse("2026-12-29T02:59:00Z");
-    expect(presentDayCard([dayCardFixture], lastMinute)).toBe(dayCardFixture);
-    expect(presentDayCard([dayCardFixture], lastMinute + 60_000)).toBeNull();
+    expect(presentDayCard({ day_cards: [dayCardFixture] }, lastMinute)).toBe(dayCardFixture);
+    expect(presentDayCard({ day_cards: [dayCardFixture] }, lastMinute + 60_000)).toBeNull();
     const noon = new Date(2026, 11, 28, 12).getTime();
     const local = { ...dayCardFixture, time_zone: "Local" };
-    expect(presentDayCard([local], noon)).toBe(local);
+    expect(presentDayCard({ day_cards: [local] }, noon)).toBe(local);
+  });
+
+  it("Should show the day that the computer gives, also after a change of the time zone", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-28T20:40:00Z") });
+    try {
+      const earlier = { ...dayCardFixture, time_zone: "Asia/Tokyo" };
+      const next = { ...dayCardFixture, day: "2026-12-29", anchor_report_id: "arpt-day-2" };
+      containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
+      containerMocks.dayCards.mockResolvedValue({ today: "2026-12-28", day_cards: [earlier] });
+      const instance = agentInstanceFixture();
+      const scope = { instance, computerId: LOCAL_COMPUTER_ID, readOnly: false, archived: false };
+      const { result } = renderHook(() => useCompanionToday(scope), { wrapper: Wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      // In Tokyo it is already December 29, but the agent now has its own zone.
+      expect(result.current?.card).toEqual(earlier);
+
+      // The day of the computer ends at 20:45 here, and nothing else tells this window.
+      containerMocks.dayCards.mockResolvedValue({ today: "2026-12-29", day_cards: [earlier] });
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000));
+      expect(result.current?.card).toBeNull();
+
+      containerMocks.dayCards.mockResolvedValue({
+        today: "2026-12-29",
+        day_cards: [next, earlier],
+      });
+      await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
+      expect(result.current?.card).toEqual(next);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Should stop the phone alert of the card when the person sees it in the panel", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(dayCardFixture.updated_at) });
     const person = personAtScreen();
     try {
-      containerMocks.dayCards.mockResolvedValue([dayCardFixture]);
+      containerMocks.dayCards.mockResolvedValue({ day_cards: [dayCardFixture] });
       containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
       const instance = agentInstanceFixture();
       const scope = { instance, computerId: LOCAL_COMPUTER_ID, readOnly: false, archived: false };
@@ -1314,7 +1344,7 @@ describe("Companion day card [UT-031]", () => {
   it("Should show the notices above the limit on a day without a report", async () => {
     const onChangeLimit = vi.fn();
     const noon = Date.parse("2026-12-28T15:00:00Z");
-    const card = presentDayCard([noticesDayCardFixture], noon);
+    const card = presentDayCard({ day_cards: [noticesDayCardFixture] }, noon);
     expect(card).toBe(noticesDayCardFixture);
     render(
       <CompanionTodaySection
@@ -1355,7 +1385,7 @@ describe("Companion day card [UT-031]", () => {
     ["another computer", "cmp_studio", { notices_today: 2, notices_per_day: 6 }, [2, 6, false]],
     ["an older computer", "cmp_studio", {}, null],
   ])("Should read the daily count of %s", async (_, computerId, counts, expected) => {
-    containerMocks.dayCards.mockResolvedValue([]);
+    containerMocks.dayCards.mockResolvedValue({ day_cards: [] });
     containerMocks.proposalKinds.mockReset().mockResolvedValue({ kinds: [], ...counts });
     const instance = agentInstanceFixture();
     const { result } = renderHook(
