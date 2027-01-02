@@ -26,6 +26,7 @@ import { type RuntimeCatalogProvider, useRuntimeModelCatalog } from "@/systems/m
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 import { settingsProviderToOption, useSettingsProviders } from "@/systems/settings";
 import {
+  USER_SCOPE_SELECTOR,
   useWorkspaces,
   workspaceProviderToOption,
   type SessionProviderOption,
@@ -83,6 +84,7 @@ export interface AgentCreateDialogApi extends AgentCreateDialogState {
   onOpenProviderSettings: () => void;
   onSubmit: () => void;
   onOpenCreatedAgent: () => void;
+  onOpenImportedAgent: (name: string) => void;
 }
 
 const NO_NAMES: ReadonlySet<string> = new Set();
@@ -229,6 +231,16 @@ export function useAgentCreateDialog({
     void navigate({ to: "/settings/providers" });
   };
 
+  /** An import makes a User agent, so its page opens in User. */
+  const onOpenImportedAgent = (name: string) => {
+    dialogStore.trigger.dialogDismissed({ draft: defaultDraft() });
+    void navigate({
+      to: "/agents/$name",
+      params: { name },
+      search: { workspace: USER_SCOPE_SELECTOR },
+    });
+  };
+
   return {
     ...flowView,
     open,
@@ -262,6 +274,7 @@ export function useAgentCreateDialog({
     onRefreshCatalog: catalog.refresh,
     onOpenProviderSettings,
     onSubmit,
+    onOpenImportedAgent,
     onOpenCreatedAgent: () => dialogStore.trigger.startFailureAcknowledged({}),
   };
 }

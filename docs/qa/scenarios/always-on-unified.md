@@ -229,3 +229,30 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
 10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
 11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
+
+### Import in the web app
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open **New agent → Bring an agent from another app**. Expect the three apps and the name of the computer.
+2. Keep one app open so that its database is locked. Expect "Close <app> and try again" and the agents of the other apps.
+3. Open a preview. Expect each item under **Enters** or **Stays out**, with a reason. The critical skill has no checkbox.
+4. Close the page before **Import**. Expect no new agent, note or routine.
+5. Clear one note and add one suspicious note. Change a source file, then select **Import**.
+   Expect a new preview, the cleared note still out and no write. Select **Import** again.
+6. Check the result. Expect the paused and failed routines, and the warning about the other app.
+7. Import an agent whose name is in use. Enter another name and expect a new preview.
+8. Repeat steps 1 to 6 with the keyboard, at 390px and in Brazilian Portuguese.
+
+## Agent deliveries in the web app (US-021)
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Let an agent change one file, open one pull request and state one file that it did not change.
+2. Open the agent and select the deliveries link. Expect two items in **Confirmed** and one in **Stated by the agent**.
+3. Compare the counts of each group with `compozy agent deliveries <agent> -o json`, with and without filters.
+4. Change the file again and delete another delivered file. Expect "Changed later" and "File missing".
+5. Delete the source session. Expect its title without a link.
+6. Switch projects and profiles. Expect no row of the earlier scope, also while the new list loads.
+7. Stop the daemon and select **Show more**. Expect the loaded rows, the error and a retry in that group only.
+8. At 390px in Brazilian Portuguese, expect a readable agent name on the agent home and on this page.
