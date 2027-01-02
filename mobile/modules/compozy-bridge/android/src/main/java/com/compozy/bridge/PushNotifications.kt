@@ -24,6 +24,7 @@ import android.os.SystemClock
 object PushNotifications {
   private const val CHANNEL_NEEDS_YOU = "needs_you"
   private const val CHANNEL_FINISHED = "finished"
+  private const val CHANNEL_NOTICE = "notice"
   /** The tag separates the notifications, so one number is enough. */
   private const val NOTIFICATION_ID = 1
   /** The summary of a group. Its tag is the group, which is the ID of the channel. */
@@ -34,8 +35,11 @@ object PushNotifications {
   private const val EXTRA_LINK = "com.compozy.app.push.link"
   /** The fields that the app needs to open the exact screen. They are IDs, never content. */
   private val LINK_FIELDS = listOf("event_id", "kind", "computer_id", "workspace_id", "session_id", "request_id")
-  /** The kind in the link of a summary: `needs_you_list` or `finished_list`. */
+  /** The kind in the link of a summary: `needs_you_list`, `finished_list` or `notice_list`. */
   private const val LIST_SUFFIX = "_list"
+
+  /** The kinds with their own words in [AlertText]. Each other kind uses the words of `needs_you`. */
+  private val KNOWN_KINDS = setOf("finished", "notice", "reminder", "test")
 
   /** Android applies a change much sooner than this. */
   private const val SETTLE_MS = 5_000L
@@ -60,7 +64,16 @@ object PushNotifications {
       NotificationChannel(CHANNEL_NEEDS_YOU, words.needsYouChannel, NotificationManager.IMPORTANCE_HIGH)
     val finished =
       NotificationChannel(CHANNEL_FINISHED, words.finishedChannel, NotificationManager.IMPORTANCE_DEFAULT)
-    manager(context).createNotificationChannels(listOf(needsYou, finished))
+    val notice =
+      NotificationChannel(CHANNEL_NOTICE, words.noticeChannel, NotificationManager.IMPORTANCE_DEFAULT)
+    manager(context).createNotificationChannels(listOf(needsYou, finished, notice))
+  }
+
+  /** An unknown kind comes from a newer cloud. It shows as a request, so no push is lost. */
+  private fun channelOf(kind: String?): String = when (kind) {
+    "finished" -> CHANNEL_FINISHED
+    "notice" -> CHANNEL_NOTICE
+    else -> CHANNEL_NEEDS_YOU
   }
 
   @Synchronized
@@ -87,7 +100,7 @@ object PushNotifications {
     if (seq < (changes[tag]?.seq ?: previous?.extras?.getLong(EXTRA_SEQ) ?: 0)) return
     val words = AlertText(context)
     createChannels(context, words)
-    val channel = if (data["kind"] == "finished") CHANNEL_FINISHED else CHANNEL_NEEDS_YOU
+    val channel = channelOf(data["kind"])
     val next = build(context, channel, seq, data, words)
     manager(context).notify(tag, NOTIFICATION_ID, next)
     changes[tag] = Change(next, seq)
@@ -168,7 +181,11 @@ object PushNotifications {
    * its text from them. A tap opens the list and removes the group: the list shows the same items.
    */
   private fun summary(context: Context, channel: String, eventId: String?, words: AlertText): Notification {
-    val title = if (channel == CHANNEL_FINISHED) words.finishedChannel else words.needsYouChannel
+    val title = when (channel) {
+      CHANNEL_FINISHED -> words.finishedChannel
+      CHANNEL_NOTICE -> words.noticeChannel
+      else -> words.needsYouChannel
+    }
     // The app opens an event one time, so the summary needs an ID that no notification has.
     val link = mapOf("event_id" to "list:$eventId", "kind" to channel + LIST_SUFFIX)
     return base(context, channel, title)
@@ -185,7 +202,7 @@ object PushNotifications {
   private fun build(
     context: Context, channel: String, seq: Long, data: Map<String, String>, words: AlertText,
   ): Notification {
-    val kind = data["kind"].takeIf { it == "finished" || it == "test" || it == "reminder" } ?: "needs_you"
+    val kind = data["kind"].takeIf { it in KNOWN_KINDS } ?: "needs_you"
     val generic = words.title(kind, data["computer"])
     // A test holds no text of a session, so the title of the app is complete.
     val text = if (kind == "test") null else decrypt(context, data["jwe"])

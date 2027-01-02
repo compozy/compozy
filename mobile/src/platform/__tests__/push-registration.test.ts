@@ -9,6 +9,8 @@ import {
 
 const PATH = "/v1/devices/self/push";
 const REFUSED_ATTESTATION = { status: 400, code: "invalid_push_attestation" };
+/** `internal/cloud/api/control.go`: a body with an unknown field. */
+const UNKNOWN_FIELD = { status: 400, code: "invalid_request" };
 const UNAVAILABLE = { status: 503, code: "unavailable" };
 
 interface Answer {
@@ -182,7 +184,7 @@ describe("push registration (US-020)", () => {
     const { registration, answers, sent } = setup();
     registration.start("dev_1");
     await sent();
-    const next = { needsYou: true, finished: true, mutedComputers: ["cmp_1"] };
+    const next = { needsYou: true, finished: true, notices: false, mutedComputers: ["cmp_1"] };
 
     answers.push(UNAVAILABLE);
     await expect(registration.setPrefs(next)).rejects.toThrow();
@@ -194,5 +196,64 @@ describe("push registration (US-020)", () => {
     expect(await sent()).toMatchObject([
       { body: { prefs: { needs_you: true, finished: true, muted_computers: ["cmp_1"] } } },
     ]);
+  });
+
+  // UT-045
+  describe("the agent notices", () => {
+    const NOTICES_ON = { ...DEFAULT_NOTIFICATION_PREFS, notices: true };
+    const choices = (requests: { body: Record<string, unknown> | null }[]) =>
+      requests.map(({ body }) => body?.prefs);
+
+    it("Should send the choice, and keep it for the next launch", async () => {
+      const store = createMemoryStore();
+      const { registration, sent } = setup(store);
+      registration.start("dev_1");
+      await sent();
+      await registration.setPrefs(NOTICES_ON);
+      const on = { needs_you: true, finished: false, notices: true, muted_computers: [] };
+      expect(choices(await sent())).toEqual([on]);
+
+      const relaunched = setup(store);
+      relaunched.registration.start("dev_1");
+      expect(choices(await relaunched.sent())).toEqual([on]);
+    });
+
+    it("Should read a choice from before the switch as off, and keep its other values", async () => {
+      const store = createMemoryStore();
+      const old = { needsYou: false, finished: true, mutedComputers: ["cmp_1"] };
+      store.set("notifications.prefs", JSON.stringify(old));
+      const { registration, sent } = setup(store);
+      expect(registration.prefs()).toEqual({ ...old, notices: false });
+      registration.start("dev_1");
+      expect(choices(await sent())).toEqual([
+        { needs_you: false, finished: true, muted_computers: ["cmp_1"] },
+      ]);
+    });
+
+    it("Should save the other choices when the cloud does not know the notices", async () => {
+      const { registration, answers, sent } = setup();
+      registration.start("dev_1");
+      await sent();
+      answers.push(UNKNOWN_FIELD);
+      await expect(registration.setPrefs({ ...NOTICES_ON, finished: true })).rejects.toThrow();
+      expect(registration.prefs()).toEqual({ ...DEFAULT_NOTIFICATION_PREFS, finished: true });
+      expect(choices(await sent())).toEqual([
+        { needs_you: true, finished: true, notices: true, muted_computers: [] },
+        { needs_you: true, finished: true, muted_computers: [] },
+      ]);
+    });
+
+    it("Should stay registered, without a later attempt, when the cloud loses the notices", async () => {
+      const store = createMemoryStore();
+      store.set("notifications.prefs", JSON.stringify(NOTICES_ON));
+      const { registration, answers, sent } = setup(store);
+      answers.push(UNKNOWN_FIELD);
+      registration.start("dev_1");
+      expect(await sent()).toHaveLength(2);
+      await jest.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]!);
+      expect(await sent()).toEqual([]);
+      // The choice of the user stays for a cloud that knows it.
+      expect(registration.prefs()).toEqual(NOTICES_ON);
+    });
   });
 });

@@ -45,6 +45,33 @@ export const Finished: Story = {
   args: { notifications: [{ ...permission, body: "Finished a turn", channel: "Finished" }] },
 };
 
+/** The title and the text that the agent wrote. */
+export const AgentNotice: Story = {
+  args: {
+    notifications: [
+      {
+        title: "Studio MacBook Pro · The release is ready",
+        body: "All checks passed on the release branch. I can publish it when you are back.",
+        time: "now",
+        channel: "Agent notices",
+      },
+    ],
+  },
+};
+
+/** The phone could not read the encrypted text of a notice. */
+export const AgentNoticeFallback: Story = {
+  args: {
+    notifications: [
+      {
+        title: "An agent on Studio MacBook Pro sent a notice",
+        time: "now",
+        channel: "Agent notices",
+      },
+    ],
+  },
+};
+
 /** US-022.AC-2: the phone could not read the encrypted text. */
 export const FallbackNamed: Story = {
   args: {

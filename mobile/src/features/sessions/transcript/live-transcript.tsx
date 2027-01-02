@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { SessionStore } from "../session-store";
 import { SessionTranscript, type SessionTranscriptProps } from "./session-transcript";
 import { transcriptRows } from "./transcript-model";
+import { useDayCards } from "./use-day-cards";
 
 interface LiveTranscriptProps extends Omit<SessionTranscriptProps, "rows"> {
   store: SessionStore;
@@ -19,9 +20,10 @@ export function LiveTranscript({ store, computerName, ...props }: LiveTranscript
     () => store.getSnapshot().summary?.turn_running ?? false
   );
   const atStart = useSyncExternalStore(store.subscribe, () => store.getSnapshot().atStart);
+  const dayCards = useDayCards(props.session, entries);
   const rows = useMemo(
-    () => transcriptRows(entries, turnRunning, locale, computerName, atStart),
-    [entries, turnRunning, locale, computerName, atStart]
+    () => transcriptRows(entries, turnRunning, locale, computerName, atStart, dayCards),
+    [entries, turnRunning, locale, computerName, atStart, dayCards]
   );
   return <SessionTranscript {...props} rows={rows} />;
 }
