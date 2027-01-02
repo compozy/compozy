@@ -32,7 +32,7 @@ export function isImportItemChosen(draft: AgentImportDraft, item: AgentImportIte
 }
 
 export function importSelection(draft: AgentImportDraft) {
-  return draft.plan.items.filter(item => isImportItemChosen(draft, item)).map(item => item.id);
+  return draft.plan.items.flatMap(item => (isImportItemChosen(draft, item) ? [item.id] : []));
 }
 
 /**
