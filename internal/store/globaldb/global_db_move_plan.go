@@ -84,7 +84,6 @@ type MoveResources struct {
 	VaultRefs, CheckTools []string
 	Static, Webhooks      []string
 	Main                  string
-	Worktrees             map[string]string
 }
 
 func (r *InstanceRepo) MoveResources(ctx context.Context, x *instancemove.Transfer) (MoveResources, error) {
@@ -100,23 +99,32 @@ func (r *InstanceRepo) MoveResources(ctx context.Context, x *instancemove.Transf
 	if err := listMoveResources(ctx, r.readDB, x, &res); err != nil {
 		return res, err
 	}
-	rows, err := r.readDB.QueryContext(ctx, moveSessions+`SELECT id,worktree_id FROM sessions
- WHERE id IN (SELECT id FROM owned) AND worktree_id IS NOT NULL AND archived_at IS NULL`, x.InstanceID)
+	return res, nil
+}
+
+type MoveCheckout struct {
+	WorkspaceID, WorktreeID, SessionID string
+}
+
+// MoveCheckouts prefers the main session when several sessions share a checkout.
+func (r *InstanceRepo) MoveCheckouts(ctx context.Context, instanceID string) ([]MoveCheckout, error) {
+	rows, err := r.readDB.QueryContext(ctx, moveSessions+`SELECT workspace_id,coalesce(worktree_id,''),
+ coalesce(max(CASE WHEN id=(SELECT main_session_id FROM agent_instances WHERE id=?1) THEN id END),min(id))
+ FROM sessions WHERE id IN (SELECT id FROM owned) AND archived_at IS NULL AND scope='workspace'
+ AND workspace_id<>'' GROUP BY workspace_id,coalesce(worktree_id,'') ORDER BY 1,2`, instanceID)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	defer rows.Close()
-	res.Worktrees = map[string]string{}
+	var out []MoveCheckout
 	for rows.Next() {
-		var id, tree string
-		if err := rows.Scan(&id, &tree); err != nil {
-			return res, err
+		var item MoveCheckout
+		if err := rows.Scan(&item.WorkspaceID, &item.WorktreeID, &item.SessionID); err != nil {
+			return nil, err
 		}
-		if tree != "" {
-			res.Worktrees[tree] = id
-		}
+		out = append(out, item)
 	}
-	return res, rows.Err()
+	return out, rows.Err()
 }
 
 func moveIdentity(row *sqlcgen.AgentInstance, x *instancemove.Transfer, e instancemove.Endpoint) bool {

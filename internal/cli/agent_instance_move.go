@@ -222,7 +222,16 @@ func writeMoveItems(out *strings.Builder, title string, items []instancemove.Ite
 	}
 	fmt.Fprintln(out, title)
 	for _, it := range items {
-		fmt.Fprint(out, "  ", humanLabel(strings.ReplaceAll(it.Code, "_", " ")))
+		label := strings.ReplaceAll(it.Code, "_", " ")
+		if it.ResourceID == "" {
+			switch it.Code {
+			case "uncommitted_work":
+				label = "Commit the changes in the project folder"
+			case "unpushed_work":
+				label = "Push the commits from the project folder"
+			}
+		}
+		fmt.Fprint(out, "  ", humanLabel(label))
 		if it.Count > 0 {
 			fmt.Fprint(out, "  ", humanNumber(it.Count))
 		}

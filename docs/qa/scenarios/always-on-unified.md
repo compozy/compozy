@@ -351,6 +351,18 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
 
+Check the state of the same agent on a return trip.
+
+1. Start a Swarm in the main session. Expect one blocker before and after the first member joins.
+2. Close the Swarm. Edit a file in the project folder without a managed worktree.
+3. Check the commit instruction in the dialog and CLI in both languages. Commit the change. Expect the push instruction.
+4. Push the commit. Edit another file during freeze. Expect cancellation before export. Repeat with a non-Git project.
+5. Register a test secret after a discarded event contains it. Expect `move_discarded_event_secret` without the value.
+6. After the event expires, start one automatic pick with a daily limit of one. Leave another manual pick queued.
+7. Move the agent. Expect one manual input, a closed automatic proposal and no remaining automatic allowance.
+8. Delete all dynamic jobs and triggers on the destination. Return the agent. Restart the scheduler.
+9. Expect no deleted schedule to run. Keep unrelated local schedules. Repeat with a local edit and expect a conflict.
+
 Check a move that remains open after the phase deadline.
 
 1. Run `compozy doctor --only runtime.agent_moves` as the operator. Compare the phase with the status command in the warning.
