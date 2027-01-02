@@ -272,9 +272,11 @@ func TestSchedulerCronSkipsSpringForwardMissingWallTime(t *testing.T) {
 			dispatcher.assertDispatchCount(t, 0)
 
 			oneSecondBeforeNextRun := wantNext.Add(-1 * time.Second)
+			waitForTimers(t, fakeClock, 1)
 			fakeClock.Advance(oneSecondBeforeNextRun.Sub(afterSpringForwardGap))
 			dispatcher.assertDispatchCount(t, 0)
 
+			waitForTimers(t, fakeClock, 1)
 			fakeClock.Advance(time.Second)
 			dispatcher.waitForDispatchCount(t, 1, 2*time.Second)
 			dispatcher.waitForCompletionCount(t, 1, 2*time.Second)

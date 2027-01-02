@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1795,8 +1796,9 @@ func TestRestartContinuationRetry(t *testing.T) {
 				t.Fatalf("held prompt = %q, error = %v", entry.Status, err)
 			}
 			calls := managerPromptCalls(h)
-			if len(calls) != 3 || !promptRequestEndsWith(calls[1].Message, "active") ||
-				!promptRequestEndsWith(calls[2].Message, "new manual work") {
+			const wantActive = "The daemon restart interrupted an earlier turn. A newer turn started before recovery. " +
+				"Check the previous work before you repeat any action.\n\nactive"
+			if len(calls) != 3 || calls[1].Message != wantActive || calls[2].Message != "new manual work" {
 				t.Fatalf("provider calls after refusal = %+v", calls)
 			}
 		})
@@ -1804,7 +1806,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		kind store.LineageKind
-		want int
+		want int32
 	}{
 		{"Should hide a side descendant after a temporary parent read failure", store.LineageKindSide, 0},
 		{"Should warn for a public child after a temporary parent read failure", store.LineageKindRoot, 1},
@@ -1815,7 +1817,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 				m, _ := newNotifyTestManager()
 				m.promptDrains = make(map[chan struct{}]struct{})
 				m.resumeLifecycle.retryCtx = t.Context()
-				reads, notices := 0, 0
+				reads := 0
+				var notices atomic.Int32
 				m.readSessionMeta = func(string) (store.SessionMeta, error) {
 					reads++
 					if reads == 1 {
@@ -1825,7 +1828,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 						Lineage: &store.SessionLineage{Kind: tc.kind}}, nil
 				}
 				m.operatorNoticeOutbox = notifyWriteStub{enqueue: func(context.Context, OperatorNotification) error {
-					notices++
+					notices.Add(1)
 					return nil
 				}}
 				m.notifyRestartRefusal(t.Context(), &store.SessionMeta{
@@ -1836,13 +1839,13 @@ func TestRestartContinuationRetry(t *testing.T) {
 					Lineage:     &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "parent"},
 				}, store.SessionRestartCheckpoint{TurnID: "turn", Reason: restartDisabledReason})
 				synctest.Wait()
-				if notices != 0 {
+				if notices.Load() != 0 {
 					t.Fatal("warning sent before ancestry was known")
 				}
 				time.Sleep(defaultSubagentRecoveryRetryDelay)
 				synctest.Wait()
-				if reads != 2 || notices != tc.want {
-					t.Fatalf("parent reads = %d, warnings = %d", reads, notices)
+				if got := notices.Load(); reads != 2 || got != tc.want {
+					t.Fatalf("parent reads = %d, warnings = %d", reads, got)
 				}
 			})
 		})
