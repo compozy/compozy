@@ -975,7 +975,11 @@ describe("SessionInspector — origin", () => {
     ["local_on_battery", undefined, "office-mac ran on battery."],
     ["local_low_disk", undefined, "office-mac had little free disk space."],
     ["local_available", undefined, "This computer has room (0 of 8 agents)."],
-    ["local_checkout_state", "no_origin", "This checkout has no origin."],
+    [
+      "local_checkout_state",
+      "no_origin",
+      "This repository has no origin that another computer can use.",
+    ],
     ["local_checkout_state", "later_cause", "Text of the daemon."],
     ["later_reason", undefined, "Text of the daemon."],
   ])(
