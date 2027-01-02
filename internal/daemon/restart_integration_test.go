@@ -437,11 +437,11 @@ func startForcedStopTerminals(t *testing.T, d *Daemon, workspace, cwd string) {
 	// Leave the second command between its durable reservation and process creation.
 	db := d.registry.(*globaldb.GlobalDB)
 	if err := db.ReserveTerminalRun(t.Context(), terminalpkg.Record{
-		RunRef: terminalpkg.RunRef{
-			ID: terminalpkg.ID(fmt.Sprintf("term-%012x", os.Getpid())), Run: 1,
-			WorkspaceID: workspace, ProfileID: store.DefaultProfileID,
-		},
-		InstanceID: "before", OwnerKind: "operator", Mode: terminalpkg.ModePipe, Cwd: cwd,
+		ID:          terminalpkg.ID(fmt.Sprintf("term-%012x", os.Getpid())),
+		Run:         1,
+		WorkspaceID: workspace,
+		ProfileID:   store.DefaultProfileID,
+		InstanceID:  "before", OwnerKind: "operator", Mode: terminalpkg.ModePipe, Cwd: cwd,
 		StartedAt: time.Now(), SeqLimit: terminalpkg.SequenceBlock, Restartable: true,
 		LaunchJSON: `{"argv":["cat"],"restartable_set":true}`,
 	}); err != nil {
