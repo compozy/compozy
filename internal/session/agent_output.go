@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
+	"io/fs"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -119,7 +121,10 @@ func deliveredFiles(
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				continue
+				// A checkpoint still proves delivery if the file disappeared before the scan.
+				if proof != agentoutput.Proven || !errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
 			}
 			last = match[1]
 			seen[path] = true
