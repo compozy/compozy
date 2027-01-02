@@ -447,10 +447,11 @@ func (r *InstanceRepo) List(ctx context.Context, query agentinstance.ListQuery) 
 	}
 	result := make([]agentinstance.Instance, 0, len(rows))
 	for _, row := range rows {
-		instance, err := instanceFromRow(row)
+		instance, err := instanceFromRow(row.AgentInstance)
 		if err != nil {
 			return nil, err
 		}
+		instance.MoveID = row.MoveID
 		result = append(result, instance)
 	}
 	return result, nil
