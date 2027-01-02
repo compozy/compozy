@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsHooksExtensionsResponse is a daemon API value.
+type SettingsHooksExtensionsResponse struct {
+	Section         SettingsSectionName                 `json:"section"`
+	Scope           SettingsUserScopeKind               `json:"scope"`
+	Revision        string                              `json:"revision,omitempty"`
+	AvailableScopes []SettingsUserScopeKind             `json:"available_scopes"`
+	Hooks           []SettingsHookItemPayload           `json:"hooks,omitempty"`
+	Config          SettingsExtensionsConfigPayload     `json:"config"`
+	Installed       []SettingsInstalledExtensionPayload `json:"installed,omitempty"`
+	TransportParity SettingsTransportParityPayload      `json:"transport_parity"`
+}
+
 // SettingsHooksResponse is a daemon API value.
 type SettingsHooksResponse struct {
 	Collection      SettingsCollectionName     `json:"collection"`
@@ -433,10 +445,4 @@ type SettingsProviderCredentialStatusPayload struct {
 type SettingsProviderEnabledResponse struct {
 	Provider SettingsProviderItemPayload `json:"provider"`
 	Apply    SettingsApplyResponse       `json:"apply"`
-}
-
-// SettingsProviderFallbackPayload is a daemon API value.
-type SettingsProviderFallbackPayload struct {
-	Source   SettingsSourceRefPayload        `json:"source"`
-	Settings SettingsProviderSettingsPayload `json:"settings"`
 }

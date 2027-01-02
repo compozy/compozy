@@ -21,6 +21,8 @@ func (s *service) classifySectionApplyRequest(
 			return lifecycle.Live
 		}
 		return s.classifySkillsRequest(ctx, req)
+	case SectionAutomation:
+		return s.classifyAutomationRequest(ctx, req)
 	case SectionGeneral:
 		if req.General == nil {
 			return lifecycle.RestartRequired
@@ -157,11 +159,16 @@ func (s *service) collectionItemExistsBeforeMutation(
 
 func automationSettingsFromConfig(cfg *compozyconfig.Config) AutomationSettings {
 	return AutomationSettings{
-		Enabled:           cfg.Automation.Enabled,
-		Timezone:          cfg.AutomationTimezone(),
-		TimezoneInherited: strings.TrimSpace(cfg.Automation.Timezone) == "",
-		MaxConcurrentJobs: cfg.Automation.MaxConcurrentJobs,
-		DefaultFireLimit:  cfg.Automation.DefaultFireLimit,
+		Enabled:                   cfg.Automation.Enabled,
+		Timezone:                  cfg.AutomationTimezone(),
+		PrechecksEnabled:          new(cfg.Automation.Prechecks.Enabled),
+		PrechecksTimeout:          new(cfg.Automation.Prechecks.Timeout),
+		PrechecksMaxConcurrent:    new(cfg.Automation.Prechecks.MaxConcurrent),
+		PrechecksMinInterval:      new(cfg.Automation.Prechecks.MinInterval),
+		PrechecksFailureThreshold: new(cfg.Automation.Prechecks.FailureThreshold),
+		TimezoneInherited:         strings.TrimSpace(cfg.Automation.Timezone) == "",
+		MaxConcurrentJobs:         cfg.Automation.MaxConcurrentJobs,
+		DefaultFireLimit:          cfg.Automation.DefaultFireLimit,
 	}
 }
 

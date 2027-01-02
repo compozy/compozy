@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SnapConfig is a daemon API value.
+type SnapConfig struct {
+	EdgeBand     float64   `json:"edge_band"`
+	CornerReach  float64   `json:"corner_reach"`
+	ExitSlack    float64   `json:"exit_slack"`
+	RepeatRatios []float64 `json:"repeat_ratios"`
+}
+
 // Snapshot is a daemon API value.
 type Snapshot struct {
 	Runtime     string      `json:"runtime"`
@@ -436,13 +444,4 @@ type SubagentWorktreePayload struct {
 type SubagentsSnapshotEvent struct {
 	SessionID string            `json:"session_id"`
 	Subagents []SubagentPayload `json:"subagents"`
-}
-
-// SubprocessHealthAggregatePayload is a daemon API value.
-type SubprocessHealthAggregatePayload struct {
-	Status    string                           `json:"status"`
-	Monitored int                              `json:"monitored"`
-	Healthy   int                              `json:"healthy"`
-	Unhealthy int                              `json:"unhealthy"`
-	Sessions  []SubprocessHealthSessionPayload `json:"sessions,omitempty"`
 }

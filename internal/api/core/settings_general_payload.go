@@ -87,8 +87,9 @@ func generalSettingsFromPayload(
 		return settingspkg.GeneralSettings{}, err
 	}
 	value := settingspkg.GeneralSettings{
-		NativeAppsEnabled: payload.NativeAppsEnabled,
-		Limits:            compozyconfig.LimitsConfig{MaxConcurrentAgents: payload.Limits.MaxConcurrentAgents},
+		ProviderFallbackOnLimit: payload.ProviderFallbackOnLimit,
+		NativeAppsEnabled:       payload.NativeAppsEnabled,
+		Limits:                  compozyconfig.LimitsConfig{MaxConcurrentAgents: payload.Limits.MaxConcurrentAgents},
 		Permissions: compozyconfig.PermissionsConfig{
 			Mode: compozyconfig.PermissionMode(payload.Permissions.Mode),
 		},
@@ -98,6 +99,9 @@ func generalSettingsFromPayload(
 		},
 		Daemon: daemonConfig,
 		Redact: compozyconfig.RedactConfig{Enabled: payload.Redact.Enabled},
+	}
+	if err := parseGeneralDurations(&payload, &value); err != nil {
+		return settingspkg.GeneralSettings{}, err
 	}
 	value.FollowUpMode, err = followUpModeFromPayload(payload.BusyInput)
 	if err != nil {
@@ -115,25 +119,8 @@ func generalSettingsFromPayload(
 			return settingspkg.GeneralSettings{}, err
 		}
 	}
-	if err := value.Limits.Validate(); err != nil {
-		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-	}
-	if err := value.Permissions.Validate(); err != nil {
-		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-	}
-	if err := (compozyconfig.SessionLimitsConfig{Timeout: value.SessionTimeout}).Validate(); err != nil {
-		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-	}
-	if err := value.HTTP.Validate(); err != nil {
-		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-	}
-	if err := value.Daemon.Validate(); err != nil {
-		return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-	}
-	if terminalProvided {
-		if err := value.Terminal.Validate(); err != nil {
-			return settingspkg.GeneralSettings{}, NewSettingsValidationError(err)
-		}
+	if err := validateGeneralSettings(&value, terminalProvided); err != nil {
+		return settingspkg.GeneralSettings{}, err
 	}
 	value.Desktop, err = desktopSettingsFromPayload(payload.Desktop)
 	if err != nil {
@@ -154,6 +141,52 @@ func generalSettingsFromPayload(
 		value.Timezone = &timezone
 	}
 	return value, nil
+}
+
+func validateGeneralSettings(value *settingspkg.GeneralSettings, terminalProvided bool) error {
+	if err := value.Limits.Validate(); err != nil {
+		return NewSettingsValidationError(err)
+	}
+	if err := value.Permissions.Validate(); err != nil {
+		return NewSettingsValidationError(err)
+	}
+	if err := (compozyconfig.SessionLimitsConfig{Timeout: value.SessionTimeout}).Validate(); err != nil {
+		return NewSettingsValidationError(err)
+	}
+	if err := value.HTTP.Validate(); err != nil {
+		return NewSettingsValidationError(err)
+	}
+	if err := value.Daemon.Validate(); err != nil {
+		return NewSettingsValidationError(err)
+	}
+	if terminalProvided {
+		if err := value.Terminal.Validate(); err != nil {
+			return NewSettingsValidationError(err)
+		}
+	}
+	return nil
+}
+
+func parseGeneralDurations(payload *contract.SettingsGeneralConfigPayload, value *settingspkg.GeneralSettings) error {
+	for _, field := range []struct {
+		path string
+		raw  *string
+		dest **time.Duration
+	}{
+		{"session.provider_fallback.min_wait", payload.ProviderFallbackMinWait, &value.ProviderFallbackMinWait},
+		{"native_apps.operator_quiet", payload.NativeAppsOperatorQuiet, &value.NativeAppsOperatorQuiet},
+		{"native_apps.action_timeout", payload.NativeAppsActionTimeout, &value.NativeAppsActionTimeout},
+	} {
+		if field.raw == nil {
+			continue
+		}
+		duration, err := time.ParseDuration(strings.TrimSpace(*field.raw))
+		if err != nil {
+			return NewSettingsValidationError(fmt.Errorf("%s: %w", field.path, err))
+		}
+		*field.dest = &duration
+	}
+	return nil
 }
 
 func terminalSettingsFromPayload(payload contract.SettingsTerminalPayload) (compozyconfig.TerminalConfig, error) {

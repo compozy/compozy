@@ -4,6 +4,12 @@ package client
 
 import "encoding/json"
 
+// SettingsProviderFallbackPayload is a daemon API value.
+type SettingsProviderFallbackPayload struct {
+	Source   SettingsSourceRefPayload        `json:"source"`
+	Settings SettingsProviderSettingsPayload `json:"settings"`
+}
+
 // SettingsProviderItemPayload is a daemon API value.
 type SettingsProviderItemPayload struct {
 	SessionEnvStatus []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
@@ -437,11 +443,3 @@ type SettingsSourceRefPayload struct {
 
 // SettingsStreamTransport is a daemon API value.
 type SettingsStreamTransport string
-
-// SettingsTerminalAppearancePayload is a daemon API value.
-type SettingsTerminalAppearancePayload struct {
-	CursorStyle          string  `json:"cursor_style"`
-	CursorBlink          bool    `json:"cursor_blink"`
-	ScrollbackLines      int     `json:"scrollback_lines"`
-	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
-}
