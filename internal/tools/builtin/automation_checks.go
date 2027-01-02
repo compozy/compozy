@@ -73,7 +73,8 @@ var automationJobProperties = `{
 	"target_kind":{"type":"string","enum":["agent","agent_instance"]},
 	"target_instance_scope":{"type":"string"},
 	"expires_at":{"type":"string","format":"date-time"},
-	"delivery_mode":{"type":"string","enum":["check","report_always","act"]},
+	"action_id":{"type":"string","description":"Action ID for Check mode. An empty string removes the link."},
+ "delivery_mode":{"type":"string","enum":["check","report_always","act"]},
 	"respect_quiet_window":{"type":"boolean"},
 	"precheck":` + automationPrecheckSchema + `,
  "required_reads":` + requiredReadsSchema + `,
@@ -98,7 +99,8 @@ const automationJobPatchProperties = `{
  "clear_expires_at":{"type":"boolean"},
 	"target_instance_scope":{"type":"string"},
 	"expires_at":{"type":"string","format":"date-time"},
-	"delivery_mode":{"type":"string","enum":["check","report_always","act"]},
+	"action_id":{"type":"string","description":"Action ID for Check mode. An empty string removes the link."},
+ "delivery_mode":{"type":"string","enum":["check","report_always","act"]},
 	"respect_quiet_window":{"type":"boolean"},
 	"precheck":` + automationPrecheckSchema + `,
  "required_reads":` + requiredReadsSchema + `,
@@ -115,6 +117,7 @@ const automationJobPatchProperties = `{
 }`
 
 var automationTriggerProperties = `{
+ "action_id":{"type":"string"},
  "target_kind":{"type":"string","enum":["agent","agent_instance"]},
  "target_instance_scope":{"type":"string","description":"Owning workspace ID or global; defaults to trigger scope."},
 	"scope":{
@@ -139,6 +142,7 @@ var automationTriggerProperties = `{
 }`
 
 const automationTriggerPatchProperties = `{
+ "action_id":{"type":"string"},
  "target_instance_scope":{"type":"string",
  "description":"Existing instance scope; target changes require a new trigger."},
 	"trigger_id":{"type":"string"},

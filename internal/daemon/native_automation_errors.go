@@ -18,6 +18,8 @@ func nativeAutomationToolError(id toolspkg.ToolID, err error) error {
 		return nativeAutomationValidationError(id, err)
 	}
 	switch {
+	case errors.Is(err, automationpkg.ErrActionNeedsCheckMode), errors.Is(err, automationpkg.ErrActionNotFound):
+		return nativeAutomationValidationError(id, err)
 	case errors.Is(err, automationpkg.ErrPrecheckNotApproved):
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodePrecheckNotApproved,
@@ -114,6 +116,11 @@ func isAutomationConflict(err error) bool {
 }
 
 func nativeAutomationValidationError(id toolspkg.ToolID, err error) error {
+	for _, code := range []error{automationpkg.ErrActionNeedsCheckMode, automationpkg.ErrActionNotFound} {
+		if errors.Is(err, code) {
+			return toolspkg.NewToolError(toolspkg.ErrorCode(code.Error()), id, code.Error(), err)
+		}
+	}
 	return toolspkg.NewToolError(
 		toolspkg.ErrorCodeInvalidInput,
 		id,

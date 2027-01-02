@@ -2422,6 +2422,7 @@ Cada camada acrescenta jobs. Use um nome exclusivo para cada job no respectivo e
 | `target_kind`                    | string   | `agent`                                                                    | `agent`, `agent_instance`, `loop`                                                             | Destino da execução.                                                                        |
 | `target_instance_scope`          | string   | herdado                                                                    | `global` ou o workspace do job                                                                | Escopo opcional de uma instância.                                                           |
 | `prompt`                         | string   | obrigatório para `agent`                                                   | Texto                                                                                         | Para `agent_instance`, o modo `act` exige uma instrução.                                    |
+| `action_id`                      | string   | —                                                                          | `agent_instance`, `check`                                                                     | ID de uma ação aprovada do `HEARTBEAT.md` com `auto_accept: true`. A triagem só lê.         |
 | `delivery_mode`                  | string   | `check`                                                                    | `act`, `check` ou `report_always`                                                             | `act` executa a instrução no nível de permissão do agente. `report_always` envia um resumo. |
 | `respect_quiet_window`           | booleano | `true`                                                                     | `true` ou `false`                                                                             | Defina `false` para ignorar dias da semana inativos e horários de silêncio.                 |
 | `expires_at`                     | string   | nenhum                                                                     | RFC3339                                                                                       | Interrompe novos disparos e verificações pendentes nesse horário.                           |
@@ -2858,7 +2859,7 @@ env_allow = []
 
 ### Limite de aceitação automática
 
-`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
+`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Só um vínculo criado pelo operador dispensa `auto_accept: true`. A aprovação da ação continua obrigatória. O limite não concede permissões de ferramentas.
 
 ## `[[tools.terminal.inspection]]`
 

@@ -57,7 +57,7 @@ func (r *InstanceRepo) PendingScheduledEvent(
 				return nil, err
 			}
 			return &heartbeat.ScheduledEvent{
-				RequiredReads: reads,
+				ActionID: row.ActionID, RequiredReads: reads,
 				Fact: heartbeat.AutomationEventFact{
 					JobID:       row.JobID,
 					ID:          row.ID,
@@ -181,6 +181,8 @@ func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbea
 		return err
 	}
 	req.Scheduled = true
+	req.Schedule = &agentinstance.PickSchedule{JobID: row.JobID, RunID: row.RunID, EventID: row.ID,
+		ActionID: row.ActionID, LinkedBy: row.ActionLinkedBy, Revision: row.ActionRevision}
 	req.DeliveryMode = row.DeliveryMode
 	status, code := scheduledReadStatus(req, completed)
 	if completed == 0 {

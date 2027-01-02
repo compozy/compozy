@@ -117,7 +117,7 @@ func (q *Queries) GetInstanceEventReceipt(ctx context.Context, arg GetInstanceEv
 }
 
 const getScheduledEventForAdmission = `-- name: GetScheduledEventForAdmission :one
-SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count FROM agent_instance_events WHERE instance_id=? AND id=? AND source_kind='job' AND consumed_at IS NULL
+SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count, action_id, action_linked_by, action_revision FROM agent_instance_events WHERE instance_id=? AND id=? AND source_kind='job' AND consumed_at IS NULL
 `
 
 type GetScheduledEventForAdmissionParams struct {
@@ -145,12 +145,15 @@ func (q *Queries) GetScheduledEventForAdmission(ctx context.Context, arg GetSche
 		&i.RespectQuietWindow,
 		&i.RequiredReads,
 		&i.AttemptCount,
+		&i.ActionID,
+		&i.ActionLinkedBy,
+		&i.ActionRevision,
 	)
 	return i, err
 }
 
 const getScheduledOccurrenceEvent = `-- name: GetScheduledOccurrenceEvent :one
-SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count FROM agent_instance_events WHERE instance_id=? AND occurrence_id=? AND source_kind='job' AND consumed_at IS NULL LIMIT 1
+SELECT id, instance_id, trigger_id, run_id, summary, received_at, consumed_at, occurrence_id, source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads, attempt_count, action_id, action_linked_by, action_revision FROM agent_instance_events WHERE instance_id=? AND occurrence_id=? AND source_kind='job' AND consumed_at IS NULL LIMIT 1
 `
 
 type GetScheduledOccurrenceEventParams struct {
@@ -178,14 +181,18 @@ func (q *Queries) GetScheduledOccurrenceEvent(ctx context.Context, arg GetSchedu
 		&i.RespectQuietWindow,
 		&i.RequiredReads,
 		&i.AttemptCount,
+		&i.ActionID,
+		&i.ActionLinkedBy,
+		&i.ActionRevision,
 	)
 	return i, err
 }
 
 const insertAgentInstanceEvent = `-- name: InsertAgentInstanceEvent :exec
 INSERT INTO agent_instance_events (id, instance_id, trigger_id, run_id, summary, received_at,
- source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ source_kind, job_id, expires_at, author_grant_ceiling, delivery_mode, respect_quiet_window, required_reads,
+ action_id, action_linked_by, action_revision)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertAgentInstanceEventParams struct {
@@ -202,6 +209,9 @@ type InsertAgentInstanceEventParams struct {
 	DeliveryMode       string         `json:"delivery_mode"`
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
+	ActionID           string         `json:"action_id"`
+	ActionLinkedBy     string         `json:"action_linked_by"`
+	ActionRevision     string         `json:"action_revision"`
 }
 
 func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentInstanceEventParams) error {
@@ -219,6 +229,9 @@ func (q *Queries) InsertAgentInstanceEvent(ctx context.Context, arg InsertAgentI
 		arg.DeliveryMode,
 		arg.RespectQuietWindow,
 		arg.RequiredReads,
+		arg.ActionID,
+		arg.ActionLinkedBy,
+		arg.ActionRevision,
 	)
 	return err
 }
@@ -277,7 +290,7 @@ func (q *Queries) ListJobReadStatuses(ctx context.Context, jobIds any) ([]AgentI
 }
 
 const listPendingAgentInstanceEvents = `-- name: ListPendingAgentInstanceEvents :many
-SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, e.action_id, e.action_linked_by, e.action_revision, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
 CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
 FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
 LEFT JOIN automation_runs r ON r.id = e.run_id
@@ -302,6 +315,9 @@ type ListPendingAgentInstanceEventsRow struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+	ActionID           string         `json:"action_id"`
+	ActionLinkedBy     string         `json:"action_linked_by"`
+	ActionRevision     string         `json:"action_revision"`
 	Instruction        string         `json:"instruction"`
 	TriggerName        string         `json:"trigger_name"`
 	Event              string         `json:"event"`
@@ -333,6 +349,9 @@ func (q *Queries) ListPendingAgentInstanceEvents(ctx context.Context, instanceID
 			&i.RespectQuietWindow,
 			&i.RequiredReads,
 			&i.AttemptCount,
+			&i.ActionID,
+			&i.ActionLinkedBy,
+			&i.ActionRevision,
 			&i.Instruction,
 			&i.TriggerName,
 			&i.Event,
@@ -351,7 +370,7 @@ func (q *Queries) ListPendingAgentInstanceEvents(ctx context.Context, instanceID
 }
 
 const listPendingQuietOverrideEvents = `-- name: ListPendingQuietOverrideEvents :many
-SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, e.action_id, e.action_linked_by, e.action_revision, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
 CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
 FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
 LEFT JOIN automation_runs r ON r.id = e.run_id
@@ -376,6 +395,9 @@ type ListPendingQuietOverrideEventsRow struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+	ActionID           string         `json:"action_id"`
+	ActionLinkedBy     string         `json:"action_linked_by"`
+	ActionRevision     string         `json:"action_revision"`
 	Instruction        string         `json:"instruction"`
 	TriggerName        string         `json:"trigger_name"`
 	Event              string         `json:"event"`
@@ -407,6 +429,9 @@ func (q *Queries) ListPendingQuietOverrideEvents(ctx context.Context, instanceID
 			&i.RespectQuietWindow,
 			&i.RequiredReads,
 			&i.AttemptCount,
+			&i.ActionID,
+			&i.ActionLinkedBy,
+			&i.ActionRevision,
 			&i.Instruction,
 			&i.TriggerName,
 			&i.Event,
@@ -425,7 +450,7 @@ func (q *Queries) ListPendingQuietOverrideEvents(ctx context.Context, instanceID
 }
 
 const listPendingScheduledEvent = `-- name: ListPendingScheduledEvent :many
-SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
+SELECT e.id, e.instance_id, e.trigger_id, e.run_id, e.summary, e.received_at, e.consumed_at, e.occurrence_id, e.source_kind, e.job_id, e.expires_at, e.author_grant_ceiling, e.delivery_mode, e.respect_quiet_window, e.required_reads, e.attempt_count, e.action_id, e.action_linked_by, e.action_revision, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_instruction'), t.prompt, '') AS TEXT) AS instruction,
 CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_trigger_name'), t.name, '') AS TEXT) AS trigger_name, CAST(coalesce(json_extract(r.metadata_json, '$.instance_event_event'), t.event, '') AS TEXT) AS event
 FROM agent_instance_events e LEFT JOIN automation_triggers t ON t.id = e.trigger_id
 LEFT JOIN automation_runs r ON r.id = e.run_id
@@ -450,6 +475,9 @@ type ListPendingScheduledEventRow struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+	ActionID           string         `json:"action_id"`
+	ActionLinkedBy     string         `json:"action_linked_by"`
+	ActionRevision     string         `json:"action_revision"`
 	Instruction        string         `json:"instruction"`
 	TriggerName        string         `json:"trigger_name"`
 	Event              string         `json:"event"`
@@ -481,6 +509,9 @@ func (q *Queries) ListPendingScheduledEvent(ctx context.Context, instanceID stri
 			&i.RespectQuietWindow,
 			&i.RequiredReads,
 			&i.AttemptCount,
+			&i.ActionID,
+			&i.ActionLinkedBy,
+			&i.ActionRevision,
 			&i.Instruction,
 			&i.TriggerName,
 			&i.Event,

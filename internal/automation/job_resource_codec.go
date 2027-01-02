@@ -40,6 +40,9 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 	if record == nil {
 		record = &storedJob{}
 	}
+	if record.ActionID != "" && (record.Source == JobSourceConfig || record.Source == JobSourcePackage) {
+		record.ActionLinkedBy = string(record.Source)
+	}
 	if record.DeliveryMode == DeliveryModeAct {
 		switch record.Source {
 		case JobSourcePackage, JobSourceConfig:
@@ -67,6 +70,9 @@ func ValidatePublicResource(kind resources.ResourceKind, raw []byte) error {
 	}
 	if NeedsPrecheckApproval(input.Precheck) {
 		return fmt.Errorf("%w: use automation jobs to approve the precheck", resources.ErrValidation)
+	}
+	if input.ActionLinkedBy != "" {
+		return fmt.Errorf("%w: action_linked_by is read-only", resources.ErrValidation)
 	}
 	if input.DeliveryMode == DeliveryModeAct || input.AuthoredBy != "" || input.AuthorLevel != "" ||
 		input.Words != "" ||

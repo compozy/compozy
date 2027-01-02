@@ -355,6 +355,7 @@ func StatusForAutomationError(err error) int {
 	case errors.Is(err, automationpkg.ErrJobExpired):
 		return http.StatusConflict
 	case errors.Is(err, automationpkg.ErrPrecheckNotApproved), errors.Is(err, automationpkg.ErrPrecheckPrivateAddress),
+		errors.Is(err, automationpkg.ErrActionNotFound), errors.Is(err, automationpkg.ErrActionNeedsCheckMode),
 		errors.Is(err, automationpkg.ErrInvalidRequiredRead),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTimezone),
 		errors.Is(err, automationpkg.ErrInvalidScheduleTime),

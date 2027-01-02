@@ -1827,6 +1827,18 @@ func TestAutomationHelperFunctionsAndErrors(t *testing.T) {
 		}
 	})
 
+	// UT-007. Clients that omit the field keep the link.
+	t.Run("Should preserve a link until the patch explicitly removes it", func(t *testing.T) {
+		current := automationpkg.Job{ActionID: "sort", ActionLinkedBy: "operator"}
+		next, err := contract.ApplyAutomationJobPatch(current, contract.UpdateJobRequest{Name: new("new")})
+		if err != nil || next.ActionID != "sort" || next.ActionLinkedBy != "operator" {
+			t.Fatalf("rename = %#v, %v", next, err)
+		}
+		next, err = contract.ApplyAutomationJobPatch(next, contract.UpdateJobRequest{ActionID: new("")})
+		if err != nil || next.ActionID != "" || next.ActionLinkedBy != "" {
+			t.Fatalf("remove = %#v, %v", next, err)
+		}
+	})
 	t.Run("Should give only a new job the default failure limit", func(t *testing.T) {
 		created := contract.AutomationJobFromCreateRequest(contract.CreateJobRequest{})
 		if got, want := created.FailureLimit, automationpkg.DefaultFailureLimit(); got != want {

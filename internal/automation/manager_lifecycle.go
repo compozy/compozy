@@ -45,6 +45,9 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	}
 
+	if err := m.recoverLinkedJobs(ctx, jobs); err != nil {
+		return err
+	}
 	scheduler, triggerEngine, err := m.buildRuntimes(ctx)
 	if err != nil {
 		return err

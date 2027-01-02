@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -370,4 +371,52 @@ func TestValidateRetiredMemoryTriggerEvent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// UT-007. A linked action requires a scheduled Check for an always-on agent.
+func TestJobActionLink(t *testing.T) {
+	t.Parallel()
+	valid := Job{
+		Name:         "morning",
+		Scope:        AutomationScopeGlobal,
+		AgentName:    "triage",
+		Source:       JobSourceDynamic,
+		TargetKind:   TargetKindAgentInstance,
+		DeliveryMode: "check",
+		ActionID:     "sort",
+		Schedule: &ScheduleSpec{
+			Mode:     ScheduleModeEvery,
+			Interval: "1h",
+		},
+		Retry:     DefaultRetryConfig(),
+		FireLimit: DefaultFireLimitConfig(),
+	}
+	t.Run("Should accept a Check schedule", func(t *testing.T) {
+		t.Parallel()
+		if err := valid.Validate("job"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for name, change := range map[string]func(*Job){
+		"Act":              func(j *Job) { j.DeliveryMode = DeliveryModeAct },
+		"Always report":    func(j *Job) { j.DeliveryMode = "report_always" },
+		"Loop":             func(j *Job) { j.TargetKind = TargetKindLoop },
+		"plain agent":      func(j *Job) { j.TargetKind = TargetKindAgent },
+		"missing schedule": func(j *Job) { j.Schedule = nil },
+	} {
+		t.Run("Should reject "+name, func(t *testing.T) {
+			t.Parallel()
+			j := valid
+			change(&j)
+			if err := j.Validate("job"); !errors.Is(err, ErrActionNeedsCheckMode) {
+				t.Fatalf("Validate = %v", err)
+			}
+		})
+	}
+	t.Run("Should reject a trigger", func(t *testing.T) {
+		t.Parallel()
+		if err := (Trigger{ActionID: "sort"}).Validate("trigger"); !errors.Is(err, ErrActionNeedsCheckMode) {
+			t.Fatalf("Validate = %v", err)
+		}
+	})
 }

@@ -61,6 +61,9 @@ func automationJobHumanValues(item JobRecord) []keyValue {
 			values, keyValue{Label: "Paused after failed runs", Value: OutputHuman.count(item.LastRun.FailureStreak)},
 		)
 	}
+	if item.ActionID != "" {
+		values = append(values, keyValue{Label: "Action", Value: item.ActionID})
+	}
 	for _, rule := range item.RequiredReads {
 		values = append(values, keyValue{Label: "Required read", Value: rule.ID + " " + rule.Tool})
 	}

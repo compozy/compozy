@@ -208,7 +208,10 @@ CREATE TABLE agent_instance_events (
     delivery_mode TEXT NOT NULL DEFAULT 'check' CHECK (delivery_mode IN ('check', 'report_always')),
     respect_quiet_window INTEGER NOT NULL DEFAULT 1 CHECK (respect_quiet_window IN (0, 1)),
     required_reads TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(required_reads) AND json_type(required_reads) = 'array'),
-    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0)
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    action_id TEXT NOT NULL DEFAULT '',
+    action_linked_by TEXT NOT NULL DEFAULT '',
+    action_revision TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_agent_instance_events_quiet_override
@@ -282,8 +285,11 @@ CREATE TABLE agent_instance_proposal_picks (
  target_session_id TEXT NOT NULL,
  queue_entry_id TEXT REFERENCES session_input_queue(id) ON DELETE SET NULL,
  picked_at TEXT NOT NULL,
+ event_id TEXT NOT NULL DEFAULT '',
  PRIMARY KEY (report_id,proposal_index)
 );
+CREATE UNIQUE INDEX idx_agent_instance_proposal_picks_event
+ ON agent_instance_proposal_picks(event_id) WHERE event_id <> '';
 CREATE INDEX idx_agent_instance_proposal_picks_daily ON agent_instance_proposal_picks(instance_id,actor,picked_at);
 
 CREATE TABLE heartbeat_authority_approvals (

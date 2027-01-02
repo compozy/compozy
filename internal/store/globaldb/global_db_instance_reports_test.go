@@ -1860,7 +1860,11 @@ func TestInstanceProposalPicks(t *testing.T) {
 		}
 	})
 
-	for _, mode := range []string{"auto", "check", "report_always", "unknown_source", "operator", "unapproved", "limit", "queue_full", "no_main", "unattended", "canceled"} {
+	for _, mode := range []string{
+		"auto", "check", "check_manual", "linked", "linked_agent", "linked_limit", "linked_other", "linked_revoked",
+		"linked_changed", "linked_missing", "linked_quiet", "report_always", "unknown_source", "operator",
+		"unapproved", "limit", "queue_full", "no_main", "unattended", "canceled",
+	} {
 		t.Run("Should enforce pick transaction and lifecycle for "+mode+" [IT-003 IT-004]", func(t *testing.T) {
 			db := openTestGlobalDB(t)
 			workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "picks", "sess-picks")
@@ -1888,7 +1892,8 @@ func TestInstanceProposalPicks(t *testing.T) {
 			actions := []heartbeat.ActionDecl{
 				{ID: "report", Title: "Report", Instructions: "Write a report.", AutoAccept: true},
 			}
-			if mode == "operator" {
+			linked := strings.HasPrefix(mode, "linked")
+			if mode == "operator" || mode == "check_manual" || linked {
 				actions[0].AutoAccept = false
 			}
 			digest, err := heartbeat.AuthorityDigest(heartbeat.CheckInsPolicy{}, heartbeat.AuthorityActions(actions))
@@ -1904,7 +1909,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				InstanceID: instance.ID, OccurrenceID: "pick-occ", Now: now,
 				NextWakeAt: now.Add(time.Hour), MaxConcurrent: 2,
 			}
-			if mode == "check" || mode == "report_always" {
+			if linked || mode == "check_manual" || mode == "check" || mode == "report_always" {
 				job := automationJobForTest(
 					automation.AutomationScopeWorkspace,
 					"picks",
@@ -1912,14 +1917,25 @@ func TestInstanceProposalPicks(t *testing.T) {
 					automation.JobSourceDynamic,
 				)
 				job.TargetKind, job.AgentName, job.DeliveryMode = automation.TargetKindAgentInstance, instance.AgentName, mode
+				if linked || mode == "check_manual" {
+					job.DeliveryMode = "check"
+				}
+				if linked {
+					job.ActionID, job.ActionLinkedBy = "report", "operator"
+					if mode == "linked_agent" {
+						job.ActionLinkedBy = "agent"
+					}
+				}
 				job, err = db.CreateJob(t.Context(), job)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
- (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode)
- VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?)`, instance.ID, store.FormatTimestamp(now), job.ID, mode); err != nil {
-					t.Fatal(err)
+				seedPickEvent(t, db, instance.ID, &job, actions[0], now)
+				if mode == "linked_changed" {
+					job.Prompt = "New instruction."
+					if _, err := db.UpdateJob(t.Context(), job); err != nil {
+						t.Fatal(err)
+					}
 				}
 				admission.Scheduled = true
 				admission.EventIDs = []string{"pick-event"}
@@ -2006,6 +2022,9 @@ func TestInstanceProposalPicks(t *testing.T) {
 				QueueCap:            queueCap,
 				UnattendedTurnLimit: unattended,
 			}
+			if linked {
+				prepareLinkedFinish(t, db, &req, mode, instance.ProfileID)
+			}
 			if mode == "unknown_source" {
 				req.DigestItemKeys = map[string]bool{"task:other": true}
 			}
@@ -2014,7 +2033,7 @@ func TestInstanceProposalPicks(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := 0
-			if mode == "auto" || mode == "check" {
+			if mode == "auto" || mode == "check" || mode == "linked" {
 				want = 1
 			}
 			if len(result.Picks) != want {
@@ -2023,6 +2042,13 @@ func TestInstanceProposalPicks(t *testing.T) {
 			retry, err := repo.Finish(t.Context(), &req)
 			if err != nil || len(retry.Picks) != 0 {
 				t.Fatalf("retry=%+v err=%v", retry, err)
+			}
+			if linked {
+				if mode == "linked" {
+					replayPickEvent(t, db.Path(), &req)
+				}
+				assertLinkedDecision(t, db, mode)
+				return
 			}
 			if mode == "auto" {
 				admitted, err := repo.Admit(
@@ -3000,5 +3026,144 @@ func TestObservedReadSettlement(t *testing.T) {
 			run("second", "a", 1, 2, false, false)
 			run("second", "b", 2, 3, false, false)
 		})
+	}
+}
+
+// IT-004. Bind the event to a closed automation run.
+func seedPickEvent(
+	t *testing.T,
+	db *GlobalDB,
+	instance string,
+	job *automation.Job,
+	action heartbeat.ActionDecl,
+	now time.Time,
+) {
+	t.Helper()
+	revision := ""
+	if job.ActionID != "" {
+		revision = automation.ScheduleRevision(job, new(automation.ScheduleAction(action)))
+		run := automationRunForJob(job.ID, automation.RunCompleted, 1, now)
+		run.ID = "pick-run"
+		run.Metadata = map[string]any{"action_id": job.ActionID, "action_revision": revision}
+		if _, err := db.CreateRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_events
+ (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode,
+ action_id,action_linked_by,action_revision,attempt_count)
+ VALUES ('pick-event',?,'','pick-run','Report',?,'job',?,?,?,?,?,0)`,
+		instance, store.FormatTimestamp(now), job.ID, job.DeliveryMode, job.ActionID, job.ActionLinkedBy, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func prepareLinkedFinish(t *testing.T, db *GlobalDB, req *heartbeat.FinishRequest, mode, profile string) {
+	t.Helper()
+	switch mode {
+	case "linked_limit":
+		req.AutoAcceptPerDay = 0
+	case "linked_revoked":
+		if err := db.Instances().RevokeAuthority(t.Context(), profile, req.DefinitionDir); err != nil {
+			t.Fatal(err)
+		}
+	case "linked_quiet":
+		req.Result, req.Report = "quiet", nil
+	case "linked_missing":
+		req.Actions = nil
+	case "linked_other":
+		req.Actions = append(
+			req.Actions,
+			heartbeat.ActionDecl{ID: "other", Title: "Other", Instructions: "Review.", AutoAccept: true},
+		)
+		req.Report.Payload = []byte(
+			`{"proposals":[{"title":"Other","body":"Evidence","item_keys":["task:1"],"action":"other"}]}`,
+		)
+	case "linked":
+		req.DigestItemKeys["task:2"] = true
+		req.Report.Payload = []byte(`{"proposals":[
+ {"title":"First","body":"First item","item_keys":["task:1"],"action":"report"},
+ {"title":"Second","body":"Second item","item_keys":["task:2"],"action":"report"}]}`)
+	}
+}
+
+func assertLinkedDecision(t *testing.T, db *GlobalDB, mode string) {
+	t.Helper()
+	run, err := db.GetRun(t.Context(), "pick-run")
+	if err != nil || run.Status != automation.RunCompleted || run.EndedAt == nil {
+		t.Fatalf("run=%+v err=%v", run, err)
+	}
+	state := "refused"
+	if mode == "linked" {
+		state = "queued"
+	}
+	if mode == "linked_quiet" {
+		state = "skipped"
+	}
+	reasons := map[string]string{
+		"linked_agent":   "unapproved",
+		"linked_revoked": "unapproved",
+		"linked_limit":   "limit",
+		"linked_changed": "job_changed",
+		"linked_other":   "not_proposed",
+		"linked_missing": "action_missing",
+		"linked_quiet":   "not_proposed",
+	}
+	reason, hasReason := run.Metadata["action_reason"].(string)
+	if hasReason != (state != "queued") {
+		t.Fatalf("unexpected reason: %+v", run.Metadata)
+	}
+	if run.Metadata["action_state"] != state || reason != reasons[mode] {
+		t.Fatalf("decision=%+v", run.Metadata)
+	}
+	if mode == "linked" {
+		var count int
+		err = db.DB().
+			QueryRowContext(t.Context(), "SELECT count(*) FROM agent_instance_proposal_picks WHERE event_id='pick-event'").
+			Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("count=%d err=%v", count, err)
+		}
+		_, err = db.DB().ExecContext(t.Context(), `INSERT INTO agent_instance_proposal_picks
+ (report_id,proposal_index,instance_id,actor,target_session_id,picked_at,event_id)
+ SELECT report_id,proposal_index+1,instance_id,actor,target_session_id,picked_at,event_id
+ FROM agent_instance_proposal_picks WHERE event_id='pick-event'`)
+		if err == nil || !strings.Contains(err.Error(), "event_id") {
+			t.Fatalf("duplicate event: %v", err)
+		}
+	}
+}
+
+func replayPickEvent(t *testing.T, path string, input *heartbeat.FinishRequest) {
+	t.Helper()
+	ctx := t.Context()
+	db, err := OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}()
+	// Expose the same event to a new attempt despite its committed first pick.
+	if _, err := db.DB().ExecContext(ctx,
+		"UPDATE agent_instance_events SET consumed_at=NULL WHERE id='pick-event'"); err != nil {
+		t.Fatal(err)
+	}
+	req := *input
+	req.OccurrenceID = "pick-replay"
+	req.Now = req.Now.Add(time.Minute)
+	accepted, err := db.Instances().Admit(ctx, heartbeat.AdmitRequest{
+		InstanceID: req.InstanceID, OccurrenceID: req.OccurrenceID, Now: req.Now,
+		ManualCheck: true, Scheduled: true, EventIDs: []string{"pick-event"}, MaxConcurrent: 1,
+	})
+	if err != nil || !accepted {
+		t.Fatalf("admission after restart: %v %v", accepted, err)
+	}
+	result, err := db.Instances().Finish(ctx, &req)
+	if err != nil || !result.Changed || len(result.Picks) > 0 {
+		t.Fatalf("replay after restart: %+v %v", result, err)
 	}
 }

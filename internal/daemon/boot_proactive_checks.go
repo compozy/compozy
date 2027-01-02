@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -78,6 +79,10 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	if err != nil {
 		return fmt.Errorf("daemon: create proactive checks: %w", err)
 	}
+	manager.SetPickAdmission(func(sessionID, entryID string) session.PickAdmission {
+		return globaldb.PickAdmission{Repo: provider.Instances(), SessionID: sessionID, EntryID: entryID,
+			Resolve: environment.ResolveCheck, Limit: state.cfg.Agents.AlwaysOn.AutoAcceptPerDay}
+	})
 	bindInstanceReportActions(state, environment, provider)
 
 	if err := bindProactiveChecks(ctx, state, service); err != nil {

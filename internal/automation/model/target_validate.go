@@ -40,6 +40,9 @@ func (t Trigger) IsLoopTarget() bool {
 
 // Validate ensures the scheduled job definition is internally consistent.
 func (j Job) Validate(path string) error {
+	if err := j.ValidateActionLink(); err != nil {
+		return err
+	}
 	// Create requests decode an omitted schedule as a zero value.
 	if j.DeliveryMode == DeliveryModeAct && (j.Schedule == nil || *j.Schedule == (ScheduleSpec{})) {
 		return ErrActRequiresSchedule
@@ -90,6 +93,9 @@ func (j Job) Validate(path string) error {
 
 // Validate ensures the trigger definition is internally consistent.
 func (t Trigger) Validate(path string) error {
+	if t.ActionID != "" {
+		return ErrActionNeedsCheckMode
+	}
 	if err := ValidateTriggerDeliveryMode(t.DeliveryMode); err != nil {
 		return err
 	}

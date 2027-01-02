@@ -21,7 +21,19 @@ type Pick struct {
 	PickedAt      time.Time `json:"picked_at"`
 }
 
+// PickSchedule binds the queue receipt to the instruction that produced the proposal.
+type PickSchedule struct {
+	JobID    string `json:"job_id"`
+	RunID    string `json:"run_id"`
+	EventID  string `json:"event_id"`
+	ActionID string `json:"action_id"`
+	LinkedBy string `json:"linked_by"`
+	Revision string `json:"revision"`
+}
+
 type PickRequest struct {
+	Schedule                    *PickSchedule
+	AuthorityDigest             string
 	Actions                     []ActionSnapshot
 	InstanceID, ReportID, Actor string
 	ProposalIndex, QueueCap     int
@@ -31,6 +43,7 @@ type PickStore interface {
 }
 
 var (
+	ErrAutoPickRefused   = errors.New("automatic pick refused")
 	ErrReportNotFound    = errors.New("report_not_found")
 	ErrAlreadyPicked     = errors.New("proposal_already_picked")
 	ErrProposalRange     = errors.New("proposal_out_of_range")

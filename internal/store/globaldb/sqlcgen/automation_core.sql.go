@@ -104,7 +104,7 @@ func (q *Queries) ExpireDynamicJob(ctx context.Context, arg ExpireDynamicJobPara
 }
 
 const getAutomationJob = `-- name: GetAutomationJob :one
-SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json, author_instance_id, precheck_json FROM automation_jobs WHERE id = ?1
+SELECT id, profile_id, scope, name, agent_name, workspace_id, prompt, schedule, task, enabled, retry, fire_limit, source, target_kind, loop_workspace_id, loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at, grant_ceiling, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads, failure_limit, authored_by, author_level, author_words_json, author_instance_id, precheck_json, action_id, action_linked_by FROM automation_jobs WHERE id = ?1
 `
 
 func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJob, error) {
@@ -144,6 +144,8 @@ func (q *Queries) GetAutomationJob(ctx context.Context, id string) (AutomationJo
 		&i.AuthorWordsJson,
 		&i.AuthorInstanceID,
 		&i.PrecheckJson,
+		&i.ActionID,
+		&i.ActionLinkedBy,
 	)
 	return i, err
 }
@@ -318,25 +320,27 @@ func (q *Queries) GetAutomationTriggerOverlay(ctx context.Context, triggerID str
 
 const insertAutomationJob = `-- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
- precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
+ action_id, action_linked_by, precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
  authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- ?1, ?2, ?3, ?4, ?5, ?6,
- ?7, ?8, ?9, ?10, ?11, ?12,
-  ?13,
-  ?14, ?15, ?16, ?17,
-  ?18, ?19, ?20, ?21,
-  ?22, ?23, ?24, ?25,
-  ?26, ?27, ?28,
-	?29, ?30, ?31, ?32, ?33
+ ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+ ?9, ?10, ?11, ?12, ?13, ?14,
+  ?15,
+  ?16, ?17, ?18, ?19,
+  ?20, ?21, ?22, ?23,
+  ?24, ?25, ?26, ?27,
+  ?28, ?29, ?30,
+	?31, ?32, ?33, ?34, ?35
 )
 `
 
 type InsertAutomationJobParams struct {
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
 	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
@@ -374,6 +378,8 @@ type InsertAutomationJobParams struct {
 
 func (q *Queries) InsertAutomationJob(ctx context.Context, arg InsertAutomationJobParams) error {
 	_, err := q.db.ExecContext(ctx, insertAutomationJob,
+		arg.ActionID,
+		arg.ActionLinkedBy,
 		arg.PrecheckJson,
 		arg.TargetInstanceScope,
 		arg.ExpiresAt,
@@ -663,22 +669,25 @@ func (q *Queries) SettleAutomationRun(ctx context.Context, arg SettleAutomationR
 
 const updateAutomationJob = `-- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
- precheck_json=?1, target_instance_scope=?2, expires_at=?3, delivery_mode=?4, respect_quiet_window=?5, required_reads=?6,
- authored_by = ?7, author_level = ?8, author_words_json = ?9, author_instance_id = ?10,
- failure_limit = ?11,
- grant_ceiling = CASE WHEN CAST(?12 AS BOOLEAN) THEN ?13 WHEN grant_ceiling = 'unrestricted' AND ?13 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
-  scope = ?14, name = ?15, agent_name = ?16,
-  workspace_id = ?17, prompt = ?18,
-  schedule = ?19, task = ?20, enabled = ?21,
-  retry = ?22, fire_limit = ?23, source = ?24,
-  target_kind = ?25, loop_workspace_id = ?26,
-  loop_name = ?27, loop_inputs = ?28,
-	loop_input_mapping = ?29, loop_input_command = ?30,
-  updated_at = ?31
-WHERE id = ?32
+ action_id=?1, action_linked_by=?2,
+ precheck_json=?3, target_instance_scope=?4, expires_at=?5, delivery_mode=?6, respect_quiet_window=?7, required_reads=?8,
+ authored_by = ?9, author_level = ?10, author_words_json = ?11, author_instance_id = ?12,
+ failure_limit = ?13,
+ grant_ceiling = CASE WHEN CAST(?14 AS BOOLEAN) THEN ?15 WHEN grant_ceiling = 'unrestricted' AND ?15 = 'unrestricted' THEN 'unrestricted' ELSE '' END,
+  scope = ?16, name = ?17, agent_name = ?18,
+  workspace_id = ?19, prompt = ?20,
+  schedule = ?21, task = ?22, enabled = ?23,
+  retry = ?24, fire_limit = ?25, source = ?26,
+  target_kind = ?27, loop_workspace_id = ?28,
+  loop_name = ?29, loop_inputs = ?30,
+	loop_input_mapping = ?31, loop_input_command = ?32,
+  updated_at = ?33
+WHERE id = ?34
 `
 
 type UpdateAutomationJobParams struct {
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
 	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
@@ -715,6 +724,8 @@ type UpdateAutomationJobParams struct {
 
 func (q *Queries) UpdateAutomationJob(ctx context.Context, arg UpdateAutomationJobParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateAutomationJob,
+		arg.ActionID,
+		arg.ActionLinkedBy,
 		arg.PrecheckJson,
 		arg.TargetInstanceScope,
 		arg.ExpiresAt,
@@ -763,7 +774,12 @@ UPDATE automation_runs SET
   scheduled_at = ?9, started_at = ?10,
   ended_at = ?11, error = ?12,
   delivery_error = ?13, delivery_error_at = ?14,
-	loop_run_id = ?15, metadata_json = ?16
+	loop_run_id = ?15, metadata_json = CASE
+      WHEN json_extract(metadata_json, '$.action_state') IS NOT NULL THEN
+        json_patch(CAST(?16 AS TEXT), json_object(
+          'action_state', json_extract(metadata_json, '$.action_state'),
+          'action_reason', json_extract(metadata_json, '$.action_reason')))
+      ELSE ?16 END
 WHERE id = ?17 AND NOT (status = 'canceled' AND COALESCE(error, '') = 'operator_canceled')
 `
 

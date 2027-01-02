@@ -209,6 +209,7 @@ func appendInstanceEvent(
 		return err
 	}
 	if err := q.InsertAgentInstanceEvent(ctx, sqlcgen.InsertAgentInstanceEventParams{
+		ActionID: event.ActionID, ActionLinkedBy: event.ActionLinkedBy, ActionRevision: event.ActionRevision,
 		RequiredReads: string(reads),
 		ID:            eventID, SourceKind: source, JobID: event.JobID,
 		ExpiresAt: nullableAutomationTime(event.ExpiresAt), AuthorGrantCeiling: event.AuthorGrantCeiling,

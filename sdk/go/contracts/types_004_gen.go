@@ -65,6 +65,7 @@ type AutomationJobUpdateParams struct {
 	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
+	ActionID            *string             `json:"action_id,omitzero"`
 	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
 	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
 	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
@@ -180,6 +181,7 @@ type AutomationTriggerCreateParams struct {
 	FilterRules         []FilterRule      `json:"filter_rules,omitzero"`
 	TemplateID          string            `json:"template_id,omitempty"`
 	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
+	ActionID            string            `json:"action_id,omitempty"`
 	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               Scope             `json:"scope"`
@@ -245,6 +247,7 @@ type AutomationTriggerUpdateParams struct {
 	FilterRules         *[]FilterRule     `json:"filter_rules,omitzero"`
 	TemplateID          *string           `json:"template_id,omitempty"`
 	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
+	ActionID            *string           `json:"action_id,omitzero"`
 	DeliveryMode        *string           `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string           `json:"target_instance_scope,omitempty"`
 	Name                *string           `json:"name,omitempty"`

@@ -44,6 +44,10 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
    - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
    - Approve one `allow_writes` selector and one `auto_accept` action for the agent.
+   - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
+   - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
+   - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
    - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
    - Inspect the tool audit and the evidence for each required read.
    - Run the same task with `report_always` and `read_preview`. Verify zero writes and zero automatic picks.

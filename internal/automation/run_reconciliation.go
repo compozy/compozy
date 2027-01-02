@@ -16,6 +16,7 @@ var ErrRunActive = errors.New(
 )
 
 func (m *Manager) reconcileRuns(ctx context.Context) error {
+	m.pendingLinked = nil
 	for _, status := range []RunStatus{RunScheduled, RunRunning} {
 		runs, err := m.store.ListRuns(ctx, RunQuery{
 			Status: status, AllWorkspaces: true, ReadScope: store.ReadScope{AllProfiles: true},
@@ -43,6 +44,10 @@ func (m *Manager) reconcileRuns(ctx context.Context) error {
 				return err
 			}
 			if deferred {
+				continue
+			}
+			if revision, ok := run.Metadata[actionRevisionKey].(string); ok && revision != "" && !isActRun(run) {
+				m.pendingLinked = append(m.pendingLinked, run)
 				continue
 			}
 			if isActRun(run) {

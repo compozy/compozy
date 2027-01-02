@@ -404,6 +404,7 @@ type UpdateJobRequest struct {
 	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
+	ActionID            *string             `json:"action_id,omitzero"`
 	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
 	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
 	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`

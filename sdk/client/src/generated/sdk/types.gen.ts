@@ -3831,6 +3831,7 @@ export type CreateCredentialResponse = {
 };
 
 export type CreateJobRequest = {
+  action_id?: string;
   agent_name: string;
   delivery_mode?: string;
   enabled?: boolean | null;
@@ -3883,6 +3884,7 @@ export type CreateSupportBundleRequest = {
 };
 
 export type CreateTriggerRequest = {
+  action_id?: string;
   agent_name: string;
   delivery_mode?: string;
   enabled?: boolean | null;
@@ -6677,6 +6679,8 @@ export type Item = {
 };
 
 export type JobPayload = {
+  action_id?: string;
+  action_linked_by?: string;
   agent_name: string;
   author_level?: string;
   authored_by?: string;
@@ -18501,6 +18505,7 @@ export type UpdateFollowUpRequest = {
 };
 
 export type UpdateJobRequest = {
+  action_id?: string | null;
   clear_expires_at?: boolean;
   clear_precheck?: boolean;
   delivery_mode?: string | null;
@@ -18626,6 +18631,7 @@ export type UpdateTabRequest = {
 };
 
 export type UpdateTriggerRequest = {
+  action_id?: string | null;
   delivery_mode?: string | null;
   enabled?: boolean | null;
   endpoint_slug?: string | null;

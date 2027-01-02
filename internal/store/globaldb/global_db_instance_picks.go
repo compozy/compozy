@@ -112,6 +112,10 @@ func insertInstancePick(
 	if p.Action != nil {
 		action = p.Action.ID
 	}
+	eventID := ""
+	if req.Schedule != nil && req.Schedule.ActionID != "" {
+		eventID = req.Schedule.EventID
+	}
 	err = q.InsertProposalPick(
 		ctx,
 		sqlcgen.InsertProposalPickParams{
@@ -122,7 +126,7 @@ func insertInstancePick(
 			Actor:           req.Actor,
 			TargetSessionID: target,
 			QueueEntryID:    sql.NullString{String: id, Valid: true},
-			PickedAt:        store.FormatTimestamp(now),
+			PickedAt:        store.FormatTimestamp(now), EventID: eventID,
 		},
 	)
 	if err == nil {
@@ -188,6 +192,7 @@ func setAutoPickMetadata(
 				"instance_id":                req.InstanceID,
 				"report_id":                  req.ReportID,
 				"proposal_index":             req.ProposalIndex,
+				"schedule":                   req.Schedule, "authority_digest": req.AuthorityDigest,
 			},
 		)
 		if err != nil {

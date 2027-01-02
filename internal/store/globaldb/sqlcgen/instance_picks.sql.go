@@ -10,21 +10,25 @@ import (
 	"database/sql"
 )
 
-const cancelInstanceAutoPicks = `-- name: CancelInstanceAutoPicks :exec
-UPDATE session_input_queue SET status='canceled', canceled_at=?, updated_at=?
-WHERE status='queued' AND owner_kind='synthetic' AND message_id LIKE 'pick:%'
-AND id IN (SELECT queue_entry_id FROM agent_instance_proposal_picks WHERE instance_id=? AND actor='auto_accept')
+const cancelRefusedAutoPick = `-- name: CancelRefusedAutoPick :execrows
+UPDATE session_input_queue SET status = 'canceled', canceled_at = ?1, updated_at = ?2
+WHERE id = ?3 AND owner_kind = 'synthetic' AND status IN ('queued','dispatching')
+ AND EXISTS (SELECT 1 FROM agent_instance_proposal_picks p
+ WHERE p.queue_entry_id = session_input_queue.id AND p.actor = 'auto_accept')
 `
 
-type CancelInstanceAutoPicksParams struct {
+type CancelRefusedAutoPickParams struct {
 	CanceledAt sql.NullString `json:"canceled_at"`
 	UpdatedAt  string         `json:"updated_at"`
-	InstanceID string         `json:"instance_id"`
+	ID         string         `json:"id"`
 }
 
-func (q *Queries) CancelInstanceAutoPicks(ctx context.Context, arg CancelInstanceAutoPicksParams) error {
-	_, err := q.db.ExecContext(ctx, cancelInstanceAutoPicks, arg.CanceledAt, arg.UpdatedAt, arg.InstanceID)
-	return err
+func (q *Queries) CancelRefusedAutoPick(ctx context.Context, arg CancelRefusedAutoPickParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, cancelRefusedAutoPick, arg.CanceledAt, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const countAutoPicks = `-- name: CountAutoPicks :one
@@ -41,6 +45,49 @@ func (q *Queries) CountAutoPicks(ctx context.Context, arg CountAutoPicksParams) 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countEarlierAutoPicks = `-- name: CountEarlierAutoPicks :one
+SELECT COUNT(*) FROM agent_instance_proposal_picks p
+JOIN agent_instance_proposal_picks current_pick ON current_pick.queue_entry_id = CAST(?1 AS TEXT)
+WHERE p.instance_id = current_pick.instance_id AND p.actor = 'auto_accept'
+ AND p.picked_at > ?2
+ AND (p.picked_at < current_pick.picked_at OR
+ (p.picked_at = current_pick.picked_at AND p.rowid < current_pick.rowid))
+`
+
+type CountEarlierAutoPicksParams struct {
+	EntryID string `json:"entry_id"`
+	Since   string `json:"since"`
+}
+
+func (q *Queries) CountEarlierAutoPicks(ctx context.Context, arg CountEarlierAutoPicksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEarlierAutoPicks, arg.EntryID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const getAutoPickForEntry = `-- name: GetAutoPickForEntry :one
+SELECT report_id, proposal_index, instance_id, action_id, actor, target_session_id, queue_entry_id, picked_at, event_id FROM agent_instance_proposal_picks
+WHERE queue_entry_id = CAST(?1 AS TEXT) AND actor = 'auto_accept'
+`
+
+func (q *Queries) GetAutoPickForEntry(ctx context.Context, entryID string) (AgentInstanceProposalPick, error) {
+	row := q.db.QueryRowContext(ctx, getAutoPickForEntry, entryID)
+	var i AgentInstanceProposalPick
+	err := row.Scan(
+		&i.ReportID,
+		&i.ProposalIndex,
+		&i.InstanceID,
+		&i.ActionID,
+		&i.Actor,
+		&i.TargetSessionID,
+		&i.QueueEntryID,
+		&i.PickedAt,
+		&i.EventID,
+	)
+	return i, err
 }
 
 const getInstanceReportForPick = `-- name: GetInstanceReportForPick :one
@@ -75,7 +122,7 @@ func (q *Queries) GetInstanceReportForPick(ctx context.Context, arg GetInstanceR
 }
 
 const getProposalPick = `-- name: GetProposalPick :one
-SELECT p.report_id, p.proposal_index, p.instance_id, p.action_id, p.actor, p.target_session_id, p.queue_entry_id, p.picked_at, COALESCE(q.status,'failed') AS queue_status FROM agent_instance_proposal_picks p
+SELECT p.report_id, p.proposal_index, p.instance_id, p.action_id, p.actor, p.target_session_id, p.queue_entry_id, p.picked_at, p.event_id, COALESCE(q.status,'failed') AS queue_status FROM agent_instance_proposal_picks p
 LEFT JOIN session_input_queue q ON q.id=p.queue_entry_id WHERE p.report_id=? AND p.proposal_index=?
 `
 
@@ -93,6 +140,7 @@ type GetProposalPickRow struct {
 	TargetSessionID string         `json:"target_session_id"`
 	QueueEntryID    sql.NullString `json:"queue_entry_id"`
 	PickedAt        string         `json:"picked_at"`
+	EventID         string         `json:"event_id"`
 	QueueStatus     string         `json:"queue_status"`
 }
 
@@ -108,14 +156,26 @@ func (q *Queries) GetProposalPick(ctx context.Context, arg GetProposalPickParams
 		&i.TargetSessionID,
 		&i.QueueEntryID,
 		&i.PickedAt,
+		&i.EventID,
 		&i.QueueStatus,
 	)
 	return i, err
 }
 
+const hasLinkedPick = `-- name: HasLinkedPick :one
+SELECT count(*) FROM agent_instance_proposal_picks WHERE event_id = ? AND event_id <> ''
+`
+
+func (q *Queries) HasLinkedPick(ctx context.Context, eventID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasLinkedPick, eventID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertProposalPick = `-- name: InsertProposalPick :exec
-INSERT INTO agent_instance_proposal_picks(report_id,proposal_index,instance_id,action_id,actor,target_session_id,queue_entry_id,picked_at)
-VALUES(?,?,?,?,?,?,?,?)
+INSERT INTO agent_instance_proposal_picks(report_id,proposal_index,instance_id,action_id,actor,target_session_id,queue_entry_id,picked_at,event_id)
+VALUES(?,?,?,?,?,?,?,?,?)
 `
 
 type InsertProposalPickParams struct {
@@ -127,6 +187,7 @@ type InsertProposalPickParams struct {
 	TargetSessionID string         `json:"target_session_id"`
 	QueueEntryID    sql.NullString `json:"queue_entry_id"`
 	PickedAt        string         `json:"picked_at"`
+	EventID         string         `json:"event_id"`
 }
 
 func (q *Queries) InsertProposalPick(ctx context.Context, arg InsertProposalPickParams) error {
@@ -139,12 +200,13 @@ func (q *Queries) InsertProposalPick(ctx context.Context, arg InsertProposalPick
 		arg.TargetSessionID,
 		arg.QueueEntryID,
 		arg.PickedAt,
+		arg.EventID,
 	)
 	return err
 }
 
 const listProposalPicks = `-- name: ListProposalPicks :many
-SELECT p.report_id, p.proposal_index, p.instance_id, p.action_id, p.actor, p.target_session_id, p.queue_entry_id, p.picked_at, COALESCE(q.status,'failed') AS queue_status FROM agent_instance_proposal_picks p
+SELECT p.report_id, p.proposal_index, p.instance_id, p.action_id, p.actor, p.target_session_id, p.queue_entry_id, p.picked_at, p.event_id, COALESCE(q.status,'failed') AS queue_status FROM agent_instance_proposal_picks p
 LEFT JOIN session_input_queue q ON q.id=p.queue_entry_id WHERE p.report_id=? ORDER BY p.proposal_index
 `
 
@@ -157,6 +219,7 @@ type ListProposalPicksRow struct {
 	TargetSessionID string         `json:"target_session_id"`
 	QueueEntryID    sql.NullString `json:"queue_entry_id"`
 	PickedAt        string         `json:"picked_at"`
+	EventID         string         `json:"event_id"`
 	QueueStatus     string         `json:"queue_status"`
 }
 
@@ -178,6 +241,7 @@ func (q *Queries) ListProposalPicks(ctx context.Context, reportID string) ([]Lis
 			&i.TargetSessionID,
 			&i.QueueEntryID,
 			&i.PickedAt,
+			&i.EventID,
 			&i.QueueStatus,
 		); err != nil {
 			return nil, err
@@ -191,4 +255,66 @@ func (q *Queries) ListProposalPicks(ctx context.Context, reportID string) ([]Lis
 		return nil, err
 	}
 	return items, nil
+}
+
+const listQueuedAutoPicks = `-- name: ListQueuedAutoPicks :many
+SELECT p.report_id, p.proposal_index, p.instance_id, p.action_id, p.actor, p.target_session_id, p.queue_entry_id, p.picked_at, p.event_id FROM agent_instance_proposal_picks p JOIN session_input_queue q ON p.queue_entry_id = q.id
+WHERE p.instance_id = ? AND p.actor = 'auto_accept' AND q.status = 'queued' AND q.owner_kind = 'synthetic'
+`
+
+func (q *Queries) ListQueuedAutoPicks(ctx context.Context, instanceID string) ([]AgentInstanceProposalPick, error) {
+	rows, err := q.db.QueryContext(ctx, listQueuedAutoPicks, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentInstanceProposalPick{}
+	for rows.Next() {
+		var i AgentInstanceProposalPick
+		if err := rows.Scan(
+			&i.ReportID,
+			&i.ProposalIndex,
+			&i.InstanceID,
+			&i.ActionID,
+			&i.Actor,
+			&i.TargetSessionID,
+			&i.QueueEntryID,
+			&i.PickedAt,
+			&i.EventID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordLinkedActionDecision = `-- name: RecordLinkedActionDecision :exec
+UPDATE automation_runs
+SET metadata_json = json_patch(metadata_json, CAST(?1 AS TEXT))
+WHERE id = ?2 AND job_id = CAST(?3 AS TEXT)
+ AND json_extract(metadata_json, '$.action_id') = CAST(?4 AS TEXT)
+`
+
+type RecordLinkedActionDecisionParams struct {
+	Decision string `json:"decision"`
+	RunID    string `json:"run_id"`
+	JobID    string `json:"job_id"`
+	ActionID string `json:"action_id"`
+}
+
+func (q *Queries) RecordLinkedActionDecision(ctx context.Context, arg RecordLinkedActionDecisionParams) error {
+	_, err := q.db.ExecContext(ctx, recordLinkedActionDecision,
+		arg.Decision,
+		arg.RunID,
+		arg.JobID,
+		arg.ActionID,
+	)
+	return err
 }

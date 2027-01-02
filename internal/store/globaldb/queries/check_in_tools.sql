@@ -39,14 +39,14 @@ ON CONFLICT(profile_id,definition_dir) DO UPDATE SET notified_sha256=excluded.no
 
 -- name: GetCheckInSessionBinding :one
 SELECT w.instance_id, w.occurrence_id, CAST(COALESCE((
- SELECT e.delivery_mode FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ SELECT CASE WHEN e.action_id <> '' THEN 'linked_check' ELSE e.delivery_mode END FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
  AND e.source_kind='job' AND e.consumed_at IS NULL LIMIT 1), 'run') AS TEXT) AS mode
 FROM sessions AS s
 JOIN agent_instance_wake_state AS w ON w.instance_id = s.instance_id
 WHERE s.id = sqlc.arg(session_id) AND w.triage_session_id = s.id AND w.occurrence_id <> ''
 UNION ALL
 SELECT w.instance_id, w.occurrence_id, CAST(COALESCE((
- SELECT e.delivery_mode FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
+ SELECT CASE WHEN e.action_id <> '' THEN 'linked_check' ELSE e.delivery_mode END FROM agent_instance_events e WHERE e.instance_id=w.instance_id AND e.occurrence_id=w.occurrence_id
  AND e.source_kind='job' AND e.consumed_at IS NULL LIMIT 1), 'run') AS TEXT) AS mode
 FROM agent_instance_wake_state AS w
 WHERE w.triage_session_id = sqlc.arg(session_id) AND w.occurrence_id <> ''
