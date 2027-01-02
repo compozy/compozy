@@ -26,14 +26,32 @@ type Endpoint struct {
 	WorkspaceID  string `json:"workspace_id"`
 }
 
+type Usage struct {
+	Day   PeriodUsage `json:"day"`
+	Month PeriodUsage `json:"month"`
+}
+
+type PeriodUsage struct {
+	Tokens     int64   `json:"tokens"`
+	USD        string  `json:"usd"`
+	TokenLimit *int64  `json:"token_limit,omitempty"`
+	USDLimit   *string `json:"usd_limit,omitempty"`
+	Unpriced   bool    `json:"unpriced"`
+}
+
 type Item struct {
-	Code   string `json:"code"`
-	Name   string `json:"name,omitempty"`
-	Count  int64  `json:"count,omitzero"`
-	Detail string `json:"detail,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	File       string `json:"file,omitempty"`
+	Difference string `json:"difference,omitempty"`
+	Code       string `json:"code"`
+	Name       string `json:"name,omitempty"`
+	Count      int64  `json:"count,omitzero"`
+	Detail     string `json:"detail,omitempty"`
 }
 
 type Plan struct {
+	Usage            *Usage `json:"usage,omitempty"`
 	Moves            []Item `json:"moves"`
 	Stays            []Item `json:"stays"`
 	Missing          []Item `json:"missing"`
