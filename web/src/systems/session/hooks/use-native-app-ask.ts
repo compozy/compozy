@@ -4,6 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { nativeAppName } from "@/systems/native-apps/lib/app-name";
 import { nativeAppGrantsOptions } from "@/systems/native-apps/lib/query-options";
 
 import { resolveRegisteredToolName } from "../lib/tool-labels";
@@ -17,7 +18,7 @@ const PHRASES: Record<string, typeof m.transcript_cards_open_app> = {
 
 /**
  * What an agent asks to do with a desktop app, with the name of the app. The request holds only the
- * app ID. The list of permissions of its profile holds the name, and the ID stays when it has none.
+ * app ID. The list of permissions of its profile holds the name. Without one, the ID supplies it.
  */
 export function useNativeAppAsk(
   { toolId, toolName, toolInput }: PermissionRequest,
@@ -34,6 +35,6 @@ export function useNativeAppAsk(
     enabled: asks && Boolean(profile) && !isRemoteComputerId(computerId),
   });
   if (!phrase || !appId) return null;
-  const app = data?.find(grant => grant.app_id === appId)?.display_name || appId;
+  const app = nativeAppName(data?.find(grant => grant.app_id === appId) ?? { app_id: appId });
   return phrase({ app }, { locale });
 }

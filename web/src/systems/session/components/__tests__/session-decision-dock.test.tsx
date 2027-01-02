@@ -538,6 +538,11 @@ describe("SessionDecisionDock", () => {
       app: "com.example.New",
       action: "read the windows of com.example.New",
     },
+    {
+      tool: "compozy__native_app_open",
+      app: `windows:excel:${"a".repeat(64)}`,
+      action: "open excel",
+    },
   ])("Should name the desktop app of $tool in the question", ({ tool, app, action }) => {
     renderDock({
       messages: [
