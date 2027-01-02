@@ -3656,6 +3656,16 @@ func TestSessionComputerSelector(t *testing.T) {
 								hook = read(req)
 								return req, hookAllowedDecision(), nil
 							},
+							post: func(_ context.Context, _ CallRequest, result ToolResult) (ToolResult, error) {
+								encoded, err := json.Marshal(result)
+								if err != nil {
+									return ToolResult{}, err
+								}
+								// The production hook decodes the public envelope again.
+								var decoded ToolResult
+								err = json.Unmarshal(encoded, &decoded)
+								return decoded, err
+							},
 						}
 						sends := 0
 						forwarder := recordingComputerForwarder{

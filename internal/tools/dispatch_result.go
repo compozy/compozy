@@ -43,7 +43,9 @@ func (r *RuntimeRegistry) completeDispatch(
 		patched = redactOutsideScopeResult(patched)
 	}
 	finalized, err := r.resultProcessor().Finalize(ctx, scope, target.descriptor, patched)
+	// A post-call hook sees the JSON envelope, which omits the fields that only the dispatcher owns.
 	finalized.Component = providerResult.Component
+	finalized.ComputerID = providerResult.ComputerID
 	if err != nil {
 		return r.failResultProcessing(ctx, scope, target, req, started, finalized, err)
 	}
