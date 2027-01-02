@@ -11,6 +11,8 @@ const (
 	pauseReady           = "paused"
 )
 
+const pausedWordKey = "swarm_paused"
+
 type recoveryAction string
 
 const (
@@ -51,13 +53,13 @@ func currentPause(f pauseFacts) pauseState {
 		return pauseState{pauseLeadUnavailable, "swarm_paused_unavailable", "swarm_pause_lead_unavailable",
 			[]recoveryAction{recoverClose}}
 	case f.storedCause == agentDailyLimit || f.storedCause == agentDailyRecovery:
-		return pauseState{agentDailyLimit, "swarm_paused", "swarm_pause_daily_budget", nil}
+		return pauseState{agentDailyLimit, pausedWordKey, "swarm_pause_daily_budget", nil}
 	case f.limitReached:
 		return pauseState{pauseLimit, "swarm_paused_spend", "swarm_pause_limit", []recoveryAction{recoverRaiseLimit}}
 	case f.limitUnknown:
-		return pauseState{pauseReady, "swarm_paused", "swarm_pause_usage_unknown", nil}
+		return pauseState{pauseReady, pausedWordKey, "swarm_pause_usage_unknown", nil}
 	}
-	word, text := "swarm_paused", "swarm_pause_manual"
+	word, text := pausedWordKey, "swarm_pause_manual"
 	switch f.storedCause {
 	case pauseOperatorStopped:
 		word, text = "swarm_paused_stopped", "swarm_pause_lead_stopped"

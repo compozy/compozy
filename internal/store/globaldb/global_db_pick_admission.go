@@ -176,7 +176,7 @@ func cancelAutoPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.Agent
 		return err
 	}
 	payload, err := json.Marshal(map[string]string{
-		"reason": reason, "detail": "The agent cannot run this action.", "action_id": pick.ActionID.String,
+		"reason": reason, eventDetailKey: "The agent cannot run this action.", "action_id": pick.ActionID.String,
 		"report_id": pick.ReportID,
 	})
 	if err != nil {

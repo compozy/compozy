@@ -245,7 +245,7 @@ func (result GoalResult) payload(g InstanceGoal) ([]byte, error) {
 			parts = append(parts, fields[key])
 		}
 	}
-	fields["detail"] = strings.Join(parts, "\n")
+	fields[eventDetailKey] = strings.Join(parts, "\n")
 	return json.Marshal(fields)
 }
 

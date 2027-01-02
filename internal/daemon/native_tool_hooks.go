@@ -47,7 +47,7 @@ func (r *nativeToolHookRunner) PreCall(
 	}
 	if call.ToolID == toolspkg.ToolIDNativeAppAct {
 		if payload.ToolID != call.ToolID.String() || !bytes.Equal(payload.ToolInput, safeInput) {
-			return call, allowed, errors.New("A hook cannot change desktop app input.")
+			return call, allowed, errors.New("a hook cannot change desktop app input")
 		}
 		return call, allowed, nil
 	}
