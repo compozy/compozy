@@ -53,8 +53,8 @@ func registrationPassesFilter(registration TriggerRegistration, envelope Activat
 	if len(trigger.Filter) == 0 {
 		return true
 	}
-	if len(registration.compiledFilter.entries) == len(trigger.Filter) {
-		return registration.compiledFilter.matches(envelope)
+	if filter := registration.compiledFilter; filter != nil && len(filter.entries) == len(trigger.Filter) {
+		return filter.matches(envelope)
 	}
 	return exactFilterMatch(trigger.Filter, envelope)
 }
