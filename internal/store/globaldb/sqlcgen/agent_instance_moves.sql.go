@@ -95,9 +95,11 @@ func (q *Queries) OpenInstanceMoves(ctx context.Context) ([]string, error) {
 
 const ownedInstanceMove = `-- name: OwnedInstanceMove :one
 SELECT m.move_id, m.role, m.instance_id, m.profile_id, m.workspace_id, m.phase, m.generation, m.attempt, m.deadline, m.source_computer_id, m.target_computer_id, m.payload_digest, m.decision_token, m.previous_state_json, m.held_automation_json, m.receipts_json, m.missing_json, m.error_code, m.created_at, m.updated_at FROM agent_instance_moves m JOIN agent_instances i ON m.instance_id = i.id
-WHERE i.id = ? AND i.owner_generation = m.generation AND i.archived_at IS NULL
- AND i.pause_reason NOT IN ('moving','arriving') AND m.phase IN ('completed','activate','restoring')
-ORDER BY m.updated_at DESC, m.move_id DESC LIMIT 1
+WHERE i.id = ? AND i.archived_at IS NULL AND i.pause_reason NOT IN ('moving','arriving')
+ AND ((i.owner_generation = m.generation AND m.phase IN ('completed','activate','restoring'))
+   OR (i.owner_generation < m.generation AND m.phase = 'archive'
+       AND json_extract(m.receipts_json, '$.Stopping') = 1))
+ORDER BY m.generation DESC, m.updated_at DESC, m.move_id DESC LIMIT 1
 `
 
 func (q *Queries) OwnedInstanceMove(ctx context.Context, id string) (AgentInstanceMove, error) {
