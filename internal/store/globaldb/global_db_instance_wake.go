@@ -15,7 +15,10 @@ import (
 
 var _ heartbeat.InstanceWakeStore = (*InstanceRepo)(nil)
 
-const instanceManualCheckSource = "instance_check"
+const (
+	instanceManualCheckSource = "instance_check"
+	instanceResultSkipped     = "skipped"
+)
 
 func (r *InstanceRepo) WakeState(ctx context.Context, id string) (heartbeat.InstanceWakeState, error) {
 	row, err := r.readQueries.GetInstanceWakeState(ctx, id)
@@ -206,8 +209,8 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 					ID:               id,
 					InstanceID:       req.InstanceID,
 					Source:           source,
-					Result:           "skipped",
-					ReadStatus:       "skipped",
+					Result:           instanceResultSkipped,
+					ReadStatus:       instanceResultSkipped,
 					UnsatisfiedReads: "[]",
 					ReadEvidence:     "[]",
 					Reason:           req.Reason,

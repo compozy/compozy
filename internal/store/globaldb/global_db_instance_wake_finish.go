@@ -49,13 +49,8 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			if err != nil {
 				return err
 			}
-			req.Day, req.TimeZone = row.OccurrenceDay, row.OccurrenceZone
-			if req.Day == "" && row.OccurrenceStartedAt != "" {
-				started, err := store.ParseTimestamp(row.OccurrenceStartedAt)
-				if err != nil {
-					return err
-				}
-				req.Day, req.TimeZone = started.In(time.Local).Format(time.DateOnly), time.Local.String()
+			if err := setWakeReportDay(&req, &row); err != nil {
+				return err
 			}
 			if err := prepareWakeReport(ctx, q, &req, &instance, row.OccurrenceCancelled != 0); err != nil {
 				return err
@@ -97,6 +92,18 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 		return heartbeat.FinishResult{}, err
 	}
 	return result, nil
+}
+
+func setWakeReportDay(req *heartbeat.FinishRequest, row *sqlcgen.AgentInstanceWakeState) error {
+	req.Day, req.TimeZone = row.OccurrenceDay, row.OccurrenceZone
+	if req.Day == "" && row.OccurrenceStartedAt != "" {
+		started, err := store.ParseTimestamp(row.OccurrenceStartedAt)
+		if err != nil {
+			return err
+		}
+		req.Day, req.TimeZone = started.In(time.Local).Format(time.DateOnly), time.Local.String()
+	}
+	return nil
 }
 
 func validateInstanceWakeFinish(req *heartbeat.FinishRequest) error {
@@ -381,7 +388,7 @@ func finalizeCheckInActivity(
 		payload, err := json.Marshal(
 			map[string]any{
 				loopRunEventPayloadKeyReason: "check_in_activity",
-				"detail":                     checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
+				eventDetailKey:               checkInActivityDetail(summary.WritesDone, summary.WritesMaybe),
 			},
 		)
 		if err != nil {

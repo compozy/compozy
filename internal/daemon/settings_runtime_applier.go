@@ -70,12 +70,7 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	if a.state.workspaceResolver != nil {
 		a.state.workspaceResolver.InvalidateAll()
 	}
-	if !reflect.DeepEqual(previous.Agents, next.Agents) || !reflect.DeepEqual(previous.Providers, next.Providers) ||
-		previous.Session.ProviderFallback != next.Session.ProviderFallback {
-		if manager, ok := a.daemon.sessions.(interface{ FallbackRoutesChanged() }); ok {
-			manager.FallbackRoutesChanged()
-		}
-	}
+	a.refreshFallbackRoutes(&previous, &next)
 	if worktrees != nil {
 		worktrees.Reconfigure(next.Worktrees, next.Worktrees.ResolveRoot(a.daemon.homePaths))
 	}
@@ -90,6 +85,15 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	a.state.signalMCPCatalogRefresh()
 	a.recoverHeartbeatConfig(ctx, &previous, &next)
 	return nil
+}
+
+func (a daemonSettingsRuntimeApplier) refreshFallbackRoutes(previous, next *compozyconfig.Config) {
+	if !reflect.DeepEqual(previous.Agents, next.Agents) || !reflect.DeepEqual(previous.Providers, next.Providers) ||
+		previous.Session.ProviderFallback != next.Session.ProviderFallback {
+		if manager, ok := a.daemon.sessions.(interface{ FallbackRoutesChanged() }); ok {
+			manager.FallbackRoutesChanged()
+		}
+	}
 }
 
 func (a daemonSettingsRuntimeApplier) logLevelForApply(previous, next string) (slog.Level, *settingspkg.ApplyFailure) {

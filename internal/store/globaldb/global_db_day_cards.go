@@ -34,7 +34,7 @@ func (r *InstanceRepo) ListDayCards(ctx context.Context, id string, limit int) (
 		return nil, err
 	}
 	if limit < 1 || limit > agentinstance.MaxDayCardLimit {
-		return nil, errors.New("The day card limit must be from 1 to 90.")
+		return nil, errors.New("the day card limit must be from 1 to 90")
 	}
 	rows, err := r.readQueries.ListDayCards(ctx, sqlcgen.ListDayCardsParams{InstanceID: id, PageLimit: int64(limit)})
 	if err != nil {

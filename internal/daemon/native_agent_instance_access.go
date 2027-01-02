@@ -112,6 +112,24 @@ func validateNativeUnarchive(scope toolspkg.Scope, input *nativeInstanceInput) e
 	return nil
 }
 
+func normalizeNativeInstanceLimit(input *nativeInstanceInput, action string) error {
+	if action == nativeInstanceActionDayCards {
+		if input.Limit == 0 {
+			input.Limit = agentinstance.DefaultDayCardLimit
+		}
+		if input.Limit < 1 || input.Limit > agentinstance.MaxDayCardLimit {
+			return errors.New("the day card limit must be from 1 to 90")
+		}
+	}
+	if input.Limit == 0 {
+		input.Limit = 50
+	}
+	if input.Limit < 1 || input.Limit > 100 {
+		return errors.New("limit must be from 1 to 100")
+	}
+	return nil
+}
+
 func (n *daemonNativeTools) nativeInstanceQuery(
 	ctx context.Context,
 	scope toolspkg.Scope,
@@ -124,19 +142,8 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 			return agentinstance.ListQuery{}, err
 		}
 	}
-	if action == nativeInstanceActionDayCards {
-		if input.Limit == 0 {
-			input.Limit = agentinstance.DefaultDayCardLimit
-		}
-		if input.Limit < 1 || input.Limit > agentinstance.MaxDayCardLimit {
-			return agentinstance.ListQuery{}, errors.New("The day card limit must be from 1 to 90.")
-		}
-	}
-	if input.Limit == 0 {
-		input.Limit = 50
-	}
-	if input.Limit < 1 || input.Limit > 100 {
-		return agentinstance.ListQuery{}, errors.New("limit must be from 1 to 100")
+	if err := normalizeNativeInstanceLimit(input, action); err != nil {
+		return agentinstance.ListQuery{}, err
 	}
 	// The profile selection already resolved and authorized the lens into the scope.
 	readScope := store.ReadScope{ProfileID: scope.ProfileID}

@@ -128,17 +128,7 @@ func (m *Manager) refreshLimitWait(ctx context.Context, id string, watch *limitW
 				g.selections[id] = watch
 			}
 		} else {
-			key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
-			if permit := g.permits[id]; permit != nil && permit.key != key && !permit.activeTurn &&
-				!permit.operatorForced {
-				m.revokePermitLocked(id)
-			}
-			var notBefore time.Time
-			if wait.NotBefore != nil {
-				notBefore = *wait.NotBefore
-			}
-			m.registerQuotaGateWaitLocked(id, key, wait.WaitStartedAt, notBefore, false, watch.boot, watch.entryID)
-			provider = key.provider
+			provider = m.registerSelectedLimitWaitLocked(id, watch, wait)
 		}
 	}
 	watch.timer = time.AfterFunc(delay, func() {
@@ -157,6 +147,23 @@ func (m *Manager) refreshLimitWait(ctx context.Context, id string, watch *limitW
 	} else {
 		m.refreshQuotaWaitSessionByID(ctx, id)
 	}
+}
+
+func (m *Manager) registerSelectedLimitWaitLocked(
+	id string, watch *limitWaitWatch, wait *store.SessionInputQuotaWait,
+) string {
+	g := &m.quotaGate
+	key := makeQuotaGateKey(wait.RouteID, wait.Provider, wait.Model)
+	if permit := g.permits[id]; permit != nil && permit.key != key && !permit.activeTurn &&
+		!permit.operatorForced {
+		m.revokePermitLocked(id)
+	}
+	var notBefore time.Time
+	if wait.NotBefore != nil {
+		notBefore = *wait.NotBefore
+	}
+	m.registerQuotaGateWaitLocked(id, key, wait.WaitStartedAt, notBefore, false, watch.boot, watch.entryID)
+	return key.provider
 }
 
 func (m *Manager) readLimitWait(

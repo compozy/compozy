@@ -67,16 +67,9 @@ func insertInstancePick(
 	now time.Time,
 ) (agentinstance.Pick, error) {
 	q := sqlcgen.New(exec)
-	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
+	target, err := activePickTarget(ctx, q, req.InstanceID)
 	if err != nil {
 		return agentinstance.Pick{}, err
-	}
-	if instance.State != instanceStateActive || instance.ArchivedAt.Valid {
-		return agentinstance.Pick{}, agentinstance.ErrInstanceNotActive
-	}
-	target := instance.MainSessionID.String
-	if target == "" {
-		return agentinstance.Pick{}, agentinstance.ErrNoMainSession
 	}
 	generation, err := q.GetSessionInputGeneration(ctx, target)
 	if err != nil {
@@ -143,6 +136,21 @@ func insertInstancePick(
 		State:         inputStatusQueued,
 		PickedAt:      now,
 	}, err
+}
+
+func activePickTarget(ctx context.Context, q *sqlcgen.Queries, instanceID string) (string, error) {
+	instance, err := q.GetAgentInstance(ctx, instanceID)
+	if err != nil {
+		return "", err
+	}
+	if instance.State != instanceStateActive || instance.ArchivedAt.Valid {
+		return "", agentinstance.ErrInstanceNotActive
+	}
+	target := instance.MainSessionID.String
+	if target == "" {
+		return "", agentinstance.ErrNoMainSession
+	}
+	return target, nil
 }
 
 func pickQueueState(status string) string {
