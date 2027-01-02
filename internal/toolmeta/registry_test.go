@@ -203,6 +203,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__config_show":           expectedNativeEntry("Reading", " ", true, "⚙️", "none"),
 		"compozy__config_unset":          expectedNativeEntry("Removing", " ", false, "⚙️", "auto"),
 		"compozy__daemon_restart_impact": expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
+		"compozy__daemon_restarts":       expectedNativeEntry("Reading", " ", false, "🖥️", "auto"),
 		"compozy__desktop_clients":       expectedNativeEntry("Reading", " ", false, "🪟", "auto"),
 		"compozy__desktop_create":        expectedNativeEntry("Creating", " ", false, "🪟", "auto"),
 		"compozy__desktop_delete":        expectedNativeEntry("Deleting", " ", false, "🪟", "auto"),

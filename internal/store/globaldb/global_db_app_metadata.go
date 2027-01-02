@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
@@ -56,28 +55,6 @@ func (g *AppMetadataRepo) SetAppMetadata(ctx context.Context, key string, value 
 		return fmt.Errorf("store: upsert app metadata %q: %w", trimmed, err)
 	}
 	return nil
-}
-
-// SetAppMetadataWithNotice commits a state transition and its operator notice together.
-func (g *AppMetadataRepo) SetAppMetadataWithNotice(
-	ctx context.Context, key, value string, notice notifications.OperatorNotice,
-) error {
-	if err := g.checkReady(ctx, "set app metadata with notice"); err != nil {
-		return err
-	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return errors.New("store: app metadata key is required")
-	}
-	return g.withImmediateTransaction(ctx, "set app metadata with notice", func(exec globalSQLExecutor) error {
-		queries := sqlcgen.New(exec)
-		if err := queries.UpsertAppMetadata(ctx, sqlcgen.UpsertAppMetadataParams{
-			Key: key, Value: value, UpdatedAt: store.FormatTimestamp(g.now()),
-		}); err != nil {
-			return fmt.Errorf("store: upsert app metadata %q: %w", key, err)
-		}
-		return insertOperatorNotice(ctx, queries, notice)
-	})
 }
 
 // GetOnboardingStatus returns the domain status backed by app metadata.

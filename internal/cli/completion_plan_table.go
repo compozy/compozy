@@ -354,6 +354,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"daemon profile":      {}, // defines static ValidArgs
 
 	// Operation IDs, un-listable run IDs, and other non-entity IDs
+	"daemon restarts":                      {}, // restart ID
 	"daemon restart":                       {}, // schedule ID for --status
 	"layout-profile delete":                {}, // window layout profile ID, not an agent profile
 	"layout-profile get":                   {}, // window layout profile ID, not an agent profile

@@ -40,3 +40,29 @@ func (s *Service) SurvivingProcesses(before time.Time) map[string][]Survivor {
 	}
 	return result
 }
+
+// A PID that started after this report cannot supply a historical command.
+func (s *Service) SurvivorCommand(owner Owner, pid int, before time.Time) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for i := range s.snapshot.Processes {
+		p := &s.snapshot.Processes[i]
+		if p.PID != pid || !p.StartedAt.Before(before) || p.Owner.SessionID != owner.SessionID ||
+			p.Owner.WorkspaceID != owner.WorkspaceID ||
+			p.Owner.ProfileID != owner.ProfileID {
+			continue
+		}
+		o, ok := s.observations[identity(p.ScannedProcess)]
+		if !ok || o.Owner.SessionID != owner.SessionID {
+			return ""
+		}
+		id := Survivor{PID: o.PID, StartedAt: o.StartedAt, KernelToken: o.KernelToken}
+		if o.TerminalID != "" {
+			id.TerminalRun = fmt.Sprintf("%s:%d", o.TerminalID, o.TerminalRun)
+		}
+		if id.Matches(p) {
+			return p.Command
+		}
+	}
+	return ""
+}

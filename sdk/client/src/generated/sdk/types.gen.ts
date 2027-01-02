@@ -4252,6 +4252,10 @@ export type DuplicateAgentRequest = {
   workspace?: string;
 };
 
+export type EarlierInterruptions = {
+  needs_you: number;
+};
+
 export type EditableField = {
   kind: string;
   label: string;
@@ -11057,8 +11061,32 @@ export type RestartActionStatus = {
   updated_at: string;
 };
 
+export type RestartContinueResponse = {
+  results: Array<RestartContinueResult>;
+};
+
+export type RestartContinueResult = {
+  interruption_id: string;
+  reason?: string;
+  session_id: string;
+  status: "continuing" | "refused" | "stale";
+};
+
+export type RestartCounts = {
+  continued: number;
+  ended: number;
+  needs_you: number;
+  pending: number;
+  relaunched: number;
+  reopened: number;
+};
+
 export type RestartHidden = {
   items: number;
+};
+
+export type RestartHistory = {
+  restarts: Array<RestartSummary>;
 };
 
 export type RestartImpact = {
@@ -11095,6 +11123,41 @@ export type RestartProgress = {
   updated_at: string;
 };
 
+export type RestartReport = {
+  cause: string;
+  counts: RestartCounts;
+  earlier: EarlierInterruptions;
+  from_version?: string;
+  hidden: RestartHidden;
+  id: string;
+  items: Array<RestartReportItem>;
+  kind: "planned" | "system" | "crash" | "operator_stop";
+  next_cursor?: string;
+  ready_at: string | null;
+  settled_at: string | null;
+  stopped_at: string | null;
+  to_version?: string;
+};
+
+export type RestartReportItem = {
+  can_continue: boolean;
+  can_run_again?: boolean | null;
+  id: string;
+  interrupted_at?: string;
+  interruption_id?: string;
+  kind: "turn" | "terminal" | "question" | "permission" | "monitor" | "process";
+  label: string;
+  outcome: "continued" | "relaunched" | "reopened" | "ended" | "needs_you" | "pending";
+  profile_id: string;
+  reason?: string;
+  restart_id: string;
+  run?: number;
+  session_id?: string;
+  session_name?: string;
+  workspace_id?: string;
+  workspace_name?: string;
+};
+
 export type RestartStatus = {
   can_continue: boolean;
   interruption_id?: string;
@@ -11103,6 +11166,19 @@ export type RestartStatus = {
   restart_id?: string;
   state: string;
   turn_id?: string;
+};
+
+export type RestartSummary = {
+  cause: string;
+  counts: RestartCounts;
+  from_version?: string;
+  hidden: RestartHidden;
+  id: string;
+  kind: "planned" | "system" | "crash" | "operator_stop";
+  ready_at: string | null;
+  settled_at: string | null;
+  stopped_at: string | null;
+  to_version?: string;
 };
 
 export type RestartWait = {
@@ -32336,6 +32412,189 @@ export type GetRestartImpactResponses = {
 };
 
 export type GetRestartImpactResponse = GetRestartImpactResponses[keyof GetRestartImpactResponses];
+
+export type ListDaemonRestartsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Limit the selection to one workspace
+     */
+    workspace_id?: string;
+    /**
+     * Return 1 to 50 entries. The default is 20.
+     */
+    limit?: number;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/daemon/restarts";
+};
+
+export type ListDaemonRestartsErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Restart not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListDaemonRestartsError = ListDaemonRestartsErrors[keyof ListDaemonRestartsErrors];
+
+export type ListDaemonRestartsResponses = {
+  /**
+   * OK
+   */
+  200: RestartHistory;
+};
+
+export type ListDaemonRestartsResponse =
+  ListDaemonRestartsResponses[keyof ListDaemonRestartsResponses];
+
+export type GetDaemonRestartData = {
+  body?: never;
+  path: {
+    /**
+     * Restart ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Limit the selection to one workspace
+     */
+    workspace_id?: string;
+    /**
+     * Return 1 to 50 entries. The default is 20.
+     */
+    limit?: number;
+    /**
+     * Use next_cursor from the preceding report page
+     */
+    cursor?: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/daemon/restarts/{id}";
+};
+
+export type GetDaemonRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Restart not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetDaemonRestartError = GetDaemonRestartErrors[keyof GetDaemonRestartErrors];
+
+export type GetDaemonRestartResponses = {
+  /**
+   * OK
+   */
+  200: RestartReport;
+};
+
+export type GetDaemonRestartResponse = GetDaemonRestartResponses[keyof GetDaemonRestartResponses];
+
+export type ContinueDaemonRestartData = {
+  body?: never;
+  path: {
+    /**
+     * Restart ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Limit the selection to one workspace
+     */
+    workspace_id?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/daemon/restarts/{id}/continue";
+};
+
+export type ContinueDaemonRestartErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Restart not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Restart service unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ContinueDaemonRestartError =
+  ContinueDaemonRestartErrors[keyof ContinueDaemonRestartErrors];
+
+export type ContinueDaemonRestartResponses = {
+  /**
+   * OK
+   */
+  200: RestartContinueResponse;
+};
+
+export type ContinueDaemonRestartResponse =
+  ContinueDaemonRestartResponses[keyof ContinueDaemonRestartResponses];
 
 export type GetOpenScheduledRestartData = {
   body?: never;

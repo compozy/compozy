@@ -98,6 +98,34 @@ func (c *Client) ConnectProviderProxy(ctx context.Context, body ProviderProxyCon
 	return &out, nil
 }
 
+// ContinueDaemonRestartParams carries the path, query, and header parameters.
+type ContinueDaemonRestartParams struct {
+	ID          string  `url:"id"`
+	WorkspaceID *string `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ContinueDaemonRestart Continue interrupted turns in the newest report
+func (c *Client) ContinueDaemonRestart(ctx context.Context, params ContinueDaemonRestartParams) (*RestartContinueResponse, error) {
+	path := "/api/daemon/restarts/{id}/continue"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out RestartContinueResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ContinueInterruptedSessionParams carries the path, query, and header parameters.
 type ContinueInterruptedSessionParams struct {
 	SessionID string  `url:"session_id"`
@@ -416,26 +444,4 @@ func (c *Client) CreateSessionFolder(ctx context.Context, params CreateSessionFo
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CreateSupportBundle Create a support bundle
-func (c *Client) CreateSupportBundle(ctx context.Context, body CreateSupportBundleRequest) (*SupportBundleOperationResponse, error) {
-	path := "/api/support/bundles"
-	var out SupportBundleOperationResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateTerminalParams carries the path, query, and header parameters.
-type CreateTerminalParams struct {
-	WorkspaceID             string  `url:"workspace_id"`
-	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
-	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
-	SessionID               *string `url:"session_id"`
-	IncludeContext          *bool   `url:"include_context"`
-	IncludeRun              *bool   `url:"include_run"`
-	IncludeCleanup          *bool   `url:"include_cleanup"`
-	Profile                 *string `url:"profile"`
 }
