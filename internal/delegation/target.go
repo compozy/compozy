@@ -382,7 +382,11 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	}
 	key := e.row.SourceComputerID + "/" + e.row.DelegationID
 	if pending, ok := t.spawnRuns.Load(key); ok {
-		return t.joinSpawn(ctx, e, pending.(*spawnEvaluation))
+		run, ok := pending.(*spawnEvaluation)
+		if !ok {
+			return Answer{}, errInvalid
+		}
+		return t.joinSpawn(ctx, e, run)
 	}
 	if err := e.admission.Grant.narrow(g); err != nil {
 		return Answer{}, err
