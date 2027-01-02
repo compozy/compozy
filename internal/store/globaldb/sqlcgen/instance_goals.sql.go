@@ -106,6 +106,40 @@ func (q *Queries) FinishInstanceGoal(ctx context.Context, arg FinishInstanceGoal
 	return result.RowsAffected()
 }
 
+const getCurrentInstanceGoal = `-- name: GetCurrentInstanceGoal :one
+SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, start_attempts, cleared, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE id=coalesce(
+ (SELECT g.id FROM agent_instance_goals g WHERE g.instance_id=?1
+  AND g.state IN ('reserved','active')),
+ (SELECT h.id FROM agent_instance_goals h WHERE h.instance_id=?1
+  AND NOT EXISTS (SELECT 1 FROM agent_instances i JOIN loop_runs r ON r.origin_session_id=i.main_session_id
+   WHERE i.id=?1 AND r.origin_kind='session' AND r.historical=0
+    AND r.status IN ('queued','running','watching','needs-approval','paused'))
+  ORDER BY h.created_at DESC,h.rowid DESC LIMIT 1))
+`
+
+func (q *Queries) GetCurrentInstanceGoal(ctx context.Context, instanceID string) (AgentInstanceGoal, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentInstanceGoal, instanceID)
+	var i AgentInstanceGoal
+	err := row.Scan(
+		&i.ID,
+		&i.InstanceID,
+		&i.RequestKey,
+		&i.SessionID,
+		&i.RunID,
+		&i.ObjectiveDigest,
+		&i.StartJson,
+		&i.StartAttempts,
+		&i.Cleared,
+		&i.WorktreeID,
+		&i.Branch,
+		&i.State,
+		&i.ResultReportID,
+		&i.CreatedAt,
+		&i.SettledAt,
+	)
+	return i, err
+}
+
 const getInstanceGoalForSession = `-- name: GetInstanceGoalForSession :one
 SELECT id, instance_id, request_key, session_id, run_id, objective_digest, start_json, start_attempts, cleared, worktree_id, branch, state, result_report_id, created_at, settled_at FROM agent_instance_goals WHERE session_id=?
 `
@@ -301,6 +335,10 @@ SELECT ?1, i.id, ?2, ?3, ?4,
  ?5, 'reserved', ?6
 FROM agent_instances i WHERE i.id=?7 AND i.state='active' AND i.archived_at IS NULL
  AND i.main_session_id=CAST(?8 AS TEXT)
+ AND coalesce(json_extract(nullif(?5,''),'$.replaces_run_id'),'') =
+   coalesce((SELECT r.id FROM loop_runs r WHERE r.workspace_id=i.workspace_id AND r.profile_id=i.profile_id
+     AND r.origin_kind='session' AND r.origin_session_id=i.main_session_id AND r.historical=0
+     AND r.status IN ('queued','running','watching','needs-approval','paused') LIMIT 1),'')
  AND NOT EXISTS (SELECT 1 FROM loop_runs r JOIN agent_instance_goals g ON g.id=r.goal_link_id
     WHERE g.instance_id=i.id AND r.goal_request_key=?2)
 ON CONFLICT DO NOTHING

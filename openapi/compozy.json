@@ -1163,6 +1163,9 @@
           "person": {
             "type": "string"
           },
+          "request_id": {
+            "type": "string"
+          },
           "source_account": {
             "type": "string"
           },
@@ -2022,6 +2025,9 @@
           "catalog_pending": {
             "type": "boolean"
           },
+          "created": {
+            "type": "boolean"
+          },
           "failed_routines": {
             "items": {
               "type": "string"
@@ -2040,6 +2046,7 @@
         },
         "required": [
           "agent",
+          "created",
           "failed_routines",
           "paused_routines",
           "source_may_still_run"
@@ -2422,6 +2429,9 @@
               "$ref": "#/components/schemas/DayCard"
             },
             "type": "array"
+          },
+          "today": {
+            "type": "string"
           }
         },
         "required": [
@@ -16378,6 +16388,10 @@
           "new_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "new_revision": {
+            "format": "int64",
+            "type": "integer"
           },
           "resource_ref": {
             "type": "string"
@@ -33119,6 +33133,7 @@
             "type": "string"
           },
           "text": {
+            "nullable": true,
             "type": "string"
           },
           "window_id": {

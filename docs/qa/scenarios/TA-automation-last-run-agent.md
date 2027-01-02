@@ -89,3 +89,13 @@ Verification pending for the always-on parity change. Use a disposable project a
 16. In **Settings → Automation**, turn off **Use the “Check first” step** and save. Confirm that the scheduled job does not start.
     Turn it on again. In **Advanced — limits**, change each limit of the checks. Enter 33 checks at once and confirm the refusal.
     Only **Checks at once** asks for a restart. Compare each value with `compozy config get`.
+
+### Failed reads and repeated writes
+
+1. Record the baseline of an approved MCP precheck. Return `is_error: true` three times with different content.
+2. Verify three `source_mcp_failed` errors, one notice, no session and an unchanged baseline.
+3. Use a job with two retries. Confirm two identical writes to a test service. Interrupt the first attempt.
+4. Request three identical writes on the second attempt. Expect the first two receipts in order and one new write.
+5. Interrupt the second attempt. Request one identical write. Expect the first receipt and no new write.
+6. Check that each retry sees all prior confirmations. Verify that the job reads the source once.
+7. Repeat with an unconfirmed write. Verify that the service receives no second request for that write.

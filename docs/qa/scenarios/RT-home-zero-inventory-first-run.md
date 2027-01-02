@@ -68,7 +68,9 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
 6. Restart the daemon during a run. Expect "The task was interrupted" and **Try again**. Expect no automatic run.
 7. Switch to User scope. Expect only tasks with pasted text. Switch projects and expect no result of the earlier project.
 8. Select **Skip**. Reload Home. Expect the usual start screen.
-9. Repeat steps 1 to 3 at 390px in Brazilian Portuguese, in the light and dark themes.
+9. Put a proxy between the page and CompozyOS. Let it drop the answer of **Run**, then return an HTML 504.
+   Select **Run** again each time. Expect the same key and one run.
+10. Repeat steps 1 to 3 at 390px in Brazilian Portuguese, in the light and dark themes.
 
 Success criterion SC-001 uses steps 1 to 3 on five clean installs. Measure from the end of setup to the result.
 Each install must finish in less than five minutes with no change in `git status` of the project.

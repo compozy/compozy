@@ -18,6 +18,9 @@ const moveJobResource = "automation.job"
 const moveSessions = `WITH owned AS (
  SELECT id FROM sessions WHERE instance_id=?1 OR spend_instance_id=?1
  UNION SELECT main_session_id FROM agent_instances WHERE id=?1
+), open_swarm AS (
+ SELECT id FROM sessions WHERE id=(SELECT main_session_id FROM agent_instances WHERE id=?1)
+ AND annotation_kind='lead' AND annotation_outcome IS NULL
 ), live AS (
  SELECT id FROM sessions WHERE (parent_session_id IN (SELECT id FROM owned)
  OR root_session_id IN (SELECT id FROM owned)) AND state<>'stopped' AND archived_at IS NULL
@@ -44,8 +47,10 @@ UNION ALL SELECT 'loop',coalesce(origin_session_id,''),id FROM loop_runs
  AND status IN ('queued','running','watching','needs-approval','paused')
  AND id NOT IN (SELECT run_id FROM agent_instance_goals WHERE instance_id=?1)
 UNION ALL SELECT run_kind,'',run_id FROM agent_instance_paused_runs WHERE instance_id=?1
+UNION ALL SELECT 'swarm',id,id FROM open_swarm
 UNION ALL SELECT CASE WHEN agent_name='swarm-member' OR spawn_role='swarm' THEN 'swarm' ELSE 'child_session' END,
  id,id FROM sessions WHERE id IN (SELECT id FROM live)
+ AND NOT (EXISTS(SELECT 1 FROM open_swarm) AND (agent_name='swarm-member' OR coalesce(spawn_role,'')='swarm'))
 UNION ALL SELECT 'queued_message',session_id,id FROM session_input_queue q
  WHERE session_id IN (SELECT id FROM owned) AND status IN ('queued','dispatching') AND origin_class='human'
  AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks p WHERE p.queue_entry_id=q.id)
@@ -79,7 +84,6 @@ type MoveResources struct {
 	VaultRefs, CheckTools []string
 	Static, Webhooks      []string
 	Main                  string
-	Worktrees             map[string]string
 }
 
 func (r *InstanceRepo) MoveResources(ctx context.Context, x *instancemove.Transfer) (MoveResources, error) {
@@ -95,23 +99,32 @@ func (r *InstanceRepo) MoveResources(ctx context.Context, x *instancemove.Transf
 	if err := listMoveResources(ctx, r.readDB, x, &res); err != nil {
 		return res, err
 	}
-	rows, err := r.readDB.QueryContext(ctx, moveSessions+`SELECT id,worktree_id FROM sessions
- WHERE id IN (SELECT id FROM owned) AND worktree_id IS NOT NULL AND archived_at IS NULL`, x.InstanceID)
+	return res, nil
+}
+
+type MoveCheckout struct {
+	WorkspaceID, WorktreeID, SessionID string
+}
+
+// MoveCheckouts prefers the main session when several sessions share a checkout.
+func (r *InstanceRepo) MoveCheckouts(ctx context.Context, instanceID string) ([]MoveCheckout, error) {
+	rows, err := r.readDB.QueryContext(ctx, moveSessions+`SELECT workspace_id,coalesce(worktree_id,''),
+ coalesce(max(CASE WHEN id=(SELECT main_session_id FROM agent_instances WHERE id=?1) THEN id END),min(id))
+ FROM sessions WHERE id IN (SELECT id FROM owned) AND archived_at IS NULL AND scope='workspace'
+ AND workspace_id<>'' GROUP BY workspace_id,coalesce(worktree_id,'') ORDER BY 1,2`, instanceID)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	defer rows.Close()
-	res.Worktrees = map[string]string{}
+	var out []MoveCheckout
 	for rows.Next() {
-		var id, tree string
-		if err := rows.Scan(&id, &tree); err != nil {
-			return res, err
+		var item MoveCheckout
+		if err := rows.Scan(&item.WorkspaceID, &item.WorktreeID, &item.SessionID); err != nil {
+			return nil, err
 		}
-		if tree != "" {
-			res.Worktrees[tree] = id
-		}
+		out = append(out, item)
 	}
-	return res, rows.Err()
+	return out, rows.Err()
 }
 
 func moveIdentity(row *sqlcgen.AgentInstance, x *instancemove.Transfer, e instancemove.Endpoint) bool {

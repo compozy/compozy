@@ -136,7 +136,7 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 	}
 	if a.Operator && !a.Remote {
 		s.mu.Lock()
-		s.operatorStatusLocked(a.ProfileID, &status)
+		s.operatorStatusLocked(ctx, a.ProfileID, &status)
 		s.mu.Unlock()
 	}
 	return status
@@ -187,7 +187,10 @@ func (s *Service) Authorize(ctx context.Context, a Scope, op string, in Input) e
 }
 
 func validText(in Input) bool {
-	n := utf8.RuneCountInString(in.Text)
+	if in.Text == nil {
+		return in.Action != "type_text" && in.Action != "set_value"
+	}
+	n := utf8.RuneCountInString(*in.Text)
 	if in.Action == "type_text" {
 		return n > 0 && n <= 1000
 	}
@@ -213,10 +216,16 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 			return nil, Disabled(state)
 		}
 	}
-	if run, used := s.runs[a.SessionID]; op != OpList && !a.Operator && (!used || run.id != a.RunID) {
-		s.retireLocked(a.SessionID, false)
-		s.runs[a.SessionID] = desktopRun{id: a.RunID, profileID: a.ProfileID,
-			owner: StoppedRun{SessionID: a.SessionID, WorkspaceID: a.WorkspaceID, AgentName: a.AgentName}}
+	if op != OpList && !a.Operator && !s.currentRunLocked(a) {
+		held, err := s.store.NativeAppStopped(ctx, a.SessionID)
+		if err != nil {
+			return nil, Disabled("store_unavailable")
+		}
+		s.retireLocked(a.SessionID)
+		s.runs[a.SessionID] = desktopRun{id: a.RunID, profileID: a.ProfileID, stopped: held}
+	}
+	if isWrite(op) && s.stoppedLocked(a) {
+		return nil, stopped(nil)
 	}
 	return apps, nil
 }
@@ -239,9 +248,6 @@ func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	}
 	if op == OpAct && !validText(in) {
 		return Denied()
-	}
-	if isWrite(op) && s.stoppedLocked(a) {
-		return stopped(nil)
 	}
 	return nil
 }

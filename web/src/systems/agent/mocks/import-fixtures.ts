@@ -100,6 +100,7 @@ export function importPlanFixture(overrides: Partial<AgentImportPlan> = {}): Age
 
 export const importResultFixture: AgentImportResult = {
   agent: "atlas",
+  created: true,
   paused_routines: 2,
   failed_routines: [],
   source_may_still_run: true,

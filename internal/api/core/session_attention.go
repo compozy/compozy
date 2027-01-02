@@ -177,7 +177,7 @@ func statusForPresenceError(err error) int {
 	}
 }
 
-// MarkSessionNoticeSeen cancels only the alert that the operator saw.
+// MarkSessionNoticeSeen records the visible notice or card revision.
 func (h *BaseHandlers) MarkSessionNoticeSeen(c *gin.Context) {
 	if !projectOperator(c) {
 		c.JSON(

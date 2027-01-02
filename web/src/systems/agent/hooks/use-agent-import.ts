@@ -65,6 +65,8 @@ export function useAgentImport() {
     draft,
     selection,
     result: applying.data ?? null,
+    /** The number of items in the last import. */
+    sentCount: applying.variables?.selection.length ?? 0,
     /** The source that a preview is being made for. */
     planningId: planning.isPending ? planning.variables.sourceId : null,
     planIssue: agentImportIssue(planning.error),

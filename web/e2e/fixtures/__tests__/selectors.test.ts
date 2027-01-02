@@ -153,9 +153,9 @@ describe("automation operator selectors", () => {
     expect(selectors.eventOption("session.stopped")).toBe(
       "locator:automation-event-session.stopped"
     );
-    expect(selectors.conditionAdd).toBe("locator:automation-condition-add");
-    expect(selectors.conditionField(0)).toBe("locator:automation-condition-field-0");
-    expect(selectors.conditionValue(0)).toBe("locator:automation-condition-value-0");
+    expect(selectors.conditionAdd).toBe("locator:automation-rule-add");
+    expect(selectors.conditionField(0)).toBe("locator:automation-rule-field-0");
+    expect(selectors.conditionValue(0)).toBe("locator:automation-rule-value-0");
     expect(selectors.item("job_daily_review")).toBe(
       "locator:/^automation-row-(job|trigger)-job_daily_review$/"
     );

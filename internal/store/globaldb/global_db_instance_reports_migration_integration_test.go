@@ -16,7 +16,9 @@ import (
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
@@ -78,6 +80,100 @@ func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
 // IT-018 exercises the same journal, source hold and destination admission as a real transfer.
 func TestInstanceMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should select only the archived generation of the local dynamic inventory", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		ctx := t.Context()
+		for _, item := range []struct{ id, source, agent string }{
+			{"original", "dynamic", "coder"}, {"managed", "config", "coder"}, {"unrelated", "dynamic", "other"},
+		} {
+			f.exec(
+				t,
+				f.a,
+				`INSERT INTO resource_records(kind,id,version,scope_kind,scope_id,owner_kind,owner_id,
+ source_kind,source_id,spec_json,created_at,updated_at)
+ VALUES ('automation.job',?,3,'workspace',?,'daemon','automation',
+ 'daemon','automation',json_object('profile_id',?,'workspace_id',?,'target_kind','agent_instance',
+ 'agent_name',?,'source',?,'enabled',1),?,?)`,
+				item.id,
+				f.x.Source.WorkspaceID,
+				store.DefaultProfileID,
+				f.x.Source.WorkspaceID,
+				item.agent,
+				item.source,
+				store.FormatTimestamp(f.now),
+				store.FormatTimestamp(f.now),
+			)
+		}
+		f.freeze(t)
+		f.x.Generation++
+		if err := f.a.Instances().ArchiveMove(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, f.a, `UPDATE agent_instance_moves SET generation=?,phase='completed'`, f.x.Generation)
+		f.x.Source, f.x.Target = f.x.Target, f.x.Source
+		prior, err := f.a.Instances().PreviousMoveResources(ctx, &f.x)
+		if err != nil || len(prior) != 1 || prior[0].ID != "original" || prior[0].Version != 3 ||
+			prior[0].CreatedAt != store.FormatTimestamp(f.now) {
+			t.Fatalf("local inventory = %+v, %v", prior, err)
+		}
+		f.exec(t, f.a, `UPDATE agent_instances SET owner_generation=owner_generation+1`)
+		if prior, err := f.a.Instances().PreviousMoveResources(ctx, &f.x); err != nil || len(prior) != 0 {
+			t.Fatalf("unrelated generation = %+v, %v", prior, err)
+		}
+	})
+	t.Run("Should refuse a discarded body with a secret registered after ingestion", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.seedPending(t)
+		const secret = "later-registered-discard-value"
+		const body = `{"note":"` + secret + `"}`
+		f.exec(t, f.a, `INSERT INTO automation_discarded_events(id,trigger_id,delivery_id,rule_index,
+ title,summary,content_digest,routing_json,payload,at) VALUES ('event','webhook','delivery',0,'','',
+ 'original','{}',?,?)`, []byte(body), store.FormatTimestamp(f.now))
+		snap := f.freeze(t)
+		f.export(t, snap)
+		t.Cleanup(redact.RegisterDynamicSecret(secret))
+		payload, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
+			func(context.Context, string, string, string) (bool, error) { return false, nil })
+		if instancemove.Code(err) != "move_discarded_event_secret" || len(payload.Data) != 0 ||
+			strings.Contains(err.Error(), secret) {
+			t.Fatalf("unexpected export result: code %q, bytes %d", instancemove.Code(err), len(payload.Data))
+		}
+		f.want(t, f.a, `SELECT content_digest||payload FROM automation_discarded_events`, "original"+body)
+	})
+	t.Run("Should report one open Swarm before and after a member joins", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		repo := f.a.Instances()
+		ctx := t.Context()
+		res, err := repo.MoveResources(ctx, &f.x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, f.a, `UPDATE sessions SET annotation_kind='lead' WHERE id='source-main'`)
+		for i := range 2 {
+			if i == 1 {
+				_, member := registerHeartbeatWorkspaceAndSession(t, f.a, "member", "member-session")
+				f.exec(
+					t,
+					f.a,
+					`UPDATE sessions SET parent_session_id='source-main',agent_name='swarm-member' WHERE id=?`,
+					member,
+				)
+			}
+			plan, err := repo.MovePlan(ctx, &f.x, &res)
+			if err != nil || len(plan.Blockers) != 1 ||
+				plan.Blockers[0].Code != "swarm" || plan.Blockers[0].SessionID != "source-main" {
+				t.Fatalf("Swarm with %d members: %+v, %v", i, plan.Blockers, err)
+			}
+		}
+		f.exec(t, f.a, `UPDATE sessions SET annotation_outcome='completed' WHERE id='source-main'`)
+		f.exec(t, f.a, `UPDATE sessions SET state='stopped' WHERE id='member-session'`)
+		if plan, err := repo.MovePlan(ctx, &f.x, &res); err != nil || len(plan.Blockers) != 0 {
+			t.Fatalf("closed Swarm: %+v, %v", plan.Blockers, err)
+		}
+	})
 	t.Run("Should identify a human message and a terminal monitor before a freeze", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)
@@ -123,6 +219,50 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		}
 		f.want(t, f.a, `SELECT state||'/'||pause_reason FROM agent_instances`, "paused/operator")
 		f.want(t, f.a, `SELECT state FROM notice_pushes`, "waiting")
+	})
+	t.Run("Should count a started pick without another dispatch and keep the other pick queued", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.seedPending(t)
+		ctx := t.Context()
+		f.exec(t, f.a, `UPDATE agent_instance_reports SET picks_tracked=1 WHERE id='report'`)
+		payload, err := f.a.Instances().ExportMove(ctx, &f.x, f.freeze(t), jsontext.Value(`{}`),
+			func(_ context.Context, _, _, message string) (bool, error) {
+				return message == "pick:report:1" || message == "monitor:started", nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arrival := f.prepare(t, payload)
+		f.x.Generation++
+		repo := f.b.Instances()
+		if err := repo.ActivateMove(ctx, &f.x, arrival, "target-main", "binding", "user",
+			map[string]string{"act-job": "revision"}); err != nil {
+			t.Fatal(err)
+		}
+		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:1'`, "0")
+		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:0'`, "1")
+		f.want(
+			t,
+			f.b,
+			`SELECT picked_at FROM agent_instance_proposal_picks WHERE report_id='report' AND proposal_index=1
+ AND queue_entry_id IS NULL AND target_session_id='' AND event_id='check-event'`,
+			store.FormatTimestamp(f.now),
+		)
+		for _, tc := range []struct {
+			since time.Time
+			want  int64
+		}{{f.now.Add(-time.Hour), 1}, {f.now, 0}} {
+			count, err := repo.readQueries.CountAutoPicks(ctx, sqlcgen.CountAutoPicksParams{
+				InstanceID: f.x.InstanceID, PickedAt: store.FormatTimestamp(tc.since)})
+			if err != nil || count != tc.want {
+				t.Fatalf("auto picks = %d, want %d, error %v", count, tc.want, err)
+			}
+		}
+		catalog, err := repo.InstanceCatalog(ctx, []string{f.x.InstanceID}, true)
+		if err != nil || len(catalog) != 1 || catalog[0].Summary.PendingProposalsCount != 0 {
+			t.Fatalf("catalog = %+v, error %v", catalog, err)
+		}
 	})
 	t.Run("Should transfer each unstarted pick and wake once and defer one Act fire", func(t *testing.T) {
 		t.Parallel()

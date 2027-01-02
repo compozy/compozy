@@ -28,6 +28,7 @@ export { formatSnoozedUntilLabel } from "./lib/proposal-snooze";
 export type { AgentMove, AgentMoveEndpoint, AgentMoveItem, AgentMovePeriodUsage } from "./types";
 export type {
   AgentDayCard,
+  AgentDayCards,
   AgentInstanceCheckIn,
   AgentInstanceOccurrence,
   AgentInstancePayload,

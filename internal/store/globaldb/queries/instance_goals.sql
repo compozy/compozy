@@ -4,6 +4,10 @@ SELECT sqlc.arg(id), i.id, sqlc.arg(request_key), sqlc.arg(session_id), sqlc.arg
  sqlc.arg(start_json), 'reserved', sqlc.arg(created_at)
 FROM agent_instances i WHERE i.id=sqlc.arg(instance_id) AND i.state='active' AND i.archived_at IS NULL
  AND i.main_session_id=CAST(sqlc.arg(main_session_id) AS TEXT)
+ AND coalesce(json_extract(nullif(sqlc.arg(start_json),''),'$.replaces_run_id'),'') =
+   coalesce((SELECT r.id FROM loop_runs r WHERE r.workspace_id=i.workspace_id AND r.profile_id=i.profile_id
+     AND r.origin_kind='session' AND r.origin_session_id=i.main_session_id AND r.historical=0
+     AND r.status IN ('queued','running','watching','needs-approval','paused') LIMIT 1),'')
  AND NOT EXISTS (SELECT 1 FROM loop_runs r JOIN agent_instance_goals g ON g.id=r.goal_link_id
     WHERE g.instance_id=i.id AND r.goal_request_key=sqlc.arg(request_key))
 ON CONFLICT DO NOTHING;
@@ -18,6 +22,16 @@ SELECT * FROM agent_instance_goals WHERE instance_id=? AND request_key=?;
 SELECT g.session_id, r.id, r.goal_objective_digest FROM agent_instance_goals g
 JOIN loop_runs r ON r.goal_link_id=g.id
 WHERE g.instance_id=sqlc.arg(instance_id) AND r.goal_request_key=sqlc.arg(request_key);
+
+-- name: GetCurrentInstanceGoal :one
+SELECT * FROM agent_instance_goals WHERE id=coalesce(
+ (SELECT g.id FROM agent_instance_goals g WHERE g.instance_id=sqlc.arg(instance_id)
+  AND g.state IN ('reserved','active')),
+ (SELECT h.id FROM agent_instance_goals h WHERE h.instance_id=sqlc.arg(instance_id)
+  AND NOT EXISTS (SELECT 1 FROM agent_instances i JOIN loop_runs r ON r.origin_session_id=i.main_session_id
+   WHERE i.id=sqlc.arg(instance_id) AND r.origin_kind='session' AND r.historical=0
+    AND r.status IN ('queued','running','watching','needs-approval','paused'))
+  ORDER BY h.created_at DESC,h.rowid DESC LIMIT 1));
 
 -- name: ListInstanceGoals :many
 SELECT * FROM agent_instance_goals WHERE instance_id=sqlc.arg(instance_id)

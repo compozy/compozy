@@ -301,7 +301,10 @@ Use two agents in an isolated project, TextEdit, a disposable file and non-sensi
 
 Record the build, platform, permission states, interruption counts and outcomes. Exclude window contents and typed text from evidence.
 
-Check Stop with two sessions. Both must receive `stopped_by_person` until their next run, even after a fresh read.
+Check Stop with two sessions. Both must receive `stopped_by_person` until you send a message in each session.
+Restart the daemon with automatic continuation enabled. Trigger a check and a monitor wake. Read each window again.
+Verify that both sessions still refuse input. Repeat with a message from another agent.
+Clear an editable field with `set_value` and `text: ""` after you resume input. Omit `text` and check for refusal before dispatch.
 Approve a request on this Mac. Check the app, element and character count. Verify key and menu commands in their approvals.
 After the click, verify the quiet interval and one dispatch. Change the window before approval and expect no dispatch.
 Check 1,000 characters in TextEdit. Force a deadline between parts and compare the reported count with the document.
@@ -315,8 +318,11 @@ Restore the permission. Verify the new state. Confirm that the report excludes a
 Read `compozy native-apps status` between calls. Check the session, workspace and agent in `status.active`.
 Move the mouse. Check that `waiting` stays true until the quiet interval ends.
 Check that activity disappears after 15 idle seconds or at the end of the run.
-Stop two sessions. Check both entries in `status.stopped`. Start a new run in one session without an app call.
-Check that only the other entry remains. End that session. Check that the list is empty.
+Stop two sessions. Check both entries in `status.stopped`. Send a message to one session without an app call.
+Check that only the other entry remains. Delete that session. Check that the list is empty.
+Repeat from the web, the phone and the CLI. Queue a message and check that it releases input only when it starts.
+Stop the input detector. Keep the relay open. Restore the permission and request status twice at the same time.
+Check that one new detector starts. Expect no input before readiness and three quiet seconds.
 
 ### Check the screens of desktop apps
 

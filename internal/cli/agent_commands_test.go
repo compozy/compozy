@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1730,7 +1731,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"follow-ups", []string{"follow-ups", "list", "triage", "--global"}, "ID\tDue\tType\tTitle\tState\nfup_1\t\treply\tContract\topen, last check failed: login\n"},
 		{"add approval", []string{"follow-ups", "add", "ainst-test", "--title", "Budget", "--expects", "approval",
 			"--kind", "reply", "--owner", "third_party", "--person", "Ana", "--subject", "Budget",
-			"--source-account", "work", "--source-tool", "read", "--source-ref", "t"},
+			"--source-account", "work", "--source-tool", "read", "--source-ref", "t", "--request-id", "retry-1"},
 			"ID\tDue\tType\tTitle\tState\nfup_3\t\tapproval\tBudget\topen, Ana wrote \"Recebi\" (unclear)\n"},
 		{"add follow-up", []string{"follow-ups", "add", "ainst-test", "--title", "Call the bank", "--due", "2027-01-05T10:00"}, "ID\tDue\tType\tTitle\tState\nfup_2\t\tcommitment\tCall the bank\topen\n"},
 		{"automatic memory", []string{"auto-memory", "off", "ainst-test"}, "Automatic memory is off for triage.\n"},
@@ -1866,7 +1867,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 								input.Person != "Ana" || input.Subject != "Budget" || input.Kind != "reply" ||
 								input.Owner != "third_party" || input.SourceAccount != "work" ||
 								input.SourceTool != "read" ||
-								input.SourceRef != "t" {
+								input.SourceRef != "t" || input.RequestID != "retry-1" {
 								t.Errorf("approval: %+v %v", input, err)
 							}
 							body = `{"follow_up":{"id":"fup_3","kind":"reply","expects":"approval","person":"Ana",` +
@@ -3276,13 +3277,13 @@ func TestAgentImportCommand(t *testing.T) {
 							{"id":"safe","kind":"note","selected":true,"entered":true,"reason":"included"},
 							{"id":"other","kind":"skill","selected":false,"reason":"suspicious"}]}`)
 					case "POST /api/agent-imports/plans/p/apply":
-						applied.Add(1)
+						call := applied.Add(1)
 						var apply contract.ApplyAgentImportRequest
 						if err := json.NewDecoder(req.Body).Decode(&apply); err != nil || apply.Digest != "d" ||
 							!slices.Equal(apply.Selection, []string{"safe"}) {
 							t.Errorf("apply request = %+v, err = %v", apply, err)
 						}
-						res.Body.WriteString(`{"agent":"review","source_may_still_run":true}`)
+						fmt.Fprintf(res.Body, `{"agent":"review","created":%t,"source_may_still_run":true}`, call < 3)
 					default:
 						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 						res.WriteHeader(http.StatusNotFound)
@@ -3301,6 +3302,16 @@ func TestAgentImportCommand(t *testing.T) {
 			if flag == "--dry-run" && (applied.Load() != 0 || !strings.Contains(out, "suspicious")) ||
 				flag == "--yes" && (applied.Load() != 1 || !strings.Contains(out, "source_may_still_run")) {
 				t.Fatalf("apply calls = %d, output = %s", applied.Load(), out)
+			}
+			if flag == "--dry-run" {
+				return
+			}
+			// The second import creates the agent. The third one adds items to an agent that was already here.
+			for _, kept := range []bool{false, true} {
+				out, _, err = executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag)
+				if err != nil || strings.Contains(out, "Its heartbeat and its settings did not change.") != kept {
+					t.Fatalf("kept = %t, output = %q, err = %v", kept, out, err)
+				}
 			}
 		})
 	}
@@ -3324,6 +3335,10 @@ func TestAgentInstanceMoveCommands(t *testing.T) {
 		{"Should show a blocked preview without starting", "triage --global --to studio --dry-run",
 			"POST", start + "/preflight", preview, 2,
 			[]string{"studio", "$3.10 / $10", "TOKEN", "approve-1", humanTimestamp(next.Local())}},
+		{"Should name the Git actions for the project folder", "triage --global --to studio --dry-run",
+			"POST", start + "/preflight", `{"phase":"preflight","eligible":false,"blockers":[` +
+				`{"code":"uncommitted_work","session_id":"main"},{"code":"unpushed_work","session_id":"main"}]}`, 2,
+			[]string{"Commit the changes in the project folder", "Push the commits from the project folder", "main"}},
 		{"Should start a confirmed move", "triage --global --to studio --yes -o json",
 			"POST", start, `{"move_id":"im_1","phase":"freeze"}`, 0, []string{"im_1", "freeze"}},
 		{"Should report failure after acceptance", "status im_1 -o json",

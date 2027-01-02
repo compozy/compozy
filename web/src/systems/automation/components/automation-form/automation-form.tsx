@@ -12,7 +12,6 @@ import {
   type AutomationEditorSection,
   type AutomationFormDraft,
 } from "../../lib/automation-form-draft";
-import type { FilterRuleRow } from "../../lib/automation-filter-rules";
 import { isCheckObject } from "../../lib/automation-precheck";
 import type { WorkspaceOption } from "../../lib/trigger-preview";
 import { AutomationEditorSentenceBar } from "./automation-editor-sentence-bar";
@@ -55,7 +54,6 @@ export interface AutomationFormProps {
 }
 
 const EMPTY_AGENTS: AgentPayload[] = [];
-const EMPTY_RULES: readonly FilterRuleRow[] = [];
 
 /** The name error sits on the Name field; any other save error is a dialog alert. */
 function splitSubmitError(
@@ -148,19 +146,14 @@ function middleStep(
   return checksSupported || draft.precheck ? "check-first" : null;
 }
 
-/** The rules of the source and its example. The rules of a ready trigger do not go to a link. */
-function onlyIfSource(
+/** The example event that CompozyOS gives for the source of a ready trigger. */
+function templateSample(
   draft: AutomationFormDraft,
   templates: ReturnType<typeof useAutomationTemplates>["templates"]
 ) {
   const templateId = draft.start === "event" ? draft.template_id : undefined;
   const sample = templates.find(template => template.id === templateId)?.sample;
-  const kept = draft.template_id && !templateId ? undefined : draft.rules;
-  return {
-    template: Boolean(templateId),
-    rules: kept ?? EMPTY_RULES,
-    sample: isCheckObject(sample) ? sample : undefined,
-  };
+  return isCheckObject(sample) ? sample : undefined;
 }
 
 function AutomationFormFields({
@@ -213,10 +206,11 @@ function AutomationFormFields({
       />
       {step === "only-if" ? (
         <OnlyIfSection
-          {...onlyIfSource(draft, checks.templates)}
-          conditions={draft.conditions}
+          draft={draft}
           form={form}
           number={startsNumber + 1}
+          operators={checks.supported}
+          templateData={templateSample(draft, checks.templates)}
         />
       ) : null}
       {step === "check-first" ? (

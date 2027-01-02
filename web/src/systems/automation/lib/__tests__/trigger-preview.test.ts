@@ -183,6 +183,32 @@ describe("buildTriggerPreview", () => {
     expect(hook({ "data.hook_event": "after_agent_run" })).toBe("nomatch");
   });
 
+  it("compares an exact condition with its case, and a typed rule without it", () => {
+    const state = (fields: Partial<CreateAutomationTriggerRequest>) =>
+      buildTriggerPreview(draftFor({ event: "session.stopped", ...fields })).matchState;
+    expect(state({ filter: { "data.stop_reason": " error " } })).toBe("match");
+    expect(state({ filter: { "data.stop_reason": "Error" } })).toBe("nomatch");
+    for (const field of ["stop_reason", "data.stop_reason"]) {
+      expect(state({ filter_rules: [{ field, op: "equals", value: ["ERROR"] }] })).toBe("match");
+    }
+    // A short name of a typed rule reads the event first, and then its data.
+    expect(state({ filter_rules: [{ field: "source", op: "equals", value: ["observer"] }] })).toBe(
+      "match"
+    );
+    expect(state({ filter_rules: [{ field: "data.source", op: "exists", value: ["true"] }] })).toBe(
+      "nomatch"
+    );
+  });
+
+  it("reads the fields of a JSON payload next to the fields of the link", () => {
+    const state = (filter: Record<string, string>) =>
+      buildTriggerPreview(draftFor({ event: "webhook", filter })).matchState;
+    expect(state({ "data.action": "deploy_started", "data.endpoint_slug": "ci-deploys" })).toBe(
+      "match"
+    );
+    expect(state({ "data.payload.action": "deploy_started" })).toBe("nomatch");
+  });
+
   it("starts on every event with no conditions", () => {
     const preview = buildTriggerPreview(draftFor({ event: "session.created", filter: {} }));
     expect(preview.matchState).toBe("all");

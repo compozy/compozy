@@ -9,8 +9,8 @@ interface FirstRunViewContext {
   provider: string | null;
   text: string;
   /**
-   * One confirmation has one key. It stays after a lost answer, so a second click reads the same
-   * run and cannot start another one.
+   * One confirmation has one key. It stays while the result is unknown, so a second click reads the
+   * same run and cannot start another one.
    */
   attemptKey: string | null;
   starting: boolean;
@@ -27,7 +27,7 @@ type FirstRunViewEvents = {
   textChanged: { text: string };
   startRequested: { attemptKey: string };
   started: {};
-  startFailed: { message: string; answered: boolean };
+  startFailed: { message: string; refused: boolean };
   previewChanged: { reads: readonly string[] };
 };
 
@@ -67,7 +67,7 @@ export const firstRunViewLogic = createStoreLogic<FirstRunViewContext, FirstRunV
     started: context => ({ ...context, ...CLEAR_ATTEMPT, taskId: null }),
     startFailed: (context, event) => ({
       ...context,
-      attemptKey: event.answered ? null : context.attemptKey,
+      attemptKey: event.refused ? null : context.attemptKey,
       starting: false,
       startError: event.message,
     }),

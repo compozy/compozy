@@ -34,7 +34,12 @@ import {
   type SentenceContext,
   type SentenceEvent,
 } from "./automation-sentence-segments";
-import type { AutomationJob, AutomationSchedule, AutomationTrigger } from "../types";
+import type {
+  AutomationFilterRule,
+  AutomationJob,
+  AutomationSchedule,
+  AutomationTrigger,
+} from "../types";
 
 export type AutomationStart = "schedule" | "event" | "webhook";
 export type AutomationDoes = "agent" | "always-on" | "loop" | "retired";
@@ -63,6 +68,8 @@ export interface AutomationDraft {
   template?: Omit<SentenceEvent, "event">;
   /** Exact-match conditions (`data.stop_reason` → `error`). */
   filter?: Readonly<Record<string, string>>;
+  /** Typed conditions. A ready trigger says only its source. */
+  filter_rules?: readonly AutomationFilterRule[];
   webhook?: { slug?: string; webhookId?: string };
   target: {
     kind: AutomationDoes | null;
@@ -247,6 +254,7 @@ interface SentenceSource {
   schedule?: AutomationDraft["schedule"] | AutomationSchedule | null;
   event?: SentenceEvent;
   filter?: Readonly<Record<string, string>> | null;
+  rules?: readonly AutomationFilterRule[] | null;
   slug?: string;
   scope?: "global" | "workspace";
   workspaceId?: string;
@@ -306,6 +314,7 @@ function toSource(input: AutomationJob | AutomationTrigger | AutomationDraft): S
       schedule: input.schedule,
       event: { event: input.event, ...input.template },
       filter: input.filter,
+      rules: input.filter_rules,
       slug: input.webhook?.slug,
       scope: input.start === "webhook" ? "global" : "workspace",
       workspaceId: input.workspaceId,
@@ -317,6 +326,7 @@ function toSource(input: AutomationJob | AutomationTrigger | AutomationDraft): S
       start: automationStartOf(input),
       event: input,
       filter: input.filter,
+      rules: input.template_id ? null : input.filter_rules,
       slug: input.endpoint_slug,
       scope: input.scope,
       workspaceId: input.workspace_id,
@@ -348,7 +358,7 @@ export function describeAutomation(
         plain(m.automation_when({}, { locale })),
         ...eventSegments(source.event ?? {}, locale),
         ...projectClause(source.scope, source.workspaceId, ctx, locale),
-        ...conditionSegments(source.filter, locale),
+        ...conditionSegments(source.filter, source.rules, locale),
         plain(", "),
         ...does,
         plain("."),
@@ -356,7 +366,7 @@ export function describeAutomation(
     case "webhook":
       return [
         ...webhookSegments(source.slug, locale),
-        ...conditionSegments(source.filter, locale),
+        ...conditionSegments(source.filter, source.rules, locale),
         plain(", "),
         ...does,
         plain("."),

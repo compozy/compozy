@@ -38,6 +38,8 @@ Ela não copia servidores MCP, hooks, permissões, variáveis de ambiente nem um
 
 Um agente ou agendamento pausado continua pausado. Se uma verificação vencer durante a transferência, ela ocorrerá uma vez quando o agente puder trabalhar.
 O destino inicia uma nova sessão principal para um agente ativo.
+Ele não inicia uma sessão para um agente pausado. Nesse caso, **Abrir lá** mostra que o agente está pausado em `studio`.
+Selecione **Retomar e abrir** para encerrar a pausa e iniciar a conversa. **Abrir lá** sozinho nunca encerra uma pausa.
 
 O destino recusa todas as entregas de webhook até você salvar o segredo. Se o agente voltar a um computador anterior, o endereço e o segredo do webhook de lá voltam a funcionar.
 
@@ -74,7 +76,7 @@ Para encontrar uma transferência que passou do prazo, execute `compozy doctor -
 Use **Restaurar aqui** somente se o outro computador não voltar. O fim do prazo de espera nunca muda o computador responsável.
 
 1. Remova o computador perdido da sua conta.
-2. Abra a instância arquivada na origem ou a cópia preparada no destino.
+2. Na origem, abra a instância arquivada. No destino, encontre a cópia preparada no início da lista de sessões.
 3. Selecione **Restaurar aqui**. Confira a data da cópia. Ela não inclui mudanças posteriores.
 4. Confirme a restauração. Se o computador perdido se conectar de novo, a cópia antiga para.
 

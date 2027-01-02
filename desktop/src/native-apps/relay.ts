@@ -12,58 +12,66 @@ type Request = Command & { quiet_ms: number };
 type State = Awaited<ReturnType<DesktopDriver["status"]>>;
 type Reply = Result | { status: State };
 
-class DesktopInput {
+const observerRetryMs = 1000;
+
+export class DesktopInput {
   private generation = 0;
   private lastInput = -Infinity;
   private ready = false;
-  private failed = false;
+  private retryAt = 0;
+  private closeFailed = false;
   private observer: (() => void) | undefined;
   private driver: DesktopDriver | undefined;
   private closing = Promise.resolve();
-  private directory = join(process.resourcesPath, "native-apps");
   private running = false;
   private cached: State | undefined;
   private current: Promise<State> | undefined;
-  constructor(private readonly physical: () => void) {}
+  constructor(
+    private readonly physical: () => void,
+    private readonly directory = join(process.resourcesPath, "native-apps")
+  ) {}
 
   stop() {
     this.generation++;
     this.observer?.();
     this.observer = undefined;
     this.ready = false;
-    this.failed = false;
+    this.closeFailed = false;
     const old = this.driver;
     this.current = undefined;
     this.cached = undefined;
     this.driver = undefined;
     if (old)
       this.closing = old.close().catch(() => {
-        this.failed = true;
+        this.closeFailed = true;
       });
   }
 
   private start() {
     if (this.driver) return this.driver;
+    const driver = new DesktopDriver(this.directory);
+    this.driver = driver;
     this.observer = watchInput(this.directory, {
       ready: () => {
+        if (driver !== this.driver) return;
         this.ready = true;
+        this.cached = undefined;
         this.lastInput = performance.now();
       },
       input: sample => {
-        if (sample.origin !== "physical") return;
+        if (driver !== this.driver || sample.origin !== "physical") return;
         this.generation++;
         this.lastInput = performance.now();
         this.physical();
       },
       unavailable: () => {
-        this.failed = true;
-        this.ready = false;
-        this.generation++;
+        if (driver !== this.driver) return;
+        this.retryAt = performance.now() + observerRetryMs;
+        this.stop();
         this.physical();
       },
     });
-    this.driver = new DesktopDriver(this.directory);
-    return this.driver;
+    return driver;
   }
 
   async run(command: Request | { op: "status"; quiet_ms: number }): Promise<Reply> {
@@ -77,12 +85,19 @@ class DesktopInput {
           ? { status: { state, apps: [] } }
           : { error: { code: state } };
     }
+    if (this.closeFailed || performance.now() < this.retryAt) {
+      const state =
+        process.platform === "darwin" && !this.closeFailed
+          ? "permission_missing"
+          : "driver_stopped";
+      return command.op === "status" ? { status: { state, apps: [] } } : { error: { code: state } };
+    }
     const driver = this.start();
     const busy = () => performance.now() - this.lastInput < command.quiet_ms;
     if (command.op === "status") {
       if (this.running) return { status: this.cached ?? { state: "ready", apps: [] } };
       this.current ??= driver
-        .status(() => this.ready && !this.failed)
+        .status(() => driver === this.driver && this.ready)
         .finally(() => {
           if (driver === this.driver) this.current = undefined;
         });
@@ -94,7 +109,7 @@ class DesktopInput {
     }
     if (!this.current && !this.cached) {
       this.current = driver
-        .status(() => this.ready && !this.failed)
+        .status(() => driver === this.driver && this.ready)
         .finally(() => {
           if (driver === this.driver) this.current = undefined;
         });
@@ -111,13 +126,7 @@ class DesktopInput {
       this.cached = undefined;
       return { error: { code: state } };
     }
-    if (!this.ready) {
-      if (this.failed)
-        return {
-          error: { code: process.platform === "darwin" ? "permission_missing" : "driver_stopped" },
-        };
-      return { error: { code: "operator_active" } };
-    }
+    if (!this.ready || driver !== this.driver) return { error: { code: "operator_active" } };
     check();
     this.running = true;
     try {

@@ -6,36 +6,38 @@ import { GithubLogo } from "@compozy/ui/logos";
 import { MetadataList, Pill } from "@compozy/ui";
 
 import {
-  ruleFieldLabel,
-  ruleMatches,
-  ruleText,
-  ruleValueLabel,
+  rowMatches,
+  rowPath,
   sampleFieldText,
-  type SampleFields,
+  sampleValue,
+  type SampleEvent,
+} from "../../../lib/automation-filter-match";
+import {
+  ruleFieldLabel,
+  ruleValueLabel,
+  rowText,
+  type FilterRuleRow,
 } from "../../../lib/automation-filter-rules";
 import type { ReadyTriggerId } from "../../../lib/automation-trigger-templates";
-import type { AutomationFilterRule } from "../../../types";
 
 interface FilterSampleProps {
   trigger: ReadyTriggerId | null;
-  sample: SampleFields;
-  /** The fields that each event has. A rule can use them, and the example does not list them. */
-  envelope?: SampleFields;
-  /** The complete rows. A row without a value decides nothing yet. */
-  rules: readonly AutomationFilterRule[];
+  event: SampleEvent;
+  /** The complete rows of both kinds. A row without a value decides nothing yet. */
+  rows: readonly FilterRuleRow[];
 }
 
-function bareField(field: string): string {
-  return field.trim().replace(/^data\./, "");
-}
-
-/** An example event, and the rows that stop it. */
-export function FilterSample({ trigger, sample, envelope, rules }: FilterSampleProps) {
+/** An example event, and each row that stops it. */
+export function FilterSample({ trigger, event, rows }: FilterSampleProps) {
   const locale = useLocale();
-  const failing = rules.filter(rule => !ruleMatches(rule, { ...envelope, ...sample }));
-  const failed = new Set(failing.map(rule => bareField(rule.field)));
-  const shown = Object.entries(sample).filter(([field]) => field !== "url" || failed.has(field));
-  const absent = failing.filter(rule => !(bareField(rule.field) in sample));
+  const failing = rows.filter(row => !rowMatches(row, event));
+  const failed = new Set(failing.map(rowPath));
+  const shown = Object.entries(event.data).filter(
+    ([field]) => field !== "url" || failed.has(`data.${field}`)
+  );
+  const listed = new Set(shown.map(([field]) => `data.${field}`));
+  // The list has only the fields of the event. A field of each event, or a part of a field, goes below.
+  const others = failing.filter(row => !listed.has(rowPath(row)));
   const stops = failing.length > 0;
   const Icon = trigger === "github.issue_opened" ? GithubLogo : trigger === null ? Radio : FileText;
   return (
@@ -61,21 +63,27 @@ export function FilterSample({ trigger, sample, envelope, rules }: FilterSampleP
       <MetadataList className="px-3.5 py-3">
         {shown.map(([field, value]) => (
           <MetadataList.Row key={field} label={ruleFieldLabel(field, locale)}>
-            <span className={failed.has(field) ? "text-warning" : "text-fg"}>
+            <span className={failed.has(`data.${field}`) ? "text-warning" : "text-fg"}>
               {ruleValueLabel(field, sampleFieldText(value), locale)}
-              {failed.has(field) ? (
+              {failed.has(`data.${field}`) ? (
                 <SampleNote text={m.automation_does_not_match({}, { locale })} />
               ) : null}
             </span>
           </MetadataList.Row>
         ))}
       </MetadataList>
-      {absent.length > 0 ? (
+      {others.length > 0 ? (
         <ul className="border-t border-line-soft px-3.5 py-2.5 text-small-body text-warning">
-          {absent.map(rule => (
-            <li key={ruleText(rule, locale)}>
-              {ruleText(rule, locale)}
-              <SampleNote text={m.automation_not_in_this_event({}, { locale })} />
+          {others.map(row => (
+            <li key={row.id}>
+              {rowText(row, locale)}
+              <SampleNote
+                text={
+                  (sampleValue(event, rowPath(row)) ?? null) === null
+                    ? m.automation_not_in_this_event({}, { locale })
+                    : m.automation_does_not_match({}, { locale })
+                }
+              />
             </li>
           ))}
         </ul>

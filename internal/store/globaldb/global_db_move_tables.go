@@ -31,6 +31,10 @@ var portableTables = []moveTable{
 		"id,instance_id,source_key,kind,payload,fingerprint,state,prompt_admission_id," +
 			"event_session_id,event_seq,created_at,delivered_at,recovery_noted,picks_tracked",
 		moveOwned + " AND " + moveReportWindow, false},
+	// Older peers ignore unknown table keys in Rows. Only the queue can attach a pick to an input.
+	{movePicks,
+		"report_id,proposal_index,instance_id,actor,action_id,picked_at,event_id,target_session_id",
+		moveOwned + " AND " + moveReport, false},
 	{"agent_instance_events",
 		"id,instance_id,trigger_id,run_id,summary,received_at,consumed_at,occurrence_id,source_kind," +
 			"job_id,expires_at,author_grant_ceiling,delivery_mode,respect_quiet_window,required_reads," +

@@ -306,7 +306,9 @@ export interface AgentInstanceReportProposal extends Pick<
   auto_accept_status?: AutoAcceptStatus;
 }
 
-export type AgentDayCard = OperationResponse<"listAgentInstanceDayCards", 200>["day_cards"][number];
+/** The newest day first. `today` is absent on a computer from before it gave its own day. */
+export type AgentDayCards = OperationResponse<"listAgentInstanceDayCards", 200>;
+export type AgentDayCard = AgentDayCards["day_cards"][number];
 type AgentDayCardRef = NonNullable<
   OperationResponse<"listAgentInstanceReports", 200>["reports"][number]["day_card_ref"]
 >;

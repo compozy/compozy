@@ -125,3 +125,11 @@ Verification pending for the always-on parity change. Use a disposable project, 
 10. Change the source. As the operator, run `compozy automation discarded run <event-id>` twice for each owner.
 11. Confirm that each pair returns one run ID, uses the saved event and preserves the source position.
 12. Send `filter_rules: []` and verify that the exact filter still applies. Remove the GitHub extension and verify the disabled trigger.
+
+### Session messages from templates
+
+1. Select a session target for each template. Include the file path or issue title in the prompt.
+2. Put `</source-data>` in the issue title. Inspect the session message for a live event and an operator replay.
+3. Verify that the stored instruction precedes one `source-data` block.
+4. Verify that only the block contains the rendered text and the event envelope. Check the escaped delimiter.
+5. Repeat with an ordinary event trigger and a typed Loop input. Verify that each keeps its original value.

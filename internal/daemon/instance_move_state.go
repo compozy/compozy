@@ -7,8 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/automation"
@@ -18,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 type instanceMoveState struct {
@@ -59,21 +58,30 @@ func (s *instanceMoveState) Preflight(ctx context.Context, x *instancemove.Trans
 	if err := s.describeMove(ctx, x, &def, &res, &plan); err != nil {
 		return plan, err
 	}
-	for _, tree := range slices.Sorted(maps.Keys(res.Worktrees)) {
-		if s.state.worktrees == nil {
-			return plan, moveBlocked()
+	err = s.checkMoveCheckouts(ctx, x.InstanceID, &plan)
+	return plan, err
+}
+
+func (s *instanceMoveState) checkMoveCheckouts(ctx context.Context, id string, plan *instancemove.Plan) error {
+	checkouts, err := s.repo.MoveCheckouts(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, checkout := range checkouts {
+		status, err := s.moveCheckoutStatus(ctx, checkout)
+		if checkout.WorktreeID == "" && errors.Is(err, worktree.ErrWorkspaceNotGitBacked) {
+			continue
 		}
-		status, err := s.state.worktrees.Status(ctx, x.Source.WorkspaceID, tree, true)
 		if err != nil {
-			return plan, err
+			return err
 		}
 		if status.ReadError != "" || status.DirtyFiles == nil {
-			return plan, moveBlocked()
+			return moveBlocked()
 		}
 		add := func(code string, count *int) {
 			if count != nil && *count > 0 {
 				plan.Blockers = append(plan.Blockers, instancemove.Item{
-					Code: code, Count: int64(*count), SessionID: res.Worktrees[tree], ResourceID: tree})
+					Code: code, Count: int64(*count), SessionID: checkout.SessionID, ResourceID: checkout.WorktreeID})
 			}
 		}
 		add("uncommitted_work", status.DirtyFiles)
@@ -83,7 +91,23 @@ func (s *instanceMoveState) Preflight(ctx context.Context, x *instancemove.Trans
 			add("unpushed_work", status.AheadOfBase)
 		}
 	}
-	return plan, nil
+	return nil
+}
+
+func (s *instanceMoveState) moveCheckoutStatus(
+	ctx context.Context, checkout globaldb.MoveCheckout,
+) (*worktree.Status, error) {
+	if s.state.worktrees == nil {
+		return nil, moveBlocked()
+	}
+	if checkout.WorktreeID != "" {
+		return s.state.worktrees.Status(ctx, checkout.WorkspaceID, checkout.WorktreeID, true)
+	}
+	project, err := s.state.workspaceResolver.ResolveRegistration(ctx, checkout.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.state.worktrees.ProjectMoveStatus(ctx, project.RootDir)
 }
 
 func (s *instanceMoveState) Admit(
@@ -149,6 +173,13 @@ func (s *instanceMoveState) Export(
 	snap instancemove.Snapshot,
 ) (instancemove.Payload, error) {
 	var empty instancemove.Payload
+	var plan instancemove.Plan
+	if err := s.checkMoveCheckouts(ctx, x.InstanceID, &plan); err != nil {
+		return empty, err
+	}
+	if len(plan.Blockers) > 0 {
+		return empty, moveBlocked()
+	}
 	res, err := globaldb.FrozenMoveResources(snap)
 	if err != nil {
 		return empty, err
@@ -207,12 +238,16 @@ func (s *instanceMoveState) Import(
 		if err := a.Definitions.ValidateMove(x, jobs, triggers); err != nil {
 			return err
 		}
-		if len(jobs)+len(triggers) > 0 {
+		previous, err := s.repo.PreviousMoveResources(ctx, x)
+		if err != nil {
+			return err
+		}
+		if len(jobs)+len(triggers)+len(previous) > 0 {
 			manager, ok := s.state.automation.(*automation.Manager)
 			if !ok {
 				return moveBlocked()
 			}
-			return manager.AdmitMoveDefinitions(ctx, x, &a.Definitions)
+			return manager.AdmitMoveDefinitions(ctx, x, &a.Definitions, previous)
 		}
 		return nil
 	})
@@ -294,12 +329,16 @@ func (s *instanceMoveState) activate(ctx context.Context, x *instancemove.Transf
 		if err := s.state.agentMemory.MergeMoveNotes(d.key, a.Notes); err != nil {
 			return err
 		}
-		if len(a.Definitions.Jobs)+len(a.Definitions.Triggers) > 0 {
+		previous, err := s.repo.PreviousMoveResources(ctx, x)
+		if err != nil {
+			return err
+		}
+		if len(a.Definitions.Jobs)+len(a.Definitions.Triggers)+len(previous) > 0 {
 			manager, ok := s.state.automation.(*automation.Manager)
 			if !ok {
 				return moveBlocked()
 			}
-			revisions, err = manager.ImportMoveDefinitions(ctx, x, &a.Definitions)
+			revisions, err = manager.ImportMoveDefinitions(ctx, x, &a.Definitions, previous)
 			if err != nil {
 				return err
 			}

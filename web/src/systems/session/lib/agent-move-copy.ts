@@ -26,6 +26,13 @@ export interface AgentMoveRowView {
   tone: "busy" | "attention" | "neutral";
 }
 
+/** The name of the agent in the sentences of its move. */
+export function agentMoveSubjectName(
+  instance: Pick<AgentInstancePayload, "label" | "agent_name">
+): string {
+  return instance.label || instance.agent_name;
+}
+
 interface RowInput {
   move: AgentMove;
   agent: string;
@@ -212,6 +219,8 @@ export function agentMoveReason(code: string, target: string, locale: Locale): s
       return m.agent_moves_refuse_pro({}, { locale });
     case "move_requires_linked_computer":
       return m.agent_moves_refuse_link({}, { locale });
+    case "move_discarded_event_secret":
+      return m.agent_moves_reason_discard_secret({}, { locale });
     case "move_blocked":
       return m.agent_moves_reason_blocked({}, { locale });
     case "move_in_progress":

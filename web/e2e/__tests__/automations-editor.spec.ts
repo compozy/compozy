@@ -122,10 +122,10 @@ test("operator creates an event automation with a condition from the one editor"
   await expect(dialog.getByTestId("automation-does-task")).toHaveCount(0);
 
   await dialog.getByTestId("automation-name-input").fill("summarize-failures");
-  await dialog.getByTestId("automation-condition-add").click();
-  await dialog.getByTestId("automation-condition-field-0").selectOption("data.stop_reason");
+  await dialog.getByTestId("automation-rule-add").click();
+  await dialog.getByTestId("automation-rule-field-0").selectOption("data.stop_reason");
   await expect(dialog.getByTestId("automation-editor-status")).toHaveText("Needs a fix");
-  await dialog.getByTestId("automation-condition-value-0").fill("error");
+  await dialog.getByTestId("automation-rule-value-0").fill("error");
 
   await pickAgent(appPage, dialog);
   await dialog.getByTestId("automation-prompt-input").fill("Explain why the session failed.");
@@ -146,7 +146,7 @@ test("operator creates an event automation with a condition from the one editor"
   expect(trigger).toMatchObject({
     agent_name: agentName,
     event: "session.stopped",
-    filter: { "data.stop_reason": "error" },
+    filter_rules: [{ field: "data.stop_reason", op: "equals", value: ["error"] }],
     scope: "workspace",
   });
   await expect(appPage).toHaveURL(new RegExp(`/automations/triggers/${trigger?.id ?? "missing"}`));

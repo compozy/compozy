@@ -10,6 +10,7 @@ import { UIProvider } from "@compozy/ui";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 
+import { AGENT_MOVE_NAME, AGENT_MOVE_PREPARED } from "../../../mocks/agent-move-fixtures";
 import { AlwaysOnRow } from "../always-on-row";
 
 const { mockNavigate, mockApi, mockLineage, mockOwner, mockSessionRead } = vi.hoisted(() => ({
@@ -70,6 +71,7 @@ vi.mock("@/systems/computers", async importOriginal => ({
       { id: "cmp_remote", status: "connected", scopes: ["settings:write", "sessions:operate"] },
       { id: "cmp_read_only", status: "connected", scopes: [] },
     ],
+    localView: { platform: "macos_arm64", iconKind: "apple" },
   }),
 }));
 
@@ -97,6 +99,9 @@ function renderRow(
   render(wrap(<AlwaysOnRow instances={instances} onOpenSession={onOpenSession} {...props} />));
   return { onOpenSession };
 }
+
+/** The dialog of a move loads on demand, and a loaded runner can be slow to give it. */
+const CHUNK = { timeout: 10_000 };
 
 const seatNames = () =>
   within(screen.getByRole("toolbar", { name: "Always-on agents" }))
@@ -517,6 +522,39 @@ describe("AlwaysOnRow", () => {
     await waitFor(() =>
       expect(onOpenSession).toHaveBeenCalledWith(expect.objectContaining({ id: "sess-rebuilt" }))
     );
+  });
+
+  it("UT-043: Should open the move, and not a main session, for a copy that a move holds", async () => {
+    const user = userEvent.setup();
+    const held = agentInstanceFixture({
+      id: AGENT_MOVE_PREPARED.instance_id,
+      label: AGENT_MOVE_NAME,
+      state: "paused",
+      pause_reason: "arriving",
+      move_id: AGENT_MOVE_PREPARED.move_id,
+      main_session_id: "",
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+      return pathname === `/api/agent-instance-moves/${AGENT_MOVE_PREPARED.move_id}`
+        ? Response.json(AGENT_MOVE_PREPARED)
+        : Response.json({ code: "not_found", error: "Not in this test." }, { status: 404 });
+    });
+    try {
+      const { onOpenSession } = renderRow([held]);
+      const seat = screen.getByTestId(`always-on-seat-${held.id}`);
+      await user.hover(seat);
+      expect(await screen.findByRole("button", { name: "Show the move" })).toBeEnabled();
+      await user.click(seat);
+
+      expect(await screen.findByTestId("agent-move-restore", undefined, CHUNK)).toHaveTextContent(
+        "Use this only if MacBook will not return."
+      );
+      expect(mockApi.ensureMain).not.toHaveBeenCalled();
+      expect(onOpenSession).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it.each([

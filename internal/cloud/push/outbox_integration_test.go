@@ -32,12 +32,16 @@ const (
 
 // pushProvider records every message and answers with result.
 type pushProvider struct {
-	mu     sync.Mutex
-	result push.Result
-	sent   []push.Message
+	mu         sync.Mutex
+	result     push.Result
+	sent       []push.Message
+	beforeSend func(context.Context, push.Message)
 }
 
-func (p *pushProvider) Send(_ context.Context, message push.Message) push.Result {
+func (p *pushProvider) Send(ctx context.Context, message push.Message) push.Result {
+	if p.beforeSend != nil {
+		p.beforeSend(ctx, message)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, message)
@@ -775,6 +779,81 @@ func TestPushNotices(t *testing.T) {
 		f.expectSent(t)
 	})
 
+	t.Run("Should distinguish an expired send from an expired wait after restart", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{Notices: true}
+		f.register(t, f.phone)
+		sending, waiting := notice("sending", 1), notice("waiting", 2)
+		f.relay(t, sending, queued, "")
+		rows, err := f.store.ClaimPushOutbox(t.Context(), f.now, f.now.Add(30*time.Second), 1)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("claim = %d, err = %v", len(rows), err)
+		}
+		// Lose the process after acceptance, before it can record the result.
+		if !f.provider.Send(t.Context(), push.Message{EventID: rows[0].EventID}).Accepted {
+			t.Fatal("provider refused the notice")
+		}
+		f.relay(t, waiting, queued, "")
+		f.now = f.now.Add(push.OutboxLifetime + time.Minute)
+		f.service = f.newService()
+		if err := f.service.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.now = f.now.Add(25 * time.Hour)
+		f.expectOutcome(t, sending.EventID, dropped, remoteproto.PushReasonDeliveryUnknown)
+		f.expectOutcome(t, waiting.EventID, dropped, remoteproto.PushReasonExpired)
+		f.relay(t, sending, dropped, remoteproto.PushReasonDeliveryUnknown)
+		f.deliver(t)
+		f.expectSent(t, sending.EventID)
+	})
+
+	t.Run("Should defer a notice across workers until the request enters retry backoff", func(t *testing.T) {
+		t.Parallel()
+		f := newOutboxFixture(t)
+		f.phone.input.Prefs = &remoteproto.PushPrefs{NeedsYou: true, Notices: true}
+		f.register(t, f.phone)
+		request := notification(remoteproto.PushKindNeedsYou, "approval", 1)
+		alert := notice("report", 2)
+		f.relay(t, alert, queued, "")
+		f.relay(t, request, queued, "")
+		started, release := make(chan struct{}), make(chan struct{})
+		f.provider.answer(push.Result{Retry: true, Code: "503"})
+		f.provider.beforeSend = func(ctx context.Context, msg push.Message) {
+			if msg.Kind == remoteproto.PushKindNeedsYou {
+				close(started)
+				select {
+				case <-ctx.Done():
+				case <-release:
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var first int
+		var firstErr error
+		var workers sync.WaitGroup
+		workers.Go(func() { first, firstErr = f.service.DeliverDue(ctx) })
+		select {
+		case <-started:
+		case <-ctx.Done():
+			workers.Wait()
+			t.Fatalf("request never started: %v", firstErr)
+		}
+		second, err := f.newService().DeliverDue(ctx)
+		close(release)
+		workers.Wait()
+		if first != 1 || second != 0 || firstErr != nil || err != nil {
+			t.Fatalf("claims = %d, %d, errors = %v, %v", first, second, firstErr, err)
+		}
+		f.expectSent(t, request.EventID)
+		f.provider.answer(push.Result{Accepted: true})
+		f.deliver(t)
+		f.expectSent(t, request.EventID, alert.EventID)
+		f.expectOutcome(t, request.EventID, queued, "")
+		f.expectOutcome(t, alert.EventID, accepted, "")
+	})
+
 	t.Run("Should replace only earlier revisions and retain a content-free receipt for 30 days", func(t *testing.T) {
 		t.Parallel()
 		f := newOutboxFixture(t)
@@ -789,6 +868,9 @@ func TestPushNotices(t *testing.T) {
 		f.expectOutcome(t, request.EventID, queued, "")
 		f.deliver(t)
 		f.expectOutcome(t, request.EventID, accepted, "")
+		f.expectOutcome(t, next.EventID, queued, "")
+		f.deliver(t)
+		f.expectSent(t, request.EventID, next.EventID)
 		f.expectOutcome(t, next.EventID, accepted, "")
 		if len(f.provider.sent) != 2 || f.provider.sent[0].GroupKey == f.provider.sent[1].GroupKey {
 			t.Fatalf("expected two different collapse groups, got %v", f.provider.events())

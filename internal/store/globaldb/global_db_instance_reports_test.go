@@ -3293,8 +3293,8 @@ func testBriefingDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal := read(0, 0, 20, day, zone)
-	if !equal.Sections[0].Items[0].NewAt.IsZero() {
-		t.Fatal("seen item marked new")
+	if equal.Sections[0].Items[0].NewAt.IsZero() {
+		t.Fatal("a report receipt or chat visit cleared an unseen card")
 	}
 	if first.Revision != 1 || equal.Revision != 1 || equal.AnchorReportID != first.AnchorReportID {
 		t.Fatal(equal)
@@ -3311,10 +3311,37 @@ func testBriefingDay(t *testing.T) {
 	for i := 2; i < 11; i++ {
 		read(0, i*20, 20, day, zone)
 	}
+	// A card from an older daemon has timestamps but no per-item revisions.
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE agent_instance_day_cards SET sections_json = json_remove(sections_json, '$[0].items[0].new_revision')
+		 WHERE instance_id = ? AND day = ?`, id, day); err != nil {
+		t.Fatal(err)
+	}
 	second := read(1, 0, 1, day, zone)
 	if second.Revision != 12 || len(second.Sections) != 2 || second.Sections[0].JobID != jobs[0] {
 		t.Fatal(second)
 	}
+	// The reports have the same timestamp. Only the revision separates the two sections.
+	checkReceipt := func(sessionID string, revision int64, firstNew, secondNew bool) {
+		t.Helper()
+		notice := fmt.Sprintf("card:%s:%d", first.AnchorReportID, revision)
+		if err := db.MarkNoticeSeen(ctx, sessionID, notice); err != nil {
+			t.Fatal(err)
+		}
+		cards, err := db.Instances().ListDayCards(ctx, id, 1)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 2 {
+			t.Fatal(cards, err)
+		}
+		for i, want := range []bool{firstNew, secondNew} {
+			if got := !cards[0].Sections[i].Items[0].NewAt.IsZero(); got != want {
+				t.Fatalf("receipt %s from %s: section %d new = %v, want %v", notice, sessionID, i, got, want)
+			}
+		}
+	}
+	checkReceipt("foreign", 12, true, true)
+	checkReceipt("event-delivery-main", 13, true, true)
+	checkReceipt("event-delivery-main", 11, false, true)
+	checkReceipt("event-delivery-main", 11, false, true)
 	items, err := db.Instances().DayCardItems(ctx, id, day, jobs[1])
 	if err != nil || len(items) != 1 || items[0].Key == first.Sections[0].Items[0].Key {
 		t.Fatal(items, err)
@@ -3365,6 +3392,8 @@ func testBriefingDay(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	checkReceipt("event-delivery-main", 12, false, true)
+	checkReceipt("new-main", 12, false, false)
 	for _, index := range []int{0, 219} {
 		returned := read(0, index, 1, day, zone)
 		if returned.Revision != 12 || returned.AnchorReportID != first.AnchorReportID {
@@ -3541,6 +3570,9 @@ func testNoticeRace(t *testing.T) {
 				func() int { return limit },
 				func(context.Context, string) (*time.Location, error) { return zone, nil },
 			)
+			if today, err := repo.CurrentDay(ctx, id); err != nil || today != day || today == at.Format(time.DateOnly) {
+				t.Fatalf("agent day = %q, want %q: %v", today, day, err)
+			}
 			sessionID := owner.MainSessionID
 			if producer == "child" {
 				sessionID = "child"

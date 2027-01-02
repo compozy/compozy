@@ -27,6 +27,7 @@ import {
   type CompanionFollowUps,
   type FollowUpItem,
 } from "../../../lib/companion-follow-ups";
+import { followUpSaveText } from "../../../lib/follow-up-save";
 
 interface EditorProps {
   item?: FollowUpItem;
@@ -58,6 +59,23 @@ const CLOSER = {
 const WAITS: readonly FollowUpCloser[] = ["approval", "reply", "item"];
 const ALL: readonly FollowUpCloser[] = ["person", ...WAITS];
 
+/** The choices of a computer that does not keep what a wait expects. Each reply closes a wait. */
+const WITHOUT_RULES: readonly FollowUpCloser[] = ["person", "reply"];
+
+function Hint({ children }: { children: string }) {
+  return <p className="text-small-body text-muted-foreground">{children}</p>;
+}
+
+/** The new value is on the screen, because another window changed it after the person did. */
+function ChangedElsewhere({ shown }: { shown: boolean }) {
+  const locale = useLocale();
+  return (
+    <p className="text-small-body text-fg empty:hidden" role="status">
+      {shown ? m.session_background_follow_changed_elsewhere({}, { locale }) : null}
+    </p>
+  );
+}
+
 /** What closes the item. A person can also change this to a weaker type. */
 function CloserField({
   editor,
@@ -81,17 +99,32 @@ function CloserField({
         onChange={value => editor.change({ closes: value })}
         value={closes}
       />
-      <p className="text-small-body text-muted-foreground">{CLOSER[closes].hint({}, { locale })}</p>
+      <ChangedElsewhere shown={editor.conflicts.closes} />
+      <Hint>{CLOSER[closes].hint({}, { locale })}</Hint>
       {closes !== "person" && !hasSource ? (
-        <p className="text-small-body text-muted-foreground">
-          {m.session_background_follow_no_source({}, { locale })}
-        </p>
+        <Hint>{m.session_background_follow_no_source({}, { locale })}</Hint>
       ) : null}
     </Field>
   );
 }
 
-function NewFollowUpFields({ editor }: { editor: Editor }) {
+/** An older computer keeps only the simple reply, so the field gives its place to the reason. */
+function WaitField({ editor, item }: { editor: Editor; item: FollowUpItem }) {
+  const locale = useLocale();
+  return item.expects ? (
+    <CloserField editor={editor} choices={WAITS} hasSource={followUpHasSource(item)} />
+  ) : (
+    <Hint>{m.session_background_follow_update_computer({}, { locale })}</Hint>
+  );
+}
+
+function NewFollowUpFields({
+  editor,
+  answerRules,
+}: {
+  editor: Editor;
+  answerRules: boolean | undefined;
+}) {
   const locale = useLocale();
   const id = useId();
   const { draft, change } = editor;
@@ -108,7 +141,10 @@ function NewFollowUpFields({ editor }: { editor: Editor }) {
           onChange={event => change({ title: event.target.value })}
         />
       </Field>
-      <CloserField editor={editor} choices={ALL} hasSource={false} />
+      <CloserField editor={editor} choices={answerRules ? ALL : WITHOUT_RULES} hasSource={false} />
+      {answerRules === false ? (
+        <Hint>{m.session_background_follow_update_computer({}, { locale })}</Hint>
+      ) : null}
       {draft.closes === "person" ? null : (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
@@ -155,6 +191,7 @@ function DeadlineFields({ editor }: { editor: Editor }) {
             draft.dateOnly ? value => followUpDate(value.toISOString(), locale, true) : undefined
           }
         />
+        <ChangedElsewhere shown={editor.conflicts.deadline} />
       </Field>
       <Label className="flex items-center justify-between gap-2">
         {m.session_background_follow_only({}, { locale })}
@@ -195,14 +232,12 @@ export function CompanionFollowUpDialog({ item, followUps, onClose }: EditorProp
           onClose={onClose}
         />
         <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4 text-small-body">
-          {item ? null : <NewFollowUpFields editor={editor} />}
-          {item && isWait(item) ? (
-            <CloserField editor={editor} choices={WAITS} hasSource={followUpHasSource(item)} />
-          ) : null}
+          {item ? null : <NewFollowUpFields editor={editor} answerRules={followUps.answerRules} />}
+          {item && isWait(item) ? <WaitField editor={editor} item={item} /> : null}
           <DeadlineFields editor={editor} />
-          {followUps.saveFailed && (
+          {editor.failure && (
             <p role="alert" className="text-destructive">
-              {m.session_background_follow_save_error({}, { locale })}
+              {followUpSaveText(editor.failure, editor.repeatable, locale)}
             </p>
           )}
         </div>

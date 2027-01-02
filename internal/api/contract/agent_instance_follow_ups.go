@@ -14,6 +14,7 @@ type FollowUpResponse struct {
 }
 
 type AddFollowUpRequest struct {
+	RequestID     string     `json:"request_id,omitempty"`
 	Expects       string     `json:"expects,omitempty"`
 	Title         string     `json:"title"`
 	Kind          string     `json:"kind,omitempty"`
@@ -29,7 +30,8 @@ type AddFollowUpRequest struct {
 }
 
 func (r AddFollowUpRequest) Input(instance string) followups.CreateInput {
-	return followups.CreateInput{Expects: r.Expects, InstanceID: instance, Title: r.Title, Kind: r.Kind, Owner: r.Owner,
+	return followups.CreateInput{RequestID: r.RequestID, Expects: r.Expects,
+		InstanceID: instance, Title: r.Title, Kind: r.Kind, Owner: r.Owner,
 		DueAt: r.DueAt, DueDateOnly: r.DueDateOnly, Timezone: r.Timezone, Person: r.Person, Subject: r.Subject,
 		SourceTool: r.SourceTool, SourceAccount: r.SourceAccount, SourceRef: r.SourceRef}
 }

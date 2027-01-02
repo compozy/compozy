@@ -88,7 +88,8 @@ QA impact 2027-01-01 (always-on parity S27): not walked.
 5. Starts names File changed or New GitHub issue with its source and interval, never Extension event.
 6. Turn off the GitHub extension while an issue trigger is on. The trigger turns off, and the page
    says why and links to the Marketplace.
-7. A trigger without a condition has no Discarded events section.
+7. Remove the last condition of a trigger that has discarded events. The section and Run anyway stay.
+   A trigger without a condition and without discarded events has no Discarded events section.
 
 ### Linked action
 
