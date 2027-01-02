@@ -18,7 +18,17 @@ type moveTable struct {
 	merge                 bool
 }
 
+// The destination installs trigger resources before it restores the replay queue.
+const localDiscardRoute = `(SELECT json_set(json_extract(?9,'$.routing_json'),
+ '$.ProfileID',?2,'$.WorkspaceID',?4,
+ '$.EndpointSlug',coalesce(json_extract(spec,'$.endpoint_slug'),''),
+ '$.WebhookID',coalesce(json_extract(spec,'$.webhook_id'),''))
+ FROM (SELECT (SELECT spec_json FROM resource_records WHERE kind='automation.trigger'
+ AND id=json_extract(?9,'$.trigger_id') AND json_extract(spec_json,'$.profile_id')=?2
+ AND coalesce(json_extract(spec_json,'$.workspace_id'),'')=?4) AS spec))`
+
 const (
+	moveDiscards = "automation_discarded_events"
 	moveOwned    = "instance_id=?1"
 	moveMemory   = "profile_id=?2 AND agent_name=?3 AND origin=?5"
 	moveCase     = "case_id IN (SELECT id FROM cases WHERE instance_id=?1)"
@@ -66,8 +76,13 @@ func (s moveScope) exportRows(ctx context.Context, db globalSQLExecutor, limit i
 		var fields []string
 		for col := range strings.SplitSeq(t.columns, ",") {
 			expr := col
-			if t.name == "automation_discarded_events" && col == "payload" {
-				expr = "hex(payload)"
+			if t.name == moveDiscards {
+				switch col {
+				case "payload":
+					expr = "hex(payload)"
+				case "routing_json":
+					expr = "json_remove(routing_json,'$.EndpointSlug','$.WebhookID') || ''"
+				}
 			}
 			fields = append(fields, "'"+col+"',"+expr)
 		}
@@ -141,8 +156,10 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 			if t.name == "agent_delivery_sources" {
 				expr = "nullif(?4,'')"
 			}
+		case "routing_json":
+			expr = localDiscardRoute
 		case "payload":
-			if t.name == "automation_discarded_events" {
+			if t.name == moveDiscards {
 				expr = "unhex(" + expr + ")"
 			}
 		}

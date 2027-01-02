@@ -123,15 +123,21 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
  json_extract(spec_json,'$.agent_name') AS name,json_extract(spec_json,'$.target_kind') AS target,
  json_extract(spec_json,'$.target_instance_scope') AS scope,json_extract(spec_json,'$.enabled') AS enabled,
  json_extract(spec_json,'$.name') AS title,
- coalesce(json_extract(spec_json,'$.precheck.with.vault_ref'),json_extract(spec_json,'$.template_config.vault_ref')) AS ref,
+ coalesce(json_extract(spec_json,'$.precheck.with.vault_ref'),
+          json_extract(spec_json,'$.template_config.vault_ref')) AS ref,
  coalesce(json_extract(spec_json,'$.precheck.with.tool_id'),json_extract(spec_json,'$.template_config.tool_id')) AS tool
  FROM resource_records WHERE kind IN ('automation.job','automation.trigger')
- UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled,
+ UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,
+ target_kind,target_instance_scope,enabled,
  name,json_extract(precheck_json,'$.with.vault_ref'),json_extract(precheck_json,'$.with.tool_id')
- FROM automation_jobs WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.job' AND id=automation_jobs.id)
- UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled,
- name,json_extract(nullif(template_config_json,''),'$.vault_ref'),json_extract(nullif(template_config_json,''),'$.tool_id')
- FROM automation_triggers WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.trigger' AND id=automation_triggers.id)
+ FROM automation_jobs WHERE NOT EXISTS(
+ SELECT 1 FROM resource_records WHERE kind='automation.job' AND id=automation_jobs.id)
+ UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,
+ target_kind,target_instance_scope,enabled,
+ name,json_extract(nullif(template_config_json,''),'$.vault_ref'),
+ json_extract(nullif(template_config_json,''),'$.tool_id')
+ FROM automation_triggers WHERE NOT EXISTS(
+ SELECT 1 FROM resource_records WHERE kind='automation.trigger' AND id=automation_triggers.id)
  ) SELECT kind,id,coalesce(source,'dynamic'),coalesce(event,''),coalesce(enabled,0),
  coalesce(nullif(title,''),id),coalesce(ref,''),coalesce(tool,'') FROM definitions
  WHERE profile=? AND name=? AND target='agent_instance' AND
@@ -162,11 +168,12 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
 		case kind == "automation.job":
 			res.Enabled[id] = enabled
 			res.Jobs = append(res.Jobs, id)
-		case event == "webhook":
-			res.Webhooks = append(res.Webhooks, id)
 		default:
 			res.Enabled[id] = enabled
 			res.Triggers = append(res.Triggers, id)
+			if event == "webhook" {
+				res.Webhooks = append(res.Webhooks, id)
+			}
 		}
 	}
 	return rows.Err()
@@ -311,7 +318,8 @@ type MovePullRequest struct {
 
 func (r *InstanceRepo) MovePullRequests(ctx context.Context, main string) ([]MovePullRequest, error) {
 	rows, err := r.readDB.QueryContext(ctx, `SELECT repo_key,branch,description,json_extract(pr_cursor,'$.number')
- FROM session_monitors WHERE session_id=? AND kind='pull_request' AND status IN ('active','delivering') ORDER BY id`, main)
+ FROM session_monitors WHERE session_id=? AND kind='pull_request'
+ AND status IN ('active','delivering') ORDER BY id`, main)
 	if err != nil {
 		return nil, err
 	}

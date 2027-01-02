@@ -264,6 +264,42 @@ func TestInstanceWakeMigration(t *testing.T) {
 
 // IT-018. New ownership keys require a deliberate move rule, including keys on local records.
 func TestInstanceMoveInventory(t *testing.T) {
+	t.Run("Should bind discarded webhook deliveries to the local address after the move", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newMoveFixture(t)
+		const insert = `INSERT INTO resource_records(kind,id,version,scope_kind,scope_id,owner_kind,owner_id,
+ source_kind,source_id,spec_json,created_at,updated_at) VALUES
+ ('automation.trigger','incoming',1,'workspace',?1,'daemon','test','daemon','test',
+ json_object('profile_id',?2,'workspace_id',?1,'agent_name','coder','target_kind','agent_instance',
+ 'source','dynamic','event','webhook','webhook_id',?3,'endpoint_slug',?4,'enabled',1),?5,?5)`
+		stamp := store.FormatTimestamp(f.now)
+		f.exec(t, f.a, insert, f.x.Source.WorkspaceID, f.x.Source.ProfileID, "wbh_original", moveSourceSlug, stamp)
+		f.exec(t, f.a, `INSERT INTO automation_discarded_events
+ (id,trigger_id,delivery_id,rule_index,title,summary,content_digest,routing_json,payload,at)
+ VALUES ('discard','incoming','d1',0,'title','summary','digest',
+ '{"Kind":"webhook","EndpointSlug":"source-secret","WebhookID":"wbh_original"}',x'7B7D',?)`, stamp)
+		snap := f.freeze(t)
+		if err := f.a.CheckMoveDispatch(ctx, "incoming"); !errors.Is(err, agentinstance.ErrInstanceMoving) {
+			t.Fatalf("webhook during move = %v", err)
+		}
+		arrival := f.prepare(t, f.export(t, snap))
+		f.x.Generation++
+		if err := f.a.Instances().ArchiveMove(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.a.CheckMoveDispatch(ctx, "incoming"); !errors.Is(err, agentinstance.ErrInstanceMoving) {
+			t.Fatalf("webhook after move = %v", err)
+		}
+		f.exec(t, f.b, insert, f.x.Target.WorkspaceID, f.x.Target.ProfileID, "wbh_new", "fresh", stamp)
+		if err := f.b.Instances().ActivateMove(ctx, &f.x, arrival, "target-main", "binding", "user", nil); err != nil {
+			t.Fatal(err)
+		}
+		f.want(t, f.b, `SELECT json_extract(routing_json,'$.WorkspaceID')||'/'||
+ json_extract(routing_json,'$.EndpointSlug')||'/'||json_extract(routing_json,'$.WebhookID')||'/'||hex(payload)
+ FROM automation_discarded_events`, f.x.Target.WorkspaceID+"/fresh/wbh_new/7B7D")
+	})
+
 	t.Run("Should classify every table with an agent key", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

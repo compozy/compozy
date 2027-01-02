@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -128,22 +129,7 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		f := newMoveFixture(t)
 		ctx := t.Context()
 		f.seedPending(t)
-		res, err := f.a.Instances().MoveResources(ctx, &f.x)
-		if err != nil {
-			t.Fatal(err)
-		}
-		plan, err := f.a.Instances().MovePlan(ctx, &f.x, &res)
-		if err != nil {
-			t.Fatal(err)
-		}
-		counts := map[string]int64{}
-		for _, item := range plan.Moves {
-			counts[item.Code] += item.Count
-		}
-		if counts["reports"] != 1 || counts["timers"] != 3 || counts["jobs"] != 2 || res.Names["act-job"] != "Act" ||
-			len(plan.Missing) != 1 || plan.Missing[0].Name != "Local" {
-			t.Fatalf("unexpected move plan = %+v", plan)
-		}
+		f.checkPendingMovePlan(t)
 		snap := f.freeze(t)
 		f.want(t, f.a, `SELECT count(*) FROM session_input_queue WHERE dispatchable=1`, "0")
 		if err := f.a.CheckMoveDispatch(ctx, "check-job"); !errors.Is(err, agentinstance.ErrInstanceMoving) {
@@ -164,6 +150,10 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		if err := f.a.CheckMoveDispatch(ctx, "check-job"); err != nil {
 			t.Fatal(err)
 		}
+		if err := f.a.CheckMoveDispatch(ctx, "webhook"); err != nil {
+			t.Fatalf("webhook after cancellation = %v", err)
+		}
+		f.want(t, f.a, `SELECT endpoint_slug FROM automation_triggers WHERE id='webhook'`, moveSourceSlug)
 		for _, db := range []*GlobalDB{f.a, f.b} {
 			f.exec(t, db, "UPDATE agent_instance_moves SET phase='canceled'")
 		}
@@ -207,6 +197,28 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		f.checkAct(t)
 		f.checkPicks(t)
 	})
+}
+
+func (f *moveFixture) checkPendingMovePlan(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	res, err := f.a.Instances().MoveResources(ctx, &f.x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := f.a.Instances().MovePlan(ctx, &f.x, &res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int64{}
+	for _, item := range plan.Moves {
+		counts[item.Code] += item.Count
+	}
+	if counts["reports"] != 1 || counts["timers"] != 3 || counts["jobs"] != 2 || res.Names["act-job"] != "Act" ||
+		counts["triggers"] != 1 || len(plan.Missing) != 1 || plan.Missing[0].Name != "Local" ||
+		plan.Missing[0].Code != "webhook_addresses" || !slices.Contains(plan.Stays, plan.Missing[0]) {
+		t.Fatalf("unexpected move plan = %+v", plan)
+	}
 }
 
 type moveFixture struct {
@@ -282,6 +294,8 @@ func (f *moveFixture) freeze(t *testing.T) instancemove.Snapshot {
 	return snap
 }
 
+const moveSourceSlug = "source-secret"
+
 func (f *moveFixture) export(t *testing.T, snap instancemove.Snapshot) instancemove.Payload {
 	t.Helper()
 	p, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
@@ -289,7 +303,7 @@ func (f *moveFixture) export(t *testing.T, snap instancemove.Snapshot) instancem
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(p.Data), "source-secret") {
+	if strings.Contains(string(p.Data), moveSourceSlug) || strings.Contains(string(p.Data), "wbh_original") {
 		t.Fatal("The payload contains a local secret.")
 	}
 	return p
