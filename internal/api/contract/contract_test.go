@@ -2119,6 +2119,24 @@ func TestSubagentWorktreePayload(t *testing.T) {
 }
 
 func TestRemoteSubagentPayload(t *testing.T) {
+	t.Run("Should limit optional names and keep both lists as arrays", func(t *testing.T) {
+		t.Parallel()
+		for _, field := range []string{"absent_skills", "absent_mcp_servers"} {
+			raw := `{"computer_id":"B","` + field + `":[` + strings.Repeat(`"item",`, 20) + `"last"]}`
+			p := contract.SubagentFromDomain(&session.Subagent{RemoteJSON: raw, Status: store.SubagentStatusCompleted})
+			if p.Computer == nil || p.Computer.Absent == nil {
+				t.Fatal("missing availability")
+			}
+			a := p.Computer.Absent
+			names, empty, total, zero := a.Skills, a.MCPServers, a.SkillsTotal, a.MCPServersTotal
+			if field == "absent_mcp_servers" {
+				names, empty, total, zero = empty, names, zero, total
+			}
+			if len(names) != 20 || total != 21 || empty == nil || len(empty) != 0 || zero != 0 {
+				t.Fatalf("absent: %+v", a)
+			}
+		}
+	})
 	t.Parallel()
 	row := session.Subagent{
 		ResultTruncated: true,

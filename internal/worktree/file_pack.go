@@ -63,7 +63,7 @@ type SkippedFile struct {
 	Reason string `json:"reason"`
 }
 
-type FileError struct{ Code, Message string }
+type FileError struct{ Code, Message, Path string }
 
 func (e *FileError) Error() string { return e.Message }
 
@@ -83,6 +83,7 @@ func fileLimit(value, limit int64, unit string) error {
 func fileConflict(a, b string) error {
 	return &FileError{
 		Code:    "file_path_conflict",
+		Path:    a,
 		Message: fmt.Sprintf("%s and %s go to the same path. Nothing was started.", a, b),
 	}
 }

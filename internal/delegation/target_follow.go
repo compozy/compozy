@@ -79,6 +79,27 @@ func (t *Target) tombstone(ctx context.Context, source, id string) (Answer, erro
 }
 
 func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
+	return t.requestStop(ctx, e, t.DB.SaveTargetDelegation)
+}
+
+// Follow can refresh contact without the worker lock or a revision change.
+func (t *Target) stopSilent(ctx context.Context, e *entry) error {
+	_, err := t.requestStop(ctx, e, t.DB.CancelSilentTargetDelegation)
+	if !errors.Is(err, store.ErrDelegationConflict) {
+		return err
+	}
+	current, readErr := t.DB.TargetDelegation(ctx, e.row.SourceComputerID, e.row.DelegationID)
+	if readErr != nil {
+		return readErr
+	}
+	if current.CancelRequestedAt == "" && current.LastSeenAt != e.row.LastSeenAt {
+		return nil
+	}
+	return err
+}
+
+func (t *Target) requestStop(ctx context.Context, e *entry,
+	save func(context.Context, *store.TargetDelegation, *store.TargetDelegation) error) (Answer, error) {
 	if e.row.Phase == closed || e.row.Phase == settled {
 		return Answer{State: &e.state}, nil
 	}
@@ -86,7 +107,7 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 		row := e.row
 		row.CancelRequestedAt = timestamp(t.Now())
 		row.UpdatedAt = row.CancelRequestedAt
-		if err := t.DB.SaveTargetDelegation(ctx, &e.row, &row); err != nil {
+		if err := save(ctx, &e.row, &row); err != nil {
 			return Answer{}, err
 		}
 		e.row = row

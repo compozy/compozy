@@ -6730,7 +6730,7 @@ export interface SubagentComputerPayload {
   connection: string;
   start: string;
   cancel: string;
-  waiting_for?: string;
+  waiting_for: string | null;
   account_label?: string;
   last_contact_at: string;
   absent?: SubagentAbsentPayload;

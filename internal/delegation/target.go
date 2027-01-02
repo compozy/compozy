@@ -71,6 +71,7 @@ type Target struct {
 	retryRestore  sync.Map
 }
 type progress struct {
+	AccountGeneration                              int64 `json:",omitzero"`
 	ComputerName, ProfileID, MessageID, Path       string
 	Slot                                           session.SlotGrant
 	Limit, SetupRuns                               int
@@ -78,12 +79,20 @@ type progress struct {
 	Checkout, Setup, Files, Checked, Child, Prompt bool
 }
 type entry struct {
-	row       store.TargetDelegation
-	admission Admission
-	progress  progress
-	state     State
-	prepared  worktree.SubagentPreparation
-	parts     map[string]Part
+	afterUnlock func()
+	row         store.TargetDelegation
+	admission   Admission
+	progress    progress
+	state       State
+	prepared    worktree.SubagentPreparation
+	parts       map[string]Part
+}
+
+func (e *entry) unlock(release func()) {
+	release()
+	if e != nil && e.afterUnlock != nil {
+		e.afterUnlock()
+	}
 }
 
 func (t *Target) load(ctx context.Context, source, id string) (*entry, error) {
@@ -153,8 +162,8 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
-	defer unlock()
 	e, err := t.load(ctx, source, c.ID)
+	defer e.unlock(unlock)
 	if errors.Is(err, store.ErrDelegationNotFound) {
 		switch op {
 		case admit:
@@ -176,6 +185,13 @@ func (t *Target) handleExisting(ctx context.Context, e *entry, op string, c *Cal
 	}
 	if op == cancelOp {
 		return t.stop(ctx, e)
+	}
+	// A timeout stops an accepted child but does not invalidate its result.
+	if op == start && e.row.RequestJSON != "" {
+		if e.row.Phase == closed {
+			return Answer{State: &e.state}, nil
+		}
+		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
 	}
 	if e.row.CancelRequestedAt != "" || e.row.Phase == closed {
 		return Answer{}, errCanceled
@@ -254,13 +270,10 @@ func (t *Target) admit(ctx context.Context, source, name string, c *Call) (Answe
 			Limit:        check.Limit,
 		},
 		state: State{
-			ID:               c.ID,
-			WorkspaceID:      check.WorkspaceID,
-			Phase:            reserved,
-			Revision:         1,
-			AccountLabel:     check.AccountLabel,
-			AbsentSkills:     check.AbsentSkills,
-			AbsentMCPServers: check.AbsentMCPServers,
+			ID:          c.ID,
+			WorkspaceID: check.WorkspaceID,
+			Phase:       reserved,
+			Revision:    1,
 		},
 	}
 	switch a.Request.Choice {
@@ -329,9 +342,6 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 }
 
 func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) {
-	if e.row.RequestJSON != "" {
-		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
-	}
 	if g == nil || e.row.PreparedJSON == "" || e.prepared.NeedsBundle && e.parts[bundlePart].Digest == "" ||
 		len(e.admission.Request.Pack.Files) > 0 && e.parts[filesPart].Digest == "" {
 		return Answer{}, errMissing

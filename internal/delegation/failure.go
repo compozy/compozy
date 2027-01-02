@@ -6,12 +6,14 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
 const (
+	pathConflict     = "file_path_conflict"
 	missingModel     = "model_unavailable"
 	noEligible       = "no_eligible_computer"
 	tooLarge         = "code_too_large"
@@ -22,6 +24,7 @@ const (
 
 type failure struct {
 	code, name string
+	files      []worktree.PackedFile
 	large      *worktree.ErrCodeTooLarge
 }
 
@@ -37,10 +40,27 @@ func (reason failure) payload() *hooks.SubagentFailurePayload {
 		return nil
 	}
 	p := &hooks.SubagentFailurePayload{Code: reason.code}
-	if missingItems[reason.code] != "" && safeItemName(reason.code, reason.name) {
+	if reason.code == pathConflict && manifestPath(reason.files, reason.name) {
+		p.Name = reason.name
+	} else if missingItems[reason.code] != "" && safeItemName(reason.code, reason.name) {
 		p.Name = reason.name
 	}
 	return p
+}
+
+// Both peers must recognize the exact relative path. A directory prefix is insufficient.
+func manifestPath(files []worktree.PackedFile, name string) bool {
+	for part := range strings.SplitSeq(name, "/") {
+		if fileutil.ValidatePathComponent(part) != nil || strings.EqualFold(part, ".git") {
+			return false
+		}
+	}
+	for _, file := range files {
+		if file.Path == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Model IDs can contain a namespace. Never include a local path or diagnostic.
@@ -74,6 +94,7 @@ func (reason failure) record(row *store.SessionSubagent, f *RemoteFacts) {
 }
 
 var failureMessages = map[string]string{
+	pathConflict:                 "A file on %s conflicts with a file in the request.",
 	notReady:                     "%s is not ready to run this subagent.",
 	notPermitted:                 "This session cannot run a subagent on %s.",
 	removed:                      "%s is no longer linked to this computer.",
@@ -97,6 +118,9 @@ var failureMessages = map[string]string{
 }
 
 func failureMessage(computer string, p *hooks.SubagentFailurePayload) string {
+	if p.Code == pathConflict && p.Name != "" {
+		return fmt.Sprintf("The file %s on %s conflicts with the file in the request.", p.Name, computer)
+	}
 	if item := missingItems[p.Code]; item != "" {
 		if p.Name != "" {
 			item += " " + p.Name

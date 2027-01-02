@@ -77,6 +77,7 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusConflict, &Answer{Refusal: remotehost.ErrCallerStale.Code})
 		return
 	case errors.Is(err, remotehost.ErrCallerUnavailable):
+		w.Header().Set("Retry-After", "2")
 		respond(w, http.StatusServiceUnavailable, &Answer{})
 		return
 	case err != nil:
@@ -233,6 +234,9 @@ func readAnswer(resp *http.Response) (Answer, error) {
 	}
 	var answer Answer
 	if resp.StatusCode == http.StatusServiceUnavailable {
+		if resp.Header.Get("Retry-After") != "" {
+			return Answer{}, errors.Join(errPeerUnavailable, remotehost.ErrCallerUnavailable)
+		}
 		return Answer{}, errPeerUnavailable
 	}
 	if resp.StatusCode >= 500 || len(data) > maxControl ||

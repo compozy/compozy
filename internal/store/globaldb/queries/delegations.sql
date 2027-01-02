@@ -94,6 +94,7 @@ WHERE delegation_id = sqlc.arg(delegation_id)
  AND (result_json = '' OR result_json = sqlc.arg(result_json)) AND phase = sqlc.arg(old_phase)
  AND revision = sqlc.arg(old_revision) AND updated_at = sqlc.arg(old_updated_at)
  AND cancel_requested_at = sqlc.arg(old_cancel)
+ AND (CAST(sqlc.arg(silent_since) AS TEXT) = '' OR last_seen_at = sqlc.arg(silent_since))
  AND source_computer_id = sqlc.arg(source_computer_id);
 
 -- name: TouchTargetDelegation :exec

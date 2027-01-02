@@ -51,6 +51,7 @@ type Source struct {
 	BundleLimit int64
 	Now         func() time.Time
 	locks       locks
+	starts      locks
 	workers     sync.Map
 	transfers   sync.Map
 	retry       retries

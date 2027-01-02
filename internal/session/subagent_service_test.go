@@ -3074,6 +3074,32 @@ func TestSubagentLifecycleBoundaries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should release only the observed completed turn when idle release is enabled", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			child := &Session{ID: "child", currentTurnID: "first", currentPromptDone: make(chan struct{})}
+			manager := &Manager{sessions: map[string]*Session{child.ID: child}}
+			service := &subagentService{
+				ctx:     t.Context(),
+				runtime: managerSubagentRuntime{m: manager},
+				launch:  func(run func()) { run() },
+			}
+			info := &Info{State: StateActive, RuntimeGeneration: child.RuntimeGeneration}
+			turn := &subagentTurnResult{TurnID: child.currentTurnID, Completed: true}
+			release := service.completedRelease(child.ID, store.SubagentStatusCompleted, info, turn)
+			if release == nil {
+				t.Fatal("missing completed turn release")
+			}
+			release()
+			manager.supervision.IdleReleaseAfter = time.Hour
+			child.currentTurnID = "second"
+			turn.TurnID = child.currentTurnID
+			release()
+			if child.currentPromptDone == nil || child.currentTurnID != "second" {
+				t.Fatal("changed the later turn")
+			}
+		})
+	})
 	t.Run("Should identify the child and turn when the completion wait expires", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
