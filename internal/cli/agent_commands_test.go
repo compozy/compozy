@@ -1573,6 +1573,64 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send only the requested follow-up changes", func(t *testing.T) {
+		t.Parallel()
+		due := time.Date(2027, time.January, 6, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+		zone := time.Local.String()
+		for _, tc := range []struct {
+			name  string
+			flags []string
+			want  map[string]any
+		}{
+			{"expectation only", []string{"--expects", "approval"}, map[string]any{"expects": "approval"}},
+			{"date only", []string{"--due", "2027-01-06"}, map[string]any{
+				"due_at": due, "due_date_only": true, "timezone": zone,
+			}},
+			{"both", []string{"--due", "2027-01-06", "--expects", "item"}, map[string]any{
+				"due_at": due, "due_date_only": true, "timezone": zone, "expects": "item",
+			}},
+			{"no change", nil, nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var patches atomic.Int32
+				client := &daemonClient{
+					target: LocalClientTarget("/tmp/compozy.sock"),
+					httpClient: &http.Client{
+						Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+							res := httptest.NewRecorder()
+							res.Header().Set("Content-Type", "application/json")
+							switch req.URL.Path {
+							case "/api/profiles":
+								res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+							case "/api/agent-instances/@owner/follow-ups/fup_12":
+								patches.Add(1)
+								var got map[string]any
+								err := json.NewDecoder(req.Body).Decode(&got)
+								if req.Method != http.MethodPatch || err != nil || !reflect.DeepEqual(got, tc.want) {
+									t.Errorf("%s %v, want PATCH %v, decode error %v", req.Method, got, tc.want, err)
+								}
+								res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"open"}}`)
+							default:
+								t.Errorf("unexpected request: %s", req.URL.Path)
+							}
+							return res.Result(), nil
+						}),
+					},
+				}
+				args := []string{"agent", "instance", "follow-ups", "reschedule", "fup_12", "--json"}
+				_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), append(args, tc.flags...)...)
+				if tc.want == nil {
+					if err == nil || patches.Load() != 0 {
+						t.Fatalf("empty change: patches=%d error=%v", patches.Load(), err)
+					}
+				} else if err != nil || patches.Load() != 1 {
+					t.Fatalf("reschedule: patches=%d error=%v", patches.Load(), err)
+				}
+			})
+		}
+	})
+
 	t.Run("Should send the item ID and a local snooze date without looking through instances", func(t *testing.T) {
 		t.Parallel()
 		var changed atomic.Bool

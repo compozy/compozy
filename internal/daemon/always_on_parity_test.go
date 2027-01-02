@@ -1,8 +1,10 @@
 package daemon_test
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -145,10 +147,10 @@ func sdkMethods(t *testing.T, glob, signature, end string) map[string]string {
 func assertAlwaysOnParity(t *testing.T, httpRoutes, udsRoutes map[string]bool) {
 	t.Helper()
 	root := cli.NewRootCommand()
-	tools := map[string]bool{}
+	tools := map[string][]byte{}
 	descriptors := builtin.NativeDescriptors()
 	for i := range descriptors {
-		tools[descriptors[i].ID.String()] = true
+		tools[descriptors[i].ID.String()] = descriptors[i].InputSchema
 	}
 	goMethods := sdkMethods(t, "go/client/operations_*_gen.go", "func (c *Client) ", "(")
 	tsMethods := sdkMethods(t, "client/src/generated/sdk/sdk.gen.ts", "  public ", "<")
@@ -193,12 +195,13 @@ func assertAlwaysOnClients(
 	t *testing.T,
 	op *spec.OperationSpec,
 	root *cobra.Command,
-	tools map[string]bool,
+	tools map[string][]byte,
 	goMethods, tsMethods map[string]string,
 ) {
 	t.Helper()
 	key := op.Method + " " + op.Path
 	command, tool := alwaysOnNames(op)
+	schema, found := tools["compozy__"+tool]
 	_, person := personCommands[op.OperationID]
 	if person && command == "" {
 		if op.AppAccess != spec.AppAccessDenied {
@@ -209,9 +212,11 @@ func assertAlwaysOnClients(
 		if err != nil || len(args) != 0 || command == "" || !cmd.Runnable() ||
 			cmd.CommandPath() != root.Name()+" "+command {
 			t.Errorf("%s: missing CLI command %q: %v", key, command, err)
+		} else if tool == "follow_up_update" || tool == "follow_up_add" {
+			assertFollowUpFields(t, op, cmd, schema)
 		}
 	}
-	if !person && !tools["compozy__"+tool] {
+	if !person && !found {
 		t.Errorf("%s: missing native tool compozy__%s", key, tool)
 	}
 	name := op.OperationID
@@ -227,5 +232,45 @@ func assertAlwaysOnClients(
 	if !strings.Contains(tsBody, `url: "`+op.Path+`"`) ||
 		!strings.Contains(tsBody, ")."+strings.ToLower(op.Method)+"<") {
 		t.Errorf("%s: missing TypeScript SDK operation %s", key, name)
+	}
+}
+
+func assertFollowUpFields(t *testing.T, op *spec.OperationSpec, cmd *cobra.Command, schema []byte) {
+	t.Helper()
+	var input struct {
+		Properties map[string]struct {
+			Enum []string `json:"enum"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(schema, &input); err != nil {
+		t.Fatalf("%s: native input schema: %v", op.OperationID, err)
+	}
+	body := reflect.TypeOf(op.RequestBody)
+	if body == nil || body.Kind() != reflect.Struct {
+		t.Fatalf("%s: unexpected request body %T", op.OperationID, op.RequestBody)
+	}
+	fields := map[string]bool{}
+	for _, field := range reflect.VisibleFields(body) {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		fields[name] = true
+	}
+	for field, flag := range map[string]string{
+		"expects": "expects", "due_at": "due", "due_date_only": "due", "timezone": "due",
+	} {
+		_, native := input.Properties[field]
+		if !fields[field] || !native || cmd.Flags().Lookup(flag) == nil {
+			t.Errorf("%s: field %q needs an API field, a native input and CLI --%s", op.OperationID, field, flag)
+		}
+	}
+	complete, ok := cmd.GetFlagCompletionFunc("expects")
+	if !ok {
+		t.Fatalf("%s: missing --expects completion", op.OperationID)
+	}
+	want := input.Properties["expects"].Enum
+	slices.Sort(want)
+	got, directive := complete(cmd, nil, "")
+	if !slices.Equal(want, []string{"approval", "item", "reply"}) || !slices.Equal(got, want) ||
+		directive != cobra.ShellCompDirectiveNoFileComp {
+		t.Errorf("%s: --expects completion %v (%v), native enum %v", op.OperationID, got, directive, want)
 	}
 }

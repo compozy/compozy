@@ -103,10 +103,12 @@ compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 
 Set `FOLLOW_UP_ID` to the ID from the list. Choose the command for the change you need.
+Use `reschedule` with `--due`, `--expects` or both. With only `--expects`, the follow-up keeps its ID, source and deadline.
 A date without a time uses `YYYY-MM-DD`. The CLI also accepts a local time or an RFC 3339 timestamp.
 
 ```bash
 compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --due 2027-01-06
+compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --expects approval
 compozy agent instance follow-ups snooze "$FOLLOW_UP_ID" --until 2027-01-07T10:00
 compozy agent instance follow-ups done "$FOLLOW_UP_ID"
 ```
