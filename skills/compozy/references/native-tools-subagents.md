@@ -202,6 +202,8 @@ Use the original idempotency key after a lost response. An unknown start can alr
 Read `computer` in `compozy__subagent_status`. The local `child_session_id` stays null.
 Use `computer.name`, `computer.workspace_id` and `computer.session_id` for history, approval or clarification.
 Wait for these IDs before you act. Check `computer.waiting_for` for a slot, quota, subagents, approval or a question.
+After a remote failure, read `error` for the message and `computer.failure.code` for the cause.
+`computer.failure.name` can name the missing skill, agent, model or MCP server.
 An offline target resumes contact automatically. A stop remains requested until the target receives it.
 
 An active remote row with `code_return` is returning results. Read `code_return.ref` to inspect the commits.

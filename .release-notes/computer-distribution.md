@@ -16,6 +16,7 @@ You can now add a project to a linked computer, send work there and review the r
   After a lost response, retry the same creation request with the same key within ten minutes. Keep both daemons running.
 - **Subagents.** Select a computer by name or let CompozyOS choose one for a subagent with its own worktree.
   Shared work stays on the parent's computer. The subagent row shows the computer and its connection state.
+  Only the parent's computer needs the other one in its list. A failure names the computer and, when known, the missing item.
   A remote subagent uses the provider account on that computer. Computers with the same account share its quota.
 - **Files and commits.** Send listed files that Git ignores and request reports from a local or remote worktree.
   Review remote commits through a private Git ref. If a transfer fails, use **Try again** before the date in the subagent details.
