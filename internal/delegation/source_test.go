@@ -284,24 +284,45 @@ func TestSourceDispatch(t *testing.T) {
 		s, db := seedSource(t, starting)
 		allowTestParent(s)
 		s.Reach = func(context.Context, *session.Info, string) bool { return false }
+		cancels := 0
 		s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
-			if op != follow {
+			switch op {
+			case follow:
+				return Answer{Changes: []State{{ID: "first", Phase: received, Revision: 2}}}, nil
+			case cancelOp:
+				cancels++
+				if cancels == 1 {
+					return Answer{}, computers.ErrOffline
+				}
+				return Answer{State: &State{ID: "first", Phase: closed, Revision: 3}}, nil
+			default:
 				t.Fatalf("unexpected %s", op)
+				return Answer{}, errInvalid
 			}
-			return Answer{Changes: []State{{ID: "first", Phase: received, Revision: 2}}}, nil
 		})
-		if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		ctx := t.Context()
+		if err := s.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
 		}
-		j, err := db.SourceDelegation(t.Context(), "first")
-		if err != nil || j.Attached != 0 || !strings.Contains(j.AttemptsJSON, `"Pending":true`) {
-			t.Fatalf("missing cleanup: %+v %v", j, err)
+		j, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil || j.Phase != starting || j.CancelRequestedAt != "" || j.CancelReason != notPermitted {
+			t.Fatalf("lost cancel intent: %+v %v", j, err)
 		}
-		r, err := db.GetSubagentByID(t.Context(), "sub")
-		if err != nil || r.Status != store.SubagentStatusFailed || r.Delivery != store.SubagentDeliveryPending {
+		restarted := &Source{Client: s.Client, DB: db, Now: s.Now}
+		if err := restarted.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := db.GetSubagentByID(ctx, "sub")
+		var f RemoteFacts
+		if err != nil || cancels != 2 || r.Status != store.SubagentStatusFailed ||
+			r.Delivery != store.SubagentDeliveryPending ||
+			decode(r.RemoteJSON, &f) != nil ||
+			f.Failure == nil ||
+			f.Failure.Code != notPermitted {
 			t.Fatalf("unexpected settlement: %+v %v", r, err)
 		}
 	})
+	t.Run("Should return a late start after loss of reach (UT-022, UT-046)", lateStartAfterRevocation)
 	t.Run("Should interrupt a missing start without another admission (UT-021)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)
@@ -353,6 +374,83 @@ func TestSourceDispatch(t *testing.T) {
 			}
 		}
 	})
+}
+
+type blockedStartSave struct {
+	Journals
+	blocked, resume chan struct{}
+}
+
+func (b *blockedStartSave) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if old.RequestJSON == "" && next.RequestJSON != "" {
+		close(b.blocked)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-b.resume:
+		}
+	}
+	return b.Journals.SaveTargetDelegation(ctx, old, next)
+}
+
+func lateStartAfterRevocation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	s, db := seedSource(t, starting)
+	allowTestParent(s)
+	s.Reach = func(context.Context, *session.Info, string) bool { return false }
+	target, owner, call := testTarget(t)
+	preparedEntry(t, target, owner, call)
+	gate := &blockedStartSave{Journals: target.DB, blocked: make(chan struct{}), resume: make(chan struct{})}
+	target.DB = gate
+	call.Grant = &call.Admission.Grant
+	done := make(chan error, 1)
+	go func() {
+		_, err := target.Handle(ctx, owner, start, call, nil)
+		done <- err
+	}()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-gate.blocked:
+	}
+	s.Client = sendFunc(func(ctx context.Context, _, op string, c *Call, path string) (Answer, error) {
+		if op == cancelOp {
+			row, err := db.AttachedDelegation(ctx, "sub")
+			if err != nil || row.CancelRequestedAt != "" || row.Phase != starting {
+				t.Fatalf("premature settlement: %+v %v", row, err)
+			}
+			close(gate.resume)
+		}
+		answer, err := target.Handle(ctx, owner, op, c, nil)
+		if op == exportOp && err == nil {
+			err = os.WriteFile(path, []byte(answer.body), 0600)
+		}
+		return answer, err
+	})
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.AttachedDelegation(ctx, "sub")
+	if err != nil || row.Phase != returning || row.CancelRequestedAt != "" {
+		t.Fatalf("lost late start: %+v %v", row, err)
+	}
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.GetSubagentByID(ctx, "sub")
+	if err != nil || r.Status != store.SubagentStatusCanceled || r.Delivery != store.SubagentDeliveryPending ||
+		r.Result == nil {
+		t.Fatalf("lost target result: %+v %v", r, err)
+	}
+	got, err := target.DB.TargetDelegation(ctx, string(owner.ComputerID), call.ID)
+	if err != nil || got.Phase != closed || got.RequestJSON == "" {
+		t.Fatalf("unconfirmed target: %+v %v", got, err)
+	}
 }
 
 func TestSourceGrant(t *testing.T) {

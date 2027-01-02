@@ -97,7 +97,7 @@ func stopped(state *State) bool { return state.Phase == settled || state.Phase =
 
 func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 	next := e.row
-	if next.CancelRequestedAt != "" {
+	if next.CancelRequestedAt != "" || next.Phase == starting && next.CancelReason == notPermitted {
 		answer, err := s.Client.Send(ctx, next.ComputerID, cancelOp, &Call{ID: next.DelegationID}, "")
 		if err != nil {
 			if next.Attached == 0 && errors.Is(err, computers.ErrNotFound) {
@@ -121,10 +121,7 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 			}
 		}
 		if next.Attached == 1 {
-			if answer.State.Phase == settled {
-				return s.apply(ctx, e, answer.State)
-			}
-			return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
+			return s.resolveCancel(ctx, e, answer.State)
 		}
 	}
 	if e.pending() {
@@ -132,6 +129,20 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 	}
 	next.Phase = closed
 	return s.save(ctx, e, &next, nil)
+}
+
+func (s *Source) resolveCancel(ctx context.Context, e *sendEntry, state *State) error {
+	if state.Phase == settled {
+		return s.apply(ctx, e, state)
+	}
+	if e.row.CancelRequestedAt != "" {
+		return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
+	}
+	code := notPermitted
+	if state.Failure != nil && state.Failure.Code == spawnHookDenied {
+		code = spawnHookDenied
+	}
+	return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: code})
 }
 
 // Follow reads each cursor independently. Conditional updates fence obsolete pages.
