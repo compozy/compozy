@@ -128,6 +128,8 @@ func sdkTypeScriptOptions(operation spec.OperationSpec) string {
 	}
 	if operation.RequestContentType == spec.RequestUploadForm {
 		fields = append(fields, "body: { file: new Blob([\"content\"]) }")
+	} else if operation.RequestContentType == "application/octet-stream" {
+		fields = append(fields, "body: new Blob([new Uint8Array([1, 2])])")
 	} else if operation.RequestBody != nil {
 		fields = append(fields, "body: { /* request fields */ }")
 	}

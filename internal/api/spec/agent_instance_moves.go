@@ -5,6 +5,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/remoteproto"
 )
 
 func agentMoveOperations() []OperationSpec {
@@ -45,13 +46,15 @@ func agentMoveOperations() []OperationSpec {
 func agentMovePeerOperations() []OperationSpec {
 	var ops []OperationSpec
 	for _, op := range instancemove.PeerOperations {
+		protocol := headerParam(instancemove.ProtocolHeader, "Agent move protocol version")
+		protocol.Enum = []string{remoteproto.AgentInstanceMoveProtocol}
 		spec := OperationSpec{Method: httpMethodPost, Path: instancemove.PeerPath + "{id}/" + op,
 			OperationID: op + "PeerAgentInstanceMove", Summary: "Exchange agent move data between linked computers",
-			Parameters: []ParameterSpec{pathParam("id", "Agent move ID")}, Tags: []string{specAgentsKey},
+			Parameters: []ParameterSpec{pathParam("id", "Agent move ID"), protocol}, Tags: []string{specAgentsKey},
 			AppAccess: AppAccessDenied, Stability: schemaStabilityExperimental, Transports: []Transport{TransportHTTP},
 			RequestBody: instancemove.Message{}, Responses: moveResponses(http.StatusOK, instancemove.Reply{})}
 		if op == "payload" {
-			spec.RequestBody = binaryResponse{}
+			spec.RequestBody = []byte{}
 			spec.RequestContentType = "application/octet-stream"
 		}
 		ops = append(ops, spec)
