@@ -25,6 +25,7 @@ import type { TerminalInfo, TerminalInputRequest } from "@/systems/terminal";
 import {
   closeTerminal,
   createTerminal,
+  fetchTerminal,
   fetchTerminalActivity,
   fetchTerminalInputRequestProjection,
   fetchTerminals,
@@ -35,6 +36,7 @@ import {
 import {
   dismissTerminalRecord,
   runTerminalAgain,
+  setTerminalRestartable,
 } from "@/systems/terminal/adapters/terminal-runs-api";
 import {
   AGENT_IDLE_TERMINAL,
@@ -42,6 +44,8 @@ import {
   AGENT_SUDO_TERMINAL,
   DETECTED_PASSWORD_REQUEST,
   endedByRestart,
+  markedServer,
+  serverDidNotStart,
   startedAgain,
   TERMINAL_FIXTURE_PROFILE,
   TERMINAL_FIXTURE_SESSION,
@@ -67,6 +71,7 @@ vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/terminal/adapters/terminal-api")>()),
   closeTerminal: vi.fn(),
   createTerminal: vi.fn(),
+  fetchTerminal: vi.fn(),
   fetchTerminalActivity: vi.fn(),
   fetchTerminalInputRequestProjection: vi.fn(),
   fetchTerminals: vi.fn(),
@@ -77,6 +82,7 @@ vi.mock("@/systems/terminal/adapters/terminal-api", async importOriginal => ({
 vi.mock("@/systems/terminal/adapters/terminal-runs-api", () => ({
   dismissTerminalRecord: vi.fn(),
   runTerminalAgain: vi.fn(),
+  setTerminalRestartable: vi.fn(),
 }));
 
 const scope = {
@@ -466,6 +472,69 @@ describe("Session Terminal button", () => {
     expect(userClose).toHaveBeenCalledExactlyOnceWith(`window:${ended.id}`, true);
   });
 
+  it("turns the automatic start of a marked command off and on, and offers it to no other", async () => {
+    vi.mocked(setTerminalRestartable).mockImplementation(async (_ws, _id, { restartable }) => {
+      const next = markedServer({ restartable });
+      vi.mocked(fetchTerminals).mockResolvedValue([next, running]);
+      return next;
+    });
+    const { user } = renderButton({ terminals: [markedServer(), running] });
+    const list = await openList(user, /2 open/);
+    expect(list).toHaveTextContent("Starts again after a restart");
+    await user.click(screen.getByRole("button", { name: "Options for bun" }));
+    const option = await screen.findByRole("menuitemcheckbox", {
+      name: "Start again after a restart",
+      checked: true,
+    });
+    await user.click(option);
+    await waitFor(() => expect(list).toHaveTextContent("Ends at the next restart"));
+    expect(setTerminalRestartable).toHaveBeenCalledExactlyOnceWith(
+      scope.workspaceId,
+      markedServer().id,
+      { run: 1, restartable: false },
+      profileScope,
+      undefined,
+      "local"
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Start again after a restart", checked: false })
+    );
+    await waitFor(() => expect(list).toHaveTextContent("Starts again after a restart"));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Options for vitest" }));
+    expect(await screen.findByRole("menuitem", { name: "Stop" })).toBeVisible();
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
+  it("shows the present run when the terminal started again first, and sends no second change", async () => {
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const present = markedServer({ run: 2, title: "bun dev", foreground: undefined });
+    vi.mocked(setTerminalRestartable).mockRejectedValue(
+      new TerminalApiError("changed", 409, "terminal_run_changed")
+    );
+    vi.mocked(fetchTerminal).mockResolvedValue(present);
+    const { user } = renderButton({ terminals: [markedServer(), running] });
+    const list = await openList(user, /2 open/);
+    await user.click(screen.getByRole("button", { name: "Options for bun" }));
+    await user.click(await screen.findByRole("menuitemcheckbox"));
+    await waitFor(() => expect(within(list).getByText("bun dev")).toBeVisible());
+    expect(list).toHaveTextContent("Starts again after a restart");
+    expect(setTerminalRestartable).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining("the setting did not change"));
+  });
+
+  it("says why a marked command did not come back, on its row and on the button", async () => {
+    const server = serverDidNotStart({ reason: "port_in_use", port: 5173, process: "node" });
+    const { user } = renderButton({ terminals: [server, endedByRestart(), running] });
+    await openList(user, /1 open, bun dev did not start again, vitest is running/);
+    const ended = screen.getByRole("list", { name: "Ended terminals" });
+    expect(ended).toHaveTextContent("Did not start again: port 5173 is in use");
+    await user.click(screen.getByRole("button", { name: "Options for bun dev" }));
+    expect(await screen.findByRole("menuitem", { name: "Run again" })).toBeEnabled();
+    // The mark belongs to a command that runs. Run again decides here.
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
   it("interrupts the program of a row and keeps its shell", async () => {
     vi.mocked(fetchTerminalActivity).mockResolvedValueOnce(BUSY_ACTIVITY);
     const { user } = renderButton({ terminals: [running, idle] });
@@ -684,7 +753,15 @@ describe("Ended terminals in the conversation", () => {
       }
     );
     renderButton(
-      { terminals: [shell, subagent, endedTerminalFixture("term-exited")] },
+      {
+        terminals: [
+          shell,
+          subagent,
+          endedTerminalFixture("term-exited"),
+          // CompozyOS starts this one again on its own.
+          serverDidNotStart({ state: "pending" }),
+        ],
+      },
       { conversation: <Conversation /> }
     );
     const row = await screen.findByRole("region", { name: "zsh ended" });

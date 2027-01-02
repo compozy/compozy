@@ -167,6 +167,34 @@ export function endedByRestart(
   });
 }
 
+/** A dev server that its agent marked as safe to repeat. */
+export function markedServer(overrides: Partial<TerminalInfo> = {}): TerminalInfo {
+  return baseTerminal({
+    id: "term-0a1b2c3d4e5f",
+    title: "bun dev",
+    cwd: "~/dev/storefront",
+    viewers: 1,
+    owner: AGENT_OWNER,
+    run: 1,
+    restartable: true,
+    foreground: { command: "bun", started_at: "2026-08-25T12:50:31Z" },
+    ...overrides,
+  });
+}
+
+/** The same dev server after a restart, when it did not come back. */
+export function serverDidNotStart(
+  relaunch: Omit<NonNullable<TerminalInfo["relaunch"]>, "state"> & { state?: string },
+  ended: Partial<TerminalEnded> = {},
+  overrides: Partial<TerminalInfo> = {}
+): TerminalInfo {
+  const { id, title, restartable } = markedServer();
+  return endedByRestart(
+    { command: "bun dev", ...ended },
+    { id, title, restartable, relaunch: { state: "stopped", ...relaunch }, ...overrides }
+  );
+}
+
 /** The same terminal after Run again. */
 export function startedAgain(
   terminal: TerminalInfo,

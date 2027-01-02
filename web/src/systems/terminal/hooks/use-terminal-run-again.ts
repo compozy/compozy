@@ -27,6 +27,19 @@ function showRun(client: QueryClient, next: TerminalInfo, computerId?: ComputerI
   }
 }
 
+/**
+ * Another client or CompozyOS starts it already, so the row on screen is old. A refusal kept here
+ * would hide the action if that start fails.
+ */
+function startedElsewhere(error: unknown): boolean {
+  if (!(error instanceof TerminalApiError)) return false;
+  return (
+    error.domainCode === "terminal_run_changed" ||
+    error.domainCode === "terminal_running" ||
+    (error.domainCode === "run_again_unavailable" && error.details?.reason === "relaunch_active")
+  );
+}
+
 /** Starts an ended terminal again under the same id. */
 export function useTerminalRunAgain({
   workspaceId,
@@ -36,6 +49,10 @@ export function useTerminalRunAgain({
 }: UseTerminalRunAgainOptions) {
   const client = useQueryClient();
   const keys = terminalKeys.forComputer(computerId);
+  function refreshRows() {
+    void client.invalidateQueries({ queryKey: keys.catalogs(workspaceId) });
+    void client.invalidateQueries({ queryKey: keys.aggregates() });
+  }
   const mutation = useMutation({
     mutationFn: async (terminal: TerminalInfo) => {
       const scope = { profile: terminal.profile_name };
@@ -49,27 +66,23 @@ export function useTerminalRunAgain({
           computerId
         );
       } catch (error) {
-        // Another client started it first. Its run is the answer to this click too.
-        if (
-          error instanceof TerminalApiError &&
-          (error.domainCode === "terminal_run_changed" || error.domainCode === "terminal_running")
-        ) {
+        // That start is the answer to this click too.
+        if (startedElsewhere(error)) {
           return fetchTerminal(workspaceId, terminal.id, scope, undefined, computerId);
         }
         throw error;
       }
     },
-    onSuccess: next => {
+    onSuccess: (next, terminal) => {
       showRun(client, next, computerId);
+      // The automatic start has no new run yet, only a new state.
+      if (terminalRun(next) === terminalRun(terminal)) refreshRows();
       onStarted?.(next);
     },
     onError: (error, terminal) => {
       const refusal = terminalRunAgainRefusal(error);
       // The record can have a new reason now, or it can be gone.
-      if (refusal.kind === "unavailable" || refusal.kind === "failed") {
-        void client.invalidateQueries({ queryKey: keys.catalogs(workspaceId) });
-        void client.invalidateQueries({ queryKey: keys.aggregates() });
-      }
+      if (refusal.kind === "unavailable" || refusal.kind === "failed") refreshRows();
       onRefused?.(refusal, terminal);
     },
   });

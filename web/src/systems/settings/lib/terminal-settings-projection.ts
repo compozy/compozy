@@ -19,6 +19,7 @@ const OPTIONAL_KEYS: ReadonlySet<TerminalSettingsKey> = new Set([
   "appearance",
   "agent_idle_ttl",
   "save_output",
+  "relaunch",
 ]);
 
 export type { TerminalSettingsProjection } from "./terminal-settings-types";
@@ -68,6 +69,7 @@ function parseTerminalSetting(
       return typeof value === "string" ? value : undefined;
     case "shell_integration":
     case "save_output":
+    case "relaunch":
     case "recording":
       return typeof value === "boolean" ? value : undefined;
     case "scrollback_bytes":

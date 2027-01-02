@@ -23,6 +23,7 @@ export function TerminalRetentionSettingsSection({
   const showAgentIdle =
     draft.agent_idle_ttl !== undefined || Boolean(validationErrors.agent_idle_ttl);
   const showSaveOutput = draft.save_output !== undefined || Boolean(validationErrors.save_output);
+  const showRelaunch = draft.relaunch !== undefined || Boolean(validationErrors.relaunch);
 
   return (
     <SettingsGroup title={m.settings_forms_retention({}, { locale })}>
@@ -123,6 +124,26 @@ export function TerminalRetentionSettingsSection({
           description={m.settings_forms_keeps_the_last_64_kib_for_7_days({}, { locale })}
           error={validationErrors.save_output}
           label={m.settings_forms_save_output_when_a_restart_ends_a_terminal({}, { locale })}
+        />
+      ) : null}
+      {showRelaunch ? (
+        <SettingRow
+          control={
+            <Switch
+              aria-invalid={validationErrors.relaunch ? true : undefined}
+              aria-label={m.settings_forms_start_marked_commands_again({}, { locale })}
+              checked={draft.relaunch === true}
+              data-testid="settings-terminal-relaunch"
+              onCheckedChange={checked => {
+                onValidationError?.("relaunch", null);
+                patch("relaunch", checked);
+              }}
+            />
+          }
+          data-testid="settings-terminal-relaunch-row"
+          description={m.settings_forms_only_commands_an_agent_marked({}, { locale })}
+          error={validationErrors.relaunch}
+          label={m.settings_forms_start_marked_commands_again({}, { locale })}
         />
       ) : null}
     </SettingsGroup>
