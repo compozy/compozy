@@ -3031,6 +3031,8 @@ type Session struct {
 	AnnotationLeft           int64          `json:"annotation_left"`
 	StopActor                sql.NullString `json:"stop_actor"`
 	StopSeq                  int64          `json:"stop_seq"`
+	OpenInterruptionState    string         `json:"open_interruption_state"`
+	QuotaWaitActive          int64          `json:"quota_wait_active"`
 }
 
 type SessionCheckoutActivity struct {
