@@ -82,4 +82,69 @@ func TestFileTemplateReader(t *testing.T) {
 		}
 		read("pattern", "*.md", resumed.State, "b.md:deleted")
 	})
+	t.Run("Should reject an oversized snapshot without returning a partial page", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.csv"}`)
+		req.Limits.MaxItems, req.Limits.MaxStateBytes = 1, 128
+		for _, name := range []string{"a.csv", "b.csv", "c.csv"} {
+			if err := os.WriteFile(filepath.Join(req.Workspace.RootDir, name), []byte("1"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result, err := new(PrecheckReader).Read(t.Context(), req)
+		requirePrecheckError(t, err, "source_state_too_large")
+		if len(result.State) != 0 || len(result.Items) != 0 {
+			t.Fatalf("partial snapshot: %+v", result)
+		}
+	})
+	t.Run("Should resume each observed change before reading later edits", func(t *testing.T) {
+		t.Parallel()
+		req := precheckRequest(t, "file", `{"path":"*.csv"}`)
+		req.Limits.MaxItems = 1
+		write := func(name, content string) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(req.Workspace.RootDir, name), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		remove := func(name string) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(req.Workspace.RootDir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := func(want string, more bool) {
+			t.Helper()
+			result, err := new(PrecheckReader).Read(t.Context(), req)
+			if err != nil || result.More != more || len(result.Items) > 1 {
+				t.Fatalf("read=%+v err=%v want=%q more=%t", result, err, want, more)
+			}
+			var got string
+			if len(result.Items) == 1 {
+				got = result.Items[0].Title + ":" + result.Items[0].Summary
+			}
+			if got != want {
+				t.Fatalf("change=%q want=%q", got, want)
+			}
+			req.State = result.State
+		}
+		read("", false)
+		write("a.csv", "1")
+		write("b.csv", "1")
+		write("c.csv", "1")
+		read("a.csv:created", true)
+		remove("b.csv")
+		write("c.csv", "2")
+		read("b.csv:created", true)
+		read("c.csv:created", false)
+		read("b.csv:deleted", true)
+		read("c.csv:modified", false)
+		remove("a.csv")
+		remove("c.csv")
+		read("a.csv:deleted", true)
+		write("c.csv", "2")
+		read("c.csv:deleted", false)
+		read("c.csv:created", false)
+		read("", false)
+	})
 }

@@ -137,7 +137,7 @@ func (r *PrecheckReader) Read(ctx context.Context, req Request) (Result, error) 
 		return Result{}, Failure(precheckInvalidParams, "set positive source limits")
 	}
 	if len(req.State) > req.Limits.MaxStateBytes {
-		return Result{}, Failure("source_state_too_large", "source state exceeds limit")
+		return Result{}, stateLimit()
 	}
 	params, err := parsePrecheck(req.Kind, req.Params)
 	if err != nil {
@@ -241,6 +241,10 @@ func readState(raw jsontext.Value, dst any) error {
 		return Failure("source_output_invalid", "invalid precheck state")
 	}
 	return nil
+}
+
+func stateLimit() error {
+	return Failure("source_state_too_large", "source state exceeds limit")
 }
 
 func outputLimit() error {

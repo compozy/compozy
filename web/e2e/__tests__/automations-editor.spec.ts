@@ -21,30 +21,14 @@ import { humanizeAgentSlug } from "@compozy/client-core/identity";
 // Journeys: E2E-001 create steps (schedule), E2E-004 create steps (event), E2E-005 (Loop entry)
 // and the check, the filter and the discarded event of always-on E2E-002.
 
-const automationTaskFixture = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "internal",
-  "testutil",
-  "acpmock",
-  "testdata",
-  "automation_task_fixture.json"
-);
-
+const fixture = "../../../internal/testutil/acpmock/testdata/automation_task_fixture.json";
+const fixturePath = fileURLToPath(new URL(fixture, import.meta.url));
 const agentName = "browser-automation-runner";
 
 test.use({
   runtimeOptions: {
     seed: {
-      mockAgents: [
-        {
-          fixturePath: automationTaskFixture,
-          fixtureAgent: "automation-runner",
-          agentName,
-        },
-      ],
+      mockAgents: [{ fixturePath, fixtureAgent: "automation-runner", agentName }],
     },
   },
 });
@@ -175,6 +159,17 @@ test("always-on E2E-002 operator adds a check and a filter, tests them and runs 
   test.setTimeout(180_000);
   const projectDir = runtime.paths?.workspaceDir;
   if (!projectDir) throw new Error("Expected a project folder for the file check journey.");
+  const settings = await runtime.requestJSON<{
+    config: Record<string, unknown>;
+    revision: string;
+  }>("/api/settings/automation");
+  await runtime.requestJSON("/api/settings/automation", {
+    method: "PATCH",
+    body: JSON.stringify({
+      expected_revision: settings.revision,
+      config: { ...settings.config, prechecks_min_interval: "10s" },
+    }),
+  });
   const prices = path.join(projectDir, "prices");
   await mkdir(prices, { recursive: true });
   await writeFile(path.join(prices, "january.csv"), "sku,price\n1,10\n");
