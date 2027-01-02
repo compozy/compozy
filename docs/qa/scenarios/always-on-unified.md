@@ -157,6 +157,8 @@ its name saves.
    Repeat with an automatic pick. Revoke approval before the correction starts.
    Expect one refusal report, a canceled correction and no second turn.
    Repeat with a restart after revocation. Verify the same result and one original pick.
+   Repeat after retention removes the delivered proposal and its pick. Recover twice.
+   Expect one blocked report with the original gap, no pending correction and no second turn.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”

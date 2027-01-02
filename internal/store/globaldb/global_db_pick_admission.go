@@ -35,9 +35,11 @@ func (a PickAdmission) AdmitAutoPick(ctx context.Context, reportID string, index
 func (a PickAdmission) admitPick(
 	ctx context.Context, reportID string, index int, correction *store.DeliveryCheck,
 ) error {
-	r := a.Repo
 	key := sqlcgen.GetProposalPickParams{ReportID: reportID, ProposalIndex: int64(index)}
-	pick, err := r.readQueries.GetProposalPick(ctx, key)
+	pick, err := a.Repo.readQueries.GetProposalPick(ctx, key)
+	if correction != nil && errors.Is(err, sql.ErrNoRows) {
+		return a.commitPickAdmission(ctx, key, nil, correction)
+	}
 	if err != nil {
 		return err
 	}
@@ -47,14 +49,29 @@ func (a PickAdmission) admitPick(
 	if pick.Actor == pickActorOperator {
 		return nil
 	}
-	target, err := a.Resolve(ctx, pick.InstanceID)
-	if err != nil {
-		return err
-	}
-	digest, err := heartbeat.AuthorityDigest(target.Policy.Frontmatter.CheckIns,
-		heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools)
-	if err != nil {
-		return err
+	return a.commitPickAdmission(ctx, key, &pick, correction)
+}
+
+func (a PickAdmission) commitPickAdmission(
+	ctx context.Context,
+	key sqlcgen.GetProposalPickParams,
+	pick *sqlcgen.GetProposalPickRow,
+	correction *store.DeliveryCheck,
+) error {
+	r := a.Repo
+	var target heartbeat.CheckTarget
+	var digest string
+	var err error
+	if pick != nil {
+		target, err = a.Resolve(ctx, pick.InstanceID)
+		if err != nil {
+			return err
+		}
+		digest, err = heartbeat.AuthorityDigest(target.Policy.Frontmatter.CheckIns,
+			heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools)
+		if err != nil {
+			return err
+		}
 	}
 	var refused bool
 	var trip *store.InstancePauseTrip
@@ -65,7 +82,17 @@ func (a PickAdmission) admitPick(
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
 			now := r.now()
-			owned, proof, err := a.claimedPick(ctx, q, &pick, correction)
+			trip = nil
+			if pick == nil {
+				refused = true
+				return a.blockMissingPick(ctx, q, key, correction, now)
+			}
+			owned, proof, err := a.claimedPick(ctx, q, pick, correction)
+			if correction != nil && errors.Is(err, sql.ErrNoRows) {
+				// Retention can run between the first read and the write transaction.
+				refused = true
+				return a.blockMissingPick(ctx, q, key, correction, now)
+			}
 			if err != nil {
 				return err
 			}
@@ -76,7 +103,6 @@ func (a PickAdmission) admitPick(
 			if correction != nil && reason == "" {
 				reason = correctionProofRefusal(owned, proof)
 			}
-			trip = nil
 			if reason == "" {
 				original := a
 				original.EntryID = pick.QueueEntryID.String
@@ -288,7 +314,7 @@ func (a PickAdmission) claimedPick(ctx context.Context, q *sqlcgen.Queries, orig
 	status := store.SessionInputQueueStatusDispatching
 	if correction != nil {
 		status = store.SessionInputQueueStatusSent
-		if err := a.checkCorrectionOwner(ctx, q, correction, &row); err != nil {
+		if err := a.checkCorrectionOwner(ctx, q, correction, row.MessageID); err != nil {
 			return nil, pickProof{}, err
 		}
 	}
