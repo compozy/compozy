@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -54,7 +55,7 @@ func (s *subagentService) RemoteChanged(ctx context.Context, saved *store.Sessio
 	defer cancel()
 	unlock, err := s.lockContext(ctx, saved.ParentSessionID)
 	if err != nil {
-		s.logError(ctx, "remote_parent_lock", err)
+		s.deferRemoteTerminal(ctx, saved, err)
 		return
 	}
 	defer unlock()
@@ -63,11 +64,12 @@ func (s *subagentService) RemoteChanged(ctx context.Context, saved *store.Sessio
 		return
 	}
 	if err != nil {
-		s.logError(ctx, "remote_subagent", err)
+		s.deferRemoteTerminal(ctx, saved, err)
 		return
 	}
 	if row.ParentSessionID != saved.ParentSessionID || !row.CreatedAt.Equal(saved.CreatedAt) || row.RemoteJSON == "" ||
-		(row.SettledAt == nil) != (saved.SettledAt == nil) {
+		(row.SettledAt == nil) != (saved.SettledAt == nil) ||
+		(row.SettledAt != nil && !row.SettledAt.Equal(*saved.SettledAt)) {
 		return
 	}
 	if row.SettledAt == nil {
@@ -83,6 +85,58 @@ func (s *subagentService) RemoteChanged(ctx context.Context, saved *store.Sessio
 		}
 	}
 	s.logError(ctx, "remote_settle", s.settleParent(ctx, row.ParentSessionID))
+}
+
+// Keep only the identity of a committed result until the parent wake retry can read it.
+type remoteTerminal struct {
+	created, settled time.Time
+}
+
+func (s *subagentService) deferRemoteTerminal(ctx context.Context, row *store.SessionSubagent, err error) {
+	s.logError(ctx, "remote_subagent", err)
+	if row.SettledAt == nil {
+		return
+	}
+	s.retryRemoteResult(row.ParentSessionID, row.ID, remoteTerminal{row.CreatedAt, *row.SettledAt})
+}
+
+func (s *subagentService) retryRemoteResult(parent, id string, saved remoteTerminal) {
+	s.mu.Lock()
+	if s.remoteTerminals == nil {
+		s.remoteTerminals = make(map[string]map[string]remoteTerminal)
+	}
+	if s.remoteTerminals[parent] == nil {
+		s.remoteTerminals[parent] = make(map[string]remoteTerminal)
+	}
+	s.remoteTerminals[parent][id] = saved
+	s.mu.Unlock()
+	s.retryFailedWake(parent)
+}
+
+// The parent lock protects publication and the next wake claim. A deleted or reused ID has no event to replay.
+func (s *subagentService) retryRemoteTerminals(ctx context.Context, parent string) bool {
+	published := false
+	s.mu.Lock()
+	results := s.remoteTerminals[parent]
+	delete(s.remoteTerminals, parent)
+	s.mu.Unlock()
+	for id, saved := range results {
+		row, err := s.store.GetSubagentByID(ctx, id)
+		if errors.Is(err, store.ErrSubagentNotFound) {
+			continue
+		}
+		if err != nil {
+			s.logError(ctx, "remote_subagent", err)
+			s.retryRemoteResult(parent, id, saved)
+			continue
+		}
+		if row.ParentSessionID == parent && row.RemoteJSON != "" && row.CreatedAt.Equal(saved.created) &&
+			row.SettledAt != nil && row.SettledAt.Equal(saved.settled) {
+			s.publishTerminal(ctx, &row)
+			published = true
+		}
+	}
+	return published
 }
 
 // ScheduleLocal transfers ownership under the parent lock before the queue sees the row.

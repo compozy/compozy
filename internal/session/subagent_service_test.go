@@ -9074,8 +9074,66 @@ func TestRemoteTerminalDelivery(t *testing.T) {
 	}
 }
 
+type failFirstRosterRead struct {
+	store.SubagentStore
+	failed bool
+}
+
+func (db *failFirstRosterRead) GetSubagentByID(ctx context.Context, id string) (store.SessionSubagent, error) {
+	if !db.failed {
+		db.failed = true
+		return store.SessionSubagent{}, context.DeadlineExceeded
+	}
+	return db.SubagentStore.GetSubagentByID(ctx, id)
+}
+
 func TestRemoteResultDelivery(t *testing.T) {
 	t.Parallel()
+	for _, scenario := range []string{"idle", "waiting", "disposed", "replaced"} {
+		t.Run("Should retry one failed terminal read with the parent "+scenario+" (R16)", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, db, runtime := newSubagentTestService(t)
+				s.store = &failFirstRosterRead{SubagentStore: db}
+				hook := &subagentRecordingHook{}
+				s.settled = hook
+				parent := runtime.snapshots["parent"]
+				parent.Active = scenario == "waiting"
+				runtime.snapshots["parent"] = parent
+				row := orphanedDelegationRow()
+				row.Status = store.SubagentStatusCompleted
+				row.RemoteJSON = `{"start":"confirmed"}`
+				row.Result = new("answer")
+				row.SettledAt = new(time.Now().UTC())
+				if parent.Active {
+					row.WakePolicy = store.SubagentWakePolicySettledOnly
+				}
+				db.rows[row.ID] = row
+				s.RemoteChanged(t.Context(), &row)
+				synctest.Wait()
+				if len(db.wakes) != 0 || len(hook.recorded()) != 0 {
+					t.Fatal("published before reconciling the row")
+				}
+				wantWakes, wantHooks := 0, 1
+				switch scenario {
+				case "idle":
+					wantWakes = 1
+				case "disposed":
+					row.Delivery = store.SubagentDeliveryDisposed
+				case "replaced":
+					row.SettledAt = new(row.SettledAt.Add(time.Second))
+					row.Delivery = store.SubagentDeliveryAcknowledged
+					wantHooks = 0
+				}
+				db.rows[row.ID] = row
+				time.Sleep(3 * s.recoveryRetryDelay)
+				synctest.Wait()
+				if len(db.wakes) != wantWakes || len(hook.recorded()) != wantHooks || len(s.wakeRetries) != 0 {
+					t.Fatalf("wakes %d, hooks %d, retries %d", len(db.wakes), len(hook.recorded()), len(s.wakeRetries))
+				}
+			})
+		})
+	}
 	t.Run("Should acknowledge a synchronous result before the turn ends (UT-048)", func(t *testing.T) {
 		t.Parallel()
 		s, db, _ := newSubagentTestService(t)
