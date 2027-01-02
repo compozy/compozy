@@ -154,6 +154,69 @@ CREATE INDEX idx_session_input_queue_case_turn
  ON session_input_queue(turn_id, id, prompt_admission_id)
  WHERE turn_id <> '';
 
+CREATE INDEX idx_session_input_queue_pending_quota
+ ON session_input_queue(session_id, session_generation, enqueued_at, id)
+ WHERE quota_wait_json IS NOT NULL AND status IN ('queued','dispatching');
+
+-- The first pending attempt decides the flag. Flip it only on a mismatch to avoid a second queue lookup.
+-- The threshold matches store.SessionQuotaRefusalLimit.
+CREATE TRIGGER session_quota_catalog_insert
+AFTER INSERT ON session_input_queue
+WHEN NEW.quota_wait_json IS NOT NULL AND NEW.status IN ('queued','dispatching')
+BEGIN
+    UPDATE sessions SET quota_wait_active = NOT quota_wait_active
+    WHERE id = NEW.session_id AND quota_wait_active <> COALESCE((
+        SELECT json_extract(q.quota_wait_json, '$.attempt') < 5
+        FROM session_input_queue q
+        WHERE q.session_id = sessions.id AND q.session_generation = sessions.input_generation
+          AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
+        ORDER BY q.enqueued_at, q.id LIMIT 1
+    ), 0);
+END;
+
+CREATE TRIGGER session_quota_catalog_update
+AFTER UPDATE OF session_id, session_generation, status, quota_wait_json, enqueued_at, id ON session_input_queue
+WHEN (OLD.quota_wait_json IS NOT NULL AND OLD.status IN ('queued','dispatching'))
+  OR (NEW.quota_wait_json IS NOT NULL AND NEW.status IN ('queued','dispatching'))
+BEGIN
+    UPDATE sessions SET quota_wait_active = NOT quota_wait_active
+    WHERE id IN (OLD.session_id, NEW.session_id) AND quota_wait_active <> COALESCE((
+        SELECT json_extract(q.quota_wait_json, '$.attempt') < 5
+        FROM session_input_queue q
+        WHERE q.session_id = sessions.id AND q.session_generation = sessions.input_generation
+          AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
+        ORDER BY q.enqueued_at, q.id LIMIT 1
+    ), 0);
+END;
+
+CREATE TRIGGER session_quota_catalog_delete
+AFTER DELETE ON session_input_queue
+WHEN OLD.quota_wait_json IS NOT NULL AND OLD.status IN ('queued','dispatching')
+BEGIN
+    UPDATE sessions SET quota_wait_active = NOT quota_wait_active
+    WHERE id = OLD.session_id AND quota_wait_active <> COALESCE((
+        SELECT json_extract(q.quota_wait_json, '$.attempt') < 5
+        FROM session_input_queue q
+        WHERE q.session_id = sessions.id AND q.session_generation = sessions.input_generation
+          AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
+        ORDER BY q.enqueued_at, q.id LIMIT 1
+    ), 0);
+END;
+
+CREATE TRIGGER session_quota_catalog_session
+AFTER UPDATE OF input_generation ON sessions
+WHEN OLD.input_generation <> NEW.input_generation
+BEGIN
+    UPDATE sessions SET quota_wait_active = NOT quota_wait_active
+    WHERE id = NEW.id AND quota_wait_active <> COALESCE((
+        SELECT json_extract(q.quota_wait_json, '$.attempt') < 5
+        FROM session_input_queue q
+        WHERE q.session_id = sessions.id AND q.session_generation = sessions.input_generation
+          AND q.quota_wait_json IS NOT NULL AND q.status IN ('queued','dispatching')
+        ORDER BY q.enqueued_at, q.id LIMIT 1
+    ), 0);
+END;
+
 CREATE UNIQUE INDEX uq_session_input_queue_quota_wait_message
  ON session_input_queue(session_id, message_id)
  WHERE quota_wait_json IS NOT NULL AND message_id <> '';
