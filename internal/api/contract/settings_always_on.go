@@ -16,6 +16,7 @@ type SettingsAlwaysOnConfigPayload struct {
 	DeliveryCheck         bool                        `json:"delivery_check"`
 	RoutineSuggestions    bool                        `json:"routine_suggestions"`
 	MemoryTidy            bool                        `json:"memory_tidy"`
+	NoticesPerDay         int                         `json:"notices_per_day"`
 	AutoAcceptPerDay      int                         `json:"auto_accept_per_day"`
 	CheckInTools          string                      `json:"check_in_tools"`
 	CheckInMaxToolCalls   int                         `json:"check_in_max_tool_calls"`
@@ -42,6 +43,7 @@ type SettingsAlwaysOnPatch struct {
 	DeliveryCheck         *bool                        `json:"delivery_check,omitempty"`
 	RoutineSuggestions    *bool                        `json:"routine_suggestions,omitempty"`
 	MemoryTidy            *bool                        `json:"memory_tidy,omitempty"`
+	NoticesPerDay         *int                         `json:"notices_per_day,omitempty"`
 	AutoAcceptPerDay      *int                         `json:"auto_accept_per_day,omitempty"`
 	CheckInTools          *string                      `json:"check_in_tools,omitempty"`
 	CheckInMaxToolCalls   *int                         `json:"check_in_max_tool_calls,omitempty"`

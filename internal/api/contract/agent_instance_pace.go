@@ -11,8 +11,10 @@ type RoutineModel struct {
 }
 
 type AgentInstanceProposalKindsResponse struct {
-	RoutineModel *RoutineModel                `json:"routine_model,omitempty"`
-	Kinds        []agentinstance.ProposalKind `json:"kinds"`
+	RoutineModel  *RoutineModel                `json:"routine_model,omitempty"`
+	NoticesToday  int                          `json:"notices_today"`
+	NoticesPerDay int                          `json:"notices_per_day"`
+	Kinds         []agentinstance.ProposalKind `json:"kinds"`
 }
 
 type AgentInstanceSeenRequest struct {

@@ -19,6 +19,7 @@ type AlwaysOnConfig struct {
 	DeliveryCheck         bool                `toml:"delivery_check"`
 	RoutineSuggestions    bool                `toml:"routine_suggestions"`
 	MemoryTidy            bool                `toml:"memory_tidy"`
+	NoticesPerDay         int                 `toml:"notices_per_day"`
 	AutoAcceptPerDay      int                 `toml:"auto_accept_per_day"`
 	CheckInTools          string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int                 `toml:"check_in_max_tool_calls"`
@@ -42,6 +43,7 @@ type AlwaysOnOverlay struct {
 	DeliveryCheck         *bool                `toml:"delivery_check"`
 	RoutineSuggestions    *bool                `toml:"routine_suggestions"`
 	MemoryTidy            *bool                `toml:"memory_tidy"`
+	NoticesPerDay         *int                 `toml:"notices_per_day"`
 	AutoAcceptPerDay      *int                 `toml:"auto_accept_per_day"`
 	CheckInTools          *string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int                 `toml:"check_in_max_tool_calls"`
@@ -73,6 +75,9 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	}
 	if o.MemoryTidy != nil {
 		dst.MemoryTidy = *o.MemoryTidy
+	}
+	if o.NoticesPerDay != nil {
+		dst.NoticesPerDay = *o.NoticesPerDay
 	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
@@ -128,6 +133,7 @@ func DefaultAlwaysOnConfig() AlwaysOnConfig {
 		DeliveryCheck:         true,
 		RoutineSuggestions:    true,
 		MemoryTidy:            true,
+		NoticesPerDay:         6,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,

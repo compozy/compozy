@@ -2,6 +2,7 @@ package agentinstance
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 )
@@ -13,6 +14,8 @@ type ProposalRef struct {
 
 type ProposalKind struct {
 	Kind          string     `json:"kind"`
+	Ignored       int        `json:"ignored"`
+	HoldReason    string     `json:"hold_reason,omitempty"`
 	Seen          int        `json:"seen"`
 	Picked        int        `json:"picked"`
 	PickRate      float64    `json:"pick_rate"`
@@ -31,6 +34,7 @@ type ProposalPaceStore interface {
 type ProposalOutcome struct {
 	ProposalRef
 	Kind, Outcome string
+	BeforeUpgrade bool
 	At            time.Time
 }
 
@@ -47,64 +51,115 @@ func ProposalSourceKind(keys []string) string {
 	return ""
 }
 
-// ProposalPace consumes one kind's outcomes in commit order. Only impressions count towards dismissal streaks.
+// ExemptProposal identifies deadlines and access failures from daemon item keys.
+func ExemptProposal(keys []string) bool {
+	for _, key := range keys {
+		raw, ok := strings.CutPrefix(key, "source:")
+		if !ok {
+			continue
+		}
+		source, rest, ok := strings.Cut(raw, ":")
+		if ok && source != "" && (source == "follow_ups" || strings.HasPrefix(rest, "failing:")) {
+			return true
+		}
+	}
+	return false
+}
+
+// Holds applies the wait only to proposals created during this hold.
+func (p ProposalKind) Holds(created time.Time) bool {
+	return p.HeldUntil != nil && (p.LastHoldStart == nil || !created.Before(*p.LastHoldStart))
+}
+
+// ProposalPace merges the times when unanswered impressions mature with actual actions.
+// A read never records an outcome. A pick or a release also clears pending impressions.
 func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now time.Time) ProposalKind {
 	result := ProposalKind{Kind: kind, ReleasedAt: released}
-	seen := make(map[ProposalRef]bool)
-	streak := 0
-	reset := func(at time.Time) {
-		if result.LastHoldEnd != nil && at.Before(*result.LastHoldEnd) {
-			result.LastHoldEnd = new(at)
-		}
-		streak = 0
-	}
-	release := released
+	seen := make(map[ProposalRef]ProposalOutcome)
+	answered := make(map[ProposalRef]bool)
+	var events []ProposalOutcome
 	for _, r := range rows {
 		if r.Kind != kind || r.At.Before(now.Add(-14*24*time.Hour)) || r.At.After(now) {
 			continue
 		}
-		if release != nil && r.At.After(*release) {
-			reset(*release)
-			release = nil
-		}
-		switch r.Outcome {
-		case "seen":
-			if !seen[r.ProposalRef] {
-				result.Seen++
-				seen[r.ProposalRef] = true
+		if r.Outcome == "seen" {
+			if _, ok := seen[r.ProposalRef]; !ok {
+				seen[r.ProposalRef] = r
 			}
-		case "picked":
-			if seen[r.ProposalRef] {
+			continue
+		}
+		_, visible := seen[r.ProposalRef]
+		answered[r.ProposalRef] = true
+		if r.Outcome == "picked" {
+			if visible {
 				result.Picked++
 			}
-			reset(r.At)
-		case "dismissed":
-			if !seen[r.ProposalRef] {
-				continue
-			}
-			streak++
-			result.extendHold(r.At, streak)
+		} else if r.Outcome != "dismissed" || !visible {
+			continue
 		}
+		events = append(events, r)
 	}
-	if release != nil {
-		reset(*release)
-	}
-	if result.LastHoldEnd != nil && result.LastHoldEnd.After(now) {
-		result.HeldUntil = result.LastHoldEnd
-	}
+	result.Seen = len(seen)
 	if result.Seen > 0 {
 		result.PickRate = float64(result.Picked) / float64(result.Seen)
 	}
+	for ref, r := range seen {
+		if r.BeforeUpgrade || answered[ref] {
+			continue
+		}
+		r.At = r.At.Add(24 * time.Hour)
+		if !r.At.After(now) {
+			events = append(events, r)
+		}
+	}
+	if released != nil {
+		events = append(events, ProposalOutcome{Outcome: "release", At: *released})
+	}
+	slices.SortStableFunc(events, func(a, b ProposalOutcome) int { return a.At.Compare(b.At) })
+	result.applyHolds(events, now)
 	return result
 }
 
-func (p *ProposalKind) extendHold(at time.Time, streak int) {
-	if streak < 2 {
-		return
+func (p *ProposalKind) applyHolds(events []ProposalOutcome, now time.Time) {
+	dismissed := 0
+	var reset time.Time
+	for _, e := range events {
+		switch e.Outcome {
+		case "seen":
+			if !e.At.Add(-24 * time.Hour).After(reset) {
+				continue
+			}
+			p.Ignored++
+			hours := min(72, 12<<min(3, p.Ignored-1))
+			p.extendHold(e.At, time.Duration(hours)*time.Hour, "ignored")
+		case "dismissed":
+			dismissed++
+			if dismissed >= 2 {
+				days := min(7, 1<<min(3, dismissed-2))
+				p.extendHold(e.At, time.Duration(days)*24*time.Hour, "dismissed")
+			}
+		default:
+			reset = e.At
+			if p.LastHoldEnd != nil && reset.Before(*p.LastHoldEnd) {
+				p.LastHoldEnd = new(reset)
+			}
+			dismissed, p.Ignored = 0, 0
+		}
 	}
+	if p.LastHoldEnd != nil && p.LastHoldEnd.After(now) {
+		p.HeldUntil = p.LastHoldEnd
+	} else {
+		p.HoldReason = ""
+	}
+}
+
+func (p *ProposalKind) extendHold(at time.Time, wait time.Duration, reason string) {
+	until := at.Add(wait)
 	if p.LastHoldEnd == nil || !at.Before(*p.LastHoldEnd) {
 		p.LastHoldStart = new(at)
 	}
-	until := at.Add(time.Duration(min(7, 1<<min(3, streak-2))) * 24 * time.Hour)
-	p.LastHoldEnd = &until
+	if p.LastHoldEnd == nil || until.After(*p.LastHoldEnd) {
+		p.LastHoldEnd = &until
+		p.HoldReason = reason
+	}
 }

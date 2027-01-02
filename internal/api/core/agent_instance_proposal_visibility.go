@@ -62,8 +62,10 @@ func (v proposalVisibility) apply(report *contract.AgentInstanceReportPayload, s
 			p.Kind = agentinstance.ProposalSourceKind(p.ItemKeys)
 		}
 		kind := v.kinds[p.Kind]
-		if !resolved[index] && !deadlineProposal(p.ItemKeys) {
-			p.HeldUntil = kind.HeldUntil
+		if !resolved[index] && !agentinstance.ExemptProposal(p.ItemKeys) {
+			if kind.Holds(report.CreatedAt) {
+				p.HeldUntil = kind.HeldUntil
+			}
 			if p.HeldUntil == nil && kind.LastHoldStart != nil && kind.LastHoldEnd != nil &&
 				!report.CreatedAt.Before(*kind.LastHoldStart) && report.CreatedAt.Before(*kind.LastHoldEnd) &&
 				(seen == nil || kind.LastHoldEnd.After(*seen)) {
@@ -89,15 +91,6 @@ func (v proposalVisibility) resolvedProposals(report *contract.AgentInstanceRepo
 		}
 	}
 	return resolved
-}
-
-func deadlineProposal(keys []string) bool {
-	for _, key := range keys {
-		if strings.HasPrefix(key, "source:follow_ups:") {
-			return true
-		}
-	}
-	return false
 }
 
 // SuppressProposalNotification preserves the durable event when all proposals are on hold.
