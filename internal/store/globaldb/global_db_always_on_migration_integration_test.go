@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/firsttask"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
@@ -698,11 +699,25 @@ func TestAgentInstanceMoveMigration(t *testing.T) {
 			a.State != "paused" || a.PauseReason != "manual" {
 			t.Fatal("migration changed ownership or pause", err)
 		}
-		_, err = next.DB().ExecContext(ctx, `INSERT INTO agent_instance_moves
-			(move_id,role,instance_id,profile_id,workspace_id,phase,generation,deadline,source_computer_id,
-			target_computer_id,decision_token,created_at,updated_at)
-			VALUES ('im_receipt','source','existing',?,'','completed',2,0,'first','second','test',1,1)`, a.ProfileID)
-		if err != nil {
+		j := &instancemove.Journal{
+			Transfer: instancemove.Transfer{
+				MoveID: "im_receipt", InstanceID: a.ID, Generation: 2,
+				Source: instancemove.Endpoint{ComputerID: "first"},
+				Target: instancemove.Endpoint{ComputerID: "second", ProfileID: a.ProfileID},
+			},
+			Role: instancemove.Target, Phase: instancemove.Archive, Stopping: true,
+			Token: "test", Timeout: time.Minute, Deadline: time.Now(),
+		}
+		if err := next.Instances().InsertMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		// The generation in the journal advances before the local archive commits.
+		pending, err := next.Instances().OwnedMove(ctx, a.ID)
+		if err != nil || !pending.Stopping || pending.Generation != 2 || pending.Timeout != time.Minute {
+			t.Fatal("lost the pending archive", err)
+		}
+		pending.Phase, pending.Stopping = instancemove.Superseded, false
+		if err := next.Instances().SaveMove(ctx, pending); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := next.DB().ExecContext(ctx, "DELETE FROM agent_instances WHERE id='existing'"); err != nil {
@@ -719,7 +734,7 @@ func TestAgentInstanceMoveMigration(t *testing.T) {
 			t,
 			reopened.DB(),
 			"SELECT phase FROM agent_instance_moves WHERE move_id='im_receipt'",
-		) != "completed" {
+		) != instancemove.Superseded {
 			t.Fatal("lost journal after restart")
 		}
 	})

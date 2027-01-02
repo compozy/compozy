@@ -330,6 +330,23 @@ func TestMoveRestoration(t *testing.T) {
 
 func TestMoveInterruptedLocalCommit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retry a failed archive before a scheduled turn even when Cloud goes offline", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		p.stopAt(t, Completed)
+		p.decision.OwnerGeneration++
+		p.target.failAt = Archive
+		if err := p.target.BeforeTurn(t.Context(), "agent"); err == nil || !p.target.row.Stopping {
+			t.Fatal("a failed archive lost the decision", err)
+		}
+		p.target.failAt = ""
+		p.outage = true
+		reads := p.reads
+		if err := p.target.BeforeTurn(t.Context(), "agent"); Code(err) != Lost || p.reads != reads {
+			t.Fatal("a known supersession depended on a new Cloud read", err)
+		}
+		p.assertOwner(t, nil)
+	})
 	t.Run("Should archive a superseded activation after the local commit and before the receipt", func(t *testing.T) {
 		t.Parallel()
 		p := newMovePair(t)

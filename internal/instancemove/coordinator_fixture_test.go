@@ -244,7 +244,8 @@ func (h *moveHost) PendingMove(ctx context.Context, _ string) (*Journal, error) 
 	return h.ReadMove(ctx, ids[0])
 }
 func (h *moveHost) OwnedMoves(context.Context) ([]string, error) {
-	if h.row != nil && (h.row.Phase == Completed || h.row.Phase == Activate || h.row.Phase == Restoring) &&
+	if h.row != nil && (h.row.Phase == Completed || h.row.Phase == Activate || h.row.Phase == Restoring ||
+		h.row.Stopping) &&
 		(h.mode == "active" || h.mode == "paused") {
 		return []string{h.row.InstanceID}, nil
 	}

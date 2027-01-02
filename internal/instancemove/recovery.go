@@ -215,6 +215,11 @@ func (c *Coordinator) BeforeTurn(ctx context.Context, instance string) error {
 	if err != nil {
 		return err
 	}
+	// The first read identified the lock. Only the second read is current.
+	j = current
+	if j.Stopping {
+		return c.supersede(ctx, j)
+	}
 	c.mu.Lock()
 	last := c.checked[j.MoveID]
 	c.mu.Unlock()
