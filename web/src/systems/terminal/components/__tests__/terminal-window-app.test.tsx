@@ -2173,11 +2173,36 @@ describe("TerminalWindowApp — ended by a restart", () => {
 
   it("Should wait without an action while CompozyOS starts the command", async () => {
     vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
-    const server = serverDidNotStart({ state: "pending" }, { reason: "did_not_start" });
+    const server = serverDidNotStart(
+      { state: "pending" },
+      { reason: "did_not_start", can_run_again: false, not_runnable_reason: "relaunch_active" }
+    );
     renderWindow({ terminals: [server], requestedTerminalId: server.id });
     const bar = await screen.findByTestId("terminal-ended-bar");
     expect(bar).toHaveTextContent("Starting again…");
+    expect(bar).not.toHaveTextContent("It can't run again");
     expect(within(bar).queryByRole("button")).toBeNull();
+  });
+
+  it("Should keep Run again after a click that met an automatic start", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart({ reason: "crash_loop" });
+    const fetchTerminal = vi
+      .spyOn(terminalAPI, "fetchTerminal")
+      .mockResolvedValue({ ...server, relaunch: { state: "pending" } });
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(
+      new terminalAPI.TerminalApiError("starting", 409, "run_again_unavailable", {
+        reason: "relaunch_active",
+      })
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    await waitFor(() => expect(fetchTerminal).toHaveBeenCalledOnce());
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() =>
+      expect(within(bar).getByRole("button", { name: /Run again/ })).toBeEnabled()
+    );
+    expect(bar).not.toHaveTextContent("It can't run again");
   });
 
   it.each([
