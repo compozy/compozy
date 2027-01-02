@@ -112,7 +112,7 @@ type PushDeviceOutcome struct {
 // PushPayload is the plaintext sealed in each JWE.
 type PushPayload struct {
 	NoticeID string `json:"notice_id,omitempty"`
-	Count    int    `json:"count,omitempty"`
+	Count    int    `json:"count,omitzero"`
 	V        int    `json:"v"`
 	Title    string `json:"title"`
 	Body     string `json:"body"`
