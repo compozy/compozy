@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 	"unicode/utf8"
 
 	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
@@ -122,6 +123,7 @@ func (s *session) deliverInput(
 		reservation.Release()
 		return inputDeliveryState{}, err
 	}
+	s.manager.recordOperatorInput(actor.Kind, len(filtered))
 	deliveryErr := writeAllInput(filtered, writer)
 	s.noteOperatorInput(actor.Kind, len(filtered), deliveryErr)
 	state, err := s.commitInputDelivery(actor, filtered, contentBytes, auditInput, reservation, deliveryErr)
@@ -134,6 +136,27 @@ func (s *session) deliverInput(
 		return state, err
 	}
 	return state, deliveryErr
+}
+
+// Publish typing before the PTY can block. Concurrent terminals can publish out of order.
+func (m *Service) recordOperatorInput(kind ActorKind, n int) {
+	if kind != ActorKindHuman || n == 0 {
+		return
+	}
+	at := m.now().UnixNano()
+	for prev := m.lastOperatorInput.Load(); at > prev; prev = m.lastOperatorInput.Load() {
+		if m.lastOperatorInput.CompareAndSwap(prev, at) {
+			return
+		}
+	}
+}
+
+// LastOperatorInputAt includes writes in progress across all terminals.
+func (m *Service) LastOperatorInputAt() time.Time {
+	if at := m.lastOperatorInput.Load(); at != 0 {
+		return time.Unix(0, at).UTC()
+	}
+	return time.Time{}
 }
 
 func (s *session) noteOperatorInput(kind ActorKind, n int, err error) {

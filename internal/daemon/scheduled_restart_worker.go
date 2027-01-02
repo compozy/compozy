@@ -198,6 +198,17 @@ func (a *restartAttempt) commit(ctx context.Context) error {
 			}
 			return err
 		}
+		if a.row.Immediate {
+			return nil
+		}
+		// A key can arrive after the idle snapshot has copied its terminal.
+		d := a.schedule.d
+		d.mu.Lock()
+		terms := d.terminals
+		d.mu.Unlock()
+		if terms != nil && d.typing.wait(a.row, d.now(), terms.LastOperatorInputAt()) {
+			return errScheduleBusy
+		}
 		return nil
 	})
 	if err != nil {

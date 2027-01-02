@@ -423,7 +423,9 @@ E2E-003 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1 to 3 on th
 4. Set `daemon.restart.ask_after` to `"5m"` in the lab home and restart. Start a long turn.
 5. Run `compozy daemon restart --when-idle --wait`. Check the schedule ID with `compozy daemon restart --status` in another shell.
 6. Ignore two questions. Verify that admission stays open. Answer an older revision and confirm HTTP 409 with `schedule_changed`.
-7. Type in the terminal. Finish the turn. Verify the two-minute grace period and the ten-minute total limit.
+7. Open two terminals. Finish the turn and type in the first terminal during the final idle check.
+   Confirm that the schedule stays in `waiting` and admission opens again. Check that the terminal receives the key.
+   Verify the two-minute wait after the last key and the ten-minute total limit across both terminals.
 8. Confirm that the replacement completes the same schedule. Check that the waiting command returns 0.
 9. Repeat with Cancel and confirm exit 1. A second cancellation must leave a later schedule unchanged.
 10. Repeat with a scheduled app update. Kill the disposable daemon after acceptance and confirm one operation after recovery.

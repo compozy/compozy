@@ -2842,6 +2842,64 @@ func TestTerminalRunAgain(t *testing.T) {
 func TestScheduledRestartHandoff(t *testing.T) {
 	t.Parallel()
 	scope := toolspkg.Scope{Operator: true, AllProfiles: true}
+	t.Run("Should keep waiting for a key after the final terminal snapshot (UT-043, IT-042)", func(t *testing.T) {
+		t.Parallel()
+		s, _ := newScheduleFixture(t)
+		d, ctx := s.d, t.Context()
+		ws := restartTerminalWorkspace{root: t.TempDir()}
+		d.terminals = ws.manager(t, openDaemonTestGlobalDB(t))
+		actor := terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: "operator", ProfileID: store.DefaultProfileID}
+		shell, err := d.terminals.Open(ctx, terminalpkg.OpenRequest{WS: bridgeTestWorkspace, Actor: actor, Shell: "sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.pid = func() int { return 5151 }
+		signals := 0
+		d.signalProcess = func(int, syscall.Signal) error { signals++; return nil }
+		req, err := d.ScheduleRestart(ctx, compozycontract.ScheduleRestartRequest{Action: "restart"}, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// liveTerminalImpact reads the clock after LiveTerminals copies the last snapshot.
+		var typed bool
+		d.preflightReplacement = func(context.Context, restartPreflightRequest) restartPreflightOutcome {
+			d.now = func() time.Time {
+				if !typed {
+					typed = true
+					if err := shell.Write(ctx, actor, []byte("x")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return time.Now().UTC()
+			}
+			return restartPreflightOutcome{status: restartPreflightPassed}
+		}
+		if err := s.tick(ctx, d.startedAt); err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.db.ReadScheduledRestart(ctx, req.ID)
+		if err != nil || row == nil || row.State != scheduleWaiting || row.OperationID != "" ||
+			!typed || signals != 0 || d.IsDraining() || d.restartInProgress() {
+			t.Fatalf(
+				"schedule = %+v, typed = %v, signals = %d, draining = %v, error = %v",
+				row,
+				typed,
+				signals,
+				d.IsDraining(),
+				err,
+			)
+		}
+		if _, err := newRestartStore(d.homePaths, d.now).Get(req.ID); !errors.Is(err, ErrRestartOperationNotFound) {
+			t.Fatalf("restart journal after refused commit: %v", err)
+		}
+		d.preflightReplacement = nil
+		resume := shell.Info().LastOperatorInputAt.Add(typingGrace)
+		d.now = func() time.Time { return resume }
+		if err := s.tick(ctx, d.startedAt); err != nil || signals != 1 {
+			t.Fatalf("restart after the typing interval: signals = %d, error = %v", signals, err)
+		}
+	})
+
 	t.Run("Should finish the turn before a single restart and follow the replacement (IT-041)", func(t *testing.T) {
 		t.Parallel()
 		s, sessions := newScheduleFixture(t)
