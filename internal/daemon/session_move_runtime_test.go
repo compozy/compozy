@@ -319,11 +319,12 @@ func projectMoveFixture(
 			Name: "reviewer", Kind: config.AgentKindAlwaysOn, Provider: "claude", Prompt: "Review work.",
 		},
 	}})
-	for _, id := range []string{"source-main", "another-session"} {
+	// The second session shares the checkout. It is stopped, because running work is a blocker of its own.
+	for id, status := range map[string]string{"source-main": "active", "another-session": "stopped"} {
 		if err := db.RegisterSession(
 			ctx,
 			&store.SessionInfo{ID: id, ProfileID: store.DefaultProfileID, AgentName: "reviewer",
-				Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: "active",
+				Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: status,
 				CreatedAt: now, UpdatedAt: now},
 		); err != nil {
 			t.Fatal(err)
