@@ -422,6 +422,39 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		t.Skip("the isolated daemon requires Unix signals")
 	}
 	driver := acpmock.RequireDriver(t)
+	t.Run("Should record readiness with a drain lease acquired during boot (IT-005)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		t.Setenv("COMPOZY_RESTART_PHASE", "drain")
+		d := bootRestartLabDaemon(t, root, driver, nil)
+		ctx := t.Context()
+		db := d.registry.(*globaldb.GlobalDB)
+		testutil.Eventually(t, "restart ready during drain", 5*time.Second, func() bool {
+			var ready string
+			err := db.ReadDB().
+				QueryRowContext(ctx, "SELECT ready_at FROM daemon_restarts ORDER BY rowid DESC LIMIT 1").
+				Scan(&ready)
+			return err == nil && ready != ""
+		})
+		opts := session.CreateOpts{
+			AgentName: "restart-lab",
+			Scope:     workspacepkg.ScopeUser,
+			Type:      session.SessionTypeUser,
+		}
+		if _, err := d.sessions.Create(ctx, &opts); !errors.Is(err, admission.ErrDraining) {
+			t.Fatalf("create during drain = %v", err)
+		}
+		if err := d.Undrain(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.sessions.Create(ctx, &opts); err != nil {
+			t.Fatal(err)
+		}
+		// The lab cleanup must also join maintenance under a closed gate.
+		if err := d.Drain(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should continue after the working directory returns (IT-003)", func(t *testing.T) {
 		root := t.TempDir()
 		restartLabFixture(t, root)
@@ -952,6 +985,15 @@ func bootRestartLabWithPolicy(
 			deps.SessionInputQueue = &restartNoteCrashGate{
 				GlobalDB: deps.SessionInputQueue.(*globaldb.GlobalDB),
 				stage:    stage,
+			}
+			return factory(ctx, deps)
+		}
+	}
+	if os.Getenv("COMPOZY_RESTART_PHASE") == "drain" {
+		factory := d.udsFactory
+		d.udsFactory = func(ctx context.Context, deps RuntimeDeps) (Server, error) {
+			if err := d.Drain(ctx); err != nil {
+				return nil, err
 			}
 			return factory(ctx, deps)
 		}
