@@ -9,6 +9,7 @@ import { useSubagentTarget, type SubagentTargetOf } from "./use-subagent-target"
  * The subagents that a parent's branch lists. It leaves out a subagent that the list already shows
  * as a session row: one that the thread shows outside its fold (`shownRowKeys`), or one in the
  * section of the computer that runs it. The subagent comes back when that row leaves the screen.
+ * `shownElsewhere` counts the subagents in the sections of their computers when no row is left.
  */
 export function useSubagentBranchRows({
   subagents,
@@ -21,15 +22,22 @@ export function useSubagentBranchRows({
   /** The computer of the parent. */
   computerId?: ComputerId;
   shownRowKeys?: ReadonlySet<string>;
-}): { rows: readonly SubagentView[]; targetOf: SubagentTargetOf } {
+}): {
+  rows: readonly SubagentView[];
+  shownElsewhere: number;
+  targetOf: SubagentTargetOf;
+} {
   const targetOf = useSubagentTarget(normalizeComputerId(computerId));
   const listedRowKeys = useSessionListShownRowKeys(
     subagents.some(subagent => Boolean(subagent.computer))
   );
-  const rows = subagents.filter(subagent => {
+  const rows: SubagentView[] = [];
+  let underComputers = 0;
+  for (const subagent of subagents) {
     const rowKey = subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId);
-    if (rowKey === null) return true;
-    return !shownRowKeys?.has(rowKey) && !(subagent.computer && listedRowKeys.has(rowKey));
-  });
-  return { rows, targetOf };
+    if (rowKey !== null && shownRowKeys?.has(rowKey)) continue;
+    if (rowKey !== null && subagent.computer && listedRowKeys.has(rowKey)) underComputers += 1;
+    else rows.push(subagent);
+  }
+  return { rows, shownElsewhere: rows.length === 0 ? underComputers : 0, targetOf };
 }

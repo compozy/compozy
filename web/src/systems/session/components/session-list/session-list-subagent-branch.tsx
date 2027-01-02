@@ -18,6 +18,19 @@ import { SessionListBranchMore } from "./session-list-branch-more";
 import { SessionSubagentRowsSkeleton } from "./session-list-skeleton";
 import { SessionListSubagentRow } from "./session-list-subagent-row";
 
+/** Says why an open branch has no rows: each subagent is in the section of its computer. */
+function SubagentsShownElsewhere({ count }: { count: number }) {
+  const locale = useLocale();
+  if (count === 0) return null;
+  return (
+    <TreeBranchNode className="px-2 py-1.5 text-transcript-caption text-subtle">
+      {count === 1
+        ? m.session_sidebar_subagent_shown_under_its_computer({}, { locale })
+        : m.session_sidebar_subagents_shown_under_their_computer({}, { locale })}
+    </TreeBranchNode>
+  );
+}
+
 export interface SessionListSubagentBranchProps {
   workspaceId: string;
   workspace?: string;
@@ -76,7 +89,7 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived
   );
-  const { rows, targetOf } = useSubagentBranchRows({
+  const { rows, shownElsewhere, targetOf } = useSubagentBranchRows({
     subagents: branch.rows,
     workspaceId,
     computerId,
@@ -147,6 +160,7 @@ export function SessionListSubagentBranch({
           />
         ))
       )}
+      <SubagentsShownElsewhere count={shownElsewhere} />
       {branch.failed ? (
         <TreeBranchNode className="flex items-center gap-2 px-2 py-1.5">
           <span className="text-transcript-caption text-subtle">

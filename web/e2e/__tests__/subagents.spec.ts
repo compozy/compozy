@@ -664,6 +664,7 @@ linkedTest.describe("a subagent on another computer", () => {
       await fold.click();
       await expect(remoteRow).toHaveCount(1, { timeout: 20_000 });
       await expect(branchRow).toHaveCount(0);
+      await expect(here.getByText("Shown under its computer.")).toBeVisible();
     }
   );
 });

@@ -257,5 +257,7 @@
     "session_sidebar_always_on_crew_find": "Encontrar um agente",
     "session_sidebar_always_on_crew_find_placeholder": "Encontrar um agente…",
     "session_sidebar_always_on_crew_no_match": "Nenhum agente tem esse nome.",
-    "session_sidebar_always_on_shelf_older_computer": "usa uma versão antiga do CompozyOS. Seus agentes sempre ativos aparecerão aqui depois da atualização."
+    "session_sidebar_always_on_shelf_older_computer": "usa uma versão antiga do CompozyOS. Seus agentes sempre ativos aparecerão aqui depois da atualização.",
+    "session_sidebar_subagent_shown_under_its_computer": "Exibido no computador dele.",
+    "session_sidebar_subagents_shown_under_their_computer": "Exibidos no computador de cada um."
 }

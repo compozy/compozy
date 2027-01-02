@@ -23,6 +23,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { createDeferred } from "@/test/event-recorder";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
@@ -2019,55 +2020,98 @@ describe("SessionList subagents", () => {
 
   // Invariant: a session has one place in the list. The section of its own computer wins over the
   // branch of its parent, and the branch lists it again when that row is not on screen.
-  it("Should list a subagent of another computer once while its own row is on screen", async () => {
-    const title = "Add the release checklist";
-    const parent = row("parent", summary(1, 2));
-    const child = row("remote-child", {
-      name: title,
+  const remoteChild = (index: number) =>
+    row(`child-${index}`, {
+      name: `Subagent ${index}`,
       computerId: "cmp_devbox",
-      lineage: { ...lineage("remote-child", "subagent"), parent_session_id: undefined },
+      lineage: { ...lineage(`child-${index}`, "subagent"), parent_session_id: undefined },
       started_by: {
         kind: "computer",
         computer_id: "cmp_laptop",
         computer_name: "laptop",
-        session_id: parent.id,
+        session_id: "parent",
         title: "Ship the release",
       },
     });
-    const remote = {
-      ...wireSubagent(1, "running"),
-      child_session_id: "",
-      title,
-      computer: {
-        id: "cmp_devbox",
-        name: "devbox",
-        session_id: child.id,
-        workspace_id: "ws_devbox",
-        connection: "connected",
-        start: "confirmed",
-      },
-    };
+  const remoteSubagent = (index: number) => ({
+    ...wireSubagent(index, "running"),
+    child_session_id: "",
+    computer: {
+      id: "cmp_devbox",
+      name: "devbox",
+      session_id: `child-${index}`,
+      workspace_id: "ws_devbox",
+      connection: "connected",
+      start: "confirmed",
+    },
+  });
+  const serveSubagents = (subagents: unknown[], ready?: Promise<void>) =>
     vi.mocked(globalThis.fetch).mockImplementation(async input => {
       const { pathname } = new URL((input as Request).url);
-      return pathname.endsWith("/sessions/parent/subagents")
-        ? Response.json({ subagents: [remote, wireSubagent(2, "running")] })
-        : new Response("not found", { status: 404 });
+      if (!pathname.endsWith("/sessions/parent/subagents")) {
+        return new Response("not found", { status: 404 });
+      }
+      await ready;
+      return Response.json({ subagents });
     });
+
+  it("Should list a subagent of another computer once while its own row is on screen", async () => {
+    const parent = row("parent", summary(1, 2));
+    const child = remoteChild(1);
+    serveSubagents([remoteSubagent(1), wireSubagent(2, "running")]);
     const { update } = renderList({ sessions: [parent, child], subagentThreadIds: ["parent"] });
 
     const branch = await screen.findByTestId("session-sidebar-subagents-parent");
     expect(await within(branch).findByText("Subagent 2")).toBeInTheDocument();
-    expect(screen.getByTestId("session-sidebar-session-remote-child")).toBeVisible();
-    expect(within(branch).queryByText(title)).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+    expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument();
+    expect(within(branch).queryByText(/^Shown under/)).not.toBeInTheDocument();
 
     update([parent]);
-    expect(screen.queryByTestId("session-sidebar-session-remote-child")).not.toBeInTheDocument();
-    expect(await within(branch).findByText(title)).toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-child-1")).not.toBeInTheDocument();
+    expect(await within(branch).findByText("Subagent 1")).toBeInTheDocument();
 
     update([parent, child]);
-    await waitFor(() => expect(within(branch).queryByText(title)).not.toBeInTheDocument());
-    expect(screen.getByTestId("session-sidebar-session-remote-child")).toBeVisible();
+    await waitFor(() => expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
   });
+
+  it.each([
+    ["en", 1, "Shown under its computer."],
+    ["en", 2, "Shown under their computer."],
+    ["pt-BR", 1, "Exibido no computador dele."],
+    ["pt-BR", 2, "Exibidos no computador de cada um."],
+  ] as const)(
+    "Should say where the subagents are when the open branch has no rows (%s, %i)",
+    async (locale, total, text) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const parent = row("parent", summary(total, total));
+        const indexes = Array.from({ length: total }, (_, offset) => offset + 1);
+        const ready = createDeferred<void>();
+        serveSubagents(indexes.map(remoteSubagent), ready.promise);
+        const { update } = renderList({
+          sessions: [parent, ...indexes.map(remoteChild)],
+          subagentThreadIds: ["parent"],
+        });
+
+        const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+        ready.resolve();
+        expect(await within(branch).findByText(text)).toBeVisible();
+        expect(branch.querySelector('[data-slot="session-subagent-row"]')).toBeNull();
+
+        update([parent]);
+        await waitFor(() =>
+          expect(branch.querySelectorAll('[data-slot="session-subagent-row"]')).toHaveLength(total)
+        );
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
+    }
+  );
 
   it("reads no subagent cache for a folded branch across list re-renders", () => {
     const parent = row("parent", summary(1, 2));
