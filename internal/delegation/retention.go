@@ -55,6 +55,58 @@ func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation)
 }
 
 func (s *Source) Recover(ctx context.Context, logger *slog.Logger) error {
+	if s.Home != "" {
+		if err := s.recoverReturnStages(ctx); err != nil {
+			return err
+		}
+	}
+	return s.releasePendingInputs(ctx, logger)
+}
+
+func (s *Source) recoverReturnStages(ctx context.Context) error {
+	dir := filepath.Join(s.Home, returnStageRoot)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !file.IsDir() || !validID.MatchString(file.Name()) {
+			continue
+		}
+		if err := s.recoverReturnStage(ctx, file.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Source) recoverReturnStage(ctx context.Context, id string) error {
+	unlock, err := s.locks.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	row, err := s.DB.SourceDelegation(ctx, id)
+	switch {
+	case errors.Is(err, store.ErrDelegationNotFound):
+	case err != nil:
+		return err
+	case row.Attached != 0 && row.Phase == returning:
+		var r receipt
+		if err := decode(row.ReturnJSON, &r); err != nil {
+			return err
+		}
+		if r.SettledAt == nil || r.Retry {
+			return nil
+		}
+	}
+	return os.RemoveAll(filepath.Join(s.Home, returnStageRoot, id))
+}
+
+func (s *Source) releasePendingInputs(ctx context.Context, logger *slog.Logger) error {
 	rows, err := s.DB.DelegationInputsToRelease(ctx)
 	if err != nil {
 		return err
@@ -90,7 +142,7 @@ func (t *Target) Maintain(ctx context.Context, s *Source, logger *slog.Logger) {
 			return
 		case <-inputs.C:
 			if s.retry.ready("release-list", s.Now()) {
-				err := s.Recover(ctx, logger)
+				err := s.releasePendingInputs(ctx, logger)
 				s.retry.record(ctx, logger, "release-list", s.Now(), err)
 			}
 		case <-prune.C:

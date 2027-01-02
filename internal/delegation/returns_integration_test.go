@@ -275,12 +275,47 @@ func peerReturns(t *testing.T) {
 		!after.SettledAt.Equal(*r.SettledAt) {
 		t.Fatalf("retry: %+v %v", ret, err)
 	}
+	recoverReturnStages(t, s, call.ID)
 	data, err := os.ReadFile(filepath.Join(ret.Path, "qa/report"))
 	if err != nil || string(data) != "original" {
 		t.Fatalf("frozen files: %q %v", data, err)
 	}
 	if err := restarted.RetryReturn(ctx, "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
 		t.Fatalf("second retry: %v", err)
+	}
+}
+
+func recoverReturnStages(t *testing.T, s *delegation.Source, id string) {
+	t.Helper()
+	ctx := t.Context()
+	row, err := s.DB.SourceDelegation(ctx, id)
+	if err != nil || row.Phase != "closed" {
+		t.Fatalf("closed delegation: %s %v", row.Phase, err)
+	}
+	for _, phase := range []string{"returning", "closed"} {
+		next := row
+		next.Phase = phase
+		if err := s.DB.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(s.Home, "delegation-returns", id)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "files"), []byte("private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Recover(ctx, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("return stage after %s: %v", phase, err)
+		}
+		current, err := s.DB.SourceDelegation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row = current
 	}
 }
 
