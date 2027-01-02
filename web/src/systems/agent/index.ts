@@ -430,6 +430,7 @@ export {
   agentInstanceCapacity,
   type AgentInstanceCapacity,
   agentInstanceDefinitionGone,
+  agentInstanceHeldWithoutMain,
   agentInstanceMoving,
   agentInstanceResumeBlocked,
   agentInstancesByUrgency,

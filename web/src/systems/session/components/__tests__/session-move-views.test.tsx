@@ -1,20 +1,26 @@
-// Suite: Continue on another computer — pure views.
+// Suite: Continue on another computer — views, and the wiring of **Open there**.
 // Invariant: each move surface renders the state its props describe and hands back exactly what
 // the operator reviewed: an unselectable row never submits, the divider names both computers, the
 // moved banner keeps only actions that can work, the card's list selects through its radio group,
 // the release dialog confirms the digest on screen and re-arms after a stale refresh, and the
 // writers review marks what is new. The move of an always-on agent shows its plan, links each
 // blocker to the place that ends it, cancels only before the confirmation, and restores a copy only
-// when the other computer left the account.
-// Owning layer: the pure views in `components/session-move-*` and `components/agent-move/`; data
-// wiring is out of scope.
+// when the other computer left the account. **Open there** opens what the other computer has: a
+// main session, or the pause with one explicit resume.
+// Owning layer: the pure views in `components/session-move-*` and `components/agent-move/`. Only
+// **Open there** runs with its hooks and adapters, and the network is its boundary.
 // Canonical suite: this file. Read models live in lib/__tests__/session-move.test.ts.
 import { LocaleProvider } from "@compozy/i18n/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { UIProvider } from "@compozy/ui";
+import { toast, UIProvider } from "@compozy/ui";
+
+import { agentInstanceFixture } from "@/systems/agent/mocks";
+import { computersListOptions, remoteStatusOptions } from "@/systems/computers";
+import { DEFAULT_COMPUTERS_LIST, DEFAULT_REMOTE_STATUS } from "@/systems/computers/mocks/handlers";
 
 import {
   MOVE_CAPTURE,
@@ -50,6 +56,8 @@ import {
   agentMoveFixture,
 } from "../../mocks/agent-move-fixtures";
 import { agentMoveNotice, agentMoveRow } from "../../lib/agent-move-copy";
+import { closeAgentMoveDialog } from "../../hooks/use-agent-move-dialog-store";
+import { primarySessionFixture } from "../../testing";
 import type { SessionMoveNote, SessionMoveRequestStatus } from "../../lib/session-move-view";
 import {
   AgentMoveDialogView,
@@ -60,6 +68,8 @@ import {
   AgentMoveRestoreView,
   AgentMoveUnfinishedView,
 } from "../agent-move/agent-move-restore-view";
+import { AgentMoveHost } from "../agent-move/agent-move-host";
+import { AgentMoveRow } from "../agent-move/agent-move-row";
 import { AgentMoveRowView } from "../agent-move/agent-move-row-view";
 import { SessionMoveWritersReview } from "../session-move-dialog-parts";
 import { SessionMoveDivider } from "../session-move-divider";
@@ -75,6 +85,13 @@ import {
   SessionReleaseCheckoutDialogView,
   type SessionReleaseCheckoutDialogViewProps,
 } from "../session-release-checkout-dialog-view";
+
+const mockNavigate = vi.hoisted(() => vi.fn());
+
+vi.mock("@tanstack/react-router", async importOriginal => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mockNavigate,
+}));
 
 function withUI(node: ReactNode) {
   return render(
@@ -698,5 +715,227 @@ describe("UT-043: move of an always-on agent", () => {
       </LocaleProvider>
     );
     expect(screen.getByRole("button", { name: "Restaurar aqui" })).toBeInTheDocument();
+  });
+});
+
+describe("UT-043: Open there through the calls of the move", () => {
+  type Reply = { status?: number; body: unknown };
+  type Target = { agent: ReturnType<typeof agentInstanceFixture>; calls: string[] };
+  type Routes = Record<"read" | "resume" | "ensure-main", (computer: Target) => Reply>;
+  const PAUSED = agentInstanceFixture({
+    id: AGENT_MOVE_DONE.instance_id,
+    agent_name: "assistant",
+    label: AGENT_MOVE_NAME,
+    state: "paused",
+    pause_reason: "manual",
+    main_session_id: "",
+  });
+  const MAIN = "sess-main-there";
+  /** The dialog loads on demand, and a loaded runner can be slow to give it. */
+  const CHUNK = { timeout: 10_000 };
+
+  afterEach(() => {
+    closeAgentMoveDialog();
+    mockNavigate.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  const reply = (status: number, code: string): Reply => ({
+    status,
+    body: { code, error: "The raw text of the daemon." },
+  });
+
+  /** The agent of the destination, behind its real routes. A test changes what one route answers. */
+  function renderOpenThere({
+    there = PAUSED,
+    owner = { id: MOVE_DEVBOX_COMPUTER.id, name: MOVE_DEVBOX_COMPUTER.name },
+    scopes = ["sessions:operate", "settings:write"],
+    routes = {},
+  }: {
+    there?: typeof PAUSED;
+    owner?: { id: string; name: string };
+    scopes?: string[];
+    routes?: Partial<Routes>;
+  } = {}) {
+    const computer: Target = { agent: there, calls: [] };
+    const answers: Routes = {
+      read: () => ({ body: { instance: computer.agent } }),
+      resume: () => {
+        computer.agent = { ...computer.agent, state: "active", pause_reason: "" };
+        return { body: { instance: computer.agent } };
+      },
+      "ensure-main": () => {
+        computer.agent = { ...computer.agent, main_session_id: MAIN };
+        return { body: { instance: computer.agent } };
+      },
+      ...routes,
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const prefix = owner.id === DEFAULT_REMOTE_STATUS.computer_id ? "" : `/c/${owner.id}`;
+      const agentPath = `${prefix}/api/agent-instances/${there.id}`;
+      const respond = ({ status = 200, body }: Reply) => Response.json(body, { status });
+      if (url.pathname === agentPath) {
+        computer.calls.push("read");
+        return respond(answers.read(computer));
+      }
+      for (const route of ["resume", "ensure-main"] as const) {
+        if (url.pathname !== `${agentPath}/${route}`) continue;
+        expect(url.searchParams.get("profile")).toBe(there.profile_name);
+        computer.calls.push(route);
+        return respond(answers[route](computer));
+      }
+      const sessionPath = `${prefix}/api/sessions/`;
+      if (url.pathname.startsWith(sessionPath)) {
+        const id = url.pathname.slice(sessionPath.length);
+        return respond({ body: { session: { ...primarySessionFixture, id } } });
+      }
+      return respond({ status: 404, body: { code: "not_found", error: "Not in this test." } });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const [devbox] = DEFAULT_COMPUTERS_LIST.computers;
+    client.setQueryData(computersListOptions().queryKey, {
+      ...DEFAULT_COMPUTERS_LIST,
+      computers: [{ ...devbox!, id: MOVE_DEVBOX_COMPUTER.id, name: "devbox", scopes }] as never,
+    });
+    client.setQueryData(remoteStatusOptions().queryKey, DEFAULT_REMOTE_STATUS);
+    const move = {
+      ...AGENT_MOVE_DONE,
+      target: { ...AGENT_MOVE_DONE.target, computer_id: owner.id, computer_name: owner.name },
+      owner_computer_id: owner.id,
+      owner_computer_name: owner.name,
+    };
+    const state = {
+      instance: { ...PAUSED, pause_reason: "moving" as const, main_session_id: AGENT_MOVE_MAIN },
+      held: true,
+      move,
+      row: agentMoveRow(move, AGENT_MOVE_NAME, "en"),
+      notice: null,
+    };
+    const openInThisWindow = vi.fn();
+    withUI(
+      <QueryClientProvider client={client}>
+        <AgentMoveRow computerId="local" openInThisWindow={openInThisWindow} state={state} />
+        <AgentMoveHost
+          computerId="local"
+          focused
+          openInThisWindow={openInThisWindow}
+          openSession={vi.fn()}
+          state={state}
+        />
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open there" }));
+    return { computer, openInThisWindow };
+  }
+
+  const count = (calls: readonly string[], route: string) =>
+    calls.filter(call => call === route).length;
+
+  it("Should resume a paused agent without a conversation only after the person asks", async () => {
+    let starting = true;
+    const { computer, openInThisWindow } = renderOpenThere({
+      routes: {
+        "ensure-main": target => {
+          if (!starting) throw new Error("The main session starts one time.");
+          starting = false;
+          target.agent = { ...target.agent, main_session_id: MAIN };
+          return reply(409, "agent_instance_starting");
+        },
+      },
+    });
+    const dialog = await screen.findByTestId("agent-paused-there", undefined, CHUNK);
+    expect(dialog).toHaveTextContent("Assistant is paused on devbox");
+    expect(computer.calls).toEqual(["read"]);
+    expect(openInThisWindow).not.toHaveBeenCalled();
+
+    const button = within(dialog).getByRole("button", { name: "Resume and open" });
+    fireEvent.click(button);
+    await waitFor(() => expect(computer.calls).toContain("ensure-main"));
+    // The other computer still starts the session, so the dialog waits for its ID.
+    expect(button).toBeDisabled();
+    await waitFor(
+      () =>
+        expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ id: MAIN, computerId: MOVE_DEVBOX_COMPUTER.id })
+        ),
+      { timeout: 4_000 }
+    );
+    expect(count(computer.calls, "resume")).toBe(1);
+    await waitFor(() => expect(screen.queryByTestId("agent-paused-there")).toBeNull());
+  });
+
+  it("Should not resume the agent again when the answer of the resume was lost", async () => {
+    const { computer, openInThisWindow } = renderOpenThere({
+      routes: {
+        resume: target => {
+          target.agent = { ...target.agent, state: "active", pause_reason: "" };
+          return reply(503, "computer_response_timeout");
+        },
+      },
+    });
+    const dialog = await screen.findByTestId("agent-paused-there", undefined, CHUNK);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Resume and open" }));
+    const again = await within(dialog).findByRole("button", { name: "Try again" });
+    expect(dialog).toHaveTextContent("Could not open Assistant on devbox.");
+    expect(dialog).toHaveTextContent("devbox did not answer in time.");
+    expect(dialog).not.toHaveTextContent("is paused");
+
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: MAIN })
+      )
+    );
+    expect(count(computer.calls, "resume")).toBe(1);
+  });
+
+  it("Should give no action without the permission to change the other computer", async () => {
+    const { computer } = renderOpenThere({ scopes: ["sessions:operate"] });
+    const dialog = await screen.findByTestId("agent-move-reason", undefined, CHUNK);
+    expect(dialog).toHaveTextContent("Assistant is paused on devbox");
+    expect(within(dialog).getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("agent-move-reason")).toBeNull());
+    expect(computer.calls).toEqual(["read"]);
+  });
+
+  it("Should open the conversation of a paused agent and keep the pause", async () => {
+    const { computer, openInThisWindow } = renderOpenThere({
+      there: { ...PAUSED, main_session_id: MAIN },
+    });
+    await waitFor(() =>
+      expect(openInThisWindow).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: MAIN })
+      )
+    );
+    expect(computer.calls).toEqual(["read"]);
+    expect(screen.queryByTestId("agent-paused-there")).toBeNull();
+  });
+
+  it("Should open the page of a paused agent that came to this computer", async () => {
+    const { computer, openInThisWindow } = renderOpenThere({
+      owner: { id: DEFAULT_REMOTE_STATUS.computer_id!, name: "MacBook Pro" },
+    });
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledExactlyOnceWith({
+        to: "/agents/$name",
+        params: { name: "assistant" },
+        search: { workspace: PAUSED.workspace_id, profile: PAUSED.profile_name },
+      })
+    );
+    expect(openInThisWindow).not.toHaveBeenCalled();
+    expect(computer.calls).toEqual(["read"]);
+  });
+
+  it("Should say that the other computer is offline, and not that the agent is paused", async () => {
+    const error = vi.spyOn(toast, "error");
+    renderOpenThere({ routes: { read: () => reply(503, "computer_offline") } });
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledExactlyOnceWith("Could not open Assistant on devbox.", {
+        description: "devbox is offline.",
+      })
+    );
+    expect(screen.queryByTestId("agent-paused-there")).toBeNull();
   });
 });

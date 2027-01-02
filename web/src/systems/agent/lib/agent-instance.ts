@@ -165,6 +165,16 @@ export function agentInstanceMoving(
   );
 }
 
+/**
+ * A move holds this copy and it has no main session, so no conversation can open yet. The list of
+ * agents shows the move in its place.
+ */
+export function agentInstanceHeldWithoutMain(
+  instance: Pick<AgentInstancePayload, "pause_reason" | "moved_to_computer_id" | "main_session_id">
+) {
+  return !instance.main_session_id && agentInstanceMoving(instance);
+}
+
 /** These reasons end only with the definition or the move, so Resume stays disabled. */
 export function agentInstanceResumeBlocked(instance: AgentInstancePayload) {
   return (

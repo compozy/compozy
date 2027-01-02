@@ -6,6 +6,7 @@ export {
   restoreAgentMove,
   startAgentMove,
 } from "./adapters/agent-move-api";
+export { ensureAgentInstanceMain, resumeAgentInstance } from "./adapters/agent-instance-api";
 export {
   agentInstanceOptions,
   agentMoveOptions,

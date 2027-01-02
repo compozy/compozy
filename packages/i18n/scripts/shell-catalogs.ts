@@ -33,7 +33,7 @@ function shellSource(file: string) {
       file
     ) ||
     file.includes("/adapters/") ||
-    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice|native-app-activity-strip|use-stop-native-apps|agent-command-list|agent-command-select|script-approvals-bell-section|home-page-meta|home-zone-[a-z]+)\.tsx?$/.test(
+    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice|native-app-activity-strip|use-stop-native-apps|agent-command-list|agent-command-select|script-approvals-bell-section|home-page-meta|home-zone-[a-z]+|always-on-hover-card|agent-move-on-demand)\.tsx?$/.test(
       file
     )
   );

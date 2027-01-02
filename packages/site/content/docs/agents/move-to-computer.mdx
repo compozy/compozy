@@ -38,6 +38,8 @@ It does not copy MCP servers, hooks, permissions, environment variables or a cus
 
 A paused agent or schedule stays paused. A check due during the move runs once when the agent can work again.
 The destination starts a new main session for an active agent.
+It does not start one for a paused agent. In that case, **Open there** shows that the agent is paused on `studio`.
+Select **Resume and open** to end the pause and start the conversation. **Open there** alone never ends a pause.
 
 The destination refuses each webhook delivery until you save the secret. If the agent returns to an earlier computer, its webhook address and secret there work again.
 
@@ -74,7 +76,7 @@ To find a move that passed its time limit, run `compozy doctor --only runtime.ag
 Use **Restore here** only if the other computer will not return. A timeout never transfers ownership.
 
 1. Remove the lost computer from your account.
-2. Open the archived source or the prepared copy on the destination.
+2. On the source, open the archived agent. On the destination, find the prepared copy at the top of the session list.
 3. Select **Restore here**. Check the copy date. The copy excludes changes after that time.
 4. Confirm the restore. If the lost computer connects again, its older copy stops.
 
