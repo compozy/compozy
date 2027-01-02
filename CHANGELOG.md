@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.24 - 2027-01-02
+
+### Bug Fixes
+
+- Publish CompozyOS packages after the Windows install check
+- Start Antigravity through the CompozyOS provider proxy and read its full quota (#2718)
+- Settle sessions interrupted before their agent process was recorded (#2711)
+- Keep raw ConPTY terminal input visible on Windows (#2719)
+
+### Features
+
+- Group the CompozyOS Pinned and Always-on shelves like Archived (#2713)
+- Bring the CompozyOS phone sessions in line with the desktop (#2722)
+- Share files between CompozyOS worktrees with copy-on-write checkouts (#2729)
+
+### Testing
+
+- Close the Sessions dialog before the always-on shelf test narrows scope (#2723)
+
 ## 0.8.23 - 2026-12-31
 
 ### Bug Fixes
@@ -2605,6 +2624,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.24]: https://github.com/compozy/compozy/compare/v0.8.23...v0.8.24
 [0.8.23]: https://github.com/compozy/compozy/compare/v0.8.22...v0.8.23
 [0.8.22]: https://github.com/compozy/compozy/compare/v0.8.21...v0.8.22
 [0.8.21]: https://github.com/compozy/compozy/compare/v0.8.20...v0.8.21
