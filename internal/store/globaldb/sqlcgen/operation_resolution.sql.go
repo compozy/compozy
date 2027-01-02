@@ -266,7 +266,7 @@ WHERE approval_id=?5 AND instance_id=?6
 
 type ResolveOperationApprovalParams struct {
 	ExecutionStatus sql.NullString `json:"execution_status"`
-	ResultJson      sql.NullString `json:"result_json"`
+	ResultJSON      sql.NullString `json:"result_json"`
 	ErrorJson       sql.NullString `json:"error_json"`
 	ExecutedAt      sql.NullInt64  `json:"executed_at"`
 	ApprovalID      string         `json:"approval_id"`
@@ -276,7 +276,7 @@ type ResolveOperationApprovalParams struct {
 func (q *Queries) ResolveOperationApproval(ctx context.Context, arg ResolveOperationApprovalParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resolveOperationApproval,
 		arg.ExecutionStatus,
-		arg.ResultJson,
+		arg.ResultJSON,
 		arg.ErrorJson,
 		arg.ExecutedAt,
 		arg.ApprovalID,

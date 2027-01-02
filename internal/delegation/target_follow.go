@@ -62,7 +62,7 @@ func (t *Target) current(ctx context.Context, source, id string, contact bool) (
 		return State{}, err
 	}
 	var state State
-	err = decode(row.StateJson, &state)
+	err = decode(row.StateJSON, &state)
 	return state, err
 }
 
@@ -73,7 +73,7 @@ func (t *Target) tombstone(ctx context.Context, source, id string) (Answer, erro
 	if err != nil {
 		return Answer{}, err
 	}
-	row := store.TargetDelegation{SourceComputerID: source, DelegationID: id, Phase: closed, StateJson: raw,
+	row := store.TargetDelegation{SourceComputerID: source, DelegationID: id, Phase: closed, StateJSON: raw,
 		Revision: 1, CancelRequestedAt: now, LastSeenAt: now, CreatedAt: now, UpdatedAt: now}
 	return Answer{State: &state}, t.DB.InsertTargetDelegation(ctx, &row)
 }

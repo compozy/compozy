@@ -1659,7 +1659,7 @@ func (q *Queries) ListCaseLiveAdmissions(ctx context.Context, caseID string) ([]
 			&i.RuntimeAcpOptionsJson,
 			&i.TurnID,
 			&i.EventID,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.IndeterminateReason,
 			&i.CreatedAt,
 			&i.DispatchCommittedAt,

@@ -27,7 +27,7 @@ type receipt struct {
 
 func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 	var r receipt
-	if err := decode(e.row.ReturnJson, &r); err != nil {
+	if err := decode(e.row.ReturnJSON, &r); err != nil {
 		return err
 	}
 	if r.SettledAt != nil && !r.Retry {
@@ -256,7 +256,7 @@ func (s *Source) writeReceipt(
 	if err != nil {
 		return err
 	}
-	next.ReturnJson = raw
+	next.ReturnJSON = raw
 	next.Phase = returning
 	if r.Lost != "" {
 		next.Phase = closed
@@ -329,7 +329,7 @@ func (s *Source) RetryReturn(ctx context.Context, id string) error {
 		return err
 	}
 	var r receipt
-	if err := decode(current.ReturnJson, &r); err != nil {
+	if err := decode(current.ReturnJSON, &r); err != nil {
 		return err
 	}
 	if current.Attached == 0 || r.SettledAt == nil || r.Retry || r.Code == nil {

@@ -10,3 +10,15 @@ sql:
         sql_package: "database/sql"
         emit_empty_slices: true
         emit_json_tags: true
+        rename:
+          attempts_json: "AttemptsJSON"
+          bundle_json: "BundleJSON"
+          grant_json: "GrantJSON"
+          manifest_json: "ManifestJSON"
+          parts_json: "PartsJSON"
+          prepared_json: "PreparedJSON"
+          progress_json: "ProgressJSON"
+          request_json: "RequestJSON"
+          result_json: "ResultJSON"
+          return_json: "ReturnJSON"
+          state_json: "StateJSON"

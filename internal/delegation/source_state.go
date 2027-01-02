@@ -79,15 +79,15 @@ func (s *Source) save(
 ) error {
 	var err error
 	next.UpdatedAt = timestamp(s.Now())
-	next.BundleJson, err = encode(&e.transfer)
+	next.BundleJSON, err = encode(&e.transfer)
 	if err != nil {
 		return err
 	}
-	next.AttemptsJson, err = encode(e.attempts)
+	next.AttemptsJSON, err = encode(e.attempts)
 	if err != nil {
 		return err
 	}
-	next.GrantJson, err = encode(&e.grant)
+	next.GrantJSON, err = encode(&e.grant)
 	if err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 	if state.Phase == settled {
 		next.Phase = returning
 		var err error
-		next.ReturnJson, err = encode(state)
+		next.ReturnJSON, err = encode(state)
 		if err != nil {
 			return err
 		}

@@ -197,22 +197,22 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		t.Fatal(err)
 	}
 	row := store.TargetDelegation{
-		StateJson:        string(state),
+		StateJSON:        string(state),
 		SourceComputerID: "source",
 		DelegationID:     id,
 		WorkspaceID:      "project",
 		SessionID:        "child-" + id,
 		Phase:            "reserved",
-		PreparedJson:     "{}",
-		ManifestJson:     string(manifest),
-		ProgressJson:     `{"ProfileID":"profile","Files":true,"Checked":true,"MessageID":"message"}`,
+		PreparedJSON:     "{}",
+		ManifestJSON:     string(manifest),
+		ProgressJSON:     `{"ProfileID":"profile","Files":true,"Checked":true,"MessageID":"message"}`,
 		Revision:         1,
 		CreatedAt:        at,
 		UpdatedAt:        at,
 		LastSeenAt:       at,
 	}
 	if l.childPath != "" {
-		row.ProgressJson = fmt.Sprintf(
+		row.ProgressJSON = fmt.Sprintf(
 			`{"ProfileID":"profile","Path":%q,"Files":true,"Checked":true,"MessageID":"message"}`,
 			l.childPath,
 		)
@@ -267,7 +267,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 						t.Fatalf("partial: %+v %v", answer, err)
 					}
 					row, err := link.db.TargetDelegation(ctx, "source", call.ID)
-					if err != nil || row.PartsJson != "" {
+					if err != nil || row.PartsJSON != "" {
 						t.Fatalf("accepted partial: %v", err)
 					}
 				}
@@ -304,7 +304,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 			t.Fatalf("lost start: %+v %v", facts, err)
 		}
 		before, err := link.db.TargetDelegation(ctx, "source", call.ID)
-		if err != nil || before.RequestJson == "" {
+		if err != nil || before.RequestJSON == "" {
 			t.Fatal("start did not commit")
 		}
 		if err := source.Dispatch(ctx, "sub"); err != nil {
@@ -387,15 +387,15 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		UpdatedAt:     at,
 		LastContactAt: at,
 		StartSentAt:   at,
-		GrantJson:     string(grant),
-		RequestJson:   "{}",
+		GrantJSON:     string(grant),
+		RequestJSON:   "{}",
 	}
 	if l.input != nil {
 		raw, err := json.Marshal(map[string]any{"Wire": l.input, "Checkout": l.checkout, "ProjectRoot": l.projectRoot})
 		if err != nil {
 			t.Fatal(err)
 		}
-		journal.RequestJson = string(raw)
+		journal.RequestJSON = string(raw)
 	}
 	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
 		t.Fatal(err)

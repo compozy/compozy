@@ -600,7 +600,7 @@ func (q *Queries) ReplyWatchAdmission(ctx context.Context, id string) (SessionPr
 		&i.RuntimeAcpOptionsJson,
 		&i.TurnID,
 		&i.EventID,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.IndeterminateReason,
 		&i.CreatedAt,
 		&i.DispatchCommittedAt,

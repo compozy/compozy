@@ -2530,12 +2530,12 @@ func TestRemoteSubagentOwnership(t *testing.T) {
 			Depth: 1, Origin: store.SubagentOriginDelegated, WakePolicy: store.SubagentWakePolicySettledOnly,
 			RequestFingerprint: "original", IdempotencyKey: "same", PendingTask: new("task")}
 		old := store.SourceDelegation{DelegationID: "first", Attached: 1, ComputerID: "target", SubagentID: row.ID,
-			Phase: "admitting", CreatedAt: at, UpdatedAt: at, LastContactAt: at, RequestJson: "original"}
+			Phase: "admitting", CreatedAt: at, UpdatedAt: at, LastContactAt: at, RequestJSON: "original"}
 		if _, _, err := db.ReserveRemoteSubagent(ctx, &row, &old); err != nil {
 			t.Fatal(err)
 		}
 		next := old
-		next.RequestJson = "different"
+		next.RequestJSON = "different"
 		if err := db.SaveSourceDelegation(ctx, &old, &next, nil); !errors.Is(err, store.ErrDelegationConflict) {
 			t.Fatal(err)
 		}
@@ -2586,9 +2586,9 @@ func TestRemoteSubagentOwnership(t *testing.T) {
 			SourceComputerID: "source",
 			DelegationID:     "id",
 			Phase:            "settled",
-			RequestJson:      "request",
-			PreparedJson:     "prepared",
-			ResultJson:       "result",
+			RequestJSON:      "request",
+			PreparedJSON:     "prepared",
+			ResultJSON:       "result",
 			CreatedAt:        at,
 			UpdatedAt:        at,
 			LastSeenAt:       at,
@@ -2598,9 +2598,9 @@ func TestRemoteSubagentOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, change := range []func(*store.TargetDelegation){
-			func(r *store.TargetDelegation) { r.RequestJson = "new" },
-			func(r *store.TargetDelegation) { r.PreparedJson = "new" },
-			func(r *store.TargetDelegation) { r.ResultJson = "new" },
+			func(r *store.TargetDelegation) { r.RequestJSON = "new" },
+			func(r *store.TargetDelegation) { r.PreparedJSON = "new" },
+			func(r *store.TargetDelegation) { r.ResultJSON = "new" },
 		} {
 			next := old
 			change(&next)

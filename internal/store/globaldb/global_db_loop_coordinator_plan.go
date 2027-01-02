@@ -290,7 +290,7 @@ func completeCoordinatorExecutionWithExecutor(
 ) error {
 	affected, err := sqlcgen.New(exec).CompleteCoordinatorExecution(ctx, sqlcgen.CompleteCoordinatorExecutionParams{
 		EndedAt:        nullableExecTime(now),
-		ResultJson:     nullableExecRawJSON(execution.CoordinatorCompletedResult()),
+		ResultJSON:     nullableExecRawJSON(execution.CoordinatorCompletedResult()),
 		TokensUsed:     tokensUsed,
 		ID:             current.ID,
 		ClaimTokenHash: nullableExecString(current.ClaimTokenHash),

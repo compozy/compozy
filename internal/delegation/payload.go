@@ -19,7 +19,7 @@ func (t *Target) directory(e *entry) string {
 }
 
 func (t *Target) payload(ctx context.Context, e *entry, p *Part, body io.Reader) (Answer, error) {
-	if p == nil || p.Size < 0 || p.Digest == "" || e.row.PreparedJson == "" {
+	if p == nil || p.Size < 0 || p.Digest == "" || e.row.PreparedJSON == "" {
 		return Answer{}, errInvalid
 	}
 	if previous, ok := e.parts[p.Kind]; ok {
@@ -69,7 +69,7 @@ func (t *Target) payload(ctx context.Context, e *entry, p *Part, body io.Reader)
 		return Answer{}, err
 	}
 	e.parts[p.Kind] = *p
-	e.row.PartsJson, err = encode(e.parts)
+	e.row.PartsJSON, err = encode(e.parts)
 	if err != nil {
 		return Answer{}, err
 	}

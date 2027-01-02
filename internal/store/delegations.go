@@ -14,16 +14,16 @@ type SourceDelegation struct {
 	ComputerID        string
 	Attempt           int64
 	Phase             string
-	GrantJson         string
-	RequestJson       string
-	BundleJson        string
-	AttemptsJson      string
+	GrantJSON         string
+	RequestJSON       string
+	BundleJSON        string
+	AttemptsJSON      string
 	StartSentAt       string
 	Revision          int64
 	CancelRequestedAt string
 	CancelReason      string
 	LastContactAt     string
-	ReturnJson        string
+	ReturnJSON        string
 	CreatedAt         string
 	UpdatedAt         string
 }
@@ -33,19 +33,19 @@ type TargetDelegation struct {
 	DelegationID      string
 	RequestDigest     string
 	Phase             string
-	RequestJson       string
-	ProgressJson      string
+	RequestJSON       string
+	ProgressJSON      string
 	SessionID         string
 	WorkspaceID       string
 	WorktreeID        string
-	ManifestJson      string
-	PartsJson         string
-	PreparedJson      string
+	ManifestJSON      string
+	PartsJSON         string
+	PreparedJSON      string
 	ReservedUntil     string
 	CancelRequestedAt string
 	Revision          int64
-	StateJson         string
-	ResultJson        string
+	StateJSON         string
+	ResultJSON        string
 	LastSeenAt        string
 	SourceUnlinkedAt  string
 	CreatedAt         string

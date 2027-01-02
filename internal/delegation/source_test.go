@@ -73,8 +73,8 @@ func seedSource(t *testing.T, phase string) (*Source, *globaldb.GlobalDB) {
 		CreatedAt:     at,
 		UpdatedAt:     at,
 		LastContactAt: at,
-		GrantJson:     g,
-		RequestJson:   "{}",
+		GrantJSON:     g,
+		RequestJSON:   "{}",
 	}
 	if phase == starting || phase == running {
 		j.StartSentAt = at
@@ -281,7 +281,7 @@ func TestDurableRemoteStop(t *testing.T) {
 		}
 		j, err := db.AttachedDelegation(ctx, "sub")
 		var result State
-		if err != nil || j.Phase != returning || decode(j.ReturnJson, &result) != nil ||
+		if err != nil || j.Phase != returning || decode(j.ReturnJSON, &result) != nil ||
 			result.Status != store.SubagentStatusCompleted ||
 			tries != 2 {
 			t.Fatalf("result: %+v %v", result, err)
@@ -338,7 +338,7 @@ func TestSourceRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := row
-		next.AttemptsJson = `[{"Computer":"old","Pending":true}]`
+		next.AttemptsJSON = `[{"Computer":"old","Pending":true}]`
 		if err := db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -387,7 +387,7 @@ func TestSourceRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := row
-		next.GrantJson, err = encode(&grant)
+		next.GrantJSON, err = encode(&grant)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -432,7 +432,7 @@ func TestSourceRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := row
-		next.BundleJson = `{"Prepared":{},"Bundle":{"Path":"bundle","SHA256":"digest","Size":10}}`
+		next.BundleJSON = `{"Prepared":{},"Bundle":{"Path":"bundle","SHA256":"digest","Size":10}}`
 		if err := db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
 			t.Fatal(err)
 		}

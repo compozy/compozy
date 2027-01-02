@@ -80,7 +80,7 @@ func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCalle
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.row.PreparedJson = "{}"
+	e.row.PreparedJSON = "{}"
 	if err := target.save(ctx, e, reserved, false); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestTargetProtocol(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next.StateJson = raw
+			next.StateJSON = raw
 			if err := target.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
 				t.Fatal(err)
 			}
@@ -398,7 +398,7 @@ func TestTargetRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		var result Result
-		if err := decode(row.ResultJson, &result); err != nil || result.Text != "original" || child.stops != 0 {
+		if err := decode(row.ResultJSON, &result); err != nil || result.Text != "original" || child.stops != 0 {
 			t.Fatalf("result: %+v %v", result, err)
 		}
 	})
@@ -410,7 +410,7 @@ func TestTargetRecoveryIsolation(t *testing.T) {
 	ctx := t.Context()
 	bad := preparedEntry(t, target, owner, call)
 	broken := bad.row
-	broken.ProgressJson = "{"
+	broken.ProgressJSON = "{"
 	if err := target.DB.SaveTargetDelegation(ctx, &bad.row, &broken); err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestTargetRetention(t *testing.T) {
 	bad := e.row
 	bad.DelegationID = "bad"
 	bad.Phase = closed
-	bad.ProgressJson = "{"
+	bad.ProgressJSON = "{"
 	if err := target.DB.InsertTargetDelegation(ctx, &bad); err != nil {
 		t.Fatal(err)
 	}

@@ -145,7 +145,7 @@ func (q *Queries) GetCaseAdmission(ctx context.Context, id string) (SessionPromp
 		&i.RuntimeAcpOptionsJson,
 		&i.TurnID,
 		&i.EventID,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.IndeterminateReason,
 		&i.CreatedAt,
 		&i.DispatchCommittedAt,

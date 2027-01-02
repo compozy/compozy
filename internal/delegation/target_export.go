@@ -131,7 +131,7 @@ func (t *Target) captureFiles(ctx context.Context, e *entry, out *output) {
 }
 
 func (t *Target) returnOp(ctx context.Context, e *entry, op string, c *Call) (Answer, error) {
-	if e.row.ResultJson == "" || (e.row.Phase != settled && e.row.Phase != closed) {
+	if e.row.ResultJSON == "" || (e.row.Phase != settled && e.row.Phase != closed) {
 		return Answer{}, errInvalid
 	}
 	if e.row.Phase == closed {
@@ -145,11 +145,11 @@ func (t *Target) returnOp(ctx context.Context, e *entry, op string, c *Call) (An
 		return t.closeReturn(ctx, e, dir, c.Received)
 	}
 	if c.Export == factsPart {
-		raw := e.row.ResultJson
+		raw := e.row.ResultJSON
 		return Answer{Part: &Part{Kind: factsPart, Size: int64(len(raw)), Digest: digest([]byte(raw))}, body: raw}, nil
 	}
 	var r Result
-	if err := decode(e.row.ResultJson, &r); err != nil || r.Output == nil {
+	if err := decode(e.row.ResultJSON, &r); err != nil || r.Output == nil {
 		return Answer{}, errMissing
 	}
 	if c.Export != bundlePart && c.Export != filesPart {
