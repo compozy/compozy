@@ -2798,6 +2798,26 @@ type NativeAppGrant struct {
 	CreatedAt   int64  `json:"created_at"`
 }
 
+type NoticePush struct {
+	NoticeID       string `json:"notice_id"`
+	CollapseID     string `json:"collapse_id"`
+	InstanceID     string `json:"instance_id"`
+	ProfileID      string `json:"profile_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	Kind           string `json:"kind"`
+	Title          string `json:"title"`
+	Body           string `json:"body"`
+	Urgent         int64  `json:"urgent"`
+	State          string `json:"state"`
+	Reason         string `json:"reason"`
+	EventID        string `json:"event_id"`
+	RecipientsJson string `json:"recipients_json"`
+	CreatedAt      int64  `json:"created_at"`
+	ClaimedAt      int64  `json:"claimed_at"`
+	UpdatedAt      int64  `json:"updated_at"`
+}
+
 type NotificationCursor struct {
 	ScopeKind       string         `json:"scope_kind"`
 	ProfileID       string         `json:"profile_id"`

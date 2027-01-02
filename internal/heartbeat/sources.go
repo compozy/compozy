@@ -256,3 +256,24 @@ func sourceItemText(raw string, budget int) string {
 		limit = min(limit-1, limit*budget/len(escaped))
 	}
 }
+
+// UrgentNotice accepts only daemon reasons and source keys. A report cannot supply an urgency flag.
+func UrgentNotice(reason string, keys []string) bool {
+	if reason == "deadline" || reason == "access_failure" || accessFailure(source.ErrorCode(reason)) {
+		return true
+	}
+	for _, key := range keys {
+		raw, ok := strings.CutPrefix(key, "source:")
+		id, item, found := strings.Cut(raw, ":")
+		if !ok || !found || id == "" {
+			continue
+		}
+		if id == "follow_ups" {
+			return true
+		}
+		if code, failed := strings.CutPrefix(item, "failing:"); failed && accessFailure(source.ErrorCode(code)) {
+			return true
+		}
+	}
+	return false
+}

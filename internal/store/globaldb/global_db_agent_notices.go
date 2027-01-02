@@ -75,7 +75,8 @@ type noticeRequest struct {
 	at                                time.Time
 	limit                             int
 	requested, exempt, held, card     bool
-	title, body                       string
+	title, body, session              string
+	urgent, requestOnly               bool
 }
 
 // ReserveNotice runs inside the producer's immediate transaction. The same writer owns the daily count and insert.
@@ -110,6 +111,9 @@ func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (s
 		NoticeID: n.id, InstanceID: n.instance, Producer: n.producer, Day: n.day,
 		Decision: decision, Counted: int64(boolToInt(counted)), At: n.at.UnixMicro(),
 	})
+	if err == nil && decision == agentinstance.NoticeSent && !n.requestOnly {
+		err = enqueueNoticePush(ctx, q, n)
+	}
 	return decision, err
 }
 
@@ -141,7 +145,8 @@ func (g *SessionRepo) ReserveDirectNotice(
 				return "", agentinstance.ErrNotFound
 			}
 			return ReserveNotice(ctx, q, &noticeRequest{id: notice.NotificationID, instance: id, producer: "direct",
-				at: notice.At, day: notice.At.In(loc).Format(time.DateOnly), zone: loc.String(),
+				session: notice.SessionID,
+				at:      notice.At, day: notice.At.In(loc).Format(time.DateOnly), zone: loc.String(),
 				requested: true, limit: g.noticeLimit(), title: notice.Title, body: notice.Body})
 		})
 	return id, decision, err
@@ -156,7 +161,8 @@ func reserveInteractionNotice(ctx context.Context, q *sqlcgen.Queries, sessionID
 	if err != nil || id == "" {
 		return err
 	}
-	_, err = ReserveNotice(ctx, q, &noticeRequest{id: key, instance: id, producer: "direct", at: at, exempt: true})
+	_, err = ReserveNotice(ctx, q, &noticeRequest{id: key, instance: id, producer: "direct",
+		at: at, exempt: true, requestOnly: true})
 	return err
 }
 
@@ -184,6 +190,13 @@ func reserveReport(
 	switch kind {
 	case instanceReportKindFailure, "rotation_failed":
 		n.exempt = true
+		var failure struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.Unmarshal(payload, &failure); err != nil {
+			return err
+		}
+		n.urgent = heartbeat.UrgentNotice(failure.Reason, nil)
 	case agentinstance.ReportKindProposal:
 		n.requested = false
 		if strings.HasPrefix(source, "skill_review:") {
@@ -192,14 +205,24 @@ func reserveReport(
 			return err
 		}
 	case instanceReportKindActivity:
-		if n.requested && !n.card {
+		if n.requested {
 			var data struct {
-				Detail string `json:"detail"`
+				Title   string                      `json:"title"`
+				Detail  string                      `json:"detail"`
+				Summary *agentinstance.CheckSummary `json:"summary"`
 			}
 			if err := json.Unmarshal(payload, &data); err != nil {
 				return err
 			}
-			n.title = data.Detail
+			n.title, n.body = data.Title, data.Detail
+			if n.title == "" {
+				n.title, n.body = data.Detail, ""
+			}
+			if data.Summary != nil {
+				n.title, n.body = data.Summary.Title, data.Summary.Body
+				n.urgent = heartbeat.UrgentNotice("", data.Summary.ItemKeys)
+				n.exempt = n.urgent
+			}
 		}
 	}
 	_, err := ReserveNotice(ctx, q, n)
@@ -231,6 +254,10 @@ func proposalNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest, p
 	for _, p := range data.Proposals {
 		if agentinstance.ExemptProposal(p.ItemKeys) {
 			n.exempt = true
+			if !n.urgent {
+				n.title, n.body = p.Title, p.Body
+			}
+			n.urgent = n.urgent || heartbeat.UrgentNotice("", p.ItemKeys)
 			continue
 		}
 		if p.Kind == "" {
@@ -243,7 +270,7 @@ func proposalNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest, p
 			}
 			continue
 		}
-		if !n.requested {
+		if !n.requested && !n.exempt {
 			n.title, n.body = p.Title, p.Body
 		}
 		n.requested = true
