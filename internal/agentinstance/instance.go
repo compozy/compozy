@@ -10,6 +10,8 @@ const instanceStatePaused = "paused"
 var (
 	ErrWorkspaceAccessDenied       = errors.New("workspace_access_denied")
 	ErrSessionNotRoot              = errors.New("session_not_root")
+	ErrInstanceMoving              = errors.New("instance_moving")
+	ErrInstanceMoved               = errors.New("instance_moved")
 	ErrPaused                      = errors.New("agent_instance_paused")
 	ErrLimit                       = errors.New("agent_instance_limit")
 	ErrConflict                    = errors.New("agent_instance_conflict")
@@ -28,19 +30,23 @@ var (
 )
 
 type Instance struct {
-	FollowUpsEnabled  bool
-	AutoMemoryEnabled bool
-	ID                string
-	ProfileID         string
-	AgentName         string
-	WorkspaceID       string
-	State             string
-	PauseReason       string
-	MainSessionID     string
-	GrantCeiling      string
-	PermissionCeiling string
-	CreatorLimits     string `json:"-"`
-	ChecksEnabled     bool
+	OwnerGeneration     int64
+	MovedToComputerID   string
+	MovedToComputerName string
+	MoveID              string
+	FollowUpsEnabled    bool
+	AutoMemoryEnabled   bool
+	ID                  string
+	ProfileID           string
+	AgentName           string
+	WorkspaceID         string
+	State               string
+	PauseReason         string
+	MainSessionID       string
+	GrantCeiling        string
+	PermissionCeiling   string
+	CreatorLimits       string `json:"-"`
+	ChecksEnabled       bool
 	// SkillAutoApprove is the operator-only per-instance skill auto-approve toggle (off by default).
 	SkillAutoApprove bool
 	Depth            int
@@ -58,4 +64,15 @@ type Occurrence struct {
 	PreviewSummary                  *CheckSummary
 	ToolCalls                       []CheckInToolCall
 	State, Result, Reason, ReportID string
+}
+
+// MoveError protects the current owner, including an archived source that still has a pause reason.
+func MoveError(pauseReason, movedToComputerID string) error {
+	if movedToComputerID != "" {
+		return ErrInstanceMoved
+	}
+	if pauseReason == "moving" || pauseReason == "arriving" {
+		return ErrInstanceMoving
+	}
+	return nil
 }

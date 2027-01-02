@@ -91,6 +91,7 @@ func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 		"SessionGoalCommandRequest": {"request_id"},
 		"SettingsAlwaysOnPatch": {
 			"swarm_enabled", "swarm_max_live_members", "memory_tidy", "notices", "notices_per_day",
+			"move_max_payload_bytes", "move_phase_timeout",
 		},
 		"SettingsGeneralConfigPayload":    generalSettingsInputs,
 		"SettingsAutomationConfigPayload": automationSettingsInputs,

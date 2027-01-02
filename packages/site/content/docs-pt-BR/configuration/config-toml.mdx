@@ -420,6 +420,10 @@ routine_suggestions = true
 memory_tidy = true
 notices_per_day = 6
 
+[agents.always_on.move]
+max_payload_bytes = 16777216
+phase_timeout = "10m"
+
 [agents.always_on.swarm]
 enabled = true
 max_live_members = 4
@@ -2844,12 +2848,25 @@ Defina `remote.push.enabled` no arquivo global. Consulte a [matriz de ciclo de v
 compozy config get agents.always_on.hold_timeout
 compozy config set agents.always_on.repeat_limit 4
 compozy config set agents.always_on.swarm.max_live_members 4
+compozy config set agents.always_on.move.max_payload_bytes 33554432
+compozy config set agents.always_on.move.phase_timeout 5m
 ```
 
 As opções de `[agents.always_on.swarm]` entram em vigor imediatamente.
 `enabled` permite sessões filhas de extensões por padrão. `max_live_members` aceita de 1 a 16 membros por agente. O padrão é 4.
 No aplicativo web, abra **Configurações → Automação** e use **Equipes dos agentes** e **Tamanho da equipe**.
 Em `/api/settings/always-on`, use `swarm_enabled` e `swarm_max_live_members`.
+
+### Limites da transferência de agentes
+
+Em **Configurações → Automação**, defina os limites de tamanho e de tempo das novas transferências. Uma transferência em andamento mantém os limites originais.
+
+| Chave em `[agents.always_on.move]` | Padrão | Intervalo |
+| --- | --- | --- |
+| `max_payload_bytes` | `16777216` (16 MiB) | 1048576 a 268435456 bytes (1 a 256 MiB) |
+| `phase_timeout` | `"10m"` | 1 a 15 minutos por etapa |
+
+Use `move_max_payload_bytes` e `move_phase_timeout` em `/api/settings/always-on`. Você pode alterar cada limite separadamente.
 
 ### Limites de verificação
 

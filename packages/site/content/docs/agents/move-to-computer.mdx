@@ -1,0 +1,76 @@
+---
+title: "Move an always-on agent to another computer"
+description: "Review what moves, continue work on a linked computer and recover a copy if a computer is lost."
+---
+
+Use this procedure to keep an [always-on agent](/docs/agents/always-on) working when you close your laptop.
+You need a Pro account and two computers linked to that account. Update both computers before you start.
+
+## Review the plan
+
+1. Open the agent menu on the source computer. Select **Move to another computer**.
+2. Select the destination. In this example, the agent is `assistant` and the destination is `studio`.
+3. Review the four groups before you confirm.
+
+| Group | What to check |
+| --- | --- |
+| **Moves** | The agent keeps its memory, schedules, pending work, reports and next check. Daily and monthly usage still count against its limits. |
+| **Connect again** | Identify the logins and vault entries that the destination needs. The plan shows names only. |
+| **Stays** | The old conversation, approvals, app permissions, webhook addresses and schedules from files or packages stay on the source. |
+| **Must finish first** | Open each blocker. Resolve pending approvals, finish active work and commit and push your changes. |
+
+If the same agent name has different instructions, compare the files in the plan.
+Make the definitions identical or rename the agent on the destination. Select **Check again**.
+
+## Move and reconnect
+
+1. Select **Move to studio**. The source stops checks and schedules before the destination can start.
+2. You can close the dialog. Select **Show the move** to see progress.
+3. Select **Open there** after the move. The old conversation remains readable on the source.
+4. Sign in again, save required secrets on the destination and update webhook senders with the new addresses.
+
+A paused agent or schedule stays paused. A check due during the move runs once when the agent can work again.
+The destination starts a new main session for an active agent.
+
+## Use the CLI
+
+Replace `site` with the source workspace. For the User scope, replace `--workspace site` with `--global`.
+
+```bash
+compozy agent instance move-to-computer assistant --workspace site --to studio --dry-run
+compozy agent instance move-to-computer assistant --workspace site --to studio --yes
+compozy agent instance move-to-computer status im_01JH2
+```
+
+Use the `move_id` from the start response in place of `im_01JH2`. Add `-o json` for the structured plan or status.
+Use `--target-profile` and `--target-workspace` to specify destination IDs.
+Exit codes are `0` for success or acceptance, `1` for failure after start, `2` for refusal and `3` for cancellation.
+
+## Cancel or retry
+
+Before confirmation, select **Cancel move** or run the following command when `can_cancel` is true.
+
+```bash
+compozy agent instance move-to-computer cancel im_01JH2
+```
+
+Cancellation or failure before confirmation restores the previous state on the source, including any pause.
+After confirmation, only the destination can start the agent. If it does not answer, select **Try again**.
+When `can_retry` is true, you can repeat the start command with the instance ID and the same destination.
+
+## Recover a copy after losing a computer
+
+Use **Restore here** only if the other computer will not return. A timeout never transfers ownership.
+
+1. Remove the lost computer from your account.
+2. Open the archived source or the prepared copy on the destination.
+3. Select **Restore here**. Check the copy date. The copy excludes changes after that time.
+4. Confirm the restore. If the lost computer connects again, its older copy stops.
+
+You can also request the same confirmation from the CLI.
+
+```bash
+compozy agent instance move-to-computer restore-here im_01JH2
+```
+
+If another linked computer owns the agent, open it there. If another move is in progress, let that move finish first.

@@ -43,6 +43,9 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		func() bool { return n.deps.AgentInstances != nil && n.deps.AgentInstances() != nil },
 	)
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding)
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceMovePropose, toolspkg.ToolIDAgentInstanceMoveStatus} {
+		bindings[id] = nativeToolBinding{call: n.nativeAgentMove, availability: available}
+	}
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve} {
 		bindings[id] = nativeToolBinding{call: n.operationCall, availability: available}
 	}
@@ -433,10 +436,18 @@ func (n *daemonNativeTools) listNativeInstances(ctx context.Context, api *core.A
 }
 
 func nativeInstanceError(id toolspkg.ToolID, err error, maxActive int) error {
-	if errors.Is(err, agentinstance.ErrConflict) {
+	for _, domain := range []error{
+		agentinstance.ErrConflict,
+		agentinstance.ErrInstanceMoving,
+		agentinstance.ErrInstanceMoved,
+	} {
+		if !errors.Is(err, domain) {
+			continue
+		}
 		message := agentinstance.ErrorMessage(err, maxActive)
-		conflict := toolspkg.NewToolError(toolspkg.ErrorCode(agentinstance.ErrConflict.Error()), id, message, err)
+		conflict := toolspkg.NewToolError(toolspkg.ErrorCode(domain.Error()), id, message, err)
 		conflict.HTTPStatus, conflict.PublicMessage = 409, message
+		conflict.Retryable = errors.Is(err, agentinstance.ErrInstanceMoving)
 		return conflict
 	}
 	if errors.Is(err, agentinstance.ErrNotFound) {

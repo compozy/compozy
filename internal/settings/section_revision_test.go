@@ -909,6 +909,43 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should apply move limits live and reject a mixed invalid patch", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apply := func(revision string, move compozyconfig.AlwaysOnMoveOverlay) (ApplyResult, error) {
+			return svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest: req, ExpectedRevision: revision,
+				AlwaysOn: &AlwaysOnPatch{Config: compozyconfig.AlwaysOnOverlay{Move: move}},
+			})
+		}
+		result, err := apply(before.Revision, compozyconfig.AlwaysOnMoveOverlay{
+			MaxPayloadBytes: new(int64(32 << 20)), PhaseTimeout: new(2 * time.Minute),
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.Revision == before.Revision {
+			t.Fatalf("move apply: %+v %v", result, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		want := compozyconfig.AlwaysOnMoveConfig{MaxPayloadBytes: 32 << 20, PhaseTimeout: 2 * time.Minute}
+		if err != nil || active.Agents.AlwaysOn.Move != want {
+			t.Fatalf("active move limits: %+v %v", active.Agents.AlwaysOn.Move, err)
+		}
+		_, err = apply(result.Revision, compozyconfig.AlwaysOnMoveOverlay{
+			MaxPayloadBytes: new(int64(64 << 20)), PhaseTimeout: new(16 * time.Minute),
+		})
+		if !errors.Is(err, ErrValidation) {
+			t.Fatalf("invalid move limits: %v", err)
+		}
+		after, err := svc.GetSection(ctx, req)
+		if err != nil || after.Revision != result.Revision || after.AlwaysOn.Config.Move != want {
+			t.Fatalf("stored move limits: %+v %v", after.AlwaysOn, err)
+		}
+	})
 	t.Run("Should apply both Swarm settings to the active configuration", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

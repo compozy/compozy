@@ -10,6 +10,9 @@ import {
   type TDataShape,
 } from "./client/index.js";
 import type {
+  AbortPeerAgentInstanceMoveData,
+  AbortPeerAgentInstanceMoveErrors,
+  AbortPeerAgentInstanceMoveResponses,
   AbortPeerComputerMoveData,
   AbortPeerComputerMoveErrors,
   AbortPeerComputerMoveResponses,
@@ -25,6 +28,9 @@ import type {
   AckRemoteReplyData,
   AckRemoteReplyErrors,
   AckRemoteReplyResponses,
+  ActivatePeerAgentInstanceMoveData,
+  ActivatePeerAgentInstanceMoveErrors,
+  ActivatePeerAgentInstanceMoveResponses,
   ActivatePeerComputerMoveData,
   ActivatePeerComputerMoveErrors,
   ActivatePeerComputerMoveResponses,
@@ -55,6 +61,9 @@ import type {
   AdmitCmdPaletteViewSessionEventData,
   AdmitCmdPaletteViewSessionEventErrors,
   AdmitCmdPaletteViewSessionEventResponses,
+  AdmitPeerAgentInstanceMoveData,
+  AdmitPeerAgentInstanceMoveErrors,
+  AdmitPeerAgentInstanceMoveResponses,
   AdmitPeerComputerMoveData,
   AdmitPeerComputerMoveErrors,
   AdmitPeerComputerMoveResponses,
@@ -358,6 +367,9 @@ import type {
   CancelAccountLoginData,
   CancelAccountLoginErrors,
   CancelAccountLoginResponses,
+  CancelAgentInstanceMoveData,
+  CancelAgentInstanceMoveErrors,
+  CancelAgentInstanceMoveResponses,
   CancelAutomationRunData,
   CancelAutomationRunErrors,
   CancelAutomationRunResponses,
@@ -463,6 +475,9 @@ import type {
   CompleteOnboardingData,
   CompleteOnboardingErrors,
   CompleteOnboardingResponses,
+  CompletePeerAgentInstanceMoveData,
+  CompletePeerAgentInstanceMoveErrors,
+  CompletePeerAgentInstanceMoveResponses,
   CompletePeerComputerMoveData,
   CompletePeerComputerMoveErrors,
   CompletePeerComputerMoveResponses,
@@ -547,6 +562,9 @@ import type {
   DecideAccountApprovalData,
   DecideAccountApprovalErrors,
   DecideAccountApprovalResponses,
+  DecidePeerAgentInstanceMoveData,
+  DecidePeerAgentInstanceMoveErrors,
+  DecidePeerAgentInstanceMoveResponses,
   DecidePeerComputerMoveData,
   DecidePeerComputerMoveErrors,
   DecidePeerComputerMoveResponses,
@@ -782,6 +800,9 @@ import type {
   GetAgentInstanceAwayResponses,
   GetAgentInstanceData,
   GetAgentInstanceErrors,
+  GetAgentInstanceMoveData,
+  GetAgentInstanceMoveErrors,
+  GetAgentInstanceMoveResponses,
   GetAgentInstanceOccurrenceData,
   GetAgentInstanceOccurrenceErrors,
   GetAgentInstanceOccurrenceResponses,
@@ -1216,6 +1237,9 @@ import type {
   InspectComputerMoveSourceData,
   InspectComputerMoveSourceErrors,
   InspectComputerMoveSourceResponses,
+  InspectPeerAgentInstanceMoveData,
+  InspectPeerAgentInstanceMoveErrors,
+  InspectPeerAgentInstanceMoveResponses,
   InspectSessionData,
   InspectSessionErrors,
   InspectSessionResponses,
@@ -1764,6 +1788,9 @@ import type {
   PauseSchedulerData,
   PauseSchedulerErrors,
   PauseSchedulerResponses,
+  PayloadPeerAgentInstanceMoveData,
+  PayloadPeerAgentInstanceMoveErrors,
+  PayloadPeerAgentInstanceMoveResponses,
   PickAgentInstanceProposalData,
   PickAgentInstanceProposalErrors,
   PickAgentInstanceProposalResponses,
@@ -1782,9 +1809,15 @@ import type {
   PollRemoteRepliesData,
   PollRemoteRepliesErrors,
   PollRemoteRepliesResponses,
+  PreflightAgentInstanceMoveData,
+  PreflightAgentInstanceMoveErrors,
+  PreflightAgentInstanceMoveResponses,
   PreflightComputerMoveData,
   PreflightComputerMoveErrors,
   PreflightComputerMoveResponses,
+  PreparePeerAgentInstanceMoveData,
+  PreparePeerAgentInstanceMoveErrors,
+  PreparePeerAgentInstanceMoveResponses,
   PreparePeerComputerMoveData,
   PreparePeerComputerMoveErrors,
   PreparePeerComputerMoveResponses,
@@ -2121,6 +2154,9 @@ import type {
   RespondLoopRequestData,
   RespondLoopRequestErrors,
   RespondLoopRequestResponses,
+  RestoreAgentInstanceMoveData,
+  RestoreAgentInstanceMoveErrors,
+  RestoreAgentInstanceMoveResponses,
   RestoreExtensionData,
   RestoreExtensionErrors,
   RestoreExtensionResponses,
@@ -2268,6 +2304,9 @@ import type {
   StartAccountLoginData,
   StartAccountLoginErrors,
   StartAccountLoginResponses,
+  StartAgentInstanceMoveData,
+  StartAgentInstanceMoveErrors,
+  StartAgentInstanceMoveResponses,
   StartBrowserSessionData,
   StartBrowserSessionErrors,
   StartBrowserSessionResponses,
@@ -2986,6 +3025,308 @@ export class agents extends HeyApiClient {
   }
 
   /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public abortPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<AbortPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    AbortPeerAgentInstanceMoveResponses,
+    AbortPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AbortPeerAgentInstanceMoveResponses,
+      AbortPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/abort",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public activatePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<ActivatePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    ActivatePeerAgentInstanceMoveResponses,
+    ActivatePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ActivatePeerAgentInstanceMoveResponses,
+      ActivatePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/activate",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public admitPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<AdmitPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    AdmitPeerAgentInstanceMoveResponses,
+    AdmitPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      AdmitPeerAgentInstanceMoveResponses,
+      AdmitPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/admit",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public completePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<CompletePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    CompletePeerAgentInstanceMoveResponses,
+    CompletePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CompletePeerAgentInstanceMoveResponses,
+      CompletePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/complete",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public decidePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<DecidePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    DecidePeerAgentInstanceMoveResponses,
+    DecidePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      DecidePeerAgentInstanceMoveResponses,
+      DecidePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/decide",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public inspectPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<InspectPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    InspectPeerAgentInstanceMoveResponses,
+    InspectPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InspectPeerAgentInstanceMoveResponses,
+      InspectPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/inspect",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public payloadPeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PayloadPeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PayloadPeerAgentInstanceMoveResponses,
+    PayloadPeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PayloadPeerAgentInstanceMoveResponses,
+      PayloadPeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      bodySerializer: null,
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/payload",
+      ...options,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Exchange agent move data between linked computers
+   *
+   * @stability experimental
+   */
+  public preparePeerAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PreparePeerAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PreparePeerAgentInstanceMoveResponses,
+    PreparePeerAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreparePeerAgentInstanceMoveResponses,
+      PreparePeerAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/peer/{id}/prepare",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Read the status of an agent move
+   */
+  public getAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<GetAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    GetAgentInstanceMoveResponses,
+    GetAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      GetAgentInstanceMoveResponses,
+      GetAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Cancel an agent move before confirmation
+   */
+  public cancelAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<CancelAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    CancelAgentInstanceMoveResponses,
+    CancelAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      CancelAgentInstanceMoveResponses,
+      CancelAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}/cancel",
+      ...options,
+    });
+  }
+
+  /**
+   * Restore the local copy of an agent
+   */
+  public restoreAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<RestoreAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    RestoreAgentInstanceMoveResponses,
+    RestoreAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      RestoreAgentInstanceMoveResponses,
+      RestoreAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instance-moves/{id}/restore-here",
+      ...options,
+    });
+  }
+
+  /**
    * List agent instances
    */
   public listAgentInstances<ThrowOnError extends boolean = true>(
@@ -3325,6 +3666,60 @@ export class agents extends HeyApiClient {
       responseStyle: "data",
       url: "/api/agent-instances/{id}/check-ins",
       ...options,
+    });
+  }
+
+  /**
+   * Move an agent to another computer
+   */
+  public startAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<StartAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    StartAgentInstanceMoveResponses,
+    StartAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      StartAgentInstanceMoveResponses,
+      StartAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/computer-move",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Check whether an agent can move to another computer
+   */
+  public preflightAgentInstanceMove<ThrowOnError extends boolean = true>(
+    options: Options<PreflightAgentInstanceMoveData, ThrowOnError>
+  ): RequestResult<
+    PreflightAgentInstanceMoveResponses,
+    PreflightAgentInstanceMoveErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      PreflightAgentInstanceMoveResponses,
+      PreflightAgentInstanceMoveErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/computer-move/preflight",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 

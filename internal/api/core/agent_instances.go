@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/instancemove"
+
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -22,6 +24,7 @@ import (
 )
 
 type AgentInstanceAPI struct {
+	Moves                 *instancemove.Coordinator
 	Diagnostics           InstanceDiagnostics
 	Operations            OperationStore
 	RoutineModel          func(context.Context, agentinstance.Instance) *contract.RoutineModel
@@ -421,19 +424,23 @@ func fallbackAgentInstancePayload(i agentinstance.Instance) contract.AgentInstan
 func AgentInstancePayload(i agentinstance.Instance) contract.AgentInstancePayload {
 	return contract.AgentInstancePayload{
 		Label: i.AgentName, Activity: "unknown", Scope: i.WorkspaceID,
-		ChecksEnabled:     i.ChecksEnabled,
-		SkillAutoApprove:  i.SkillAutoApprove,
-		AutoMemoryEnabled: i.AutoMemoryEnabled,
-		FollowUpsEnabled:  i.FollowUpsEnabled,
-		ID:                i.ID,
-		ProfileID:         i.ProfileID,
-		AgentName:         i.AgentName,
-		WorkspaceID:       i.WorkspaceID,
-		State:             i.State,
-		PauseReason:       i.PauseReason,
-		MainSessionID:     i.MainSessionID,
-		CreatedAt:         i.CreatedAt,
-		UpdatedAt:         i.UpdatedAt,
+		ChecksEnabled:       i.ChecksEnabled,
+		SkillAutoApprove:    i.SkillAutoApprove,
+		AutoMemoryEnabled:   i.AutoMemoryEnabled,
+		FollowUpsEnabled:    i.FollowUpsEnabled,
+		ID:                  i.ID,
+		ProfileID:           i.ProfileID,
+		AgentName:           i.AgentName,
+		WorkspaceID:         i.WorkspaceID,
+		State:               i.State,
+		PauseReason:         i.PauseReason,
+		OwnerGeneration:     i.OwnerGeneration,
+		MovedToComputerID:   i.MovedToComputerID,
+		MovedToComputerName: i.MovedToComputerName,
+		MoveID:              i.MoveID,
+		MainSessionID:       i.MainSessionID,
+		CreatedAt:           i.CreatedAt,
+		UpdatedAt:           i.UpdatedAt,
 	}
 }
 

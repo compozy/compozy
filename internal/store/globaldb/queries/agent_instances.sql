@@ -1,6 +1,18 @@
 -- name: GetAgentInstance :one
 SELECT * FROM agent_instances WHERE id = ?;
 
+-- name: GetAgentInstanceWithMove :one
+SELECT sqlc.embed(agent_instances), CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE id = ?;
+
+-- name: FindOccupiedAgentInstance :one
+SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ?
+AND (archived_at IS NULL OR moved_to_computer_id <> '')
+ORDER BY archived_at IS NULL DESC, owner_generation DESC, id DESC LIMIT 1;
+
 -- name: FindLiveAgentInstance :one
 SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND workspace_id = ? AND archived_at IS NULL;
 
@@ -63,7 +75,8 @@ ON CONFLICT(instance_id, day) DO NOTHING;
 
 -- name: ResumeAgentInstance :execrows
 UPDATE agent_instances SET state = 'active', pause_reason = '', updated_at = ?
-WHERE id = ? AND state = 'paused' AND archived_at IS NULL;
+WHERE id = ? AND state = 'paused' AND archived_at IS NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = '';
 
 -- name: ArchiveAgentInstance :one
 UPDATE agent_instances SET archived_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
@@ -75,7 +88,8 @@ WHERE id = sqlc.arg(session_id) AND state = 'stopped';
 
 -- name: UnarchiveAgentInstance :exec
 UPDATE agent_instances SET archived_at = NULL, state = 'active', pause_reason = '', updated_at = ?
-WHERE id = ? AND archived_at IS NOT NULL;
+WHERE id = ? AND archived_at IS NOT NULL
+AND pause_reason NOT IN ('moving', 'arriving') AND moved_to_computer_id = '';
 
 -- name: UnarchiveInstanceMain :exec
 UPDATE sessions SET archived_at = NULL
@@ -90,8 +104,12 @@ DELETE FROM agent_instances WHERE agent_instances.id = ? AND state = 'starting' 
 AND NOT EXISTS (SELECT 1 FROM sessions WHERE instance_id = agent_instances.id);
 
 -- name: ListAgentInstances :many
-SELECT * FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR profile_id = sqlc.arg(profile_id))
-AND (sqlc.arg(all_workspaces) = 1 OR workspace_id = sqlc.arg(workspace_id))
+SELECT sqlc.embed(agent_instances), CAST(COALESCE((
+ SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
+ ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
+), '') AS TEXT) AS move_id
+FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR agent_instances.profile_id = sqlc.arg(profile_id))
+AND (sqlc.arg(all_workspaces) = 1 OR agent_instances.workspace_id = sqlc.arg(workspace_id))
 AND (sqlc.arg(agent_name) = '' OR agent_name = sqlc.arg(agent_name))
 AND ((sqlc.arg(state) = 'archived' AND sqlc.arg(include_archived) = 1 AND archived_at IS NOT NULL)
  OR ((sqlc.arg(state) = '' OR state = sqlc.arg(state))

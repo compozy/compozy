@@ -1,0 +1,76 @@
+---
+title: "Mover um agente sempre ativo para outro computador"
+description: "Veja o que vai junto, continue o trabalho em outro computador e recupere uma cópia se perder um computador."
+---
+
+Use este procedimento para manter um [agente sempre ativo](/docs/agents/always-on) em funcionamento quando fechar o notebook.
+Você precisa de uma conta Pro e dois computadores vinculados a ela. Atualize os dois computadores antes de começar.
+
+## Revise o plano
+
+1. Abra o menu do agente no computador de origem. Selecione **Mover para outro computador**.
+2. Selecione o destino. Neste exemplo, o agente é `assistant` e o destino é `studio`.
+3. Revise os quatro grupos antes de confirmar.
+
+| Grupo | O que verificar |
+| --- | --- |
+| **Vai junto** | O agente mantém a memória, os agendamentos, as pendências, os relatórios e a próxima verificação. O uso diário e mensal continua contando para os limites. |
+| **Conectar de novo** | Identifique os logins e itens do cofre necessários no destino. O plano mostra apenas os nomes. |
+| **Fica aqui** | A conversa anterior, as aprovações, as permissões de apps, os endereços de webhook e os agendamentos de arquivos ou pacotes ficam na origem. |
+| **Terminar antes** | Abra cada pendência. Resolva as aprovações, conclua o trabalho em andamento e faça commit e push das alterações. |
+
+Se dois agentes de mesmo nome tiverem instruções diferentes, compare os arquivos indicados no plano.
+Iguale as definições ou renomeie o agente no destino. Selecione **Verificar de novo**.
+
+## Mova o agente e refaça as conexões
+
+1. Selecione **Mover para studio**. A origem interrompe as verificações e os agendamentos antes que o destino possa iniciar o agente.
+2. Você pode fechar a janela. Selecione **Ver a transferência** para acompanhar o progresso.
+3. Selecione **Abrir lá** após a transferência. A conversa anterior continua disponível para leitura na origem.
+4. Entre nas contas, salve os segredos necessários no destino e atualize os endereços nos serviços que enviam webhooks.
+
+Um agente ou agendamento pausado continua pausado. Se uma verificação vencer durante a transferência, ela ocorrerá uma vez quando o agente puder trabalhar.
+O destino inicia uma nova sessão principal para um agente ativo.
+
+## Use a CLI
+
+Substitua `site` pelo workspace de origem. Para o escopo do usuário, substitua `--workspace site` por `--global`.
+
+```bash
+compozy agent instance move-to-computer assistant --workspace site --to studio --dry-run
+compozy agent instance move-to-computer assistant --workspace site --to studio --yes
+compozy agent instance move-to-computer status im_01JH2
+```
+
+Use o `move_id` da resposta inicial no lugar de `im_01JH2`. Adicione `-o json` para obter o plano ou o estado em formato estruturado.
+Use `--target-profile` e `--target-workspace` para indicar os IDs no destino.
+Os códigos de saída são `0` para sucesso ou aceitação, `1` para falha após o início, `2` para recusa e `3` para cancelamento.
+
+## Cancele ou tente de novo
+
+Antes da confirmação, selecione **Cancelar transferência** ou execute o comando abaixo quando `can_cancel` for verdadeiro.
+
+```bash
+compozy agent instance move-to-computer cancel im_01JH2
+```
+
+Um cancelamento ou uma falha antes da confirmação restaura o estado anterior na origem, inclusive as pausas.
+Após a confirmação, só o destino pode iniciar o agente. Se ele não responder, selecione **Tentar de novo**.
+Quando `can_retry` for verdadeiro, repita o comando de início com o ID da instância e o mesmo destino.
+
+## Recupere uma cópia se perder um computador
+
+Use **Restaurar aqui** somente se o outro computador não voltar. O fim do prazo de espera nunca muda o computador responsável.
+
+1. Remova o computador perdido da sua conta.
+2. Abra a instância arquivada na origem ou a cópia preparada no destino.
+3. Selecione **Restaurar aqui**. Confira a data da cópia. Ela não inclui mudanças posteriores.
+4. Confirme a restauração. Se o computador perdido se conectar de novo, a cópia antiga para.
+
+Você também pode solicitar a mesma confirmação pela CLI.
+
+```bash
+compozy agent instance move-to-computer restore-here im_01JH2
+```
+
+Se outro computador vinculado já tiver o agente, abra o agente lá. Se outra transferência estiver em andamento, aguarde a conclusão.

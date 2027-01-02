@@ -11,6 +11,25 @@ import (
 	"strings"
 )
 
+// PinCmdPaletteCommand Pin one command palette command
+func (c *Client) PinCmdPaletteCommand(ctx context.Context, params PinCmdPaletteCommandParams) (*CmdPalettePinResponse, error) {
+	path := "/api/cmd-palette/pins/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CmdPalettePinResponse
+	if err := c.doContent(ctx, "PUT", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PinSessionParams carries the path, query, and header parameters.
 type PinSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -133,11 +152,54 @@ func (c *Client) PollRemoteReplies(ctx context.Context, body RemoteReplyPollRequ
 	return &out, nil
 }
 
+// PreflightAgentInstanceMoveParams carries the path, query, and header parameters.
+type PreflightAgentInstanceMoveParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// PreflightAgentInstanceMove Check whether an agent can move to another computer
+func (c *Client) PreflightAgentInstanceMove(ctx context.Context, params PreflightAgentInstanceMoveParams, body AgentInstanceMoveRequest) (*AgentInstanceMoveResponse, error) {
+	path := "/api/agent-instances/{id}/computer-move/preflight"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out AgentInstanceMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PreflightComputerMove Inspect a session and its move targets
 func (c *Client) PreflightComputerMove(ctx context.Context, body StartComputerMoveRequest) (*ComputerMovePreflightResponse, error) {
 	path := "/api/session-moves/preflight"
 	var out ComputerMovePreflightResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PreparePeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type PreparePeerAgentInstanceMoveParams struct {
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
+}
+
+// PreparePeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) PreparePeerAgentInstanceMove(ctx context.Context, params PreparePeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/prepare"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -378,65 +440,4 @@ type PreviewSessionSearchParams struct {
 	From        *[]string `url:"from"`
 	Profile     *string   `url:"profile"`
 	AllProfiles *bool     `url:"all_profiles"`
-}
-
-// PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
-func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSessionSearchParams) (*SessionSearchPreviewResponse, error) {
-	path := "/api/sessions/search/preview"
-	query := url.Values{}
-	query.Set("session_id", params.SessionID)
-	if params.Sequence != nil {
-		query.Set("sequence", strconv.FormatInt(*params.Sequence, 10))
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.From != nil {
-		for _, value := range *params.From {
-			query.Add("from", value)
-		}
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionSearchPreviewResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PreviewWindowManagerCommandParams carries the path, query, and header parameters.
-type PreviewWindowManagerCommandParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-}
-
-// PreviewWindowManagerCommand Preview one semantic window-manager command
-func (c *Client) PreviewWindowManagerCommand(ctx context.Context, params PreviewWindowManagerCommandParams, body WindowManagerCommandRequest) (*WindowManagerPreview, error) {
-	path := "/api/workspaces/{workspace_id}/window-manager/preview"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out WindowManagerPreview
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ProbeProviderAuthParams carries the path, query, and header parameters.
-type ProbeProviderAuthParams struct {
-	ProviderID string `url:"provider_id"`
 }

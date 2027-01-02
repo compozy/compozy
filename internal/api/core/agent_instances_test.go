@@ -25,6 +25,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/contentscan"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/instancemove"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -4035,5 +4036,71 @@ func TestAgentInstanceShellWithoutSession(t *testing.T) {
 		if response.Code == http.StatusOK || !strings.Contains(response.Body.String(), "identity_required") {
 			t.Fatalf("partial credentials = %d %s", response.Code, response.Body.String())
 		}
+	})
+}
+
+func TestAgentInstanceMoveAccess(t *testing.T) {
+	t.Parallel()
+	t.Run("Should restrict move decisions and hide the journal secrets [IT-017]", func(t *testing.T) {
+		t.Parallel()
+		f := newInstanceCatalogFixture(t)
+		a := f.adopt(t, "coder")
+		repo := f.db.Instances()
+		moves := instancemove.New(t.Context(), instancemove.Options{Store: repo})
+		t.Cleanup(moves.Close)
+		f.Handlers.AgentInstances.Moves = moves
+		f.Handlers.RegisterInstanceMoves(f.Engine.Group("/api"))
+		ctx := t.Context()
+		j := &instancemove.Journal{
+			MoveID:     "im_access",
+			InstanceID: a.ID,
+			Generation: 1,
+			Source: instancemove.Endpoint{
+				ProfileID:   a.ProfileID,
+				WorkspaceID: a.WorkspaceID,
+				ComputerID:  "local",
+			},
+			Target:       instancemove.Endpoint{ComputerID: "target"},
+			Phase:        instancemove.Freeze,
+			Role:         instancemove.Source,
+			Attempt:      1,
+			Timeout:      time.Minute,
+			Token:        "private-decision-reference",
+			Preparation:  "private-preparation",
+			Confirmation: "private-confirmation",
+		}
+		if err := repo.InsertMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/api/agent-instance-moves/im_access"
+		request := func(method, url, header string, want int) {
+			t.Helper()
+			req := httptest.NewRequestWithContext(ctx, method, url, nil)
+			if header != "" {
+				req.Header.Set(header, "sess-peer")
+			}
+			resp := httptest.NewRecorder()
+			f.Engine.ServeHTTP(resp, req)
+			if strings.Contains(resp.Body.String(), "private-") {
+				t.Fatal("the response disclosed a move secret")
+			}
+			if resp.Code != want {
+				t.Fatalf("%s %s returned HTTP %d", method, url, resp.Code)
+			}
+		}
+		request(http.MethodGet, path, "", http.StatusOK)
+		start := "/api/agent-instances/" + a.ID + "/computer-move"
+		for _, url := range []string{path + "/restore-here", path + "/cancel", start} {
+			for _, header := range []string{
+				agentidentity.HeaderShellSession, agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
+			} {
+				request(http.MethodPost, url, header, http.StatusForbidden)
+			}
+		}
+		j.Source.WorkspaceID = "another-project"
+		if err := repo.SaveMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodGet, path, "", http.StatusNotFound)
 	})
 }

@@ -18,7 +18,8 @@ import (
 // IT-032. Select the same feature families from both routers and the API registry.
 var alwaysOnRoute = regexp.MustCompile(
 	`^/api/(native-apps|first-tasks|agent-imports|automation/(jobs|triggers|runs|discarded|trigger-templates)|` +
-		`agent-instances/\{id\}/(follow-ups|goals|day-cards|occurrences)|agents/\{name\}/(deliveries|memory/changes))(/|$)|` +
+		`agent-instances/\{id\}/(computer-move|follow-ups|goals|day-cards|occurrences)|` +
+		`agent-instance-moves/\{id\}|agents/\{name\}/(deliveries|memory/changes))(/|$)|` +
 		`^/api/agent-instances/\{id\}/(check|check-ins|reports|proposal-kinds)$|` +
 		`^/api/workspaces/\{workspace_id\}/sessions/\{session_id\}/(goal|notices/seen)$`,
 )
@@ -38,7 +39,10 @@ func alwaysOnRouter(engine *gin.Engine) map[string]bool {
 
 // Person-only operations have no native tool. A receipt requires input in the window that shows the notice.
 var personCommands = map[string]string{
-	"listAgentImportSources": "agent import", "planAgentImport": "agent import", "applyAgentImport": "agent import",
+	"startAgentInstanceMove":   "agent instance move-to-computer",
+	"cancelAgentInstanceMove":  "agent instance move-to-computer cancel",
+	"restoreAgentInstanceMove": "agent instance move-to-computer restore-here",
+	"listAgentImportSources":   "agent import", "planAgentImport": "agent import", "applyAgentImport": "agent import",
 	"listFirstTasks": "first-task list", "startFirstTask": "first-task run", "getFirstTaskRun": "first-task show",
 	"cancelFirstTaskRun": "first-task cancel", "suggestFirstTaskRoutine": "first-task routine",
 	"replayAutomationDiscardedEvent": "automation discarded run", "undoAgentMemoryChange": "agent memory undo",
@@ -60,7 +64,12 @@ func alwaysOnNames(op *spec.OperationSpec) (command, tool string) {
 			tail = "list"
 		}
 		return "native-apps " + tail, "native_app_" + tail
+	case "agent-instance-moves":
+		return "agent instance move-to-computer status", "agent_instance_move_status"
 	case "agent-instances":
+		if tail == "{id}/computer-move/preflight" {
+			return "agent instance move-to-computer", "agent_instance_move_propose"
+		}
 		name := strings.TrimPrefix(tail, "{id}/")
 		if strings.HasPrefix(name, "follow-ups") {
 			verb := map[string]string{"GET": "list", "POST": "add", "PATCH": "update"}[op.Method]

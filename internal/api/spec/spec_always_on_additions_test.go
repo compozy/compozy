@@ -198,12 +198,17 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
+	{"#/components/schemas/AgentInstancePayload", []string{
+		"owner_generation", "moved_to_computer_id", "moved_to_computer_name", "move_id",
+	}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
 	{"#/components/schemas/AgentInstanceProposalKindsResponse", []string{"notices_today", "notices_per_day"}},
 	{"#/components/schemas/DayCardSection", []string{"quiet"}},
 	{"#/components/schemas/ProposalKind", []string{"ignored", "hold_reason"}},
 	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"notices", "notices_per_day"}},
+	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"move_max_payload_bytes", "move_phase_timeout"}},
+	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"move_max_payload_bytes", "move_phase_timeout"}},
 	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"notices", "notices_per_day"}},
 	{"#/components/schemas/SettingsAlwaysOnConfigPayload", []string{"swarm_enabled", "swarm_max_live_members"}},
 	{"#/components/schemas/SettingsAlwaysOnPatch", []string{"swarm_enabled", "swarm_max_live_members"}},
@@ -259,6 +264,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", automationSettingsInputs},
 	{"#/components/schemas/SettingsAutomationConfigPayload", automationSettingsInputs},
 	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionInstanceSummary", []string{"moved_to_computer_id", "moved_to_computer_name"}},
 	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},

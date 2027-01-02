@@ -53,6 +53,7 @@ func registerAgentRoutes(api gin.IRouter, handlers *Handlers) {
 }
 
 func registerAgentInstanceRoutes(api gin.IRouter, handlers *Handlers) {
+	handlers.RegisterInstanceMoves(api)
 	instances := api.Group("/agent-instances")
 	instances.POST("", handlers.CreateAgentInstance)
 	instances.GET("", handlers.ListAgentInstances)

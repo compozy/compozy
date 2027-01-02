@@ -19,6 +19,7 @@ import (
 
 type automationActRuntime struct {
 	*session.Manager
+	beforeTurn  func(context.Context, string) error
 	instances   *globaldb.InstanceRepo
 	definitions instanceDefinitions
 	policies    heartbeat.PolicyResolver
@@ -47,7 +48,8 @@ func (d *Daemon) bindActRuntime(state *bootState, runtime automationRuntime) {
 		agentSidecarCatalogs{soul: state.soulCatalog, heartbeat: state.heartbeatCatalog},
 	)
 	manager.BindActRuntime(&automationActRuntime{
-		Manager: sessions, instances: provider.Instances(), definitions: definitions, policies: catalog,
+		beforeTurn: state.beforeMovedTurn,
+		Manager:    sessions, instances: provider.Instances(), definitions: definitions, policies: catalog,
 		now: d.now, childTTL: max(state.cfg.Agents.AlwaysOn.ApprovalTimeout,
 			state.cfg.Agents.AlwaysOn.HoldTimeout+30*time.Minute),
 	})
@@ -81,6 +83,11 @@ func (r *automationActRuntime) target(ctx context.Context, job automation.Job) (
 	instance, err := r.instances.AutomationTarget(ctx, job)
 	if err != nil {
 		return nil, err
+	}
+	if instance.OwnerGeneration > 1 && r.beforeTurn != nil {
+		if err := r.beforeTurn(ctx, instance.ID); err != nil {
+			return nil, err
+		}
 	}
 	if instance.State == instanceStatePaused {
 		return nil, fmt.Errorf("%w: %s", agentinstance.ErrPaused, instance.PauseReason)

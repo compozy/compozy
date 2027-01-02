@@ -229,6 +229,28 @@ Manage the caller&#39;s always-on agent instance: mark_seen
 - Inputs · `agent`, `all_workspaces`, `cursor`, `days`, `dry_run`, `enabled`, `id`, `limit`, `occurrence_id`, `peers`, `profile`, `state`, `workspace`
 - CLI · `compozy tool info compozy__agent_instance_mark_seen`
 
+## `compozy__agent_instance_move_propose`
+
+**Agent Instance move_propose**
+
+Prepare a move proposal for an always-on agent. Only the operator can start the move.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · **`id`**, **`target_computer_id`**, `target_profile_id`, `target_workspace_id`
+- CLI · `compozy tool info compozy__agent_instance_move_propose`
+
+## `compozy__agent_instance_move_status`
+
+**Agent Instance move_status**
+
+Read the state and recovery options of an agent move by move_id.
+
+- Risk · `read`
+- Approval · automatic
+- Inputs · **`move_id`**
+- CLI · `compozy tool info compozy__agent_instance_move_status`
+
 ## `compozy__agent_instance_occurrence`
 
 **Agent Instance occurrence**

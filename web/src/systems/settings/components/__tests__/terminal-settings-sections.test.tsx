@@ -434,6 +434,56 @@ describe("Always-on controls", () => {
       act(() => setLocalePreference(previous));
     }
   });
+  it("Should show both move limits and keep their values when the language changes", () => {
+    const previous = getLocalePreference();
+    try {
+      render(<AlwaysOnHarness panel="agents" />);
+      const size = screen.getByRole("textbox", { name: "Agent move size (MiB)" });
+      const timeout = screen.getByRole("textbox", { name: "Time per move step" });
+      expect(size).toHaveValue("16");
+      expect(timeout).toHaveValue("10m0s");
+      fireEvent.change(size, { target: { value: "257" } });
+      fireEvent.change(timeout, { target: { value: "59s" } });
+      expect(size).toHaveAttribute("aria-invalid", "true");
+      expect(timeout).toHaveAttribute("aria-invalid", "true");
+      act(() => setLocalePreference("pt-BR"));
+      expect(
+        screen.getByRole("textbox", { name: "Tamanho da transferência do agente (MiB)" })
+      ).toHaveValue("257");
+      expect(screen.getByRole("textbox", { name: "Tempo por etapa da transferência" })).toHaveValue(
+        "59s"
+      );
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
+  });
+  it("Should preserve exact bytes and accept both move limits", () => {
+    const draft = alwaysOnDraft(
+      { ...alwaysOnFixture.config, move_max_payload_bytes: 1048577 },
+      "pt-BR"
+    );
+    expect(alwaysOnPatch("agents", draft, "pt-BR").config.move_max_payload_bytes).toBe(1048577);
+    for (const [size, timeout] of [
+      ["1", "1m"],
+      ["256", "15m"],
+    ] as const) {
+      const patch = alwaysOnPatch(
+        "agents",
+        { ...draft, moveSize: size, moveTimeout: timeout },
+        "pt-BR"
+      );
+      expect(patch.errors).toEqual({});
+      expect(patch.config.move_max_payload_bytes).toBe(Number(size) * 1024 * 1024);
+      expect(patch.config.move_phase_timeout).toBe(timeout);
+    }
+    const legacy = alwaysOnPatch(
+      "agents",
+      { ...draft, moveSize: undefined, moveTimeout: undefined },
+      "pt-BR"
+    );
+    expect(legacy.config).not.toHaveProperty("move_max_payload_bytes");
+    expect(legacy.config).not.toHaveProperty("move_phase_timeout");
+  });
   it("Should set a daily notice limit for each agent and accept zero", async () => {
     const user = userEvent.setup();
     render(<AlwaysOnHarness panel="agents" />);
@@ -542,6 +592,8 @@ describe("Always-on controls", () => {
       routine_suggestions: true,
       memory_tidy: true,
       notices_per_day: 6,
+      move_max_payload_bytes: 16 * 1024 * 1024,
+      move_phase_timeout: "10m0s",
       swarm_enabled: true,
       swarm_max_live_members: 4,
     });

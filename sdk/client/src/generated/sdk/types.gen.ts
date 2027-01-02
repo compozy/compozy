@@ -712,6 +712,112 @@ export type AgentInstanceMonthlyBudgetInput = {
   usd?: number;
 };
 
+export type AgentInstanceMoveDefinition = {
+  digest: string;
+  files?: {
+    [key: string]: string;
+  };
+  mcp_logins?: Array<string>;
+  vault_names?: Array<string>;
+};
+
+export type AgentInstanceMoveEndpoint = {
+  computer_id: string;
+  computer_name: string;
+  profile_id: string;
+  workspace_id: string;
+};
+
+export type AgentInstanceMoveItem = {
+  code: string;
+  count?: number;
+  detail?: string;
+  name?: string;
+  resource_id?: string;
+  session_id?: string;
+};
+
+export type AgentInstanceMoveMessage = {
+  account_id: string;
+  agent_name: string;
+  confirmation?: string;
+  copy_at?: string;
+  definition?: AgentInstanceMoveDefinition;
+  digest?: string;
+  generation: number;
+  instance_id: string;
+  max_payload_bytes: number;
+  move_id: string;
+  operation: string;
+  preparation?: string;
+  repository_key?: string;
+  signature?: string;
+  source: AgentInstanceMoveEndpoint;
+  target: AgentInstanceMoveEndpoint;
+  token: string;
+};
+
+export type AgentInstanceMovePeriodUsage = {
+  token_limit?: number | null;
+  tokens: number;
+  unpriced: boolean;
+  usd: string;
+  usd_limit?: string | null;
+};
+
+export type AgentInstanceMovePlan = {
+  blockers: Array<AgentInstanceMoveItem>;
+  definition?: AgentInstanceMoveDefinition;
+  missing: Array<AgentInstanceMoveItem>;
+  moves: Array<AgentInstanceMoveItem>;
+  stays: Array<AgentInstanceMoveItem>;
+  usage?: AgentInstanceMoveUsage | null;
+};
+
+export type AgentInstanceMoveReply = {
+  code?: string;
+  digest?: string;
+  max_payload_bytes: number;
+  phase: string;
+  plan: AgentInstanceMovePlan;
+  target: AgentInstanceMoveEndpoint;
+};
+
+export type AgentInstanceMoveRequest = {
+  target_computer_id: string;
+  target_profile_id?: string;
+  target_workspace_id?: string;
+};
+
+export type AgentInstanceMoveResponse = {
+  agent_name: string;
+  blockers: Array<AgentInstanceMoveItem>;
+  can_cancel: boolean;
+  can_restore: boolean;
+  can_retry: boolean;
+  copy_at?: string;
+  eligible: boolean;
+  error_code?: string;
+  generation: number;
+  instance_id: string;
+  missing: Array<AgentInstanceMoveItem>;
+  move_id: string;
+  moves: Array<AgentInstanceMoveItem>;
+  owner_computer_id?: string;
+  owner_computer_name?: string;
+  phase: string;
+  role: string;
+  source: AgentInstanceMoveEndpoint;
+  stays: Array<AgentInstanceMoveItem>;
+  target: AgentInstanceMoveEndpoint;
+  usage?: AgentInstanceMoveUsage | null;
+};
+
+export type AgentInstanceMoveUsage = {
+  day: AgentInstanceMovePeriodUsage;
+  month: AgentInstanceMovePeriodUsage;
+};
+
 export type AgentInstanceNextWake = {
   at?: string;
   description: string;
@@ -758,10 +864,14 @@ export type AgentInstancePayload = {
   limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
+  move_id?: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
   now: string;
+  owner_generation?: number;
   pause_reason: string;
   profile_id: string;
   profile_name: string;
@@ -13034,6 +13144,8 @@ export type SessionInstanceSummary = {
   instance_id: string;
   last_check_at: string | null;
   last_check_status: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   next_wake_at: string | null;
   pause_reason: string;
   pending_proposals_count: number;
@@ -14176,6 +14288,8 @@ export type SettingsAlwaysOnConfigPayload = {
   memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
+  move_max_payload_bytes: number;
+  move_phase_timeout: string;
   notices: boolean;
   notices_per_day: number;
   push_enabled: boolean;
@@ -14205,6 +14319,8 @@ export type SettingsAlwaysOnPatch = {
   memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
+  move_max_payload_bytes?: number | null;
+  move_phase_timeout?: string | null;
   notices?: boolean | null;
   notices_per_day?: number | null;
   quiet_hours?: string | null;
@@ -14732,7 +14848,8 @@ export type SettingsHookDeclarationPayload = {
     | "loop.execution.completed"
     | "loop.execution.failed"
     | "agent.instance.follow_up.changed"
-    | "agent.instance.content.held";
+    | "agent.instance.content.held"
+    | "agent_instance.moved";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -20664,6 +20781,817 @@ export type ListAgentImportSourcesResponses = {
 export type ListAgentImportSourcesResponse =
   ListAgentImportSourcesResponses[keyof ListAgentImportSourcesResponses];
 
+export type AbortPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/abort";
+};
+
+export type AbortPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AbortPeerAgentInstanceMoveError =
+  AbortPeerAgentInstanceMoveErrors[keyof AbortPeerAgentInstanceMoveErrors];
+
+export type AbortPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type AbortPeerAgentInstanceMoveResponse =
+  AbortPeerAgentInstanceMoveResponses[keyof AbortPeerAgentInstanceMoveResponses];
+
+export type ActivatePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/activate";
+};
+
+export type ActivatePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type ActivatePeerAgentInstanceMoveError =
+  ActivatePeerAgentInstanceMoveErrors[keyof ActivatePeerAgentInstanceMoveErrors];
+
+export type ActivatePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type ActivatePeerAgentInstanceMoveResponse =
+  ActivatePeerAgentInstanceMoveResponses[keyof ActivatePeerAgentInstanceMoveResponses];
+
+export type AdmitPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/admit";
+};
+
+export type AdmitPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type AdmitPeerAgentInstanceMoveError =
+  AdmitPeerAgentInstanceMoveErrors[keyof AdmitPeerAgentInstanceMoveErrors];
+
+export type AdmitPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type AdmitPeerAgentInstanceMoveResponse =
+  AdmitPeerAgentInstanceMoveResponses[keyof AdmitPeerAgentInstanceMoveResponses];
+
+export type CompletePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/complete";
+};
+
+export type CompletePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type CompletePeerAgentInstanceMoveError =
+  CompletePeerAgentInstanceMoveErrors[keyof CompletePeerAgentInstanceMoveErrors];
+
+export type CompletePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type CompletePeerAgentInstanceMoveResponse =
+  CompletePeerAgentInstanceMoveResponses[keyof CompletePeerAgentInstanceMoveResponses];
+
+export type DecidePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/decide";
+};
+
+export type DecidePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type DecidePeerAgentInstanceMoveError =
+  DecidePeerAgentInstanceMoveErrors[keyof DecidePeerAgentInstanceMoveErrors];
+
+export type DecidePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type DecidePeerAgentInstanceMoveResponse =
+  DecidePeerAgentInstanceMoveResponses[keyof DecidePeerAgentInstanceMoveResponses];
+
+export type InspectPeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/inspect";
+};
+
+export type InspectPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type InspectPeerAgentInstanceMoveError =
+  InspectPeerAgentInstanceMoveErrors[keyof InspectPeerAgentInstanceMoveErrors];
+
+export type InspectPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type InspectPeerAgentInstanceMoveResponse =
+  InspectPeerAgentInstanceMoveResponses[keyof InspectPeerAgentInstanceMoveResponses];
+
+export type PayloadPeerAgentInstanceMoveData = {
+  /**
+   * Binary agent data for the signed preparation
+   */
+  body: Blob | File;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/payload";
+};
+
+export type PayloadPeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PayloadPeerAgentInstanceMoveError =
+  PayloadPeerAgentInstanceMoveErrors[keyof PayloadPeerAgentInstanceMoveErrors];
+
+export type PayloadPeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type PayloadPeerAgentInstanceMoveResponse =
+  PayloadPeerAgentInstanceMoveResponses[keyof PayloadPeerAgentInstanceMoveResponses];
+
+export type PreparePeerAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/agent-instance-moves/peer/{id}/prepare";
+};
+
+export type PreparePeerAgentInstanceMoveErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorResponse;
+  /**
+   * Payment Required
+   */
+  402: ErrorResponse;
+  /**
+   * Forbidden
+   */
+  403: ErrorResponse;
+  /**
+   * Not Found
+   */
+  404: ErrorResponse;
+  /**
+   * Conflict
+   */
+  409: ErrorResponse;
+  /**
+   * Request Entity Too Large
+   */
+  413: ErrorResponse;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorResponse;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorResponse;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorResponse;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorResponse;
+};
+
+export type PreparePeerAgentInstanceMoveError =
+  PreparePeerAgentInstanceMoveErrors[keyof PreparePeerAgentInstanceMoveErrors];
+
+export type PreparePeerAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveReply;
+};
+
+export type PreparePeerAgentInstanceMoveResponse =
+  PreparePeerAgentInstanceMoveResponses[keyof PreparePeerAgentInstanceMoveResponses];
+
+export type GetAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}";
+};
+
+export type GetAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type GetAgentInstanceMoveError =
+  GetAgentInstanceMoveErrors[keyof GetAgentInstanceMoveErrors];
+
+export type GetAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type GetAgentInstanceMoveResponse =
+  GetAgentInstanceMoveResponses[keyof GetAgentInstanceMoveResponses];
+
+export type CancelAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}/cancel";
+};
+
+export type CancelAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type CancelAgentInstanceMoveError =
+  CancelAgentInstanceMoveErrors[keyof CancelAgentInstanceMoveErrors];
+
+export type CancelAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type CancelAgentInstanceMoveResponse =
+  CancelAgentInstanceMoveResponses[keyof CancelAgentInstanceMoveResponses];
+
+export type RestoreAgentInstanceMoveData = {
+  body?: never;
+  path: {
+    /**
+     * Agent move ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instance-moves/{id}/restore-here";
+};
+
+export type RestoreAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type RestoreAgentInstanceMoveError =
+  RestoreAgentInstanceMoveErrors[keyof RestoreAgentInstanceMoveErrors];
+
+export type RestoreAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type RestoreAgentInstanceMoveResponse =
+  RestoreAgentInstanceMoveResponses[keyof RestoreAgentInstanceMoveResponses];
+
 export type ListAgentInstancesData = {
   body?: never;
   path?: never;
@@ -21743,6 +22671,142 @@ export type ListAgentInstanceCheckInsResponses = {
 
 export type ListAgentInstanceCheckInsResponse =
   ListAgentInstanceCheckInsResponses[keyof ListAgentInstanceCheckInsResponses];
+
+export type StartAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/computer-move";
+};
+
+export type StartAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type StartAgentInstanceMoveError =
+  StartAgentInstanceMoveErrors[keyof StartAgentInstanceMoveErrors];
+
+export type StartAgentInstanceMoveResponses = {
+  /**
+   * Accepted
+   */
+  202: AgentInstanceMoveResponse;
+};
+
+export type StartAgentInstanceMoveResponse =
+  StartAgentInstanceMoveResponses[keyof StartAgentInstanceMoveResponses];
+
+export type PreflightAgentInstanceMoveData = {
+  /**
+   * JSON request body
+   */
+  body: AgentInstanceMoveRequest;
+  path: {
+    /**
+     * Instance ID
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/agent-instances/{id}/computer-move/preflight";
+};
+
+export type PreflightAgentInstanceMoveErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ProfileErrorPayload;
+  /**
+   * Request failed
+   */
+  403: ErrorPayload;
+  /**
+   * Request failed
+   */
+  404: ErrorPayload;
+  /**
+   * Request failed
+   */
+  409: ErrorPayload;
+  /**
+   * Request failed
+   */
+  422: ErrorPayload;
+  /**
+   * Request failed
+   */
+  429: ErrorPayload;
+  /**
+   * Request failed
+   */
+  500: ErrorPayload;
+  /**
+   * Request failed
+   */
+  503: ErrorPayload;
+};
+
+export type PreflightAgentInstanceMoveError =
+  PreflightAgentInstanceMoveErrors[keyof PreflightAgentInstanceMoveErrors];
+
+export type PreflightAgentInstanceMoveResponses = {
+  /**
+   * OK
+   */
+  200: AgentInstanceMoveResponse;
+};
+
+export type PreflightAgentInstanceMoveResponse =
+  PreflightAgentInstanceMoveResponses[keyof PreflightAgentInstanceMoveResponses];
 
 export type ListAgentInstanceDayCardsData = {
   body?: never;
@@ -35464,7 +36528,8 @@ export type GetHookCatalogData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "agent_instance.moved";
     /**
      * Hook source
      */
@@ -55440,7 +56505,8 @@ export type GetHookRunsData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "agent_instance.moved";
     /**
      * Hook execution outcome
      */

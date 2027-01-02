@@ -80,10 +80,14 @@ export type AgentInstancePayload = {
   limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
+  move_id?: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
   now: string;
+  owner_generation?: number;
   pause_reason: string;
   profile_id: string;
   profile_name: string;

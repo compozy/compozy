@@ -10,6 +10,126 @@ import (
 	"strings"
 )
 
+// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
+func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
+	path := "/api/browser/logins/operations/{operation_id}"
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportOperation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
+type BrowserLoginImportRemoveParams struct {
+	Outstanding *bool   `url:"outstanding"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
+func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Outstanding != nil {
+		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportRemoval
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSitesParams carries the path, query, and header parameters.
+type BrowserLoginImportSitesParams struct {
+	Source        *string `url:"source"`
+	SourceProfile string  `url:"source_profile"`
+	Profile       *string `url:"profile"`
+}
+
+// BrowserLoginImportSites List the sites with logins in a Chrome or Dia profile
+func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
+	path := "/api/browser/logins/sites"
+	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
+	query.Set("source_profile", params.SourceProfile)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportSites
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSourceProfilesParams carries the path, query, and header parameters.
+type BrowserLoginImportSourceProfilesParams struct {
+	Source  *string `url:"source"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportSourceProfiles List the Chrome or Dia profiles of this Mac
+func (c *Client) BrowserLoginImportSourceProfiles(ctx context.Context, params BrowserLoginImportSourceProfilesParams) (*LoginImportProfiles, error) {
+	path := "/api/browser/logins/source-profiles"
+	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportProfiles
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportStartParams carries the path, query, and header parameters.
+type BrowserLoginImportStartParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserLoginImportStart Import logins from Chrome or Dia. Only an app window can start it.
+func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLoginImportStartParams, body LoginImportRequest) (*LoginImportStatus, error) {
+	path := "/api/browser/logins/import"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportStatus
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // BrowserLoginImportStatusParams carries the path, query, and header parameters.
 type BrowserLoginImportStatusParams struct {
 	Profile *string `url:"profile"`
@@ -322,129 +442,4 @@ func (c *Client) BrowserProfileClearForProfile(ctx context.Context, params Brows
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileClearPreviewForProfile Preview a browser profile clear
-func (c *Client) BrowserProfileClearPreviewForProfile(ctx context.Context, params BrowserProfileClearPreviewForProfileParams) (*ProfileClearResult, error) {
-	path := "/api/browser-profiles/{id}/clear-preview"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProfileClearResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileCreateForProfileParams carries the path, query, and header parameters.
-type BrowserProfileCreateForProfileParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileCreateForProfile Browser profile create
-func (c *Client) BrowserProfileCreateForProfile(ctx context.Context, params BrowserProfileCreateForProfileParams, body CreateProfileRequest) (*BrowserProfileSummary, error) {
-	path := "/api/browser-profiles"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserProfileSummary
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileDeleteForProfileParams carries the path, query, and header parameters.
-type BrowserProfileDeleteForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileDeleteForProfile Browser profile delete
-func (c *Client) BrowserProfileDeleteForProfile(ctx context.Context, params BrowserProfileDeleteForProfileParams) (*BrowserClearedProfile, error) {
-	path := "/api/browser-profiles/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserClearedProfile
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileImportParams carries the path, query, and header parameters.
-type BrowserProfileImportParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserProfileImport Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
-func (c *Client) BrowserProfileImport(ctx context.Context, params BrowserProfileImportParams, body BrowserImportRequest) (*BrowserImportResult, error) {
-	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/import"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserImportResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileImportForProfileParams carries the path, query, and header parameters.
-type BrowserProfileImportForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileImportForProfile Browser profile import (deprecated, remove in v0.10.0). Use /api/browser/logins.
-func (c *Client) BrowserProfileImportForProfile(ctx context.Context, params BrowserProfileImportForProfileParams, body BrowserImportRequest) (*BrowserImportResult, error) {
-	path := "/api/browser-profiles/{id}/cookies/import"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserImportResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfilesForProfileParams carries the path, query, and header parameters.
-type BrowserProfilesForProfileParams struct {
-	Profile *string `url:"profile"`
 }

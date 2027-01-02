@@ -187,6 +187,9 @@ func (s *CheckService) check(ctx context.Context, state InstanceWakeState, manua
 			PollBatch{},
 		)
 	}
+	if err := agentinstance.MoveError(target.Instance.PauseReason, target.Instance.MovedToComputerID); err != nil {
+		return CheckResult{}, err
+	}
 	if manual && !dryRun && target.Instance.State == "paused" {
 		return CheckResult{}, agentinstance.ErrPaused
 	}

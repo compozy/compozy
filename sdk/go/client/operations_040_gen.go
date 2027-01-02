@@ -396,6 +396,25 @@ func (c *Client) PauseScheduler(ctx context.Context, body SchedulerPauseRequest)
 	return &out, nil
 }
 
+// PayloadPeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type PayloadPeerAgentInstanceMoveParams struct {
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
+}
+
+// PayloadPeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) PayloadPeerAgentInstanceMove(ctx context.Context, params PayloadPeerAgentInstanceMoveParams, body []uint8) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/payload"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "application/octet-stream", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PickAgentInstanceProposalParams carries the path, query, and header parameters.
 type PickAgentInstanceProposalParams struct {
 	ID       string  `url:"id"`
@@ -427,23 +446,4 @@ type PinCmdPaletteCommandParams struct {
 	ID        string  `url:"id"`
 	Workspace string  `url:"workspace"`
 	Profile   *string `url:"profile"`
-}
-
-// PinCmdPaletteCommand Pin one command palette command
-func (c *Client) PinCmdPaletteCommand(ctx context.Context, params PinCmdPaletteCommandParams) (*CmdPalettePinResponse, error) {
-	path := "/api/cmd-palette/pins/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CmdPalettePinResponse
-	if err := c.doContent(ctx, "PUT", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

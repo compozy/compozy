@@ -28,6 +28,8 @@ export const alwaysOnFixture: SettingsAlwaysOnSection = {
     max_active_instances: 10,
     max_proposals: 1,
     repeat_limit: 3,
+    move_max_payload_bytes: 16 * 1024 * 1024,
+    move_phase_timeout: "10m0s",
     swarm_enabled: true,
     swarm_max_live_members: 4,
     rotation_threshold: 0.85,

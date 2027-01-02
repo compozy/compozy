@@ -9,6 +9,125 @@ import (
 	"strings"
 )
 
+// BrowserJournalExport Browser journal export
+func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournalExportParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/browser-journal/export"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	query.Set("format", params.Format)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/zip"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserJournalFacetsParams carries the path, query, and header parameters.
+type BrowserJournalFacetsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Kind        *string `url:"kind"`
+	TabID       *string `url:"tab_id"`
+	SessionID   *string `url:"session_id"`
+	Q           *string `url:"q"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
+	Outcome     *string `url:"outcome"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserJournalFacets List journal facets
+func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournalFacetsParams) (*JournalFacets, error) {
+	path := "/api/workspaces/{workspace_id}/browser-journal/facets"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out JournalFacets
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserJournalFacetsAllParams carries the path, query, and header parameters.
+type BrowserJournalFacetsAllParams struct {
+	Kind          *string `url:"kind"`
+	TabID         *string `url:"tab_id"`
+	SessionID     *string `url:"session_id"`
+	Q             *string `url:"q"`
+	Since         *string `url:"since"`
+	Until         *string `url:"until"`
+	ActorKind     *string `url:"actor_kind"`
+	Outcome       *string `url:"outcome"`
+	Profile       *string `url:"profile"`
+	AllWorkspaces bool    `url:"all_workspaces"`
+}
+
 // BrowserJournalFacetsAll List journal facets across all projects and User
 func (c *Client) BrowserJournalFacetsAll(ctx context.Context, params BrowserJournalFacetsAllParams) (*JournalFacets, error) {
 	path := "/api/browser-journal/facets"
@@ -327,124 +446,4 @@ func (c *Client) BrowserLoginGet(ctx context.Context, params BrowserLoginGetPara
 type BrowserLoginImportOperationParams struct {
 	OperationID string  `url:"operation_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
-func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
-	path := "/api/browser/logins/operations/{operation_id}"
-	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportOperation
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
-type BrowserLoginImportRemoveParams struct {
-	Outstanding *bool   `url:"outstanding"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
-func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
-	path := "/api/browser/logins"
-	query := url.Values{}
-	if params.Outstanding != nil {
-		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportRemoval
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportSitesParams carries the path, query, and header parameters.
-type BrowserLoginImportSitesParams struct {
-	Source        *string `url:"source"`
-	SourceProfile string  `url:"source_profile"`
-	Profile       *string `url:"profile"`
-}
-
-// BrowserLoginImportSites List the sites with logins in a Chrome or Dia profile
-func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
-	path := "/api/browser/logins/sites"
-	query := url.Values{}
-	if params.Source != nil {
-		query.Set("source", *params.Source)
-	}
-	query.Set("source_profile", params.SourceProfile)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportSites
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportSourceProfilesParams carries the path, query, and header parameters.
-type BrowserLoginImportSourceProfilesParams struct {
-	Source  *string `url:"source"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserLoginImportSourceProfiles List the Chrome or Dia profiles of this Mac
-func (c *Client) BrowserLoginImportSourceProfiles(ctx context.Context, params BrowserLoginImportSourceProfilesParams) (*LoginImportProfiles, error) {
-	path := "/api/browser/logins/source-profiles"
-	query := url.Values{}
-	if params.Source != nil {
-		query.Set("source", *params.Source)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportProfiles
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportStartParams carries the path, query, and header parameters.
-type BrowserLoginImportStartParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserLoginImportStart Import logins from Chrome or Dia. Only an app window can start it.
-func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLoginImportStartParams, body LoginImportRequest) (*LoginImportStatus, error) {
-	path := "/api/browser/logins/import"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportStatus
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

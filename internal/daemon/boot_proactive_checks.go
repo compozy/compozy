@@ -36,6 +36,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	}
 	cfg, hb := state.cfg.Agents.AlwaysOn, state.cfg.Agents.Heartbeat
 	environment := &instanceCheckEnvironment{
+		beforeTurn:   state.beforeMovedTurn,
 		sourceConfig: hb.Sources, sourceNow: d.now, sourceMaxInterval: hb.MaxInterval,
 		instanceDigestCollector: instanceDigestCollector{
 			instances: provider.Instances(), sessions: manager, monitors: state.sessionMonitors,

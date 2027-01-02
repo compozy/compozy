@@ -12,6 +12,7 @@ import (
 
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/firsttask"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/tools"
@@ -661,4 +662,78 @@ func TestNoticeMigration(t *testing.T) {
 			}
 		},
 	)
+}
+
+// IT-017. Existing agents start at generation one. A move receipt outlives its agent.
+func TestAgentInstanceMoveMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a paused agent and retain its move after deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00308_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, db, "agent_instances", map[string]any{
+			"id":              "existing",
+			"profile_id":      store.DefaultProfileID,
+			"agent_name":      "coder",
+			"state":           "paused",
+			"pause_reason":    "manual",
+			"created_by_kind": "human",
+			"created_by_id":   "operator",
+			"created_at":      now,
+			"updated_at":      now,
+		})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+			t.Fatal(err)
+		}
+		next, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := next.Instances().Get(ctx, "existing")
+		if err != nil || a.OwnerGeneration != 1 || a.MovedToComputerID != "" || a.MovedToComputerName != "" ||
+			a.State != "paused" || a.PauseReason != "manual" {
+			t.Fatal("migration changed ownership or pause", err)
+		}
+		j := &instancemove.Journal{
+			MoveID: "im_receipt", InstanceID: a.ID, Generation: 2,
+			Source: instancemove.Endpoint{ComputerID: "first"},
+			Target: instancemove.Endpoint{ComputerID: "second", ProfileID: a.ProfileID},
+			Role:   instancemove.Target, Phase: instancemove.Archive, Stopping: true,
+			Token: "test", Timeout: time.Minute, Deadline: time.Now(),
+		}
+		if err := next.Instances().InsertMove(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		// The generation in the journal advances before the local archive commits.
+		pending, err := next.Instances().OwnedMove(ctx, a.ID)
+		if err != nil || !pending.Stopping || pending.Generation != 2 || pending.Timeout != time.Minute {
+			t.Fatal("lost the pending archive", err)
+		}
+		pending.Phase, pending.Stopping = instancemove.Superseded, false
+		if err := next.Instances().SaveMove(ctx, pending); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := next.DB().ExecContext(ctx, "DELETE FROM agent_instances WHERE id='existing'"); err != nil {
+			t.Fatal(err)
+		}
+		closeGlobalDBForTest(t, next)
+		reopened, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeGlobalDBForTest(t, reopened)
+		if queryString(
+			ctx,
+			t,
+			reopened.DB(),
+			"SELECT phase FROM agent_instance_moves WHERE move_id='im_receipt'",
+		) != instancemove.Superseded {
+			t.Fatal("lost journal after restart")
+		}
+	})
 }

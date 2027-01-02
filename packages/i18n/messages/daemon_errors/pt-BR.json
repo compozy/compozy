@@ -1,6 +1,11 @@
 {
     "daemon_errors_automation_precheck_failed": "Uma verificação de automação falhou. Verifique a fonte no histórico de automações.",
     "daemon_errors_native_app_permission": "Verifique as permissões dos apps do computador.",
+    "daemon_errors_move_blocked": "Resolva os bloqueios antes de mover o agente.",
+    "daemon_errors_move_superseded": "Outro computador controla este agente.",
+    "daemon_errors_move_in_progress": "Um computador vinculado está movendo este agente.",
+    "daemon_errors_instance_moving": "O agente está em transferência. Tente de novo quando a transferência terminar.",
+    "daemon_errors_instance_moved": "Abra o agente no computador de destino.",
     "daemon_errors_import_changed": "A origem mudou. Revise o novo plano de importação.",
     "daemon_errors_agent_import_conflict": "Este nome já está em uso. Escolha outro nome para o agente.",
     "daemon_errors_native_apps_unavailable": "Os apps do computador estão indisponíveis. Consulte o estado dos apps.",

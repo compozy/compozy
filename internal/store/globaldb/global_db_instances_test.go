@@ -22,6 +22,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -7501,4 +7502,94 @@ func TestInstanceCatalogAttention(t *testing.T) {
 			check(0, 1, 1)
 		},
 	)
+}
+
+// UT-029. Recheck ownership under the same write lock as the operation.
+func TestInstanceMoveAdmission(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reason, target string
+		want                 error
+	}{
+		{"Should refuse inputs on the frozen source", "moving", "", agentinstance.ErrInstanceMoving},
+		{"Should refuse inputs on the prepared target", "arriving", "", agentinstance.ErrInstanceMoving},
+		{"Should reserve the name on the archived source", "moving", "studio", agentinstance.ErrInstanceMoved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, target, id := instanceEventTestTarget(t)
+			repo, ctx := db.Instances(), t.Context()
+			input, err := repo.Get(ctx, id)
+			if err != nil || input.OwnerGeneration != 1 {
+				t.Fatalf("initial instance = %+v, %v", input, err)
+			}
+			_, err = db.DB().
+				ExecContext(ctx, `UPDATE agent_instances SET state='paused',pause_reason=?,moved_to_computer_id=?,
+    archived_at=CASE WHEN ?<>'' THEN ? ELSE NULL END WHERE id=?`,
+					tc.reason, tc.target, tc.target, store.FormatTimestamp(time.Now()), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := repo.Resume(ctx, id, 10, true); !errors.Is(err, tc.want) {
+				t.Errorf("resume = %v", err)
+			}
+			if _, err := repo.Unarchive(ctx, id, 10, true); !errors.Is(err, tc.want) {
+				t.Errorf("unarchive = %v", err)
+			}
+			if _, ok, err := repo.AdmitCreate(ctx, input, 10); ok || !errors.Is(err, tc.want) {
+				t.Errorf("create = %v, %v", ok, err)
+			}
+			wake := heartbeat.AdmitRequest{
+				InstanceID:    id,
+				OccurrenceID:  "wake",
+				ManualCheck:   true,
+				MaxConcurrent: 1,
+				Now:           time.Now(),
+			}
+			if ok, err := repo.Admit(ctx, wake); ok || !errors.Is(err, tc.want) {
+				t.Errorf("wake = %v, %v", ok, err)
+			}
+			event := automationmodel.InstanceEvent{RunID: "run", TriggerID: "trigger"}
+			if _, err := db.InstanceEvents(time.Minute).Deliver(ctx, target, event); !errors.Is(err, tc.want) {
+				t.Errorf("event = %v", err)
+			}
+			input.WorkspaceID = ""
+			if _, created, err := repo.AdmitCreate(ctx, input, 10); !created || err != nil {
+				t.Errorf("create in another scope = %v, %v", created, err)
+			}
+		})
+	}
+}
+
+func TestInstanceMoveHistory(t *testing.T) {
+	t.Parallel()
+	t.Run("Should show the same latest move on the instance and its list row", func(t *testing.T) {
+		t.Parallel()
+		db, target, id := instanceEventTestTarget(t)
+		ctx, repo := t.Context(), db.Instances()
+		now := time.Date(2027, 1, 1, 1, 0, 0, 0, time.UTC)
+		repo.now = func() time.Time { return now }
+		for _, move := range []string{"im_z", "im_b", "im_a"} {
+			j := &instancemove.Journal{Role: instancemove.Source, Phase: instancemove.Canceled, Attempt: 1,
+				InstanceID: id, MoveID: move, Generation: 1,
+				Source: instancemove.Endpoint{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID}}
+			if err := repo.InsertMove(ctx, j); err != nil {
+				t.Fatal(err)
+			}
+			if move == "im_z" {
+				now = now.Add(time.Microsecond)
+			}
+		}
+		got, err := repo.Get(ctx, id)
+		if err != nil || got.MoveID != "im_b" {
+			t.Fatalf("get move = %q, %v", got.MoveID, err)
+		}
+		list, err := repo.List(
+			ctx,
+			agentinstance.ListQuery{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Limit: 10},
+		)
+		if err != nil || len(list) != 1 || list[0].MoveID != got.MoveID {
+			t.Fatalf("list = %+v, %v", list, err)
+		}
+	})
 }

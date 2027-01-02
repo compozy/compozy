@@ -27,6 +27,9 @@ func (r *InstanceRepo) PublishMissingMain(ctx context.Context, id, sessionID str
 			if err != nil {
 				return err
 			}
+			if err := agentinstance.MoveError(current.PauseReason, current.MovedToComputerID); err != nil {
+				return err
+			}
 			if current.ArchivedAt.Valid {
 				return agentinstance.ErrNotFound
 			}

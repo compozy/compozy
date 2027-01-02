@@ -225,6 +225,8 @@ const INPUT_MODE = {
   tokens: "numeric",
   usd: "decimal",
   expiry: "text",
+  moveSize: "decimal",
+  moveTimeout: "text",
   members: "numeric",
   notices: "numeric",
 } as const;
@@ -314,6 +316,18 @@ function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Prop
         m.settings_forms_ao_members({}, { locale }),
         m.settings_forms_ao_members_help({ max: MAX_TEAM_MEMBERS }, { locale })
       )}
+      {draft.moveSize !== undefined &&
+        field(
+          "moveSize",
+          m.settings_forms_ao_move_size({}, { locale }),
+          m.settings_forms_ao_move_size_help({}, { locale })
+        )}
+      {draft.moveTimeout !== undefined &&
+        field(
+          "moveTimeout",
+          m.settings_forms_ao_move_timeout({}, { locale }),
+          m.settings_forms_ao_move_timeout_help({}, { locale })
+        )}
     </SettingsGroup>
   );
 }

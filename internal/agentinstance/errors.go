@@ -30,6 +30,8 @@ func ErrorMessage(err error, activeLimit int) string {
 		{ErrScopeMismatch, "This session can't be adopted by this agent and profile."},
 		{ErrDefinitionMissing, "This agent's definition is gone. Reinstall it to resume. Its memory is kept."},
 		{ErrStarting, "This agent is already starting there."},
+		{ErrInstanceMoving, "This agent is moving to another computer. Try again after the move."},
+		{ErrInstanceMoved, "This agent moved to another computer. Open it there."},
 		{ErrPaused, "This agent is paused. Dry runs still work."},
 		{ErrBudgetHistoryUncertain, "An earlier session's usage could not be recovered. " +
 			"Wait until the next local day before enabling a budget."},

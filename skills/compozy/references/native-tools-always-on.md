@@ -190,6 +190,25 @@ Use `{"workspace":"site","suggestion_id":"sug_7"}` for either action.
   Only the operator can accept a routine or submit an edited job. Stop on `person_only`.
 - `compozy__automation_suggestions_dismiss` dismisses the suggestion. A routine can return after 30 days.
 
+## Move an always-on agent to another computer
+
+Use `compozy__agent_instance_move_propose` with `id` and `target_computer_id`.
+Supply `target_profile_id` and `target_workspace_id` when the destination requires them.
+This tool reads the plan. Only a person can start, cancel or restore a move.
+
+Report `moves`, `stays`, `missing` (connections to establish again), `usage` and `blockers`.
+Use `session_id` and `resource_id` to identify blocked work. Never request a secret value in chat.
+If `eligible` is false, resolve the blockers before another proposal.
+
+For a started move, use `compozy__agent_instance_move_status` with its `move_id`.
+Read `can_cancel`, `can_retry` and `can_restore` before you suggest an action.
+If the person must restore a copy, show `copy_at` and explain that later changes are absent.
+The observation hook `agent_instance.moved` reports the confirmed move in `action_id` and the destination computer ID in `reason`.
+
+Do not resume, unarchive or recreate an agent with a move pause (`moving` or `arriving`).
+Retry an input that returned `instance_moving` after the move ends.
+For `instance_moved`, use `moved_to_computer_id` to find the agent on the destination.
+
 ## Paused instances and unattended turns
 
 Instance reads expose `unattended_turns`, `unattended_turn_limit` and `held_wakes`.

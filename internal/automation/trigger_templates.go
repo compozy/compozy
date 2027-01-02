@@ -152,6 +152,9 @@ func (m *Manager) runTemplates(ctx context.Context, e *TriggerEngine) {
 
 func (m *Manager) pollTemplate(ctx context.Context, e *TriggerEngine, reg *TriggerRegistration) error {
 	t := &reg.Trigger
+	if err := m.dispatcher.checkInstanceMove(ctx, &DispatchRequest{Trigger: t}); err != nil {
+		return err
+	}
 	owner, err := m.templateOwner(ctx, t)
 	owner.Current = func() bool { return e.eventCurrent(t) }
 	var result PrecheckResult
