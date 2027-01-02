@@ -52,6 +52,8 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newRealGitFixture(t)
+			f.settings.CloneCheckouts = false
+			f.service.Reconfigure(f.settings, f.worktreesRoot)
 			const branch = "partial"
 			want := "initial\n"
 			if tc.edit {
@@ -5349,6 +5351,24 @@ func createCloneFixture(t *testing.T, f *realGitFixture, name, donor string) *Wo
 	return item
 }
 
+func createPlainReference(t *testing.T, f *realGitFixture, logs *lockedLogBuffer, name, base string) *Worktree {
+	t.Helper()
+	settings := f.settings
+	settings.CloneCheckouts = false
+	f.service.Reconfigure(settings, f.worktreesRoot)
+	defer f.service.Reconfigure(f.settings, f.worktreesRoot)
+	item, err := f.service.Create(
+		t.Context(),
+		f.workspace.ID,
+		CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireCheckoutEvent(t, logs, item.ID, "git", "disabled")
+	return item
+}
+
 func writeCloneFixture(t *testing.T, root, path, content string, mode os.FileMode) {
 	t.Helper()
 	target := filepath.Join(root, path)
@@ -5365,7 +5385,11 @@ func writeCloneFixture(t *testing.T, root, path, content string, mode os.FileMod
 
 func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 	t.Helper()
-	for path := range strings.SplitSeq(f.git(left, "ls-files", "-z"), "\x00") {
+	leftPaths := f.git(left, "ls-files", "-z")
+	if rightPaths := f.git(right, "ls-files", "-z"); leftPaths != rightPaths {
+		t.Fatalf("checkout paths differ: %q != %q", leftPaths, rightPaths)
+	}
+	for path := range strings.SplitSeq(leftPaths, "\x00") {
 		if path == "" {
 			continue
 		}
@@ -5414,6 +5438,40 @@ func assertCloneTrees(t *testing.T, f *realGitFixture, left, right string) {
 	}
 }
 
+func trackHashedClones(f *realGitFixture) map[string]os.FileInfo {
+	var mu sync.Mutex
+	files := make(map[string]os.FileInfo)
+	f.service.hashClone = func(ctx context.Context, file *os.File, size int64) ([]byte, error) {
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		files[file.Name()] = info
+		mu.Unlock()
+		return hashClone(ctx, file, size)
+	}
+	return files
+}
+
+func assertSharedFiles(t *testing.T, files map[string]os.FileInfo, count int, started time.Time) {
+	t.Helper()
+	if len(files) != count {
+		t.Fatalf("hashed %d files, want %d", len(files), count)
+	}
+	var modified time.Time
+	for path, original := range files {
+		info, err := os.Stat(path)
+		if err != nil || !os.SameFile(original, info) || !info.ModTime().Equal(original.ModTime()) {
+			t.Fatalf("clone replaced: %s %v %v", path, info, err)
+		}
+		if info.ModTime().Before(started) || (!modified.IsZero() && !info.ModTime().Equal(modified)) {
+			t.Fatalf("mtime of %s = %v, start = %v, shared time = %v", path, info.ModTime(), started, modified)
+		}
+		modified = info.ModTime()
+	}
+}
+
 func TestCloneCheckoutIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should omit hook overrides for a symlinked workspace root", func(t *testing.T) {
@@ -5453,7 +5511,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 
 	t.Run("Should use the absolute hook path configured only for the root branch", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newCloneIntegrationFixture(t)
+		f, logs := newCloneIntegrationFixture(t)
 		root := f.workspace.Root
 		hooks := filepath.Join(t.TempDir(), "hooks ")
 		hookLog := filepath.Join(t.TempDir(), "hook-log")
@@ -5465,8 +5523,9 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		}
 		branch := f.git(root, "symbolic-ref", "--short", "HEAD")
 		f.git(root, "config", "includeIf.onbranch:"+branch+".path", include)
-		plain := createCloneFixture(t, f, "HookPlain", "")
+		plain := createPlainReference(t, f, logs, "HookPlain", "")
 		cloned := createCloneFixture(t, f, "HookCloned", root)
+		requireCheckoutEvent(t, logs, cloned.ID, "clone", "")
 		raw, err := os.ReadFile(hookLog)
 		if err != nil {
 			t.Fatal(err)
@@ -5526,17 +5585,20 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			0o755,
 		)
 		f.git(root, "config", "core.hooksPath", ".hooks")
-		plain := createCloneFixture(t, f, "Plain", "")
+		plain := createPlainReference(t, f, logs, "Plain", "")
+		files := trackHashedClones(f)
+		started := time.Now()
 		cloned := createCloneFixture(t, f, "Cloned", filepath.Join(root, "nested"))
+		requireCheckoutEvent(t, logs, cloned.ID, "clone", "")
 		assertCloneTrees(t, f, plain.Path, cloned.Path)
 		expected := len(strings.Split(f.git(root, "ls-files", "-z"), "\x00")) - 1 - 4 - 2
 		if !strings.Contains(logs.String(), fmt.Sprintf(`"cloned_files":%d`, expected)) {
 			t.Fatal(logs.String())
 		}
-		info, err := os.Stat(filepath.Join(cloned.Path, "nested/file"))
-		if err != nil || info.ModTime() != time.Unix(1000000000, 0) {
-			t.Fatalf("clone replaced: %v %v", info, err)
+		if files[filepath.Join(cloned.Path, "nested/file")] == nil {
+			t.Fatal("Git replaced nested/file")
 		}
+		assertSharedFiles(t, files, expected, started)
 		hooks, err := os.ReadFile(hookLog)
 		if err != nil {
 			t.Fatal(err)
@@ -5556,11 +5618,29 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		writeCloneFixture(t, root, ".hooks/post-checkout", "#!/bin/sh\nexit 3\n", 0o755)
 		for i, donor := range []string{"", root} {
 			name := fmt.Sprintf("hook-failure-%d", i)
+			settings := f.settings
+			settings.CloneCheckouts = donor != ""
+			f.service.Reconfigure(settings, f.worktreesRoot)
+			var adds [][]string
+			f.service.runner = &cloneCommandRunner{
+				RealGitRunner: f.runner,
+				before: func(_ context.Context, _ string, args []string) error {
+					if len(args) >= 2 && args[0] == "worktree" && args[1] == "add" {
+						adds = append(adds, slices.Clone(args))
+					}
+					return nil
+				},
+			}
+			before := strings.Count(logs.String(), "worktree checkout ready")
 			_, err := f.service.Create(
 				t.Context(),
 				f.workspace.ID,
 				CreateOptions{ProfileID: testWorktreeProfileID, Name: name, DonorPath: donor},
 			)
+			if len(adds) != 1 || slices.Contains(adds[0], "--no-checkout") != (donor != "") ||
+				strings.Count(logs.String(), "worktree checkout ready") != before {
+				t.Fatalf("hook failure: adds=%v logs=%s", adds, logs.String())
+			}
 			exitErr, ok := errors.AsType[*exec.ExitError](err)
 			if !ok || exitErr.ExitCode() != 3 {
 				t.Fatalf("hook error = %v, want exit code 3", err)
@@ -5602,14 +5682,14 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 	})
 	t.Run("Should keep donor modes when a clone becomes a symlink", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newCloneIntegrationFixture(t)
+		f, logs := newCloneIntegrationFixture(t)
 		root := f.workspace.Root
 		for _, path := range []string{"linked", "private"} {
 			writeCloneFixture(t, root, path, "committed\n", 0o644)
 		}
 		f.git(root, "add", ".")
 		f.git(root, "commit", "-m", "symlink race fixture")
-		plain := createCloneFixture(t, f, "Plain", "")
+		plain := createPlainReference(t, f, logs, "Plain", "")
 		private := filepath.Join(root, "private")
 		if err := os.Chmod(private, 0o600); err != nil {
 			t.Fatal(err)
@@ -5621,6 +5701,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			return copyCloneFixture(src, dst)
 		}
 		cloned := createCloneFixture(t, f, "Symlink", root)
+		requireCheckoutEvent(t, logs, cloned.ID, "clone", "")
 		assertCloneTrees(t, f, plain.Path, cloned.Path)
 		assertFileContent(t, private, "committed\n")
 		info, err := os.Lstat(private)
@@ -5640,8 +5721,9 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.git(root, "config", "includeIf.onbranch:child*.path", include)
-		plain := createCloneFixture(t, f, "child-plain", "")
+		plain := createPlainReference(t, f, logs, "child-plain", "")
 		cloned := createCloneFixture(t, f, "child-cloned", root)
+		requireCheckoutEvent(t, logs, cloned.ID, "git", "line_endings")
 		assertCloneTrees(t, f, plain.Path, cloned.Path)
 		assertFileContent(t, filepath.Join(cloned.Path, "line.txt"), "line\r\n")
 		if !strings.Contains(logs.String(), `"reason":"line_endings"`) {
@@ -5651,7 +5733,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 
 	t.Run("Should reject changed clone bytes and preserve donor state", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newCloneIntegrationFixture(t)
+		f, logs := newCloneIntegrationFixture(t)
 		root := f.workspace.Root
 		for _, path := range []string{"edited", "deleted", "exec", "private", "readonly", "corrupt"} {
 			writeCloneFixture(t, root, path, "committed\n", 0o644)
@@ -5659,7 +5741,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		writeCloneFixture(t, root, "redirected/nested/file", "committed\n", 0o644)
 		f.git(root, "add", ".")
 		f.git(root, "commit", "-m", "donor fixture")
-		plain := createCloneFixture(t, f, "Plain", "")
+		plain := createPlainReference(t, f, logs, "Plain", "")
 		writeCloneFixture(t, root, "edited", "changed\n", 0o644)
 		if err := os.Remove(filepath.Join(root, "deleted")); err != nil {
 			t.Fatal(err)
@@ -5696,6 +5778,7 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			return nil
 		}
 		cloned := createCloneFixture(t, f, "Changed", root)
+		requireCheckoutEvent(t, logs, cloned.ID, "clone", "")
 		assertCloneTrees(t, f, plain.Path, cloned.Path)
 		after, err := os.ReadFile(index)
 		if err != nil || !bytes.Equal(before, after) {
@@ -5734,6 +5817,8 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			}
 			return copyCloneFixture(src, dst)
 		}
+		files := trackHashedClones(f)
+		started := time.Now()
 		cloned := createCloneFixture(t, f, "Partial", root)
 		if !strings.Contains(logs.String(), `"cloned_files":3`) {
 			t.Fatal(logs.String())
@@ -5741,21 +5826,44 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 		if status := f.git(cloned.Path, "status", "--porcelain"); status != "" {
 			t.Fatal(status)
 		}
-		preserved := 0
-		for path := range strings.SplitSeq(f.git(cloned.Path, "ls-files", "-z"), "\x00") {
-			if path == "" {
-				continue
-			}
-			info, err := os.Stat(filepath.Join(cloned.Path, path))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if info.ModTime() == time.Unix(1000000000, 0) {
-				preserved++
-			}
+		assertSharedFiles(t, files, 3, started)
+	})
+	t.Run("Should give shared files one checkout time and detect an immediate edit", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		files := trackHashedClones(f)
+		started := time.Now()
+		item := createCloneFixture(t, f, "Times", f.workspace.Root)
+		assertSharedFiles(t, files, 2, started)
+		if diff := f.git(item.Path, "diff-files"); diff != "" {
+			t.Fatal(diff)
 		}
-		if preserved != 3 {
-			t.Fatalf("preserved=%d", preserved)
+		if err := os.WriteFile(filepath.Join(item.Path, "README.md"), []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if status := f.git(item.Path, "status", "--porcelain"); strings.TrimSpace(status) != "M README.md" {
+			t.Fatalf("status after edit = %q", status)
+		}
+	})
+	t.Run("Should reject a same-size edit between stat reads", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		var edited atomic.Bool
+		f.service.hashClone = func(ctx context.Context, file *os.File, size int64) ([]byte, error) {
+			digest, err := hashClone(ctx, file, size)
+			if err == nil && filepath.Base(file.Name()) == "README.md" {
+				err = os.WriteFile(file.Name(), []byte("changed\n"), 0o644)
+				edited.Store(err == nil)
+			}
+			return digest, err
+		}
+		item := createCloneFixture(t, f, "Edit", f.workspace.Root)
+		if !edited.Load() || !strings.Contains(logs.String(), `"git_files":1`) {
+			t.Fatal(logs.String())
+		}
+		assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+		if status := f.git(item.Path, "status", "--porcelain"); status != "" {
+			t.Fatal(status)
 		}
 	})
 	t.Run("Should remove only an owned index lock and complete with Git", func(t *testing.T) {
@@ -5952,4 +6060,687 @@ func TestCloneCheckoutIntegration(t *testing.T) {
 			t.Fatal(branches)
 		}
 	})
+}
+
+func createAtCommit(t *testing.T, f *realGitFixture, name, base string) *Worktree {
+	t.Helper()
+	item, err := f.service.Create(
+		t.Context(),
+		f.workspace.ID,
+		CreateOptions{ProfileID: testWorktreeProfileID, Name: name, BaseRef: base},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
+func requireNearest(t *testing.T, logs *lockedLogBuffer, id string, changed, git int) {
+	t.Helper()
+	event := requireCheckoutEvent(t, logs, id, "clone", "")
+	if event.Donor != "nearest" || *event.Changed != changed || *event.Git != git {
+		t.Fatalf("want nearest with %d changed and %d Git files: %s", changed, git, logs.String())
+	}
+}
+
+func TestNearestCheckoutIntegration(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"adopted donor", "failed probe", "missing folder"} {
+		t.Run("Should match Git for the "+scenario, func(t *testing.T) {
+			t.Parallel()
+			f, logs := newCloneIntegrationFixture(t)
+			root := f.workspace.Root
+			addFiles := func(name, base string, first, last int) string {
+				t.Helper()
+				path := filepath.Join(t.TempDir(), name)
+				f.git(root, "worktree", "add", "-b", name, path, base)
+				for i := first; i < last; i++ {
+					writeCloneFixture(t, path, fmt.Sprintf("file-%02d", i), fmt.Sprintf("%d\n", i), 0o644)
+				}
+				f.git(path, "add", ".")
+				f.git(path, "commit", "-m", name)
+				return path
+			}
+			addFiles("second", "main", 0, 30)
+			nearest := addFiles("first", "second", 30, 37)
+			temporary := addFiles("target", "first", 37, 40)
+			f.git(root, "worktree", "remove", temporary)
+			donor, err := f.service.Adopt(t.Context(), testWorktreeProfileID, f.workspace.ID, nearest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(filepath.Join(donor.GitDir, "index"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			changed := 3
+			var failed atomic.Bool
+			switch scenario {
+			case "failed probe":
+				changed = 10
+				f.service.cloneFile = func(src, dst string) error {
+					if filepath.Base(dst) == "probe" && filepath.Dir(src) == donor.Path {
+						failed.Store(true)
+						return syscall.EIO
+					}
+					return copyCloneFixture(src, dst)
+				}
+			case "missing folder":
+				changed = 10
+				if err := os.RemoveAll(nearest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cloned := createAtCommit(t, f, "subject", "target")
+			requireNearest(t, logs, cloned.ID, changed, changed)
+			if scenario == "failed probe" && !failed.Load() {
+				t.Fatal("did not probe the nearest checkout")
+			}
+			plain := createPlainReference(t, f, logs, "reference", "target")
+			assertCloneTrees(t, f, plain.Path, cloned.Path)
+			if scenario != "missing folder" {
+				after, err := os.ReadFile(filepath.Join(donor.GitDir, "index"))
+				if err != nil || !bytes.Equal(after, before) {
+					t.Fatalf("donor index changed: %v", err)
+				}
+				if status := f.git(nearest, "status", "--porcelain"); status != "" {
+					t.Fatal(status)
+				}
+				for i := range 37 {
+					assertFileContent(t, filepath.Join(nearest, fmt.Sprintf("file-%02d", i)), fmt.Sprintf("%d\n", i))
+				}
+			}
+		})
+	}
+	t.Run("Should use the main checkout for an exact match and honor a supplied donor", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		exact := createCloneFixture(t, f, "exact", "")
+		requireNearest(t, logs, exact.ID, 0, 0)
+		caller := createCloneFixture(t, f, "caller", exact.Path)
+		event := requireCheckoutEvent(t, logs, caller.ID, "clone", "")
+		if event.Donor != "caller" || event.Changed != nil || *event.Cloned != 2 || *event.Git != 0 {
+			t.Fatal(logs.String())
+		}
+		plain := createPlainReference(t, f, logs, "reference", "main")
+		assertCloneTrees(t, f, plain.Path, exact.Path)
+		assertCloneTrees(t, f, plain.Path, caller.Path)
+	})
+	t.Run("Should share files with the parent of an empty commit", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		target := f.emptyCommit("HEAD", "same tree")
+		item := createAtCommit(t, f, "empty", target)
+		requireNearest(t, logs, item.ID, 0, 0)
+		if got := f.git(item.Path, "rev-parse", "HEAD"); got != target {
+			t.Fatalf("HEAD=%s want %s", got, target)
+		}
+	})
+	t.Run("Should let Git write all files if the branch moves during the probe", func(t *testing.T) {
+		t.Parallel()
+		f, logs := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		prior := f.git(root, "rev-parse", "HEAD")
+		for i := range 5 {
+			writeCloneFixture(t, root, fmt.Sprintf("extra-%d", i), "extra", 0o644)
+		}
+		f.git(root, "add", ".")
+		f.git(root, "commit", "-m", "distant tree")
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) != "probe" {
+				t.Errorf("attempted to share %s after branch move", src)
+				return syscall.EIO
+			}
+			f.git(root, "update-ref", "refs/heads/moving", prior)
+			return copyCloneFixture(src, dst)
+		}
+		item := createAtCommit(t, f, "moving", "main")
+		requireCheckoutEvent(t, logs, item.ID, "git", "branch_moved")
+		plain := createPlainReference(t, f, logs, "reference", prior)
+		assertCloneTrees(t, f, plain.Path, item.Path)
+		if got := f.git(item.Path, "rev-parse", "HEAD"); got != prior {
+			t.Fatalf("HEAD=%s want %s", got, prior)
+		}
+	})
+}
+
+func TestCheckoutOriginsIntegration(t *testing.T) {
+	t.Parallel()
+	for _, origin := range []string{"Create", "CreateAccepted", "MaterializeForRun", "existing branch"} {
+		t.Run("Should share a checkout through "+origin, func(t *testing.T) {
+			t.Parallel()
+			f, logs := newCloneIntegrationFixture(t)
+			opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "origin"}
+			var item *Worktree
+			var err error
+			switch origin {
+			case "CreateAccepted":
+				item, err = f.service.CreateAccepted(t.Context(), f.workspace.ID, opts)
+				if err == nil {
+					if item.State != StatePending {
+						t.Fatalf("accepted=%+v", item)
+					}
+					if op := f.service.getCreateOperation(f.workspace.ID, item.ID); op != nil {
+						select {
+						case <-op.done:
+						case <-time.After(defaultGitTimeout):
+							t.Fatal("creation did not finish")
+						}
+					}
+				}
+			case "MaterializeForRun":
+				item, err = f.service.MaterializeForRun(t.Context(), f.workspace.ID, RunWorktreeRequest{
+					ProfileID: testWorktreeProfileID, TaskSlug: "compile", RunID: "run-12345678", BaseRef: "main",
+				})
+			case "existing branch":
+				f.git(f.workspace.Root, "branch", "existing", "main")
+				opts.ExistingBranch = "existing"
+				item, err = f.service.Create(t.Context(), f.workspace.ID, opts)
+			default:
+				item, err = f.service.Create(t.Context(), f.workspace.ID, opts)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := f.item(item.ID)
+			if row.State != StateReady || row.PendingPhase != PhaseNone ||
+				row.CreatedBranch != (origin != "existing branch") {
+				t.Fatalf("row=%+v", row)
+			}
+			if origin == "MaterializeForRun" && (row.Origin != OriginPerRun || row.RunID != "run-12345678") {
+				t.Fatalf("run=%+v", row)
+			}
+			requireNearest(t, logs, item.ID, 0, 0)
+		})
+	}
+	t.Run("Should share a move import and restore only the local edit", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("clone path requires macOS or Linux")
+		}
+		f := newMoveFixture(t)
+		logs := &lockedLogBuffer{}
+		s := f.service(f.runner, config.DefaultWorktreesConfig(), WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+		s.cloneFile = copyCloneFixture
+		f.write(f.source, "a.txt", "local change\n")
+		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(f.capture(s, f.source)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		row, err := s.store.Get(t.Context(), f.ws.ID, item.ID)
+		if err != nil || row.State != StateReady || row.PendingPhase != PhaseNone {
+			t.Fatalf("row=%+v err=%v", row, err)
+		}
+		requireNearest(t, logs, item.ID, 0, 0)
+		f.expectFile(item.Path, "a.txt", "local change\n")
+		if status := f.git(item.Path, "status", "--porcelain"); status != " M a.txt" {
+			t.Fatalf("status=%q", status)
+		}
+	})
+}
+
+func TestCheckoutBranchInUseIntegration(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before admission", "during selection", "after validation"} {
+		t.Run("Should preserve an external registration that wins the destination "+when, func(t *testing.T) {
+			t.Parallel()
+			f, _ := newCloneIntegrationFixture(t)
+			root := f.workspace.Root
+			base := f.git(root, "rev-parse", "main")
+			path, err := canonicalFuturePath(filepath.Join(t.TempDir(), "destination"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var admin string
+			install := func() {
+				t.Helper()
+				if when == "after validation" {
+					f.git(root, "worktree", "add", "--lock", "--reason", "offline", path, "reserved")
+				} else {
+					f.git(root, "worktree", "add", "--lock", "--reason", "offline", "-b", "outside", path, "main")
+				}
+				admin = f.git(path, "rev-parse", "--absolute-git-dir")
+				if when == "after validation" {
+					writeCloneFixture(t, path, "private", "keep", 0o600)
+				} else if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch when {
+			case "before admission":
+				install()
+			case "during selection":
+				f.service.cloneFile = func(src, dst string) error {
+					if filepath.Base(dst) == "probe" {
+						install()
+					}
+					return copyCloneFixture(src, dst)
+				}
+			case "after validation":
+				f.service.runner = &cloneCommandRunner{
+					RealGitRunner: f.runner,
+					before: func(_ context.Context, _ string, args []string) error {
+						if len(args) >= 2 && args[0] == "worktree" && args[1] == "add" {
+							install()
+						}
+						return nil
+					},
+				}
+			}
+			_, err = f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Path: path, Name: "reserved", BaseRef: "main",
+			})
+			if when == "after validation" {
+				if !errors.Is(err, errCheckoutReplaced) {
+					t.Fatalf("rollback error=%v", err)
+				}
+				assertFileContent(t, filepath.Join(path, "private"), "keep")
+				if branch := f.git(path, "symbolic-ref", "--short", "HEAD"); branch != "reserved" {
+					t.Fatal(branch)
+				}
+				if got := f.git(root, "rev-parse", "--verify", "refs/heads/reserved"); got != base {
+					t.Fatalf("reserved branch=%s want %s", got, base)
+				}
+			} else if !errors.Is(err, ErrPathExists) {
+				t.Fatalf("creation error=%v", err)
+			}
+			if admin == "" {
+				t.Fatal("external checkout was not registered")
+			}
+			lock, err := os.ReadFile(filepath.Join(admin, "locked"))
+			if err != nil || strings.TrimSpace(string(lock)) != "offline" {
+				t.Fatalf("external lock=%q error=%v", lock, err)
+			}
+			if list := f.git(
+				root,
+				"worktree",
+				"list",
+				"--porcelain",
+				"-z",
+			); !strings.Contains(
+				list,
+				"worktree "+path+"\x00",
+			) {
+				t.Fatal(list)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		ambiguous bool
+		locked    bool
+	}{
+		{name: "Should create a checkout without an upstream when two remotes claim it", ambiguous: true},
+		{name: "Should create a checkout when no fetch refspec matches the base"},
+		{name: "Should remove the new branch when Git cannot record the pull request base", locked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			logs := &lockedLogBuffer{}
+			f.service.logger = slog.New(slog.NewJSONHandler(logs, nil))
+			root := f.workspace.Root
+			f.git(root, "config", "branch.autoSetupMerge", "true")
+			f.git(root, "remote", "add", "shared", filepath.Join(t.TempDir(), "shared.git"))
+			f.git(root, "update-ref", "refs/remotes/shared/topic", "main")
+			switch {
+			case tc.locked:
+				writeCloneFixture(t, filepath.Join(root, ".git"), "config.lock", "", 0o600)
+			case tc.ambiguous:
+				f.git(root, "remote", "add", "second", filepath.Join(t.TempDir(), "second.git"))
+				f.git(root, "config", "remote.second.fetch", "+refs/heads/*:refs/remotes/shared/*")
+			default:
+				f.git(root, "config", "remote.shared.fetch", "+refs/heads/main:refs/remotes/shared/main")
+			}
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ID: "wt-topic", ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "shared/topic",
+			})
+			if log := logs.String(); !strings.Contains(log, `"level":"WARN"`) ||
+				!strings.Contains(log, `"worktree_id":"wt-topic"`) || !strings.Contains(log, `"stderr":`) {
+				t.Fatalf("missing upstream warning: %s", log)
+			}
+			if tc.locked {
+				if err == nil || !strings.Contains(err.Error(), "worktree: record branch base:") ||
+					!strings.Contains(err.Error(), "branch.topic.gh-merge-base") {
+					t.Fatalf("base configuration error=%v", err)
+				}
+				_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+				if !gitExitedWithCode(err, 1) {
+					t.Fatalf("branch lookup after rollback=%v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			if got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic"); got != "" {
+				t.Fatalf("unexpected upstream=%q", got)
+			}
+		})
+	}
+
+	t.Run("Should remove the new branch when Git is canceled during upstream configuration", func(t *testing.T) {
+		t.Parallel()
+		f := newCleanWorktreeFixture(t)
+		root := f.workspace.Root
+		f.git(root, "config", "branch.autoSetupMerge", "true")
+		f.trackDefaultBranch("origin", "topic", "main")
+		f.service.runner = &interceptingGitRunner{
+			inner: f.runner,
+			intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+				if slices.Contains(args, "--set-upstream-to=refs/remotes/origin/topic") {
+					return nil, nil, context.Canceled, true
+				}
+				return nil, nil, nil, false
+			},
+		}
+		_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("upstream cancellation=%v", err)
+		}
+		_, _, err = f.runner.Run(t.Context(), root, "show-ref", "--verify", "--quiet", "refs/heads/topic")
+		if !gitExitedWithCode(err, 1) {
+			t.Fatalf("branch lookup after cancellation=%v", err)
+		}
+	})
+
+	for _, tc := range []struct{ mode, upstream string }{
+		{mode: "true", upstream: "origin/topic"},
+		{mode: "false"},
+		{mode: "bare", upstream: "origin/topic"},
+		{mode: "00"},
+		{mode: "inherit"},
+	} {
+		t.Run("Should respect branch.autoSetupMerge="+tc.mode+" for a matching remote branch", func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			root := f.workspace.Root
+			if tc.mode == "bare" {
+				// git config writes an empty value instead of a key without a value.
+				file, err := os.OpenFile(filepath.Join(root, ".git", "config"), os.O_WRONLY|os.O_APPEND, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, writeErr := file.WriteString("\n[branch]\n\tautoSetupMerge\n")
+				if err := errors.Join(writeErr, file.Close()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.git(root, "config", "branch.autoSetupMerge", tc.mode)
+			}
+			f.git(root, "remote", "add", "origin", filepath.Join(t.TempDir(), "origin.git"))
+			f.git(root, "update-ref", "refs/remotes/origin/topic", "main")
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "topic", BaseRef: "origin/topic",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.git(item.Path, "branch", "--show-current"); got != "topic" {
+				t.Fatalf("branch=%q", got)
+			}
+			got := f.git(root, "branch", "--list", "--format=%(upstream:short)", "topic")
+			if got != tc.upstream {
+				t.Fatalf("upstream=%q want %q", got, tc.upstream)
+			}
+		})
+	}
+
+	for _, blocked := range []bool{false, true} {
+		name := "when Git refuses the duplicate branch"
+		if blocked {
+			name = "when placement fails before the branch command"
+		}
+		t.Run("Should preserve a competing branch at the same commit "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			root := f.workspace.Root
+			base := f.git(root, "rev-parse", "main")
+			parent := filepath.Join(t.TempDir(), "parent")
+			WithHooks(removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+				if request.Event == EventPreCreate {
+					f.git(root, "branch", "winner", base)
+					if blocked {
+						writeCloneFixture(t, filepath.Dir(parent), "parent", "occupied", 0o600)
+					}
+				}
+				return HookVerdict{}, nil
+			}})(f.service)
+			_, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: "winner", BaseRef: "main", Path: filepath.Join(parent, "child"),
+			})
+			if blocked {
+				failure, ok := errors.AsType[*RefusalError](err)
+				if !ok || !errors.Is(failure, ErrConfigInvalid) ||
+					failure.Detail != "worktree path cannot be canonicalized" {
+					t.Fatalf("placement error=%v", err)
+				}
+			} else if !errors.Is(err, ErrBaseRefNotFound) {
+				t.Fatalf("creation error=%v", err)
+			}
+			if got := f.git(root, "rev-parse", "--verify", "refs/heads/winner"); got != base {
+				t.Fatalf("competing branch=%s want %s", got, base)
+			}
+		})
+	}
+
+	t.Run("Should complete rollback when only a nested branch remains", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		head := f.emptyCommit("main", "nested branch")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				f.git(root, "update-ref", "-d", "refs/heads/foo")
+				f.git(root, "branch", "foo/bar", head)
+				cancel()
+			}
+			return copyCloneFixture(src, dst)
+		}
+		_, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "foo", BaseRef: "main",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("creation error=%v", err)
+		}
+		if _, err := f.store.Get(t.Context(), f.workspace.ID, "foo"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("reservation after rollback=%v", err)
+		}
+		if got := f.git(root, "rev-parse", "--verify", "refs/heads/foo/bar"); got != head {
+			t.Fatalf("nested branch=%s want %s", got, head)
+		}
+	})
+
+	t.Run("Should preserve a symbolic replacement and its target on cancellation and recovery", func(t *testing.T) {
+		t.Parallel()
+		f, _ := newCloneIntegrationFixture(t)
+		root := f.workspace.Root
+		const target = "refs/heads/main"
+		const ref = "refs/heads/reserved"
+		head := f.git(root, "rev-parse", target)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f.service.cloneFile = func(src, dst string) error {
+			if filepath.Base(dst) == "probe" {
+				f.git(root, "symbolic-ref", ref, target)
+				cancel()
+			}
+			return copyCloneFixture(src, dst)
+		}
+		_, err := f.service.Create(ctx, f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "reserved", BaseRef: "main",
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("creation error=%v", err)
+		}
+		for _, recovery := range []bool{false, true} {
+			if recovery {
+				if err := f.newService(f.runner).RecoverCreations(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := f.git(root, "rev-parse", "--verify", target); got != head {
+				t.Fatalf("main=%s want %s", got, head)
+			}
+			if got := f.git(root, "symbolic-ref", ref); got != target {
+				t.Fatalf("symbolic ref=%s want %s", got, target)
+			}
+			if row := f.item("reserved"); row.State != StateFailed || row.CreateRollbackError == "" {
+				t.Fatalf("missing rollback guard: %+v", row)
+			}
+		}
+	})
+
+	for _, origin := range []string{"child", "run"} {
+		t.Run("Should retry "+origin+" undo after a failed worktree list", func(t *testing.T) {
+			t.Parallel()
+			f := newCleanWorktreeFixture(t)
+			ctx := t.Context()
+			var item *Worktree
+			var err error
+			var undo func() error
+			if origin == "child" {
+				item, _, err = f.service.CreateOrAdoptChild(ctx, f.workspace.ID, CreateOptions{
+					ID: "wt-child", ProfileID: testWorktreeProfileID, Name: "child", Branch: "child",
+					ExtensionOwner: "swarm", BaseRef: "main",
+				})
+				undo = func() error { return f.service.UndoChildCreation(ctx, item) }
+			} else {
+				item, err = f.service.MaterializeForRun(ctx, f.workspace.ID, RunWorktreeRequest{
+					ProfileID: testWorktreeProfileID, TaskSlug: "build", RunID: "run-12345678", BaseRef: "main",
+				})
+				undo = func() error { return f.service.RollbackRunMaterialization(ctx, item.WorkspaceID, item.ID, item.RunID) }
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			lists := 0
+			f.service.runner = &interceptingGitRunner{
+				inner: f.runner,
+				intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+					if slices.Contains(args, "list") {
+						lists++
+						if lists == 1 {
+							return nil, nil, syscall.EIO, true
+						}
+					}
+					return nil, nil, nil, false
+				},
+			}
+			if err := undo(); !errors.Is(err, syscall.EIO) || lists != 1 {
+				t.Fatalf("first undo=%v list calls=%d", err, lists)
+			}
+			if row := f.item(item.ID); row.State != StateReady || row.GitDir != item.GitDir {
+				t.Fatalf("row after failed undo=%+v", row)
+			}
+			assertFileContent(t, filepath.Join(item.Path, "README.md"), "initial\n")
+			ref := "refs/heads/" + item.Branch
+			if got := f.git(item.Path, "symbolic-ref", "HEAD"); got != ref {
+				t.Fatalf("checkout branch=%s want %s", got, ref)
+			}
+			if got := f.git(f.workspace.Root, "rev-parse", "--verify", ref); got != item.CreatedHead {
+				t.Fatalf("branch=%s want %s", got, item.CreatedHead)
+			}
+			if err := undo(); err != nil || lists != 2 {
+				t.Fatalf("retry=%v list calls=%d", err, lists)
+			}
+			if _, err := f.store.Get(ctx, item.WorkspaceID, item.ID); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("row after retry=%v", err)
+			}
+			if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("folder after retry=%v", err)
+			}
+			_, _, lookupErr := f.runner.Run(ctx, f.workspace.Root, "show-ref", "--verify", "--quiet", ref)
+			if !gitExitedWithCode(lookupErr, 1) {
+				t.Fatalf("branch lookup after retry=%v", lookupErr)
+			}
+		})
+	}
+
+	for _, scenario := range []string{"cancellation", "restart"} {
+		t.Run("Should preserve another checkout during "+scenario, func(t *testing.T) {
+			t.Parallel()
+			f, logs := newCloneIntegrationFixture(t)
+			root := f.workspace.Root
+			other := filepath.Join(t.TempDir(), "other")
+			opts := CreateOptions{ProfileID: testWorktreeProfileID, Name: "reserved", BaseRef: "main"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.service.cloneFile = func(src, dst string) error {
+				if filepath.Base(dst) != "probe" {
+					return syscall.EIO
+				}
+				row := f.item("reserved")
+				if row.PendingPhase != PhaseBranch {
+					t.Fatalf("phase=%s", row.PendingPhase)
+				}
+				f.git(root, "worktree", "add", other, "reserved")
+				cancel()
+				return copyCloneFixture(src, dst)
+			}
+			if scenario == "cancellation" {
+				_, err := f.service.Create(ctx, f.workspace.ID, opts)
+				if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrBranchHeld) {
+					t.Fatalf("Create error=%v", err)
+				}
+			} else {
+				// Stop after materialization returns, before the original service can roll back.
+				func() {
+					ws, row, common, err := f.service.prepareCreation(ctx, f.workspace.ID, opts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					release, err := f.service.locks.Acquire(ctx, common)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer release()
+					if err := f.service.insertPendingUnderLock(ctx, ws, common, &row, opts); err != nil {
+						t.Fatal(err)
+					}
+					if err := f.service.materializePending(
+						ctx,
+						ws,
+						common,
+						&row,
+						opts,
+					); !errors.Is(
+						err,
+						context.Canceled,
+					) {
+						t.Fatalf("materialize error=%v", err)
+					}
+				}()
+				recovered := f.newService(f.runner)
+				if err := recovered.RecoverCreations(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			row := f.item("reserved")
+			if row.State != StateFailed || row.PendingPhase != PhaseBranch || row.CreateRollbackError == "" {
+				t.Fatalf("incomplete rollback=%+v", row)
+			}
+			if _, err := os.Stat(row.Path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("destination=%v", err)
+			}
+			if strings.Contains(logs.String(), "worktree checkout ready") {
+				t.Fatal(logs.String())
+			}
+			if head := f.git(other, "symbolic-ref", "--short", "HEAD"); head != "reserved" {
+				t.Fatal(head)
+			}
+			if sha := f.git(root, "rev-parse", "--verify", "refs/heads/reserved"); sha != row.CreatedHead {
+				t.Fatal(sha)
+			}
+			assertFileContent(t, filepath.Join(other, "README.md"), "initial\n")
+		})
+	}
 }

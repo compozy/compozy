@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -65,7 +65,7 @@ func (s *Service) checkoutCommand(
 	return s.runner.Run(ctx, dir, args...)
 }
 
-func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, item Worktree, donor string) error {
+func (s *Service) addCheckout(parent context.Context, workspace Workspace, item Worktree, choice cloneChoice) error {
 	started := time.Now()
 	timeout := s.checkoutTimeout(workspace)
 	ctx, cancel := context.WithTimeout(parent, timeout)
@@ -73,17 +73,16 @@ func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, 
 	budgetDeadline, _ := ctx.Deadline()
 	parentDeadline, hasParentDeadline := parent.Deadline()
 	ownsDeadline := !hasParentDeadline || budgetDeadline.Before(parentDeadline)
-	donor, modes, reason := s.chooseClone(ctx, workspace, item, donor)
 	var result cloneCheckoutResult
 	var stderr []byte
 	var err error
-	if reason != "" {
-		result.Reason = reason
+	if choice.Reason != "" {
+		result.Reason = choice.Reason
 		_, stderr, err = s.checkoutCommand(
 			ctx, workspace.Root, false, worktreeDescriptorName, gitWorktreeAddCommand, item.Path, item.Branch,
 		)
 	} else {
-		result, stderr, err = s.cloneCheckout(ctx, workspace, item, donor, modes)
+		result, stderr, err = s.cloneCheckout(ctx, workspace, item, choice, started)
 	}
 	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 		err = errors.Join(err, ctx.Err())
@@ -100,101 +99,94 @@ func (s *Service) addDonorCheckout(parent context.Context, workspace Workspace, 
 	}
 	attrs := []any{logWorktreeIDKey, item.ID, "duration_ms", time.Since(started).Milliseconds()}
 	if result.Cloned > 0 {
-		attrs = append(attrs, "method", "clone", "cloned_files", result.Cloned, "git_files", result.Git)
+		attrs = append(attrs, "method", "clone", "donor", choice.Source,
+			"cloned_files", result.Cloned, "git_files", result.Git)
+		if choice.Source == donorNearest {
+			attrs = append(attrs, "donor_changed_files", choice.Changed)
+		}
 	} else {
 		attrs = append(attrs, "method", "git", "reason", result.Reason)
 	}
-	s.logger.InfoContext(parent, "worktree child checkout ready", attrs...)
+	s.logger.InfoContext(parent, "worktree checkout ready", attrs...)
 	return nil
 }
 
-func (s *Service) chooseClone(
-	ctx context.Context,
-	workspace Workspace,
-	item Worktree,
-	donor string,
-) (string, cloneModes, string) {
-	var modes cloneModes
-	settings, _ := s.worktreeSettings(workspace)
-	if !settings.CloneChildCheckouts {
-		return donor, modes, "disabled"
-	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		return donor, modes, "unsupported_platform"
-	}
-	root, available := s.cloneDonorRoot(ctx, workspace, donor)
-	if !available {
-		return donor, modes, "donor_unavailable"
-	}
-	donor = root
-	if reason := s.cloneRepositoryReason(ctx, workspace); reason != "" {
-		return donor, modes, reason
-	}
-	modes, err := s.probeClone(item, donor)
-	if errors.Is(err, errCloneUnsupported) {
-		return donor, modes, "unsupported_platform"
-	}
-	if err != nil {
-		return donor, modes, "unsupported_filesystem"
-	}
-	return donor, modes, ""
-}
-
-func (s *Service) cloneDonorRoot(ctx context.Context, workspace Workspace, donor string) (string, bool) {
+func (s *Service) cloneDonorRoot(ctx context.Context, commonDir, donor string) (string, bool) {
 	query := func(dir string, args ...string) (string, error) {
 		out, _, err := s.checkoutCommand(ctx, dir, false, args...)
 		return strings.TrimSuffix(string(out), "\n"), err
 	}
 	root, err := query(donor, cloneRevParseCommand, "--show-toplevel")
-	if err != nil {
+	if err != nil || !filepath.IsAbs(root) || ctx.Err() != nil {
 		return "", false
 	}
 	common, err := query(donor, cloneRevParseCommand, "--path-format=absolute", "--git-common-dir")
-	if err != nil {
+	if err != nil || ctx.Err() != nil || !filepath.IsAbs(common) {
 		return "", false
 	}
-	own, err := query(workspace.Root, cloneRevParseCommand, "--path-format=absolute", "--git-common-dir")
-	if err != nil || filepath.Clean(common) != filepath.Clean(own) {
+	canonical, err := fileutil.CanonicalExistingDirectoryExact(common)
+	if err != nil || canonical != commonDir {
 		return "", false
 	}
 	return root, true
 }
 
-func (s *Service) cloneRepositoryReason(ctx context.Context, workspace Workspace) string {
-	if s.cloneConfigBool(ctx, workspace.Root, "core.sparseCheckout") {
+func (s *Service) cloneRepositoryReason(ctx context.Context, root string) string {
+	sparse, ok := s.cloneConfigBool(ctx, root, "core.sparseCheckout")
+	if !ok {
+		return donorUnavailable
+	}
+	if sparse {
 		return "sparse_checkout"
 	}
-	format, _, err := s.checkoutCommand(ctx, workspace.Root, false, cloneRevParseCommand, "--show-object-format")
-	if err != nil || strings.TrimSpace(string(format)) != "sha1" {
+	format, _, err := s.checkoutCommand(ctx, root, false, cloneRevParseCommand, "--show-object-format")
+	if err != nil || ctx.Err() != nil {
+		return donorUnavailable
+	}
+	if strings.TrimSpace(string(format)) != "sha1" {
 		return "object_format"
 	}
-	autocrlf := s.cloneConfigBool(ctx, workspace.Root, "core.autocrlf")
-	eol := s.cloneConfigValue(ctx, workspace.Root, "--get", "core.eol")
+	autocrlf, ok := s.cloneConfigBool(ctx, root, "core.autocrlf")
+	if !ok {
+		return donorUnavailable
+	}
+	eol, ok := s.cloneConfigValue(ctx, root, "--get", "core.eol")
+	if !ok {
+		return donorUnavailable
+	}
 	if autocrlf || strings.EqualFold(eol, "crlf") {
 		return "line_endings"
 	}
 	return ""
 }
 
-func (s *Service) cloneConfigBool(ctx context.Context, root, key string) bool {
-	value := s.cloneConfigValue(ctx, root, "--bool", key)
+func (s *Service) cloneConfigBool(ctx context.Context, root, key string) (bool, bool) {
+	value, ok := s.cloneConfigValue(ctx, root, "--bool", key)
+	if !ok && key == "core.autocrlf" {
+		// Git accepts input for autocrlf but rejects it as a boolean.
+		raw, read := s.cloneConfigValue(ctx, root, "--get", key)
+		return false, read && strings.EqualFold(raw, "input")
+	}
+	if !ok || value == "" {
+		return false, ok
+	}
 	enabled, err := strconv.ParseBool(value)
-	if err != nil {
-		return false
-	}
-	return enabled
+	return enabled, err == nil
 }
 
-func (s *Service) cloneConfigValue(ctx context.Context, root string, args ...string) string {
-	out, _, err := s.checkoutCommand(ctx, root, false, append([]string{"config"}, args...)...)
-	if err != nil {
-		// Unset keys and core.autocrlf=input have no boolean value. Later commands enforce cancellation.
-		return ""
+func (s *Service) cloneConfigValue(ctx context.Context, root, option, key string) (string, bool) {
+	out, stderr, err := s.checkoutCommand(ctx, root, false, "config", option, key)
+	if ctx.Err() != nil {
+		return "", false
 	}
-	return strings.TrimSpace(string(out))
+	if err != nil {
+		return "", gitExitedWithCode(err, 1) && len(bytes.TrimSpace(stderr)) == 0
+	}
+	return strings.TrimSpace(string(out)), true
 }
 
-func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err error) {
+func (d *donorSearch) probeClone(source string, device uint64, known bool) (modes cloneModes, err error) {
+	item := d.item
 	parent := filepath.Dir(item.Path)
 	if err := os.MkdirAll(parent, 0o777); err != nil {
 		return modes, err
@@ -210,25 +202,21 @@ func (s *Service) probeClone(item Worktree, donor string) (modes cloneModes, err
 	}
 	modes.executable = info.Mode().Perm()
 	modes.regular = modes.executable &^ 0o111
-	source := filepath.Join(donor, ".git")
-	info, err = os.Stat(source)
-	if err != nil {
-		return modes, err
+	err = d.service.cloneFile(source, filepath.Join(probe, "probe"))
+	if known && cloneUnavailable(err) {
+		d.excludedDevices[device] = true
 	}
-	if info.IsDir() {
-		source = filepath.Join(source, removalHeadRef)
-	}
-	return modes, s.cloneFile(source, filepath.Join(probe, "probe"))
+	return modes, err
 }
 
 func (s *Service) cloneCheckout(
 	ctx context.Context,
 	workspace Workspace,
 	item Worktree,
-	donor string,
-	modes cloneModes,
+	choice cloneChoice,
+	modified time.Time,
 ) (cloneCheckoutResult, []byte, error) {
-	result := cloneCheckoutResult{Reason: cloneFailedReason}
+	var result cloneCheckoutResult
 	var stderr []byte
 	run := func(dir string, args ...string) ([]byte, error) {
 		out, commandStderr, err := s.checkoutCommand(ctx, dir, false, args...)
@@ -238,12 +226,21 @@ func (s *Service) cloneCheckout(
 	if err := registerCloneCheckout(workspace, item, run); err != nil {
 		return result, stderr, err
 	}
-	child := workspace
-	child.Root = item.Path
-	result.Reason = s.cloneRepositoryReason(ctx, child)
+	if choice.Source == donorNearest {
+		head, err := run(item.Path, cloneRevParseCommand, "--verify", removalHeadRef)
+		if err != nil {
+			return result, stderr, err
+		}
+		if strings.TrimSpace(string(head)) != choice.Target {
+			result.Reason = "branch_moved"
+		}
+	}
+	if result.Reason == "" {
+		result.Reason = s.cloneRepositoryReason(ctx, item.Path)
+	}
 	if result.Reason == "" {
 		var err error
-		result, err = s.populateCloneCheckout(ctx, item, donor, modes, run)
+		result, err = s.populateCloneCheckout(ctx, item, choice.Donor, choice.Modes, modified, run)
 		if err != nil {
 			return result, stderr, err
 		}
@@ -271,7 +268,7 @@ func registerCloneCheckout(workspace Workspace, item Worktree, run cloneCheckout
 }
 
 func (s *Service) populateCloneCheckout(
-	ctx context.Context, item Worktree, donor string, modes cloneModes, run cloneCheckoutCommand,
+	ctx context.Context, item Worktree, donor string, modes cloneModes, modified time.Time, run cloneCheckoutCommand,
 ) (cloneCheckoutResult, error) {
 	if _, err := run(
 		item.Path, "-c", "index.version=2", "-c", "core.splitIndex=false",
@@ -287,11 +284,11 @@ func (s *Service) populateCloneCheckout(
 	if !filepath.IsAbs(index) {
 		index = filepath.Join(item.Path, index)
 	}
-	return s.cloneAndRecord(ctx, item.Path, donor, modes, index)
+	return s.cloneAndRecord(ctx, item.Path, donor, modes, modified, index)
 }
 
 func (s *Service) cloneAndRecord(
-	ctx context.Context, target, donor string, modes cloneModes, index string,
+	ctx context.Context, target, donor string, modes cloneModes, modified time.Time, index string,
 ) (cloneCheckoutResult, error) {
 	result := cloneCheckoutResult{Reason: cloneFailedReason}
 	raw, err := os.ReadFile(index)
@@ -321,7 +318,7 @@ func (s *Service) cloneAndRecord(
 	if err != nil {
 		return result, ctx.Err()
 	}
-	accepted := s.cloneEntries(ctx, donor, target, modes, entries, excluded, raw)
+	accepted := s.cloneEntries(ctx, donor, target, modes, modified, entries, excluded, raw)
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}

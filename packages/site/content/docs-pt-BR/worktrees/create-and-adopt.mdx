@@ -80,7 +80,7 @@ compozy worktree dismiss feature-auth --workspace . -o json
 
 O checkout usa o prazo `worktrees.checkout_timeout`, cujo padrão é `15m`. Se um repositório muito grande retornar `checkout exceeded worktrees.checkout_timeout`, aumente o prazo e crie a worktree novamente.
 
-O checkout acima é sempre um checkout Git comum. Somente checkouts filhos criados a partir do commit do chamador, como os de membros `own` do Swarm, podem [compartilhar arquivos inalterados](/docs/worktrees/configuration#share-unchanged-files-with-child-checkouts) com o checkout do chamador. O mesmo prazo vale para eles.
+Quando o sistema de arquivos permite, a worktree nova [compartilha arquivos inalterados](/docs/worktrees/configuration#share-unchanged-files-between-worktrees) com um checkout que você já tem. O conteúdo é o mesmo de um checkout Git comum. `du` e o Finder contam o tamanho completo de cada worktree. Para ver o uso real, compare o espaço livre do volume.
 
 Você pode cancelar uma criação comum enquanto ela estiver pendente. Para um checkout filho interrompido, use o procedimento de recuperação abaixo.
 

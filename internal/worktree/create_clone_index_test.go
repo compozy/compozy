@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/compozy/compozy/internal/config"
 )
@@ -68,7 +69,7 @@ func TestCloneIndex(t *testing.T) {
 			}}
 			var returned atomic.Bool
 			go func() {
-				service.cloneEntries(ctx, donor, target, cloneModes{}, entries, nil, raw)
+				service.cloneEntries(ctx, donor, target, cloneModes{}, time.Now(), entries, nil, raw)
 				returned.Store(true)
 			}()
 			synctest.Wait()
