@@ -44,6 +44,8 @@ var nativeEntries = map[string]Entry{
 	"compozy__agent_instance_pause":              nativeEntry("Pausing", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_day_cards":          nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_goals":              nativeEntry("Reading", " ", false, "🤖", "auto"),
+	"compozy__agent_instance_move_propose":       nativeEntry("Proposing", " ", false, "🤖", "auto"),
+	"compozy__agent_instance_move_status":        nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_reports":            nativeEntry("Reading", " ", false, "🤖", "auto"),
 	"compozy__agent_instance_resume":             nativeEntry("Resuming", " ", false, "🤖", "auto"),
 	"compozy__case_conclude":                     nativeEntry("Concluding", " ", false, "🤖", "auto"),
