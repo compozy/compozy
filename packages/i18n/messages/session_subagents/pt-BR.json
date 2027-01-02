@@ -151,5 +151,7 @@
     "session_subagents_failure_not_found": "{computer} não tem mais este subagente.",
     "session_subagents_failure_failed": "O subagente falhou em {computer}.",
     "session_subagents_failure_canceled": "A solicitação do subagente em {computer} foi cancelada.",
-    "session_subagents_failure_file_path_conflict": "{path} e outro arquivo têm o mesmo destino na worktree."
+    "session_subagents_failure_spawn_hook_denied": "Um hook de spawn em {computer} recusou este subagente.",
+    "session_subagents_failure_file_path_conflict": "Um arquivo em {computer} entra em conflito com um arquivo da solicitação.",
+    "session_subagents_failure_file_path_conflict_path": "O arquivo {path} em {computer} entra em conflito com o arquivo da solicitação."
 }
