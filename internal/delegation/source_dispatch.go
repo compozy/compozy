@@ -239,14 +239,14 @@ func (s *Source) sendStart(ctx context.Context, e *sendEntry) (Answer, error) {
 	id := e.row.DelegationID
 	sendCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.transfers.Store(id, cancel)
-	defer s.transfers.Delete(id)
 	unlock, err := s.starts.acquire(sendCtx, id)
 	if err != nil {
 		return Answer{}, err
 	}
-	defer unlock()
+	s.transfers.Store(id, cancel)
+	defer s.transfers.Delete(id)
 	current, err := s.DB.SourceDelegation(sendCtx, id)
+	unlock()
 	if err != nil {
 		return Answer{}, err
 	}

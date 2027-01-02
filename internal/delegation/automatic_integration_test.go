@@ -334,8 +334,66 @@ func stopBeforeStart(t *testing.T) {
 	}
 }
 
+type heldStartReply struct {
+	delegation.Sender
+	accepted chan struct{}
+}
+
+func (h heldStartReply) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	answer, err := h.Sender.Send(ctx, target, op, call, path)
+	if op != "start" || err != nil || answer.State == nil {
+		return answer, err
+	}
+	close(h.accepted)
+	<-ctx.Done()
+	return delegation.Answer{}, ctx.Err()
+}
+
+func stopDuringStart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	l, client := newPeerLink(t)
+	call := l.seed(t, "first", nil)
+	s := l.source(t, client, call)
+	held := heldStartReply{Sender: client, accepted: make(chan struct{})}
+	s.Client = held
+	done := make(chan error, 1)
+	go func() { done <- s.Dispatch(ctx, "sub") }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-held.accepted:
+	}
+	if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("start: %v", err)
+	}
+	for range 2 {
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, err := l.db.GetSubagentByID(ctx, "sub")
+	if err != nil || row.Status != store.SubagentStatusCanceled || row.SettledAt == nil {
+		t.Fatalf("source: %+v %v", row, err)
+	}
+	target, err := l.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || target.RequestJSON == "" || target.CancelRequestedAt == "" || target.Phase != "closed" {
+		t.Fatalf("target: %+v %v", target, err)
+	}
+}
+
 func peerDistribution(t *testing.T) {
 	t.Parallel()
+	t.Run("Should interrupt a pending start reply and recover its result (IT-008)", stopDuringStart)
 	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Run("Should release a fallback slot if the original parent runtime is gone (UT-050)", func(t *testing.T) {
 		t.Parallel()
