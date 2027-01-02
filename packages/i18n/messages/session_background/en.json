@@ -42,9 +42,8 @@
     "session_background_needs_review": "Review this text before you let the agent read it.",
     "session_background_needs_cancel": "Cancel",
     "session_background_needs_all": "Show all",
-    "session_background_needs_paused": "{kind}: paused until",
     "session_background_needs_stale": "Stale sessions",
-    "session_background_needs_again": "Show again",
+    "session_background_needs_again": "Return to normal pace",
     "session_background_needs_loading": "Loading requests…",
     "session_background_needs_retry": "Retry",
     "session_background_always_on_agent": "Always-on agent",
@@ -435,5 +434,13 @@
     "session_background_day_line_changed": "Card updated at {time}.",
     "session_background_day_line_same": "Checked at {time}. Nothing new on the card.",
     "session_background_day_line_unread": "At {time}, I could not read {source}. The card keeps its items.",
-    "session_background_day_line_incomplete": "The check at {time} was incomplete. The card keeps its items."
+    "session_background_day_line_incomplete": "The check at {time} was incomplete. The card keeps its items.",
+    "session_background_day_notices_one": "{used} of {limit} notice today",
+    "session_background_day_notices_other": "{used} of {limit} notices today",
+    "session_background_day_notices_open_one": "{used} notice today",
+    "session_background_day_notices_open_other": "{used} notices today",
+    "session_background_day_notices_about": "About the notices of today",
+    "session_background_day_notices_help": "Questions, approvals, failed logins and deadlines always notify you. They do not use this limit. Each agent has its own count.",
+    "session_background_day_notices_full": "New notices stay here, without an alert, until tomorrow.",
+    "session_background_day_notices_change": "Change limit"
 }

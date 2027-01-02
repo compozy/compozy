@@ -59,6 +59,7 @@ import {
   companionTodayFixture,
   dayCardFixture,
   incompleteDayCardFixture,
+  noticesDayCardFixture,
 } from "../../../mocks/companion-day-card";
 import { useCompanionToday } from "../../../hooks/use-companion-today";
 import { presentDayCard } from "../../../lib/day-card";
@@ -102,6 +103,7 @@ const containerMocks = vi.hoisted(() => ({
   updateJob: vi.fn(),
   automationSettings: vi.fn(),
   dayCards: vi.fn(),
+  proposalKinds: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } })),
@@ -155,6 +157,11 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
 
 vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
   fetchAgentDayCards: containerMocks.dayCards,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-check-in-controls", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-check-in-controls")>()),
+  fetchProposalKinds: containerMocks.proposalKinds,
 }));
 
 vi.mock("@/systems/agent/adapters/agent-memory-api", async importOriginal => ({
@@ -1197,6 +1204,11 @@ describe("Companion day card [UT-031]", () => {
 
   it("Should leave the block out for a computer that has no day cards", async () => {
     containerMocks.dayCards.mockResolvedValue(null);
+    containerMocks.proposalKinds.mockResolvedValue({
+      kinds: [],
+      notices_today: 1,
+      notices_per_day: 6,
+    });
     const instance = agentInstanceFixture();
     const { result } = renderHook(
       () =>
@@ -1210,6 +1222,66 @@ describe("Companion day card [UT-031]", () => {
     );
     expect(result.current?.loading).toBe(true);
     await waitFor(() => expect(result.current).toBeUndefined());
+  });
+
+  it("Should show the notices above the limit on a day without a report", async () => {
+    const onChangeLimit = vi.fn();
+    const noon = Date.parse("2026-12-28T15:00:00Z");
+    const card = presentDayCard([noticesDayCardFixture], noon);
+    expect(card).toBe(noticesDayCardFixture);
+    render(
+      <CompanionTodaySection
+        today={{ ...companionTodayFixture, card, notices: { used: 6, limit: 6, onChangeLimit } }}
+      />,
+      { wrapper: Wrapper }
+    );
+    expect(screen.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
+      "The staging build is ready",
+      "Bruno answered the checkout thread",
+    ]);
+    expect(screen.getByText("6 of 6 notices today")).toBeVisible();
+    expect(screen.getByText(/stay here, without an alert, until tomorrow/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Change limit" }));
+    expect(onChangeLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ used: 4, limit: 6 }, "4 de 6 avisos hoje"],
+    [{ used: 1, limit: 0 }, "1 aviso hoje"],
+    [{ used: 9, limit: 0 }, "9 avisos hoje"],
+  ])("Should count the notices below the limit or without one: %o", (notices, text) => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionTodaySection today={{ ...companionTodayFixture, card: null, notices }} />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    expect(screen.getByText(text)).toBeVisible();
+    expect(screen.queryByText(/até amanhã/)).toBeNull();
+  });
+
+  it.each([
+    ["this computer", LOCAL_COMPUTER_ID, { notices_today: 2, notices_per_day: 6 }, [2, 6, true]],
+    ["another computer", "cmp_studio", { notices_today: 2, notices_per_day: 6 }, [2, 6, false]],
+    ["an older computer", "cmp_studio", {}, null],
+  ])("Should read the daily count of %s", async (_, computerId, counts, expected) => {
+    containerMocks.dayCards.mockResolvedValue([]);
+    containerMocks.proposalKinds.mockReset().mockResolvedValue({ kinds: [], ...counts });
+    const instance = agentInstanceFixture();
+    const { result } = renderHook(
+      () => useCompanionToday({ instance, computerId, readOnly: false, archived: false }),
+      { wrapper: Wrapper }
+    );
+    await waitFor(() => expect(result.current?.loading).toBe(false));
+    if (!expected) {
+      await waitFor(() => expect(containerMocks.proposalKinds).toHaveBeenCalled());
+      expect(result.current?.notices).toBeUndefined();
+      return;
+    }
+    await waitFor(() => expect(result.current?.notices).toBeDefined());
+    const { used, limit, onChangeLimit } = result.current!.notices!;
+    expect([used, limit, onChangeLimit !== undefined]).toEqual(expected);
   });
 });
 
@@ -1567,19 +1639,25 @@ describe("Needs you decisions [UT-024]", () => {
     const view = render(<CompanionNeedsYouSection {...props} />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(props.needs.onDecideSuspicious).toHaveBeenCalledWith("mail-28", "dismiss");
-    expect(screen.getByText("Stale sessions: paused until")).toBeVisible();
+    expect(screen.getByText("Stale sessions")).toBeVisible();
+    expect(
+      screen.getByText(/^Slower, because you did not answer the last 2\. Until/)
+    ).toBeVisible();
     expect(screen.getByTestId("companion-held-kinds").querySelector("time")).toHaveAttribute(
       "datetime",
       "2027-01-01T12:00:00Z"
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Return to normal pace" }));
     expect(props.needs.onReleaseKind).toHaveBeenCalledWith("stale_sessions");
     view.rerender(
       <LocaleProvider locale="pt-BR">
         <CompanionNeedsYouSection {...props} readOnly />
       </LocaleProvider>
     );
-    expect(screen.getByText("Sessões inativas em pausa até")).toBeVisible();
+    expect(screen.getByText("Sessões inativas")).toBeVisible();
+    expect(
+      screen.getByText(/^Mais devagar, porque você não respondeu às últimas 2\. Até/)
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Descartar" })).toBeNull();
   });
 
