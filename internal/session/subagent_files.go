@@ -350,6 +350,10 @@ func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[strin
 		return
 	}
 	for _, id := range names {
+		if strings.HasPrefix(id, priorPrefix) {
+			s.logError(ctx, "sweep_prior_commit", s.sweepPrior(ctx, id))
+			continue
+		}
 		key, err := hex.DecodeString(strings.TrimPrefix(id, "sub-"))
 		if owned[id] || !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 || s.inFlight(id) {
 			continue

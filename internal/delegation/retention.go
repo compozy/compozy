@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -40,9 +41,9 @@ func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation)
 	if err := os.RemoveAll(s.directory(e)); err != nil {
 		return err
 	}
-	if e.req.Checkout != "" {
-		if _, err := os.Stat(e.req.Checkout); err == nil {
-			if err := s.Trees.DropSubagentPins(ctx, e.req.Checkout, current.DelegationID); err != nil {
+	if root := cmp.Or(e.req.ProjectRoot, e.req.Checkout); root != "" {
+		if _, err := os.Stat(root); err == nil {
+			if err := s.Trees.DropSubagentPins(ctx, root, current.DelegationID); err != nil {
 				return err
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {

@@ -125,8 +125,8 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 		!errors.Is(err, session.ErrSpawnLimitExceeded) {
 		return err
 	}
-	e.attempts = append(e.attempts, attempt{e.row.ComputerID, "not_permitted", true})
-	return s.finish(ctx, e, store.SubagentStatusFailed, "not_permitted")
+	e.attempts = append(e.attempts, attempt{e.row.ComputerID, notPermitted, true})
+	return s.finish(ctx, e, store.SubagentStatusFailed, notPermitted)
 }
 
 func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
@@ -138,8 +138,12 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		if r, ok := errors.AsType[*Refusal](err); ok {
 			reason = r.Code
 		}
-		if _, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
+		if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 			reason = "code_too_large"
+			if e.req.Wire.Choice == Named {
+				e.attempts = append(e.attempts, attempt{e.row.ComputerID, reason, true})
+				return s.finish(ctx, e, store.SubagentStatusFailed, CodeTooLargeMessage(large))
+			}
 		}
 		return s.reject(ctx, e, reason, true)
 	}

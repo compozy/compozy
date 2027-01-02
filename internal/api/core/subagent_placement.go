@@ -51,7 +51,7 @@ func (h *BaseHandlers) ProbeSubagent(
 			d.Candidates = []computers.PlacementCandidate{c}
 			return nil
 		}
-		return &delegation.Refusal{Code: "computer_not_ready", Name: "computer_offline"}
+		return delegation.NotReady(d.Chosen.Name, "computer_offline")
 	}
 }
 
@@ -92,7 +92,7 @@ func namedSubagentReady(c computers.PlacementCandidate) error {
 		}
 		c.State = hostProjectMissing
 	case computers.UpdateRequired:
-		return &delegation.Refusal{Code: "computer_update_required", Name: c.Name}
+		return &delegation.Refusal{Code: "computer_update_required", Computer: c.Name}
 	}
 	message := fmt.Sprintf("%s cannot run this subagent: %s. Nothing was started.", c.Name, c.State)
 	if c.State == "setup_requires_full_access" {

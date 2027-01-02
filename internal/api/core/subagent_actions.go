@@ -153,12 +153,8 @@ func (h *BaseHandlers) ReturnSubagent(c *gin.Context) {
 	result, err := service.RetryReturn(ctx, row.WorkspaceID, row.ID)
 	switch {
 	case errors.Is(err, session.ErrReturnExpired):
-		subagentError(
-			c,
-			http.StatusConflict,
-			"return_expired",
-			"The computer no longer keeps this return. Its worktree can still have the commits.",
-		)
+		detail := session.ExpiredReturn(&row.SessionSubagent)
+		subagentError(c, http.StatusConflict, detail.Code, detail.Message)
 	case errors.Is(err, session.ErrReturnNotNeeded):
 		subagentError(c, http.StatusConflict, "return_not_needed", "No subagent return needs a retry.")
 	case err != nil:

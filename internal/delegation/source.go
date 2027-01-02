@@ -59,6 +59,7 @@ type sourceRequest struct {
 	CreatedAt          string
 	Wire               Request
 	Checkout, PackPath string
+	ProjectRoot        string
 	Local              session.SubagentCaller
 	Choice             computers.PlacementDecision
 	Dirty              int
@@ -111,22 +112,11 @@ func (s *Source) Begin(
 	if id == "" || d.Chosen.ComputerID == computers.LocalID {
 		return store.SessionSubagent{}, false, errInvalid
 	}
-	req := &to.Request
-	constraint, err := LocalConstraint(req, false, false, false, nil)
+	g, parent, err := s.admissionGrant(ctx, row, &to.Request, id, d.Chosen.Name)
+	if errors.Is(err, errDenied) {
+		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, notPermitted)
+	}
 	if err != nil {
-		return store.SessionSubagent{}, false, err
-	}
-	if constraint.Reason != "" {
-		return store.SessionSubagent{}, false, errDenied
-	}
-	g, parent, err := s.currentGrant(ctx, row.ParentSessionID, id)
-	if err != nil {
-		return store.SessionSubagent{}, false, err
-	}
-	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
-		return store.SessionSubagent{}, false, errDenied
-	}
-	if err := g.restrict(req); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	delegationID := "del-" + rand.Text()
@@ -135,7 +125,7 @@ func (s *Source) Begin(
 		return store.SessionSubagent{}, false, err
 	}
 	if to.Named && s.Probe == nil {
-		return store.SessionSubagent{}, false, &Refusal{Code: notReady, Name: string(computers.NoAnswer)}
+		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, string(computers.NoAnswer))
 	}
 	if to.Named {
 		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.Checkout); err != nil {
@@ -144,6 +134,32 @@ func (s *Source) Begin(
 		fixed.Choice = d
 	}
 	return s.reserve(ctx, row, &fixed, &g, delegationID)
+}
+
+func (s *Source) admissionGrant(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	req *session.SubagentRequest,
+	id, name string,
+) (Grant, *session.Info, error) {
+	constraint, err := LocalConstraint(req, name, false, false, false, nil)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	if constraint.Reason != "" {
+		return Grant{}, nil, errDenied
+	}
+	g, parent, err := s.currentGrant(ctx, row.ParentSessionID, id)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
+		return Grant{}, nil, errDenied
+	}
+	if err := g.restrict(req); err != nil {
+		return Grant{}, nil, err
+	}
+	return g, parent, nil
 }
 
 func (s *Source) reserve(
@@ -202,7 +218,7 @@ func (s *Source) snapshot(
 		return sourceRequest{}, err
 	}
 	if len(ws.AdditionalDirs) > 0 {
-		return sourceRequest{}, &Refusal{Code: notReady, Name: "not_permitted"}
+		return sourceRequest{}, NotReady(d.Chosen.Name, notPermitted)
 	}
 	var pack worktree.FilePack
 	if err := decode(row.FilesJSON, &pack); err != nil {
@@ -221,8 +237,16 @@ func (s *Source) snapshot(
 	}
 	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
 	if err != nil {
-		if p, reason := LocalConstraint(&to.Request, false, false, false, err); p.Cause != "" && reason != nil {
-			return sourceRequest{}, &Refusal{Code: notReady, Name: p.Cause}
+		if p, reason := LocalConstraint(
+			&to.Request,
+			d.Chosen.Name,
+			false,
+			false,
+			false,
+			err,
+		); p.Cause != "" &&
+			reason != nil {
+			return sourceRequest{}, reason
 		}
 		return sourceRequest{}, err
 	}
@@ -231,14 +255,15 @@ func (s *Source) snapshot(
 		return sourceRequest{}, err
 	}
 	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
-		return sourceRequest{}, &Refusal{Code: notReady, Name: "local_checkout_state"}
+		return sourceRequest{}, NotReady(d.Chosen.Name, "local_checkout_state")
 	}
 	fixed := sourceRequest{CreatedAt: timestamp(row.CreatedAt),
-		Checkout: input.CheckoutRoot,
-		PackPath: pack.Path,
-		Local:    to.Request.Caller,
-		Choice:   d,
-		Dirty:    git.UncommittedFiles,
+		Checkout:    input.CheckoutRoot,
+		ProjectRoot: ws.Root,
+		PackPath:    pack.Path,
+		Local:       to.Request.Caller,
+		Choice:      d,
+		Dirty:       git.UncommittedFiles,
 	}
 	pack.Path = ""
 	pack.Commit = git.Head

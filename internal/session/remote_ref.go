@@ -27,11 +27,15 @@ func TrackRemoteRef(home, id, project, profile, head string) error {
 	if err != nil {
 		return err
 	}
-	dir, err := fileutil.OpenOrCreateDirectory(filepath.Join(home, "subagents", id), 0700)
+	return writeRefOwner(filepath.Join(home, "subagents"), id, remoteRefOwner, raw)
+}
+
+func writeRefOwner(root, id, marker string, raw []byte) error {
+	dir, err := fileutil.OpenOrCreateDirectory(filepath.Join(root, id), 0700)
 	if err != nil {
 		return err
 	}
-	return errors.Join(dir.AtomicWriteFile(remoteRefOwner, raw, 0600, true), dir.Close())
+	return errors.Join(dir.AtomicWriteFile(marker, raw, 0600, true), dir.Close())
 }
 
 // The marker and returned files stay together until Git confirms cleanup.

@@ -346,10 +346,7 @@ func subagentDetails(row *contract.SubagentPayload, now time.Time) string {
 	output += remoteSubagentDetails(row)
 	output += subagentWorktreeDetails(row.Worktree)
 	if files := row.FileReturn; files != nil {
-		count := humanLabel("1 file")
-		if files.FilesTotal != 1 {
-			count = fmt.Sprintf(humanLabel("%s files"), humanNumber(int64(files.FilesTotal)))
-		}
+		count := subagentQuantity(files.FilesTotal, "1 file", "%s files")
 		output += fmt.Sprintf(
 			humanLabel("Files         %s · %s · %s\n"),
 			humanState("subagent_files.", files.State), count, humanBytes(files.Bytes),
@@ -377,7 +374,7 @@ func subagentDetails(row *contract.SubagentPayload, now time.Time) string {
 	if row.Error != nil {
 		output += humanLabel("\nError\n") + *row.Error + "\n"
 	}
-	return output
+	return output + absentSubagentDetails(row)
 }
 
 func subagentWorktreeDetails(wt *contract.SubagentWorktreePayload) string {

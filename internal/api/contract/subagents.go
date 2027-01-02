@@ -129,9 +129,17 @@ type SubagentRemovedEvent struct {
 	SubagentID string `json:"subagent_id"`
 }
 
+func uncommittedHint(n int) string {
+	if n == 1 {
+		return "1 uncommitted file of this checkout is not in the subagent's starting commit."
+	}
+	return fmt.Sprintf("%d uncommitted files of this checkout are not in the subagent's starting commit.", n)
+}
+
 func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 	return LocalizedSubagent(row, "")
 }
+
 func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPayload {
 	location := session.SubagentLocationFor(&row.SessionSubagent, locale)
 	if location.Tree != nil {
@@ -165,7 +173,7 @@ func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPa
 		}
 	}
 	if location.Dirty > 0 {
-		dirty := fmt.Sprintf("%d uncommitted files stayed on this computer.", location.Dirty)
+		dirty := uncommittedHint(location.Dirty)
 		hints = append(hints, dirty)
 		if hint == "" {
 			hint = dirty

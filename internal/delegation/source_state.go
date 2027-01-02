@@ -13,7 +13,6 @@ import (
 type RemoteFacts struct {
 	Code             *hooks.SubagentCodeReturnPayload `json:"code_return,omitempty"`
 	Tree             *store.SubagentWorktreeState     `json:"worktree,omitempty"`
-	Checkout         string                           `json:"checkout,omitempty"`
 	ComputerID       string                           `json:"computer_id"`
 	Name             string                           `json:"name"`
 	SessionID        string                           `json:"session_id,omitempty"`
@@ -48,7 +47,7 @@ func place(row *store.SessionSubagent, req *sourceRequest, d *computers.Placemen
 	if d.Chosen.ComputerID != computers.LocalID {
 		row.RemoteJSON, err = encode(
 			&RemoteFacts{
-				ComputerID: string(d.Chosen.ComputerID), Checkout: req.Checkout, Start: filePending,
+				ComputerID: string(d.Chosen.ComputerID), Start: filePending,
 				Name:        d.Chosen.Name,
 				Uncommitted: req.Dirty,
 				Connection:  connected,

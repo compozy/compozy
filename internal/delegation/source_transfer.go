@@ -27,7 +27,7 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 		if reply.Refusal != "" {
-			return &Refusal{reply.Refusal, reply.Name}
+			return &Refusal{Code: reply.Refusal, Name: reply.Name}
 		}
 		if reply.Prepared == nil {
 			return errInvalid
@@ -131,7 +131,7 @@ func (s *Source) sendParts(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 		if reply.Refusal != "" {
-			return &Refusal{reply.Refusal, reply.Name}
+			return &Refusal{Code: reply.Refusal, Name: reply.Name}
 		}
 		if reply.State == nil || reply.State.ID != e.row.DelegationID {
 			return errInvalid

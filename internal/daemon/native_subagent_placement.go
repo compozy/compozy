@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,9 +34,25 @@ func (n *daemonNativeTools) placeSubagent(
 		return session.ErrSubagentParentNotActive
 	}
 	remote := scope.RemoteCaller != nil || parent.Lineage.RemoteSubagentRoot(parent.ID)
+	if remote {
+		return &delegation.Refusal{Code: "computer_not_transitive"}
+	}
+	service := n.computersService()
+	if service == nil {
+		return delegation.NotReady("", "computer_offline")
+	}
+	views, err := service.List(ctx)
+	if err != nil {
+		return err
+	}
+	name, err := namedSubagentComputer(views, id)
+	if err != nil {
+		return err
+	}
 	if _, err := delegation.LocalConstraint(
 		req,
-		remote,
+		name,
+		false,
 		parent.Type == session.SessionTypeTriage,
 		false,
 		nil,
@@ -43,7 +60,7 @@ func (n *daemonNativeTools) placeSubagent(
 		return err
 	}
 	if !n.placementReach(ctx, scope, false)(id) {
-		return &delegation.Refusal{Code: "computer_not_ready", Name: "not_permitted"}
+		return delegation.NotReady(name, "not_permitted")
 	}
 	profile, err := resolvePromptSkillsProfileName(ctx, n.deps.Profiles, scope.ProfileID)
 	if err != nil {
@@ -51,10 +68,19 @@ func (n *daemonNativeTools) placeSubagent(
 	}
 	d := computers.PlacementDecision{
 		Reason: delegation.Named,
-		Chosen: computers.PlacementCandidate{ComputerID: id, Name: req.Computer},
+		Chosen: computers.PlacementCandidate{ComputerID: id, Name: name},
 	}
 	req.Remote, err = delegation.NewRemoteTarget(d, profile, "", true)
 	return err
+}
+
+func namedSubagentComputer(views []computers.View, id remoteproto.ComputerID) (string, error) {
+	for i := range views {
+		if views[i].ID == id && views[i].Name != "" {
+			return views[i].Name, nil
+		}
+	}
+	return "", delegation.NotReady("", "computer_offline")
 }
 
 func remoteSubagentError(err error) (string, string) {
@@ -65,7 +91,7 @@ func remoteSubagentError(err error) (string, string) {
 		return "prior_code_not_returned", "The prior subagent has no returned commits. Return its code first, or set base_ref."
 	}
 	if detail, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
-		return "code_too_large", detail.Error()
+		return "code_too_large", delegation.CodeTooLargeMessage(detail)
 	}
 	r, ok := errors.AsType[*delegation.Refusal](err)
 	if !ok {
@@ -77,11 +103,11 @@ func remoteSubagentError(err error) (string, string) {
 	case "computer_not_transitive":
 		return r.Code, "A subagent on another computer can delegate only on that computer."
 	case "computer_update_required":
-		return r.Code, fmt.Sprintf("Update CompozyOS on %s to run subagents there.", r.Name)
+		return r.Code, fmt.Sprintf("Update CompozyOS on %s to run subagents there.", r.Computer)
 	default:
 		return "computer_not_ready", fmt.Sprintf(
-			"This computer cannot run this subagent (%s). Nothing was started.",
-			r.Name,
+			"%s cannot run this subagent: %s. Nothing was started.",
+			cmp.Or(r.Computer, "The selected computer"), cmp.Or(r.State, r.Code),
 		)
 	}
 }

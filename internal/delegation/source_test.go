@@ -230,6 +230,7 @@ func TestLocalConstraint(t *testing.T) {
 	} {
 		got, err := LocalConstraint(
 			&session.SubagentRequest{Computer: tc.computer, Isolation: tc.isolation},
+			"lab",
 			tc.remote,
 			tc.checkIn,
 			tc.folders,

@@ -141,7 +141,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			return Subagent{}, err
 		}
 	}
-	release, err := s.pinPrior(ctx, &req)
+	release, err := s.pinPrior(ctx, &req, snap.Info.ProfileID, id)
 	if err != nil {
 		unlock()
 		return Subagent{}, err

@@ -2135,4 +2135,17 @@ func TestRemoteSubagentPayload(t *testing.T) {
 		len(p.Hints) != 2 {
 		t.Fatalf("UT-055: %+v", p)
 	}
+	for _, tc := range []struct {
+		count string
+		hint  string
+	}{
+		{"1", "1 uncommitted file of this checkout is not in the subagent's starting commit."},
+		{"3", "3 uncommitted files of this checkout are not in the subagent's starting commit."},
+	} {
+		row.RemoteJSON = `{"computer_id":"B","uncommitted_files":` + tc.count + `}`
+		got := contract.SubagentFromDomain(&row)
+		if len(got.Hints) != 3 || got.Hints[2] != tc.hint {
+			t.Fatalf("dirty hints: %v", got.Hints)
+		}
+	}
 }

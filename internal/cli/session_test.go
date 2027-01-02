@@ -6940,6 +6940,45 @@ func TestWaitSessionCompaction(t *testing.T) {
 
 // UT-046/UT-047: session subagent commands preserve documented output and errors.
 func TestSubagentLanguage(t *testing.T) {
+	t.Run("Should show a failed code return and its accepted retry in both languages", func(t *testing.T) {
+		for _, tc := range []struct{ lang, failed, pending, files, absent, layout string }{
+			{"en", "failed", "pending", "4 files", "Absent        MCP servers: linear", time.DateTime},
+			{cliPortuguese, "falhou", "pendente", "4 arquivos", "Ausentes      servidores MCP: linear", "02/01/2006 15:04:05"},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			row := subagentCLIRecord()
+			row.ParentSessionID = "parent"
+			row.Computer = &hooks.SubagentComputerPayload{
+				Name:       "lab",
+				Connection: "connected",
+				Absent:     &hooks.SubagentAbsentPayload{MCPServers: []string{"linear"}},
+			}
+			row.CodeReturn = &hooks.SubagentCodeReturnPayload{
+				State:             "failed",
+				Commits:           1,
+				ChangedFilesTotal: 4,
+				Merge:             "unknown",
+				ExpiresAt:         new(fixedTestNow),
+			}
+			client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{}), remote: &row}
+			for _, step := range []struct{ cmd, state string }{{"show", tc.failed}, {"return", tc.pending}} {
+				code, out, stderr := executeRootCommandWithExit(
+					t,
+					newTestDeps(t, client),
+					"session",
+					"subagents",
+					step.cmd,
+					"parent",
+					"sub-1",
+				)
+				if code != 0 || !strings.Contains(out, step.state+" · 1 commit · "+tc.files) ||
+					!strings.Contains(out, fixedTestNow.Local().Format(tc.layout)) ||
+					!strings.HasSuffix(strings.TrimSpace(out), tc.absent) || strings.Contains(out, "skills:") {
+					t.Fatalf("%s %s: exit=%d stdout=%q stderr=%q", tc.lang, step.cmd, code, out, stderr)
+				}
+			}
+		}
+	})
 	t.Run("Should translate file return details and preserve the folder UT-036", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		row := subagentCLIRecord()
@@ -7183,6 +7222,7 @@ type subagentDeleteCall struct {
 
 type subagentCommandStub struct {
 	DaemonClient
+	remote  *contract.SubagentPayload
 	deleted []subagentDeleteCall
 }
 
@@ -7200,7 +7240,20 @@ func (s *subagentCommandStub) ListSessionSubagents(
 	}
 	return contract.SubagentListPayload{Subagents: []contract.SubagentPayload{subagentCLIRecord()}}, nil
 }
+func (s *subagentCommandStub) ReturnSubagent(ctx context.Context, ws, id string) (contract.SubagentPayload, error) {
+	row, err := s.GetSubagent(ctx, ws, id)
+	if err == nil && row.CodeReturn != nil {
+		code := *row.CodeReturn
+		code.State = "pending"
+		row.CodeReturn = &code
+	}
+	return row, err
+}
+
 func (s *subagentCommandStub) GetSubagent(_ context.Context, _ string, id string) (contract.SubagentPayload, error) {
+	if s.remote != nil && id == s.remote.SubagentID {
+		return *s.remote, nil
+	}
 	if id == "missing" {
 		return contract.SubagentPayload{}, errors.New("subagent_not_found: subagent missing not found")
 	}

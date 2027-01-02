@@ -9163,6 +9163,75 @@ func TestRemoteRefRecovery(t *testing.T) {
 		worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
 	)
 	t.Cleanup(service.Close)
+	t.Run(
+		"Should keep the prior commit until the queued worktree exists and sweep abandoned pins UT-056",
+		func(t *testing.T) {
+			ctx := t.Context()
+			const pins = "refs/compozy/delegations/"
+			head := git(
+				"-c",
+				"user.name=Tester",
+				"-c",
+				"user.email=test@example.test",
+				"commit-tree",
+				"HEAD^{tree}",
+				"-p",
+				"HEAD",
+				"-m",
+				"remote-only",
+			)
+			s, db, _ := newSubagentTestService(t)
+			trees := WithSubagentFiles(home, func() *worktree.Service { return service })
+			trees(s)
+			req := subagentTestRequest()
+			req.Isolation, req.PriorSubagentID = SubagentIsolationWorktree, id
+			prior := orphanedDelegationRow()
+			prior.ID = id
+			prior.RemoteJSON = fmt.Sprintf(
+				`{"checkout":"/gone","code_return":{"state":"returned","head_sha":%q,"ref":%q}}`,
+				head,
+				ref,
+			)
+			db.rows[id] = prior
+			git("update-ref", ref, head)
+			if err := s.resolvePriorDelegation(ctx, &req); err != nil {
+				t.Fatal(err)
+			}
+			release, err := s.pinPrior(ctx, &req, "default", "next")
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish := s.trackFlight("next")
+			defer finish()
+			delete(db.rows, id)
+			if err := removeRemoteRef(ctx, service, "ws", "default", id, head); err != nil {
+				t.Fatal(err)
+			}
+			s.sweepUnownedFiles(ctx, nil)
+			if git("for-each-ref", "--format=%(objectname)", pins) != head || git("for-each-ref", ref) != "" {
+				t.Fatal("the queued start lost its independent pin")
+			}
+			child := t.TempDir()
+			git("worktree", "add", "--detach", child, req.BaseRef)
+			release()
+			finish()
+			if git("for-each-ref", pins) != "" || runMoveRecoveryGit(t, runner, child, "rev-parse", "HEAD") != head {
+				t.Fatal("the worktree must own the commit after start")
+			}
+			if _, err := s.pinPrior(ctx, &req, "default", "abandoned"); err != nil {
+				t.Fatal(err)
+			}
+			restarted, _, _ := newSubagentTestService(t)
+			trees(restarted)
+			if err := restarted.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := os.ReadDir(filepath.Join(home, "subagents"))
+			if err != nil || len(entries) != 0 || git("for-each-ref", pins) != "" {
+				t.Fatalf("orphaned pin: %v %v", entries, err)
+			}
+		},
+	)
 	t.Run("Should remove the ref from the project after the parent worktree disappears", func(t *testing.T) {
 		child := t.TempDir()
 		git("worktree", "add", "--detach", child, head)

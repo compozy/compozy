@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
@@ -84,14 +85,6 @@ func remoteSubagentDetails(row *contract.SubagentPayload) string {
 		if c.AccountLabel != "" {
 			fmt.Fprintf(&out, humanLabel("Account       %s\n"), c.AccountLabel)
 		}
-		if a := c.Absent; a != nil {
-			fmt.Fprintf(
-				&out,
-				humanLabel("Absent        skills: %s · MCP servers: %s\n"),
-				strings.Join(a.Skills, ", "),
-				strings.Join(a.MCPServers, ", "),
-			)
-		}
 	}
 	if p := row.Placement; p != nil {
 		fmt.Fprintf(&out, humanLabel("Placed        %s\n"), p.Message)
@@ -99,18 +92,43 @@ func remoteSubagentDetails(row *contract.SubagentPayload) string {
 	if r := row.CodeReturn; r != nil {
 		fmt.Fprintf(
 			&out,
-			humanLabel("Code          %s · commits: %d · files: %d · merge: %s\n"),
+			humanLabel("Code          %s · %s · %s · merge: %s\n"),
 			humanState(remoteStatePrefix, r.State),
-			r.Commits,
-			r.ChangedFilesTotal,
+			subagentQuantity(r.Commits, "1 commit", "%s commits"),
+			subagentQuantity(r.ChangedFilesTotal, "1 file", "%s files"),
 			humanState(remoteStatePrefix, r.Merge),
 		)
 		if r.Ref != "" {
 			fmt.Fprintf(&out, humanLabel("Ref           %s\n"), r.Ref)
 		}
 		if r.ExpiresAt != nil {
-			fmt.Fprintf(&out, humanLabel("Retry until   %s\n"), r.ExpiresAt.Local().Format("2006-01-02 15:04:05"))
+			fmt.Fprintf(&out, humanLabel("Retry until   %s\n"), r.ExpiresAt.Local().Format(humanLabel(time.DateTime)))
 		}
 	}
 	return out.String()
+}
+
+func subagentQuantity(count int, one, many string) string {
+	if count == 1 && !usePortuguese() {
+		return one
+	}
+	return humanQuantity(int64(count), one, many)
+}
+
+func absentSubagentDetails(row *contract.SubagentPayload) string {
+	if row.Computer == nil || row.Computer.Absent == nil {
+		return ""
+	}
+	a := row.Computer.Absent
+	var parts []string
+	if len(a.Skills) > 0 {
+		parts = append(parts, fmt.Sprintf(humanLabel("skills: %s"), strings.Join(a.Skills, ", ")))
+	}
+	if len(a.MCPServers) > 0 {
+		parts = append(parts, fmt.Sprintf(humanLabel("MCP servers: %s"), strings.Join(a.MCPServers, ", ")))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(humanLabel("Absent        %s\n"), strings.Join(parts, " · "))
 }
