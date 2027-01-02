@@ -1,23 +1,9 @@
 /** One recorded change of the memory, as the person reads it. */
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_editors";
-import { queryOptions } from "@tanstack/react-query";
 
-import {
-  fetchAgentMemoryChanges,
-  type AgentMemoryScope,
-} from "../adapters/agent-memory-changes-api";
 import type { AgentMemoryChange, AgentMemoryEntry, AgentMemorySource } from "../types";
 import { parseMemoryFile } from "./agent-memory-notes";
-import { agentKeys } from "./query-keys";
-
-export function agentMemoryChangesOptions(name: string, scope: AgentMemoryScope) {
-  return queryOptions({
-    queryKey: agentKeys.memoryChanges(name, scope.workspace, scope.profile),
-    queryFn: ({ signal }) => fetchAgentMemoryChanges(name, scope, signal),
-    staleTime: 30_000,
-  });
-}
 
 export type MemoryLineFate = "added" | "removed" | "archived" | "restored" | "forgotten";
 
