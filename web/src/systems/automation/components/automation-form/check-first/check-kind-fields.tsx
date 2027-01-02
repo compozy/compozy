@@ -22,6 +22,8 @@ interface CheckSourceProps {
   check: AutomationPrecheck;
   owner: CheckOwner;
   computerId?: ComputerId;
+  /** A change of the computer removed the secret or the confirmation of this check. */
+  cleared: boolean;
   onChange: (check: AutomationPrecheck) => void;
 }
 
@@ -58,14 +60,16 @@ function ScriptSource({ check, owner, computerId, onChange }: CheckSourceProps) 
   );
 }
 
-function AddressSource({ check, computerId, onChange }: CheckSourceProps) {
+function AddressSource({ check, cleared, computerId, onChange }: CheckSourceProps) {
   const secrets = useCheckSecrets(computerId);
-  return <CheckAddressFields check={check} onChange={onChange} secrets={secrets} />;
+  return (
+    <CheckAddressFields check={check} cleared={cleared} onChange={onChange} secrets={secrets} />
+  );
 }
 
-function ToolSource({ check, owner, computerId, onChange }: CheckSourceProps) {
+function ToolSource({ check, cleared, owner, computerId, onChange }: CheckSourceProps) {
   const choices = useCheckTools({ ...owner, computerId });
-  return <CheckToolFields check={check} choices={choices} onChange={onChange} />;
+  return <CheckToolFields check={check} choices={choices} cleared={cleared} onChange={onChange} />;
 }
 
 function ExtensionCheck({ kind }: { kind: string }) {

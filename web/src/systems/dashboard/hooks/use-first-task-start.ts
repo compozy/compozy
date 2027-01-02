@@ -29,6 +29,14 @@ function startErrorMessage(error: unknown, locale: Locale): string {
     : m.dashboard_first_failed_to_start({}, { locale });
 }
 
+/**
+ * True when the daemon refused the start, so no run has this key. An answer without a code comes from
+ * a gateway, and a server error can arrive while the run continues. Both leave the result unknown.
+ */
+function isDefiniteRefusal(error: unknown): boolean {
+  return error instanceof FirstTaskApiError && error.code !== undefined && error.status < 500;
+}
+
 /** Starts the task that the person confirmed. Two clicks give one run. */
 export function useFirstTaskStart(scope: FirstTaskScope, store: FirstRunViewStore) {
   const locale = useLocale();
@@ -56,21 +64,21 @@ export function useFirstTaskStart(scope: FirstTaskScope, store: FirstRunViewStor
       store.trigger.started();
     },
     onError: (error, { option }) => {
-      const refusal = error instanceof FirstTaskApiError ? error : null;
-      if (refusal?.runId) {
-        firstRunProgressStore.trigger.runStarted({ scopeKey, run: { id: refusal.runId } });
+      const failure = error instanceof FirstTaskApiError ? error : null;
+      if (failure?.runId) {
+        firstRunProgressStore.trigger.runStarted({ scopeKey, run: { id: failure.runId } });
         store.trigger.started();
         return;
       }
-      if (refusal?.code === "first_task_preview_changed") {
+      if (failure?.code === "first_task_preview_changed") {
         store.trigger.previewChanged({ reads: option.reads });
       } else {
         store.trigger.startFailed({
           message: startErrorMessage(error, locale),
-          answered: refusal !== null,
+          refused: isDefiniteRefusal(error),
         });
       }
-      if (refusal !== null) {
+      if (failure !== null) {
         void queryClient.invalidateQueries({
           queryKey: dashboardKeys.firstTaskCatalogs(scope),
         });

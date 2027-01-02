@@ -2025,6 +2025,9 @@
           "catalog_pending": {
             "type": "boolean"
           },
+          "created": {
+            "type": "boolean"
+          },
           "failed_routines": {
             "items": {
               "type": "string"
@@ -2043,6 +2046,7 @@
         },
         "required": [
           "agent",
+          "created",
           "failed_routines",
           "paused_routines",
           "source_may_still_run"

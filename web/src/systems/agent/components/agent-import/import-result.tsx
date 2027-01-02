@@ -1,4 +1,5 @@
 /** Step 3: what the import did, and what the person must still do in the old app. */
+import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Alert, AlertDescription, AlertTitle } from "@compozy/ui";
@@ -50,14 +51,42 @@ function PausedRoutines({ result }: { result: AgentImportResult }) {
   );
 }
 
-export function ImportResult({ result }: { result: AgentImportResult }) {
+/** A new agent waits for the person. An agent that was already here goes on as it did before. */
+function importOutcome(created: boolean, locale: Locale) {
+  return created
+    ? m.agent_import_heartbeat_off({}, { locale })
+    : m.agent_import_agent_kept({}, { locale });
+}
+
+function EnteredItems({ count: entered }: { count: number }) {
+  const locale = useLocale();
+  if (entered <= 0) return null;
+  const count = entered.toLocaleString(locale);
+  return (
+    <p className="text-body font-medium text-fg-strong">
+      {isSingular(entered, locale)
+        ? m.agent_import_entered_one({ count }, { locale })
+        : m.agent_import_entered_many({ count }, { locale })}
+    </p>
+  );
+}
+
+export function ImportResult({
+  result,
+  selected,
+}: {
+  result: AgentImportResult;
+  /** The number of items that the person sent. */
+  selected: number;
+}) {
   const locale = useLocale();
   return (
     <>
       <FailedRoutines names={result.failed_routines} />
+      <EnteredItems count={selected - result.failed_routines.length} />
       <PausedRoutines result={result} />
       <p className="text-body text-pretty text-muted-foreground">
-        {m.agent_import_heartbeat_off({}, { locale })}
+        {importOutcome(result.created, locale)}
       </p>
       {result.catalog_pending ? (
         <p className="text-body text-pretty text-muted-foreground">

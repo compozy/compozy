@@ -66,6 +66,21 @@ describe("describeAutomation", () => {
     );
   });
 
+  it("Should name the exact conditions and the conditions with an operator", () => {
+    expect(
+      text({
+        ...trigger("summarize-failures"),
+        filter: { "data.stop_reason": "timeout" },
+        filter_rules: [
+          { field: "data.stop_detail", op: "contains", value: ["deadline"] },
+          { field: "data.exit_code", op: "exists", value: ["true"] },
+        ],
+      })
+    ).toMatch(
+      /^When a session stops in checkout-api with stop reason timeout and stop detail contains deadline and exit code is present, /
+    );
+  });
+
   it("Should read one-shot schedules in the automation time zone", () => {
     expect(
       describeSchedule({ mode: "at", time: "2026-10-08T09:00:00Z" }, { timeZone: "UTC" })

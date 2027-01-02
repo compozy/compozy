@@ -94,6 +94,7 @@ import {
   automationCondition,
   automationJobToFormDraft,
   automationTriggerToFormDraft,
+  buildAutomationFormRequest,
   createAutomationFormDraft,
   type AutomationEditorSection,
   type AutomationFormDraft,
@@ -502,8 +503,8 @@ describe("AutomationEditorDialog", () => {
     const onlyIf = screen.getByTestId("automation-form-only-if");
     expect(onlyIf).toHaveTextContent("Optional. Every condition must match.");
 
-    fireEvent.click(screen.getByTestId("automation-condition-add"));
-    const field = screen.getByTestId("automation-condition-field-0");
+    fireEvent.click(screen.getByTestId("automation-rule-add"));
+    const field = screen.getByTestId("automation-rule-field-0");
     expect(
       within(field).getByRole("option", { name: "Stop reason (data.stop_reason)" })
     ).toBeInTheDocument();
@@ -512,14 +513,14 @@ describe("AutomationEditorDialog", () => {
     expect(onlyIf).toHaveTextContent("Add a value or remove this condition.");
     expect(status()).toHaveTextContent("Needs a fix");
 
-    fireEvent.change(screen.getByTestId("automation-condition-value-0"), {
+    fireEvent.change(screen.getByTestId("automation-rule-value-0"), {
       target: { value: "timeout" },
     });
     expect(sentence()).toHaveTextContent("with stop reason timeout");
     expect(status()).toHaveTextContent("Ready");
 
     fireEvent.click(screen.getByTestId("automation-event-session.created"));
-    expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("automation-rule-field-0")).not.toBeInTheDocument();
   });
 
   it("Should insert the project template unchanged from a localized event chip", () => {
@@ -767,14 +768,16 @@ describe("AutomationEditorDialog", () => {
     expect(selector).toHaveAttribute("aria-busy", "true");
   });
 
-  it("m-14 keeps conditions as rows: one field twice needs a fix, blank rows never collide", () => {
-    render(<EditorHarness draft={readyDraft({ start: "event" })} />);
+  it("m-14 keeps exact conditions as rows: one field twice needs a fix", () => {
+    render(
+      <EditorHarness
+        draft={readyDraft({
+          start: "event",
+          conditions: [automationCondition("data.stop_reason"), automationCondition("data.state")],
+        })}
+      />
+    );
 
-    fireEvent.click(screen.getByTestId("automation-condition-add"));
-    fireEvent.click(screen.getByTestId("automation-condition-add"));
-    fireEvent.change(screen.getByTestId("automation-condition-field-0"), {
-      target: { value: "data.stop_reason" },
-    });
     fireEvent.change(screen.getByTestId("automation-condition-field-1"), {
       target: { value: "data.stop_reason" },
     });
@@ -1041,6 +1044,13 @@ describe("AutomationEditorDialog", () => {
         expect(
           screen.queryByTestId("automation-ready-trigger-file.changed")
         ).not.toBeInTheDocument();
+
+        // That CompozyOS ignores a typed rule, so each new condition is an exact one.
+        fireEvent.click(screen.getByTestId("automation-condition-add"));
+        expect(
+          within(screen.getByTestId("automation-condition-operator-0")).getAllByRole("option")
+        ).toHaveLength(1);
+        expect(screen.getByTestId("automation-filter-sample")).toBeInTheDocument();
       } finally {
         templates.mockRestore();
       }
@@ -1093,6 +1103,129 @@ describe("AutomationEditorDialog", () => {
       expect(screen.getByLabelText("Look every")).toHaveDisplayValue("5 minutes");
       expect(screen.getByTestId("automation-rule-value-0")).toHaveDisplayValue("Removed");
       expect(screen.queryByTestId("automation-condition-add")).not.toBeInTheDocument();
+    });
+
+    describe("Conditions of an ordinary event", () => {
+      const savedTrigger = {
+        ...removedPricesTrigger,
+        event: "session.stopped",
+        template_id: undefined,
+        template_config: undefined,
+        filter: { "data.stop_reason": "completed" },
+        filter_rules: [{ field: "state", op: "equals", value: ["STOPPED"] }],
+      };
+      const sample = () => within(screen.getByTestId("automation-filter-sample"));
+      const result = () => screen.getByTestId("automation-filter-sample-result");
+      const change = (testId: string, value: string) =>
+        fireEvent.change(screen.getByTestId(testId), { target: { value } });
+      const requestOf = (onSubmit: ReturnType<typeof vi.fn>) => {
+        fireEvent.click(submit());
+        return buildAutomationFormRequest(onSubmit.mock.lastCall?.[0]);
+      };
+
+      it("Should compare the sample with the saved exact conditions and with the rules", () => {
+        const onSubmit = vi.fn();
+        render(
+          <EditorHarness
+            draft={automationTriggerToFormDraft(savedTrigger)}
+            mode="edit"
+            onSubmit={onSubmit}
+          />
+        );
+
+        // The rule matches, because it does not compare the case. The exact condition does not.
+        expect(result()).toHaveTextContent("Would not start");
+        expect(sample().getByText("Does not match").parentElement).toHaveTextContent(/^error/);
+        expect(screen.getByTestId("automation-condition-operator-0")).toHaveDisplayValue(
+          "is exactly"
+        );
+        expect(screen.getByTestId("automation-rule-field-0")).toHaveDisplayValue(
+          "State (data.state)"
+        );
+
+        change("automation-condition-value-0", "Error");
+        expect(result()).toHaveTextContent("Would not start");
+        change("automation-condition-value-0", "error");
+        expect(result()).toHaveTextContent("Would start");
+        expect(requestOf(onSubmit).update).toMatchObject({
+          filter: { "data.stop_reason": "error" },
+          filter_rules: [{ field: "state", op: "equals", value: ["STOPPED"] }],
+        });
+      });
+
+      it("Should compare without the case only after the person changes the operator", () => {
+        const onSubmit = vi.fn();
+        render(
+          <EditorHarness
+            draft={automationTriggerToFormDraft({
+              ...savedTrigger,
+              filter: { "data.stop_reason": "Error" },
+            })}
+            mode="edit"
+            onSubmit={onSubmit}
+          />
+        );
+        expect(result()).toHaveTextContent("Would not start");
+
+        change("automation-condition-operator-0", "equals");
+
+        expect(screen.queryByTestId("automation-condition-field-0")).not.toBeInTheDocument();
+        expect(screen.getByTestId("automation-rule-field-0")).toHaveValue("data.stop_reason");
+        expect(screen.getByTestId("automation-rule-value-0")).toHaveValue("Error");
+        expect(result()).toHaveTextContent("Would start");
+        const { update } = requestOf(onSubmit);
+        expect(update).toMatchObject({
+          filter_rules: [
+            { field: "data.stop_reason", op: "equals", value: ["Error"] },
+            { field: "state", op: "equals", value: ["STOPPED"] },
+          ],
+        });
+        expect("filter" in update ? update.filter : undefined).toEqual({});
+      });
+
+      it("Should give a new trigger the operators and the sample, also before a rule", () => {
+        const onSubmit = vi.fn();
+        render(<EditorHarness draft={readyDraft({ start: "event" })} onSubmit={onSubmit} />);
+        expect(result()).toHaveTextContent("Would start");
+
+        fireEvent.click(screen.getByTestId("automation-rule-add"));
+        change("automation-rule-field-0", "data.stop_detail");
+        change("automation-rule-operator-0", "contains");
+        change("automation-rule-value-0", "DEADLINE");
+        expect(result()).toHaveTextContent("Would start");
+        expect(sentence()).toHaveTextContent("with stop detail contains DEADLINE");
+
+        // A field of each event is not in the list of the sample, so its row names it.
+        fireEvent.click(screen.getByTestId("automation-rule-add"));
+        change("automation-rule-field-1", "source");
+        change("automation-rule-value-1", "webhook");
+        expect(result()).toHaveTextContent("Would not start");
+        expect(sample().getByRole("listitem")).toHaveTextContent(
+          /^Source is webhook\s*Does not match$/
+        );
+        fireEvent.click(screen.getByTestId("automation-rule-remove-1"));
+        expect(requestOf(onSubmit).create).toMatchObject({
+          event: "session.stopped",
+          filter_rules: [{ field: "data.stop_detail", op: "contains", value: ["DEADLINE"] }],
+        });
+
+        // The new event does not have this field.
+        fireEvent.click(screen.getByTestId("automation-event-session.created"));
+        expect(screen.queryByTestId("automation-rule-field-0")).not.toBeInTheDocument();
+      });
+
+      it("Should compare the fields of the payload of a link", () => {
+        render(<EditorHarness draft={readyDraft({ start: "webhook" })} />);
+
+        fireEvent.click(screen.getByTestId("automation-rule-add"));
+        change("automation-rule-field-0", "data.action");
+        change("automation-rule-value-0", "deploy_started");
+        expect(result()).toHaveTextContent("Would start");
+
+        change("automation-rule-field-0", "data.branch");
+        expect(result()).toHaveTextContent("Would not start");
+        expect(sample().getByRole("listitem")).toHaveTextContent("Not in this event");
+      });
     });
 
     it("Should say that the issue trigger needs its extension", async () => {

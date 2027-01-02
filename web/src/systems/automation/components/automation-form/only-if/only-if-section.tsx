@@ -6,42 +6,52 @@ import { useId } from "react";
 import { Button, FieldDescription } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
+import { rowPath, rulePath, type SampleEvent } from "../../../lib/automation-filter-match";
 import {
-  filterRulesRequest,
+  exactConditionRow,
+  filterRuleRow,
+  listedRuleValues,
+  ruleFieldLabel,
   type FilterRuleRow,
-  type SampleFields,
 } from "../../../lib/automation-filter-rules";
-import { automationCondition, type AutomationCondition } from "../../../lib/automation-form-draft";
+import {
+  automationCondition,
+  automationFormRules,
+  type AutomationCondition,
+} from "../../../lib/automation-form-conditions";
+import type { AutomationFormDraft } from "../../../lib/automation-form-draft";
 import { conditionFieldLabel, conditionFieldOptions } from "../../../lib/automation-form-events";
+import { automationFormSample } from "../../../lib/automation-form-filter";
 import { AutomationFormSection } from "../automation-form-section";
-import { ConditionRow } from "./condition-row";
-import { FilterRuleRows } from "./filter-rule-rows";
+import { FilterRuleFields, type FilterFieldChoices } from "./filter-rule-fields";
 import { FilterSample } from "./filter-sample";
 
 interface OnlyIfSectionProps {
-  conditions: readonly AutomationCondition[];
-  rules: readonly FilterRuleRow[];
+  draft: AutomationFormDraft;
   form: AutomationFormModel;
   number: number;
-  /** The draft starts from a source, so its rows have an operator. */
-  template: boolean;
-  /** The example that CompozyOS gives for this source. */
-  sample?: SampleFields;
+  /** False for an older CompozyOS, which compares only exact values. */
+  operators: boolean;
+  /** The example that CompozyOS gives for the source of a ready trigger. */
+  templateData?: SampleEvent["data"];
 }
 
 /** Only if (events and links): optional conditions, all of which must match. */
 export function OnlyIfSection({
-  conditions,
-  rules,
+  draft,
   form,
   number,
-  template,
-  sample,
+  operators,
+  templateData,
 }: OnlyIfSectionProps) {
   const locale = useLocale();
-  // A saved automation can have both kinds. Each kind shows when it applies or has rows.
-  const showRules = template || rules.length > 0;
-  const showConditions = !template || conditions.length > 0;
+  const sample = automationFormSample(draft, templateData, locale);
+  const conditions = draft.conditions.map(exactConditionRow);
+  const rules = automationFormRules(draft);
+  const complete = [
+    ...conditions.filter((_, index) => !form.conditionProblems.has(index)),
+    ...rules.filter(rule => !form.ruleProblems.has(rule.id)),
+  ];
   return (
     <AutomationFormSection
       data-testid="automation-form-only-if"
@@ -49,8 +59,18 @@ export function OnlyIfSection({
       number={number}
       title={m.automation_only_if({}, { locale })}
     >
-      {showConditions ? <ExactConditions conditions={conditions} form={form} /> : null}
-      {showRules ? <TypedRules form={form} rules={rules} sample={sample} /> : null}
+      <ConditionRows
+        conditions={draft.conditions}
+        form={form}
+        operators={operators || rules.length > 0}
+        rules={rules}
+        templateFields={
+          draft.start === "event" && draft.template_id && sample
+            ? Object.keys(sample.data)
+            : undefined
+        }
+      />
+      {sample ? <FilterSample event={sample} rows={complete} trigger={form.readyTrigger} /> : null}
       <FieldDescription>
         {m.automation_with_no_conditions_every_event_of_this_kind({}, { locale })}
       </FieldDescription>
@@ -58,94 +78,124 @@ export function OnlyIfSection({
   );
 }
 
-function TypedRules({
-  rules,
-  form,
-  sample,
-}: Pick<OnlyIfSectionProps, "rules" | "form" | "sample">) {
-  const def = form.eventDef;
-  const example = sample ?? def?.sample.data;
-  const fields = example
-    ? Object.keys(example)
-    : conditionFieldOptions(def).map(field => field.replace(/^data\./, ""));
-  return (
-    <>
-      <FilterRuleRows
-        fields={fields}
-        onRows={form.onRulesChange}
-        problems={form.ruleProblems}
-        rows={rules}
-      />
-      {example ? (
-        <FilterSample
-          envelope={def ? { kind: def.sample.kind, source: def.sample.source } : undefined}
-          rules={filterRulesRequest(rules.filter(rule => !form.ruleProblems.has(rule.id)))}
-          sample={example}
-          trigger={form.readyTrigger}
-        />
-      ) : null}
-    </>
-  );
+/** The first field that no row has. A field of the event comes before one that each event has. */
+function nextField({ options, open }: FilterFieldChoices, rows: readonly FilterRuleRow[]): string {
+  const used = new Set(rows.map(rowPath));
+  const fields = options.map(option => option.value);
+  const candidates = [...fields.filter(field => field.startsWith("data.")), ...fields];
+  const unused = candidates.find(field => !used.has(rulePath(field)));
+  return unused ?? (open ? "" : (fields[0] ?? ""));
 }
 
-/** Conditions that compare one field with one exact value. */
-function ExactConditions({ conditions, form }: Pick<OnlyIfSectionProps, "conditions" | "form">) {
+/** Each condition of the draft: the saved exact ones, and then the ones with an operator. */
+function ConditionRows({
+  conditions,
+  form,
+  operators,
+  rules,
+  templateFields,
+}: {
+  conditions: readonly AutomationCondition[];
+  form: AutomationFormModel;
+  operators: boolean;
+  rules: readonly FilterRuleRow[];
+  /** The fields of a ready trigger. Its rules use their short names. */
+  templateFields?: readonly string[];
+}) {
   const locale = useLocale();
-
   const datalistId = useId();
-  const fieldOptions = conditionFieldOptions(form.eventDef);
-  const openPayload = form.eventDef ? form.eventDef.openPayload === true : true;
+  const fullNames: FilterFieldChoices = {
+    options: conditionFieldOptions(form.eventDef).map(value => ({
+      value,
+      label: conditionFieldLabel(value, locale),
+    })),
+    open: form.eventDef ? form.eventDef.openPayload === true : true,
+    datalistId,
+  };
+  const ruleFields: FilterFieldChoices = templateFields
+    ? {
+        options: templateFields.map(value => ({ value, label: ruleFieldLabel(value, locale) })),
+        open: false,
+        datalistId,
+      }
+    : fullNames;
 
-  const update = (id: string, patch: Partial<AutomationCondition>) =>
+  const patchCondition = (id: string, next: Partial<FilterRuleRow>) => {
+    if (next.op) {
+      form.onConditionOperator(id, next.op);
+      return;
+    }
     form.onConditionsChange(
-      conditions.map(condition => (condition.id === id ? { ...condition, ...patch } : condition))
+      conditions.map(item =>
+        item.id === id
+          ? { ...item, key: next.field ?? item.key, value: next.text ?? item.value }
+          : item
+      )
+    );
+  };
+  const patchRule = (id: string, next: Partial<FilterRuleRow>) =>
+    form.onRulesChange(
+      // The saved list of values ends when the person changes the row.
+      rules.map(row => (row.id === id ? { ...row, values: undefined, ...next } : row))
     );
   const handleAdd = () => {
-    const used = new Set(conditions.map(condition => condition.key));
-    // Prefer a payload field: envelope keys rarely narrow an event.
-    const candidates = [
-      ...fieldOptions.filter(option => option.startsWith("data.")),
-      ...fieldOptions,
-    ];
-    const nextKey = candidates.find(option => !used.has(option)) ?? "";
-    form.onConditionsChange([...conditions, automationCondition(nextKey)]);
+    const rows = [...conditions.map(exactConditionRow), ...rules];
+    if (!operators) {
+      form.onConditionsChange([...conditions, automationCondition(nextField(fullNames, rows))]);
+      return;
+    }
+    const field = nextField(ruleFields, rows);
+    const op = templateFields && !listedRuleValues(field) ? "contains" : "equals";
+    form.onRulesChange([...rules, filterRuleRow(field, op)]);
   };
 
   return (
     <>
-      {openPayload ? (
+      {fullNames.open ? (
         <datalist id={datalistId}>
-          {fieldOptions.map(option => (
-            <option key={option} value={option}>
-              {conditionFieldLabel(option, locale)}
+          {fullNames.options.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </datalist>
       ) : null}
-      {conditions.length > 0 ? (
+      {conditions.length + rules.length > 0 ? (
         <div className="flex flex-col gap-2">
-          {conditions.map((condition, index) => (
-            <ConditionRow
-              datalistId={datalistId}
-              field={condition.key}
-              fieldOptions={fieldOptions}
-              index={index}
-              key={condition.id}
-              onFieldChange={key => update(condition.id, { key })}
-              onRemove={() =>
-                form.onConditionsChange(conditions.filter(row => row.id !== condition.id))
-              }
-              onValueChange={value => update(condition.id, { value })}
-              openPayload={openPayload}
-              problem={form.conditionProblems.get(index)}
-              value={condition.value}
-            />
-          ))}
+          {/* One list, so a row keeps the focus when its operator makes it a typed rule. */}
+          {[
+            ...conditions.map((condition, index) => (
+              <FilterRuleFields
+                fields={fullNames}
+                key={condition.id}
+                onPatch={next => patchCondition(condition.id, next)}
+                onRemove={() =>
+                  form.onConditionsChange(conditions.filter(item => item.id !== condition.id))
+                }
+                operators={operators}
+                problem={form.conditionProblems.get(index)}
+                row={exactConditionRow(condition)}
+                testId={part => `automation-condition-${part}-${index}`}
+              />
+            )),
+            ...rules.map((row, index) => (
+              <FilterRuleFields
+                fields={ruleFields}
+                key={row.id}
+                onPatch={next => patchRule(row.id, next)}
+                onRemove={() => form.onRulesChange(rules.filter(item => item.id !== row.id))}
+                operators
+                problem={form.ruleProblems.has(row.id) ? "empty" : undefined}
+                row={row}
+                testId={part => `automation-rule-${part}-${index}`}
+              />
+            )),
+          ]}
         </div>
       ) : null}
       <Button
         className="self-start"
-        data-testid="automation-condition-add"
+        data-testid={operators ? "automation-rule-add" : "automation-condition-add"}
         onClick={handleAdd}
         size="xs"
         type="button"

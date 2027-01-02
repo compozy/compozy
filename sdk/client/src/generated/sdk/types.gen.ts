@@ -566,6 +566,7 @@ export type AgentImportPlan = {
 export type AgentImportResult = {
   agent: string;
   catalog_pending?: boolean;
+  created: boolean;
   failed_routines: Array<string>;
   paused_routines: number;
   provenance_pending?: boolean;

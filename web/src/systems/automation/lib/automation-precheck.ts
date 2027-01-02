@@ -64,6 +64,20 @@ export function patchCheckParams(
   return { ...precheck, with: next };
 }
 
+/** True when the check has a secret of the Vault or the confirmation that a tool only reads. */
+export function checkHasComputerChoice(precheck: AutomationPrecheck): boolean {
+  return checkText(precheck, "vault_ref") !== "" || checkParams(precheck).read_only === true;
+}
+
+/** Removes the secret and the confirmation. The address, the tool and its arguments stay. */
+export function clearComputerChoice(precheck: AutomationPrecheck): AutomationPrecheck {
+  if (!checkHasComputerChoice(precheck)) return precheck;
+  return patchCheckParams(precheck, {
+    vault_ref: undefined,
+    ...("read_only" in checkParams(precheck) ? { read_only: false } : {}),
+  });
+}
+
 /** A script and a file are read in a project, so the User scope has neither. */
 export function checkNeedsProject(choice: AutomationCheckChoice): boolean {
   return choice === "script" || choice === "file";

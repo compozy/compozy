@@ -158,7 +158,7 @@ export function AgentImportDialog(props: AgentImportDialogProps) {
         />
         {result ? (
           <ImportStep key="result" label={title}>
-            <ImportResult result={result} />
+            <ImportResult result={result} selected={model.sentCount} />
           </ImportStep>
         ) : draft ? (
           <ImportStep key="preview" label={title}>
