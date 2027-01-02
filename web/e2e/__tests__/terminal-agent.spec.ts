@@ -658,9 +658,10 @@ test("E2E-005: a marked command that the operator turned off waits for Run again
     await expect(ended.getByTestId("terminal-ended-bar")).toContainText("Ended by a restart");
     await browserArtifacts.captureScreenshot("terminal-did-not-start-alone", appPage);
     await ended.getByRole("button", { name: "Run again", exact: true }).click();
+    // The ended view goes away when the new run exists. A read before that gets a 404.
+    await expect(ended).toHaveCount(0);
     // The second run is the one of this click, so nothing started the command before it.
     await expect.poll(screen).toContain("server-run-2");
-    await expect(ended).toHaveCount(0);
   } finally {
     await teardownHostedMcp(harness.connection, activeCall);
   }
