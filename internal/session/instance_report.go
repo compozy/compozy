@@ -65,7 +65,8 @@ func (m *Manager) PublishInstanceReport(
 				Body:           body,
 				At:             report.CreatedAt,
 			}
-			if (report.Kind == instanceReportFailure || report.Kind == "rotation_failed") && title == genericFailureTitle {
+			if (report.Kind == instanceReportFailure || report.Kind == "rotation_failed") &&
+				title == genericFailureTitle {
 				notification.Kind = "warning"
 				notification.Action = "review_agent_failure"
 			}
