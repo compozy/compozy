@@ -92,11 +92,12 @@ type SubagentHandoff struct {
 
 // SubagentRequest is one delegation request.
 type SubagentRequest struct {
-	Remote       *RemoteTarget `json:"-"`
-	Computer     string        `json:",omitzero"`
-	Files        []string      `json:",omitzero"`
-	ReturnFiles  []string      `json:",omitzero"`
-	fileManifest string
+	Remote        *RemoteTarget `json:"-"`
+	Computer      string        `json:",omitzero"`
+	Files         []string      `json:",omitzero"`
+	ReturnFiles   []string      `json:",omitzero"`
+	fileManifest  string
+	priorCheckout string
 
 	SignalKeys []string `json:"-"`
 	// Isolation and BaseRef are omitted from the idempotency fingerprint when zero, so a shared

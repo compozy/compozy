@@ -9034,3 +9034,34 @@ func TestRemoteResultDelivery(t *testing.T) {
 		}
 	})
 }
+
+func TestRemotePriorReplay(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	prior := orphanedDelegationRow()
+	prior.RemoteJSON = `{"checkout":"/repo","code_return":{"state":"returned","head_sha":"abc123","ref":"refs/compozy/subagents/orphan"}}`
+	prior.Worktree = &store.SubagentWorktreeState{Branch: "wrong-branch"}
+	db.rows[prior.ID] = prior
+	req := subagentTestRequest()
+	req.PriorSubagentID = prior.ID
+	req.Isolation = SubagentIsolationWorktree
+	original := req
+	fp, _, found, err := s.priorReplay(t.Context(), &req, "next")
+	if err != nil || found || req.BaseRef != "abc123" {
+		t.Fatalf("UT-056: base %q: %v", req.BaseRef, err)
+	}
+	db.rows["next"] = store.SessionSubagent{ID: "next", WorkspaceID: prior.WorkspaceID, RequestFingerprint: fp}
+	delete(db.rows, prior.ID)
+	if _, _, found, err := s.priorReplay(t.Context(), &original, "next"); err != nil || !found {
+		t.Fatalf("replay: %v", err)
+	}
+	prior.RemoteJSON = `{"code_return":{"state":"failed"}}`
+	db.rows[prior.ID] = prior
+	if err := s.resolvePriorDelegation(t.Context(), &original); !errors.Is(err, ErrPriorCodeNotReturned) {
+		t.Fatalf("missing code: %v", err)
+	}
+	original.BaseRef = "explicit"
+	if err := s.resolvePriorDelegation(t.Context(), &original); err != nil || original.BaseRef != "explicit" {
+		t.Fatalf("override: %v", err)
+	}
+}

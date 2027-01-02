@@ -28,6 +28,9 @@ func (s *subagentService) resolvePriorDelegation(ctx context.Context, req *Subag
 		return invalidSubagent("prior_subagent_id belongs to a different session.")
 	}
 	if req.Isolation == SubagentIsolationWorktree && req.BaseRef == "" {
+		if prior.RemoteJSON != "" {
+			return remotePrior(&prior, req)
+		}
 		if prior.Worktree != nil && prior.Worktree.Branch != "" {
 			req.BaseRef = prior.Worktree.Branch
 		} else if prior.Isolation == SubagentIsolationWorktree {
