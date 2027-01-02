@@ -9,7 +9,7 @@ import { useSessionBrowserComposer } from "@/systems/session/hooks/use-session-b
 import { SessionBrowserAnnotationRail } from "@/systems/session/components/session-browser-annotation-chip";
 import { SessionGoalHeaderContainer } from "@/systems/session/components/goal/session-goal-header-container";
 import { SessionCredentialDock } from "@/systems/session/components/session-credential-dock";
-import { SessionGoalCommandErrorNotice } from "@/systems/session/components/goal/session-goal-command-error-notice";
+import { SessionGoalCommandFeedback } from "@/systems/session/components/goal/session-goal-command-feedback";
 
 import { SessionComposer, type SessionComposerProps } from "./session-composer";
 import { SessionComposerSync } from "./session-composer-sync";
@@ -54,6 +54,7 @@ import {
   useClarificationComposerAnswer,
   type SessionBusyInputHandler,
   type SessionFailurePayload,
+  type SessionPayload,
   type SessionState,
 } from "@/systems/session";
 
@@ -85,7 +86,7 @@ interface SessionThreadProps extends Omit<
    * current tool, work signals (children), pending decisions. Absent for
    * surfaces without a session (read-only rows, stories): no status row.
    */
-  statusSession?: SessionThreadStatusSession | null;
+  statusSession?: (SessionThreadStatusSession & Pick<SessionPayload, "instance_id">) | null;
   /** The daemon answered the operator's turn stop with `nothing-in-flight` (US-009.EC-2). */
   stopCompletionNote?: boolean;
   stoppedTurnProfile?: string;
@@ -333,6 +334,7 @@ export function SessionThread({
                           sessionState={sessionState}
                           stopping={stopPhase === "stopping"}
                           readOnly={readOnly}
+                          alwaysOn={!readOnly && Boolean(statusSession?.instance_id)}
                         />
                       </ThreadContentRail>
                     ) : null}
@@ -352,7 +354,10 @@ export function SessionThread({
                       inset={contentInset}
                       className="flex flex-col gap-transcript-inline-gap"
                     >
-                      <SessionGoalCommandErrorNotice sessionId={sessionId} />
+                      <SessionGoalCommandFeedback
+                        sessionId={sessionId}
+                        workspaceId={workspaceId ?? ""}
+                      />
                       {/* End-of-transcript truth about the live view (S4): a stated history reset, or a dead stream with Try again. */}
                       <SessionTransportHistoryResetNotice />
                       <LoadedTransportFailureNotice />

@@ -306,6 +306,35 @@ describe("useSettingsGeneralPage", () => {
     });
   });
 
+  // The daemon refuses a desktop app key from another computer, and the page reads all of them.
+  it("Should save from another computer without the keys of the desktop apps page", async () => {
+    vi.mocked(getSettingsGeneral).mockResolvedValue({
+      ...envelope,
+      config: {
+        ...envelope.config,
+        native_apps_enabled: true,
+        native_apps_operator_quiet: "3s",
+        native_apps_action_timeout: "30s",
+      },
+    });
+    vi.mocked(updateSettingsGeneral).mockResolvedValue(settingsRestartRequiredMutationFixture);
+    const { wrapper } = createWrapper();
+    const { result } = renderHook(() => useSettingsGeneralPage(), { wrapper });
+    await waitFor(() => expect(result.current.draft).toBeTruthy());
+
+    act(() => {
+      result.current.setDraft(
+        current => current && { ...current, provider_fallback_on_limit: false }
+      );
+    });
+    act(() => result.current.handleSave());
+
+    await waitFor(() => expect(updateSettingsGeneral).toHaveBeenCalledOnce());
+    expect(vi.mocked(updateSettingsGeneral).mock.calls[0]?.[0]).toStrictEqual({
+      config: { ...envelope.config, provider_fallback_on_limit: false },
+    });
+  });
+
   it("Should retain the dirty draft when the save fails", async () => {
     vi.mocked(updateSettingsGeneral).mockRejectedValue(new Error("Couldn't save General"));
     const { wrapper } = createWrapper();

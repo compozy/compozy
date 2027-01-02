@@ -128,6 +128,7 @@ export { SettingsPageState } from "./settings-page-state";
 export type { SettingsPageStateProps } from "./settings-page-state";
 export type { SettingsPageFrameProps } from "./settings-page-frame";
 export { SettingsNumberInput } from "./settings-number-input";
+export { SettingsDurationSelect } from "./settings-duration-select";
 export { SettingsApplyRecordsPanel } from "./settings-apply-records-panel";
 export type { SettingsApplyRecordsPanelProps } from "./settings-apply-records-panel";
 export { SettingsSaveBar } from "./settings-save-bar";

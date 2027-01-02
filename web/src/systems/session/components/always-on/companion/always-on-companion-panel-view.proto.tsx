@@ -13,6 +13,8 @@ export const meta = definePrototype({
     { id: "together", label: "One decision of each type" },
     { id: "many", label: "All groups with more proposals" },
     { id: "scheduled", label: "Completed scheduled work" },
+    { id: "team", label: "A team at work" },
+    { id: "team-limit", label: "A team at the daily limit" },
     { id: "waits", label: "Answers that did not confirm" },
     { id: "incomplete", label: "A check that missed a source" },
     { id: "day-incomplete", label: "Today · A source did not answer" },

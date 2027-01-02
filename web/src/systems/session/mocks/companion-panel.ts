@@ -110,6 +110,22 @@ export function companionPanelState(state: string): AlwaysOnCompanionPanelViewPr
         today: { ...companionTodayFixture, card: null },
         followUps: { ...companionFollowUpsFixture, items: [], due: [], pendingCount: 0 },
       };
+    case "team":
+      return {
+        ...companionPanelState("empty"),
+        instance: {
+          ...base.instance,
+          team: { swarm_id: "sw_1", state: "active", live: 3, limit: 4 },
+        },
+      };
+    case "team-limit":
+      return {
+        ...companionPanelState("empty"),
+        instance: {
+          ...base.instance,
+          team: { swarm_id: "sw_1", state: "paused", reason: "daily_budget", live: 0, limit: 4 },
+        },
+      };
     case "waits":
       return {
         ...base,

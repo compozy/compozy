@@ -83,3 +83,6 @@ Verification pending for the always-on parity change. Use a disposable project a
 13. Use a private HTTPS address. Expect `precheck_private_address`. Verify that responses contain no credentials.
 14. Add a test marker to the HTTPS query. Check that test summaries and history omit the marker.
 15. Send `clear_precheck: true`. Verify that the next scheduled run starts without a source read.
+16. In **Settings → Automation**, turn off **Use the “Check first” step** and save. Confirm that the scheduled job does not start.
+    Turn it on again. In **Advanced — limits**, change each limit of the checks. Enter 33 checks at once and confirm the refusal.
+    Only **Checks at once** asks for a restart. Compare each value with `compozy config get`.

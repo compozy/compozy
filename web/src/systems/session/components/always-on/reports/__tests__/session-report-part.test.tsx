@@ -176,7 +176,72 @@ function deliveryCheck(state: string): SessionReportData {
   };
 }
 
+// The payload that the daemon writes: each field is text, and `detail` joins them for old readers.
+function goalResult(fields: Record<string, string>): SessionReportData {
+  return {
+    ...PROPOSAL,
+    kind: "activity",
+    payload: {
+      reason: "goal_result",
+      goal_session_id: "sess-goal",
+      session_id: "sess-goal",
+      run_id: "run-1",
+      branch: "",
+      worktree_id: "",
+      failure: "",
+      objective: "Write the release notes",
+      outcome: "",
+      blocking_issues: "",
+      detail: "done\nWrite the release notes",
+      ...fields,
+    },
+  };
+}
+
 describe("SessionReportPart", () => {
+  // Invariant: the result of a linked Goal reads from its fields, one time, with its conversation.
+  it.each([
+    ["done", "The Goal is finished"],
+    ["failed", "The Goal failed"],
+    ["canceled", "The Goal was stopped"],
+    ["exhausted", "The Goal reached its step limit"],
+    ["stalled", "The Goal ended before it was complete"],
+  ])("Should tell the Goal result %s from its field, not from the text", async (status, title) => {
+    render(<SessionReportPart data={goalResult({ status })} />, { wrapper: harness(null) });
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("Write the release notes")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open conversation" })).toHaveAttribute(
+      "href",
+      "/session/sess-goal"
+    );
+  });
+
+  it("Should show the verdict, the open issues and the failure of a Goal as plain text", async () => {
+    render(
+      <SessionReportPart
+        data={goalResult({
+          status: "failed",
+          outcome: "rejected",
+          blocking_issues: "**API** is missing\nTests fail",
+          failure: "<b>The worker stopped</b>",
+        })}
+      />,
+      { wrapper: harness(null) }
+    );
+    expect(await screen.findByText("Last verdict: Rejected")).toBeInTheDocument();
+    expect(screen.getByText("**API** is missing")).toBeInTheDocument();
+    expect(screen.getByText("Tests fail")).toBeInTheDocument();
+    expect(screen.getByText("<b>The worker stopped</b>")).toBeInTheDocument();
+  });
+
+  it("Should offer no conversation for a Goal that never got its run", async () => {
+    render(<SessionReportPart data={goalResult({ status: "failed", run_id: "" })} />, {
+      wrapper: harness(null),
+    });
+    expect(await screen.findByText("The Goal failed")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open conversation" })).not.toBeInTheDocument();
+  });
+
   it("Should link a rotated conversation to its persisted predecessor", async () => {
     render(
       <SessionReportPart

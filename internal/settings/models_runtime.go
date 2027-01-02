@@ -16,9 +16,14 @@ type AutomationSettings struct {
 	Timezone string
 	// TimezoneInherited reports, or on write requests, an unset automation.timezone that follows
 	// defaults.timezone.
-	TimezoneInherited bool
-	MaxConcurrentJobs int
-	DefaultFireLimit  automationmodel.FireLimitConfig
+	TimezoneInherited         bool
+	PrechecksEnabled          *bool
+	PrechecksTimeout          *string
+	PrechecksMaxConcurrent    *int
+	PrechecksMinInterval      *string
+	PrechecksFailureThreshold *int
+	MaxConcurrentJobs         int
+	DefaultFireLimit          automationmodel.FireLimitConfig
 }
 
 // GeneralSection is the general section read model.

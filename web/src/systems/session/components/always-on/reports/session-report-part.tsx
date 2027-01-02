@@ -28,6 +28,7 @@ import {
 import { unreadSources } from "@/systems/agent/companion-view";
 
 import { useReportSource } from "../../../hooks/use-report-source";
+import { goalReport } from "../../../lib/goal-report";
 import { reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
@@ -36,6 +37,7 @@ import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
 import { DayReport } from "./day-report";
 import { DeliveryReport } from "./delivery-report";
+import { GoalReport } from "./goal-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import {
   ContextBlockedReport,
@@ -338,6 +340,8 @@ function ReportBody({
 
   const alert = deliveryCheckAlert(data.payload);
   if (alert) return <DeliveryReport agent={agent} alert={alert} data={data} />;
+  const goal = goalReport(data.payload);
+  if (goal) return <GoalReport agent={agent} data={data} goal={goal} />;
   switch (data.kind) {
     case "proposal": {
       const { skillReviewId } = reportPayload(data, locale);

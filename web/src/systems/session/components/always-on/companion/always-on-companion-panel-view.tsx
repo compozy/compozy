@@ -28,6 +28,7 @@ import {
   type CompanionProposalHandlers,
 } from "./always-on-companion-needs-you";
 import { CompanionPreviewCard } from "./always-on-companion-preview";
+import { CompanionTeamSection } from "./companion-team";
 import {
   CompanionActivitySection,
   CompanionMemoryToolsSection,
@@ -79,6 +80,7 @@ export interface AlwaysOnCompanionPanelViewProps extends Partial<
   onDismissPreview: () => void;
   onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
   onOpenSettings?: () => void;
+  onOpenTeam?: () => void;
   proposalHandlers: CompanionProposalHandlers;
 }
 
@@ -281,6 +283,7 @@ export function AlwaysOnCompanionPanelView({
   onDismissPreview,
   onToggleJob,
   onOpenSettings,
+  onOpenTeam,
   proposalHandlers,
 }: AlwaysOnCompanionPanelViewProps) {
   const locale = useLocale();
@@ -328,6 +331,8 @@ export function AlwaysOnCompanionPanelView({
           onTogglePause={onTogglePause}
           readOnly={effectiveReadOnly}
         />
+
+        <CompanionTeamSection instance={instance} onOpenTeam={onOpenTeam} />
 
         <CompanionPreviewCard onDismiss={onDismissPreview} preview={preview} />
 

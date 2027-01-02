@@ -31,6 +31,20 @@ describe("deriveAwayDigest", () => {
     expect(digest?.headline).toBe("Under an hour, one decision for you.");
   });
 
+  it("Should leave the result of a Goal to its own card", () => {
+    const goal = {
+      ...report("g1", "activity", "2026-11-01T02:00:00Z"),
+      reason: "goal_result",
+      detail: "done",
+    };
+    const digest = deriveAwayDigest(
+      { ...AWAY, reports: [...AWAY.reports, goal] },
+      "Triage Lead",
+      NOW
+    );
+    expect(digest).toEqual(deriveAwayDigest(AWAY, "Triage Lead", NOW));
+  });
+
   it("Should tell the night in one card and keep the decision as its own", () => {
     const digest = deriveAwayDigest(AWAY, "Triage Lead", NOW);
     expect(digest?.firstReportId).toBe("f1");
