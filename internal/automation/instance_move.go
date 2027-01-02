@@ -51,7 +51,7 @@ func (m *Manager) ExportMoveDefinitions(
 }
 
 func moveTarget(x *instancemove.Transfer, profile, workspace, name, scope string) bool {
-	if scope == "global" {
+	if scope == string(AutomationScopeGlobal) {
 		workspace = ""
 	}
 	return profile == x.Source.ProfileID && workspace == x.Source.WorkspaceID && name == x.AgentName
@@ -106,17 +106,8 @@ func (m *Manager) ImportMoveDefinitions(
 		if j.TargetInstanceScope == x.Source.WorkspaceID {
 			j.TargetInstanceScope = x.Target.WorkspaceID
 		}
-		version := int64(0)
-		old, err := m.jobResources.Get(ctx, m.resourceActor, j.ID)
-		if err == nil {
-			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != j.ProfileID ||
-				old.Spec.AgentName != j.AgentName ||
-				old.Spec.WorkspaceID != j.WorkspaceID ||
-				old.Spec.TargetKind != j.TargetKind {
-				return nil, ErrDefinitionReadOnly
-			}
-			version = old.Version
-		} else if !errors.Is(err, resources.ErrNotFound) {
+		version, err := m.localMoveJobVersion(ctx, x, &j.Job)
+		if err != nil {
 			return nil, err
 		}
 		_, err = m.jobResources.Put(
@@ -162,17 +153,8 @@ func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Tran
 		return ErrDefinitionReadOnly
 	}
 	for i := range defs.Jobs {
-		old, err := m.jobResources.Get(ctx, m.resourceActor, defs.Jobs[i].ID)
-		if errors.Is(err, resources.ErrNotFound) {
-			continue
-		}
-		if err != nil {
+		if _, err := m.localMoveJobVersion(ctx, x, &defs.Jobs[i].Job); err != nil {
 			return err
-		}
-		j := &old.Spec
-		if j.Source != JobSourceDynamic || j.TargetKind != TargetKindAgentInstance ||
-			j.ProfileID != x.Target.ProfileID || j.WorkspaceID != x.Target.WorkspaceID || j.AgentName != x.AgentName {
-			return ErrDefinitionReadOnly
 		}
 	}
 	for i := range defs.Triggers {
@@ -181,6 +163,23 @@ func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Tran
 		}
 	}
 	return nil
+}
+
+func (m *Manager) localMoveJobVersion(ctx context.Context, x *instancemove.Transfer, incoming *Job) (int64, error) {
+	old, err := m.jobResources.Get(ctx, m.resourceActor, incoming.ID)
+	if errors.Is(err, resources.ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	j := &old.Spec
+	if j.Source != JobSourceDynamic || j.TargetKind != TargetKindAgentInstance ||
+		j.ProfileID != x.Target.ProfileID || j.WorkspaceID != x.Target.WorkspaceID || j.AgentName != x.AgentName ||
+		j.AgentName != incoming.AgentName || j.TargetKind != incoming.TargetKind {
+		return 0, ErrDefinitionReadOnly
+	}
+	return old.Version, nil
 }
 
 func (m *Manager) localMoveTrigger(
@@ -196,6 +195,7 @@ func (m *Manager) localMoveTrigger(
 	t := &old.Spec
 	if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance ||
 		t.ProfileID != x.Target.ProfileID || t.WorkspaceID != x.Target.WorkspaceID || t.AgentName != x.AgentName ||
+		t.AgentName != incoming.AgentName || t.TargetKind != incoming.TargetKind ||
 		(t.Event == triggerEventWebhook) != (incoming.Event == triggerEventWebhook) {
 		return old, ErrDefinitionReadOnly
 	}
@@ -217,7 +217,7 @@ func bindMoveWebhook(next, local *Trigger) error {
 		return err
 	}
 	next.EndpointSlug = slug
-	next.WebhookID = stableConfigID("wbh", slug)
+	next.WebhookID = stableConfigID(webhookResourcePrefix, slug)
 	next.WebhookSecretRef = movedWebhookSecretRef(next)
 	return nil
 }

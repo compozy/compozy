@@ -28,15 +28,18 @@ const localDiscardRoute = `(SELECT json_set(json_extract(?9,'$.routing_json'),
  AND coalesce(json_extract(spec_json,'$.workspace_id'),'')=?4) AS spec))`
 
 const (
-	moveDiscards = "automation_discarded_events"
-	moveOwned    = "instance_id=?1"
-	moveMemory   = "profile_id=?2 AND agent_name=?3 AND origin=?5"
-	moveCase     = "case_id IN (SELECT id FROM cases WHERE instance_id=?1)"
-	moveAttempt  = "attempt_id IN (SELECT id FROM case_attempts WHERE " + moveCase + ")"
-	moveReport   = "report_id IN (SELECT id FROM agent_instance_reports WHERE instance_id=?1)"
-	moveJob      = "job_id IN (SELECT value FROM json_each(?7))"
-	moveTrigger  = "trigger_id IN (SELECT value FROM json_each(?8))"
-	moveDelivery = "profile_id=?2 AND agent_name=?3 AND coalesce(workspace_id,'')=?4"
+	moveDiscards        = "automation_discarded_events"
+	moveDeliveries      = "agent_deliveries"
+	moveDeliverySources = "agent_delivery_sources"
+	movePayloadColumn   = "payload"
+	moveOwned           = "instance_id=?1"
+	moveMemory          = "profile_id=?2 AND agent_name=?3 AND origin=?5"
+	moveCase            = "case_id IN (SELECT id FROM cases WHERE instance_id=?1)"
+	moveAttempt         = "attempt_id IN (SELECT id FROM case_attempts WHERE " + moveCase + ")"
+	moveReport          = "report_id IN (SELECT id FROM agent_instance_reports WHERE instance_id=?1)"
+	moveJob             = "job_id IN (SELECT value FROM json_each(?7))"
+	moveTrigger         = "trigger_id IN (SELECT value FROM json_each(?8))"
+	moveDelivery        = "profile_id=?2 AND agent_name=?3 AND coalesce(workspace_id,'')=?4"
 )
 
 type moveData map[string][]jsontext.Value
@@ -78,7 +81,7 @@ func (s moveScope) exportRows(ctx context.Context, db globalSQLExecutor, limit i
 			expr := col
 			if t.name == moveDiscards {
 				switch col {
-				case "payload":
+				case movePayloadColumn:
 					expr = "hex(payload)"
 				case "routing_json":
 					expr = "json_remove(routing_json,'$.EndpointSlug','$.WebhookID') || ''"
@@ -153,12 +156,12 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 			}
 		case "workspace_id":
 			expr = "?4"
-			if t.name == "agent_delivery_sources" {
+			if t.name == moveDeliverySources {
 				expr = "nullif(?4,'')"
 			}
 		case "routing_json":
 			expr = localDiscardRoute
-		case "payload":
+		case movePayloadColumn:
 			if t.name == moveDiscards {
 				expr = "unhex(" + expr + ")"
 			}
@@ -180,7 +183,7 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 		if err != nil {
 			return err
 		}
-		if t.name == "agent_deliveries" {
+		if t.name == moveDeliveries {
 			continue
 		}
 		var ok bool
