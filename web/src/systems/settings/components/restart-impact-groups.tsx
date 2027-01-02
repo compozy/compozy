@@ -49,17 +49,20 @@ export function RestartImpactGroups({ impact, added }: RestartImpactGroupsProps)
           </>
         ) : null}
       </p>
-      {RESTART_EFFECTS.map(effect => (
-        <ImpactGroup
-          added={added}
-          count={impact.counts[effect]}
-          effect={effect}
-          items={impact.items.filter(item => item.effect === effect)}
-          key={effect}
-          text={restartGroupText(effect, locale)}
-          unlisted={unlistedItemCount(impact, effect)}
-        />
-      ))}
+      {RESTART_EFFECTS.map(effect => {
+        const items = impact.items.filter(item => item.effect === effect);
+        return (
+          <ImpactGroup
+            added={added}
+            count={impact.counts[effect]}
+            effect={effect}
+            items={items}
+            key={effect}
+            text={restartGroupText(effect, items, locale)}
+            unlisted={unlistedItemCount(impact, effect)}
+          />
+        );
+      })}
       {hidden > 0 ? (
         <p className="text-meta text-muted-foreground" data-testid="restart-dialog-hidden">
           {isSingular(hidden, locale)

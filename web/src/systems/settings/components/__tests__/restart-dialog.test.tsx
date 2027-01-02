@@ -59,6 +59,10 @@ vi.mock("../../adapters/settings-api", async importOriginal => ({
 
 const NOW = "restart-dialog-now";
 const WHEN_IDLE = "restart-dialog-when-idle";
+const COMMAND_HELP =
+  "CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled.";
+const TURN_HELP =
+  "These turns do not continue on their own. After the restart, click Continue in the session.";
 
 function renderWithClient(ui: ReactElement) {
   const queryClient = new QueryClient({
@@ -146,9 +150,33 @@ describe("restart dialog", () => {
     expect(dialog).toHaveTextContent("2 agents work now.");
     expect(dialog).toHaveTextContent("3 more items belong to other profiles.");
     await user.click(within(dialog).getByRole("button", { name: "About “Ends”" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled."
-    );
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(COMMAND_HELP);
+  });
+
+  it.each([
+    { name: "only turns", kinds: ["turn"], help: TURN_HELP },
+    {
+      name: "turns and commands",
+      kinds: ["terminal", "turn"],
+      help: `${COMMAND_HELP} ${TURN_HELP}`,
+    },
+    { name: "no turn", kinds: ["terminal"], help: COMMAND_HELP },
+  ])("Should explain how to go on after $name end", async ({ kinds, help }) => {
+    const user = userEvent.setup();
+    const items = restartImpactFixture.items
+      .slice(0, 2)
+      .filter(item => kinds.includes(item.kind))
+      .map(item => ({ ...item, effect: "ends" as const }));
+    vi.mocked(getRestartImpact).mockResolvedValue({
+      ...restartImpactFixture,
+      counts: { ends: items.length, continues: 0, comes_back: 0, reopens: 0 },
+      items,
+    });
+    renderWithClient(<RestartDialogHost />);
+    openDialog();
+
+    await user.click(await screen.findByRole("button", { name: "About “Ends”" }));
+    expect((await screen.findByRole("tooltip")).textContent).toBe(help);
   });
 
   it("Should count the items that one answer does not list", async () => {

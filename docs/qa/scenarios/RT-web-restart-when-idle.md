@@ -46,3 +46,5 @@ Walk, in an isolated home:
 12. Schedule an update of the desktop app alone through `POST /api/daemon/scheduled-restarts`, while the
     runtime also has an update. Open the update dialog and select **Update when idle**. Expect the dialog
     to stay open with the reason, and the app update to keep its place in the menubar.
+13. Set `session.restart.auto_continue` to `false` and repeat step 1. Expect the turn under **Ends**. Open
+    the help of that group and expect the instruction to select **Continue** in the session.

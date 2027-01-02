@@ -27,12 +27,16 @@ export interface RestartGroupText {
   help: string;
 }
 
-export function restartGroupText(effect: RestartImpactEffect, locale: Locale): RestartGroupText {
+export function restartGroupText(
+  effect: RestartImpactEffect,
+  items: readonly RestartImpactItem[],
+  locale: Locale
+): RestartGroupText {
   switch (effect) {
     case "ends":
       return {
         title: m.restart_group_ends({}, { locale }),
-        help: m.restart_group_ends_help({}, { locale }),
+        help: endsHelp(items, locale),
       };
     case "continues":
       return {
@@ -50,6 +54,15 @@ export function restartGroupText(effect: RestartImpactEffect, locale: Locale): R
         help: m.restart_group_reopens_help({}, { locale }),
       };
   }
+}
+
+/** A turn that ends needs a click to continue, and the rest of the group has other rules. */
+function endsHelp(items: readonly RestartImpactItem[], locale: Locale): string {
+  const turnHelp = m.restart_group_ends_turn_help({}, { locale });
+  const turns = items.filter(item => item.kind === "turn").length;
+  if (turns > 0 && turns === items.length) return turnHelp;
+  const help = m.restart_group_ends_help({}, { locale });
+  return turns > 0 ? `${help} ${turnHelp}` : help;
 }
 
 /** One session keeps one row while its turns follow each other. */
