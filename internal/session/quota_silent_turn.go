@@ -189,7 +189,7 @@ func (m *Manager) finishSilentQuotaTurnExhaustedContinue(ctx context.Context, pl
 func (m *Manager) commitSilentQuotaTurnLimit(ctx context.Context, plan *silentQuotaTurnPlan) {
 	if !m.quotaWaitTrack.isWaitTaken(plan.target.ID, plan.turnID) {
 		// Stop the pool release before the commit removes the registration of this session.
-		m.quotaGateOnRefusal(plan.key, plan.target.ID)
+		m.quotaGateOnRefusal(plan.key, plan.target.ID, plan.turnID)
 	}
 	if m.commitSilentQuotaAttempt(ctx, plan) {
 		m.reportExhaustedQuotaWait(ctx, plan.target, plan.turnID, plan.key, plan.mode, plan.schedule.attempt)
@@ -205,7 +205,7 @@ func (m *Manager) commitSilentQuotaTurnTransition(ctx context.Context, plan *sil
 	}
 	if !m.quotaWaitTrack.isWaitTaken(target.ID, plan.turnID) {
 		// Retire any spent permit and stop pool release before registering the new wait row.
-		m.quotaGateOnRefusal(plan.key, target.ID)
+		m.quotaGateOnRefusal(plan.key, target.ID, plan.turnID)
 		m.pauseQuotaWaitLifetimes(ctx, target, plan.schedule.waitStartedAt, plan.now)
 	}
 	m.registerSilentQuotaWait(plan, entryID)

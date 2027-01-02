@@ -3327,7 +3327,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			if got := <-dispatched; got != "s-new" {
 				t.Fatalf("re-released = %q, want s-new", got)
 			}
-			h.manager.quotaGateOnRefusal(key, "s-old")
+			h.manager.quotaGateOnRefusal(key, "s-old", "turn-old")
 			h.manager.quotaGate.mu.Lock()
 			_, sNewAfterRefusal := h.manager.quotaGate.permits["s-new"]
 			h.manager.quotaGate.mu.Unlock()
@@ -3708,7 +3708,7 @@ func TestQuotaGateSchedulingAndPermits(t *testing.T) {
 			if got := <-dispatched; got != "s-late" {
 				t.Fatalf("after second s-early expiry = %q, want s-late", got)
 			}
-			h.manager.quotaGateOnRefusal(key, "s-late")
+			h.manager.quotaGateOnRefusal(key, "s-late", "turn-late")
 			clock.Advance(providerLimitRepeatDelay)
 			h.manager.ProviderPoolChanged("claude")
 			if got := <-dispatched; got != "s-early" {

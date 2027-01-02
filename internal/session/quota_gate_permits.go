@@ -389,7 +389,7 @@ func (m *Manager) quotaGateOnTurnFinished(sessionID string, hasMoreRows bool) {
 	}
 }
 
-func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID string) {
+func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID, turnID string) {
 	if m == nil {
 		return
 	}
@@ -399,11 +399,24 @@ func (m *Manager) quotaGateOnRefusal(key quotaGateKey, sessionID string) {
 	if g.closed {
 		return
 	}
-	m.revokePermitLocked(sessionID)
+	// A silent turn can already have a permit for its reserve when the original provider refuses.
+	// Revoking it would leave the reserve pool waiting for a probe that cannot start.
+	if permit := g.permits[sessionID]; permit != nil && !permit.forReserve(g.selections[sessionID], turnID, key) {
+		m.revokePermitLocked(sessionID)
+	}
 	if pool := g.pools[key]; pool != nil {
 		m.stopPoolReleaseLocked(pool)
 		m.armPoolRefusalRecheckLocked(pool, m.now().UTC())
 	}
+}
+
+func (p *quotaGatePermit) forReserve(watch *limitWaitWatch, turnID string, refused quotaGateKey) bool {
+	if watch == nil || watch.turnID != turnID || p.key == refused || p.dispatched || p.operatorForced {
+		return false
+	}
+	// The grant already includes the wait row while the rest of the queue is still binding.
+	_, reserved := p.allowedEntryIDs[watch.entryID]
+	return reserved
 }
 
 func (m *Manager) quotaGateHasContinuingPermit(sessionID string) bool {

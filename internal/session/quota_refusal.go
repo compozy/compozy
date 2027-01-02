@@ -293,7 +293,7 @@ func (m *Manager) settleProviderQuotaTurn(
 	plan.settled = true
 	// Any rate-limit refusal on a routed pool stops an active release and revokes unused permits
 	// immediately, even before the next proxy poll flips the pool state back to waiting.
-	m.quotaGateOnRefusal(plan.key, target.ID)
+	m.quotaGateOnRefusal(plan.key, target.ID, turnState.turnID)
 	if plan.excluded || plan.pool.Status != ProviderPoolWaiting {
 		return false
 	}
