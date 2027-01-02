@@ -4068,18 +4068,23 @@ describe("SessionList Pinned", () => {
     const far = remoteRootSession();
     const pinnedFar = { ...far, pinned_at: "2026-11-18T10:00:00Z" };
     const pinPath = `/api/workspaces/${far.workspace_id}/sessions/far/pin?profile=${far.profile_name}`;
+    const pathOf = (input: unknown) =>
+      input instanceof Request ? new URL(input.url).pathname : String(input);
     // A row on another computer also reads the computer registry.
     vi.mocked(globalThis.fetch).mockImplementation(async input => {
-      const { method, url } = input as Request;
-      if (new URL(url).pathname === "/api/computers") return Response.json(DEFAULT_COMPUTERS_LIST);
-      return Response.json({ session: method === "DELETE" ? far : pinnedFar });
+      if (pathOf(input) === "/api/computers") {
+        return Response.json({ ...DEFAULT_COMPUTERS_LIST, computers: [] });
+      }
+      if (!(input instanceof Request) || !pathOf(input).endsWith("/pin")) {
+        return Response.json({ error: "not found" }, { status: 404 });
+      }
+      return Response.json({ session: input.method === "DELETE" ? far : pinnedFar });
     });
     const pinRequests = () =>
-      vi
-        .mocked(globalThis.fetch)
-        .mock.calls.map(([input]) => input as Request)
-        .filter(request => new URL(request.url).pathname.endsWith("/pin"))
-        .map(({ method, url }) => `${method} ${new URL(url).pathname}${new URL(url).search}`);
+      vi.mocked(globalThis.fetch).mock.calls.flatMap(([input]) => {
+        if (!(input instanceof Request) || !pathOf(input).endsWith("/pin")) return [];
+        return [`${input.method} ${pathOf(input)}${new URL(input.url).search}`];
+      });
     const { update } = renderList({
       sessions: [far],
       view: { ...view, pinned: pinnedRead([pinned]) },
