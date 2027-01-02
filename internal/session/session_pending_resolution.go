@@ -258,15 +258,7 @@ func (m *Manager) ResolveOrphanedClarification(
 	if request.Cancel {
 		return m.cancelOrphanedClarification(ctx, interaction)
 	}
-	resolution, err := m.resolveOrphanedInteraction(
-		ctx,
-		interaction,
-		answer.Resolution(question),
-		resolvedByFromContext(ctx, "operator:control"),
-		clarifyAnswerIndices(&answer),
-		clarifyAnswerText(&answer),
-		storedClarifyAnswer(answer),
-	)
+	resolution, err := m.resolveIndependentQuestion(ctx, &meta, interaction, question, answer)
 	if errors.Is(err, errPendingInteractionNotOrphaned) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
 	}

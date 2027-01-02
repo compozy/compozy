@@ -833,7 +833,7 @@ func stopRestartLabDaemon(t *testing.T, process *restartLabProcess) {
 
 func bootRestartLabDaemon(t *testing.T, root, driver string, gate *restartLabTerminalGate) *Daemon {
 	t.Helper()
-	return bootRestartLabWithPolicy(t, root, driver, gate, true)
+	return bootRestartLabWithPolicy(t, root, driver, gate, true, "")
 }
 
 func bootRestartLabWithPolicy(
@@ -841,6 +841,7 @@ func bootRestartLabWithPolicy(
 	root, driver string,
 	gate *restartLabTerminalGate,
 	autoContinue bool,
+	executable string,
 ) *Daemon {
 	t.Helper()
 	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
@@ -865,7 +866,11 @@ func bootRestartLabWithPolicy(
 			cfg.UserScope.WorkDir = root
 			cfg.Session.Restart.AutoContinue = autoContinue
 			cfg.Daemon.ShutdownGrace = time.Millisecond
-			cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			if executable == "" {
+				cfg.Session.Stop.CooperativeGrace = 100 * time.Millisecond
+			} else {
+				cfg.Session.Stop = compozyconfig.DefaultSessionStopConfig()
+			}
 			cfg.Automation.Enabled = false
 			cfg.Roles.AutoTitle.Enabled = false
 			cfg.ModelCatalog.Sources.ModelsDev.Enabled = new(false)
@@ -879,6 +884,9 @@ func bootRestartLabWithPolicy(
 	d, err := New(WithHomePaths(home), WithConfig(&cfg), WithLogger(discardLogger()))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if executable != "" {
+		d.executable = func() (string, error) { return executable, nil }
 	}
 	if stage := os.Getenv("COMPOZY_TEST_NOTE_KILL"); stage != "" {
 		factory := d.newSessionManager
@@ -3458,7 +3466,7 @@ func TestDaemonRestartNote(t *testing.T) {
 				cmd.ProcessState.ExitCode() != -1 {
 				t.Fatalf("daemon crash = %v, %s", err, log.String())
 			}
-			d := bootRestartLabWithPolicy(t, root, driver, nil, false)
+			d := bootRestartLabWithPolicy(t, root, driver, nil, false, "")
 			var got string
 			if err := d.registry.(*globaldb.GlobalDB).DB().QueryRowContext(t.Context(),
 				"SELECT state FROM session_restart_notes WHERE session_id = 'sess-restart-note' AND items_json LIKE '%permission-1%'").
@@ -4472,6 +4480,10 @@ func TestDaemonRestartQuestions(t *testing.T) {
 		t.Skip("requires Unix process signals")
 	}
 	driver := acpmock.RequireDriver(t)
+	t.Run("Should retain a native question when the agent finishes after a tool error (IT-030)", func(t *testing.T) {
+		t.Parallel()
+		testRestartNativeQuestion(t, driver)
+	})
 	for _, mode := range []string{"restart", "SIGKILL"} {
 		t.Run("Should preserve and answer a question after "+mode+" (IT-030)", func(t *testing.T) {
 			t.Parallel()
@@ -4575,7 +4587,7 @@ func TestDaemonRestartQuestions(t *testing.T) {
 				t.Fatal(err)
 			}
 			startRestartQuestionPrompt(t, first, canceledID)
-			openRestartLabQuestion(t, first, canceledID, time.Minute)
+			canceled := openRestartLabQuestion(t, first, canceledID, time.Minute)
 			if err := first.sessions.(*session.Manager).Stop(ctx, canceledID); err != nil {
 				t.Fatal(err)
 			}
@@ -4591,6 +4603,11 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			}
 			if pending, err := db.ListPendingInteractions(ctx, canceledID, nil); err != nil || len(pending) != 0 {
 				t.Fatalf("canceled session regained a question: %+v, %v", pending, err)
+			}
+			if _, err := second.clarify.Answer(ctx, toolspkg.Scope{
+				Operator: true, SessionID: canceledID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+			}, canceled.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"}); !errors.Is(err, toolspkg.ErrClarifyCanceled) {
+				t.Fatalf("answer after a personal stop = %v", err)
 			}
 			if err := second.Shutdown(ctx); err != nil {
 				t.Fatal(err)
@@ -4609,6 +4626,98 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			assertRestartQuestionItem(t, db, active.ID, question.TurnID, "needs_you")
 		},
 	)
+}
+
+// The provider treats a tool error as a result, writes another message and ends its turn.
+// A shutdown must stop the provider before it can receive that result.
+func testRestartNativeQuestion(t *testing.T, driver string) {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	restartLabFixture(t, root)
+	path := filepath.Join(root, "fixture.json")
+	fixture, err := acpmock.LoadFixture(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := &fixture.Agents[0]
+	agent.Turns = append(agent.Turns, acpmock.TurnFixture{
+		Name: "native-question", Match: acpmock.TurnMatch{UserText: "ask for currency"},
+		Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolCallID: "currency", ToolID: string(toolspkg.ToolIDClarify),
+				RawInput: []byte(`{"question":"Which currency?","mode":"blocking"}`)},
+			{Kind: acpmock.StepKindAssistant, Text: "Currency call returned."},
+		},
+	})
+	data, err := json.Marshal(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	executable := e2etest.BuildCompozyBinary(t)
+	first := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	active := createRestartNoteOwner(t, first, root)
+	stream, err := first.sessions.Prompt(ctx, active.ID, "ask for currency")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := make(chan bool, 1)
+	go func() {
+		returned := false
+		for event := range stream {
+			returned = returned || strings.Contains(event.Text, "Currency call returned.")
+		}
+		delivered <- returned
+	}()
+	db := first.registry.(*globaldb.GlobalDB)
+	var question store.PendingInteraction
+	testutil.Eventually(t, "the provider to ask for currency", 15*time.Second, func() bool {
+		rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+		if err != nil || len(rows) != 1 || rows[0].Kind != store.PendingInteractionKindClarify {
+			return false
+		}
+		question = rows[0]
+		return true
+	})
+	first.mu.Lock()
+	first.restartRequested = true
+	first.mu.Unlock()
+	started := time.Now()
+	if err := first.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("shutdown with a blocked native question took %s (cooperative grace %s)",
+		time.Since(started), compozyconfig.DefaultSessionStopConfig().CooperativeGrace)
+	select {
+	case returned := <-delivered:
+		if returned {
+			t.Fatal("the provider received the question result during shutdown")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the provider stream did not close")
+	}
+	next := bootRestartLabWithPolicy(t, root, driver, nil, true, executable)
+	answer, err := next.clarify.Answer(ctx, toolspkg.Scope{
+		Operator: true, SessionID: active.ID, WorkspaceID: active.WorkspaceID, ProfileID: active.ProfileID,
+	}, question.ProviderRequestID, toolspkg.ClarifyAnswerRequest{Text: "BRL"})
+	if err != nil || answer.ResolvedAnswer != "BRL" {
+		t.Fatalf("native answer = %+v, %v", answer, err)
+	}
+	testutil.Eventually(t, "the provider to use the recovered answer", 10*time.Second, func() bool {
+		rows, err := next.sessions.Events(ctx, active.ID, store.EventQuery{Type: acp.EventTypeAgentMessage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			event, err := transcript.UnmarshalAgentEvent(row.Content)
+			if err == nil && strings.Contains(event.Text, "The refund uses BRL.") {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func startRestartQuestionPrompt(t *testing.T, d *Daemon, id string) {

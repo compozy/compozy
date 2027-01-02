@@ -77,24 +77,40 @@ func (m *Manager) qualifyPendingRestart(
 	if !found {
 		checkpoint.Reason = restartBindingUnknownReason
 	}
-	terminal, err := m.Events(ctx, meta.ID, store.EventQuery{
-		TurnID: checkpoint.TurnID, Type: acp.EventTypeDone, Limit: 1,
-	})
+	completed, err := m.restartCompletedWithoutQuestion(ctx, meta.ID, checkpoint)
 	if err != nil {
 		return checkpoint, false, err
 	}
-	if len(terminal) > 0 {
-		event, err := transcript.UnmarshalAgentEvent(terminal[0].Content)
-		if err != nil {
-			return checkpoint, false, err
-		}
-		if event.PromptStopReason.Valid() && !restartShutdownTerminal(event) {
-			checkpoint.Reason = restartTurnCompletedReason
-			return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
-				"The turn finished before restart recovery.")
-		}
+	if completed {
+		checkpoint.Reason = restartTurnCompletedReason
+		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
+			"The turn finished before restart recovery.")
 	}
 	return checkpoint, true, nil
+}
+
+func (m *Manager) restartCompletedWithoutQuestion(
+	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint,
+) (bool, error) {
+	terminal, err := m.Events(ctx, id, store.EventQuery{
+		TurnID: checkpoint.TurnID, Type: acp.EventTypeDone, Limit: 1,
+	})
+	if err != nil || len(terminal) == 0 {
+		return false, err
+	}
+	event, err := transcript.UnmarshalAgentEvent(terminal[0].Content)
+	if err != nil || !event.PromptStopReason.Valid() || restartShutdownTerminal(event) {
+		return false, err
+	}
+	if checkpoint.Reason != restartPendingInteractionReason || m.attentionStore == nil {
+		return true, nil
+	}
+	// A provider can finish after a tool disconnect. The open question still owns its turn.
+	pending, err := m.PendingInteractions(ctx, id, nil)
+	if err != nil {
+		return false, err
+	}
+	return restartBlockingQuestion(pending, checkpoint.TurnID) == "", nil
 }
 
 func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID string) (bool, error) {

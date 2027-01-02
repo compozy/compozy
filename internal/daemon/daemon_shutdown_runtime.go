@@ -166,9 +166,6 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.backgroundUpdates != nil {
 		workers.run("daemon: shutdown background updates", targets.backgroundUpdates.Shutdown)
 	}
-	if targets.clarify != nil {
-		workers.run("daemon: close clarification broker", targets.clarify.Close)
-	}
 	if targets.providerUsage != nil {
 		workers.run("daemon: shutdown provider usage", targets.providerUsage.Shutdown)
 	}
@@ -296,6 +293,10 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
 		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
+	}
+	// A tool error can make a live provider finish the interrupted turn.
+	if targets.clarify != nil {
+		appendWrappedError(errs, "daemon: close clarification broker", targets.clarify.Close(ctx))
 	}
 	// Each stop marks its session, and the indexer reads through the pool that the manager closes.
 	if targets.sessionSearch != nil {

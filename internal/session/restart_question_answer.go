@@ -69,6 +69,46 @@ func (m *Manager) answerRestartQuestion(
 	return result, true, err
 }
 
+// A question can survive a completed turn without an interruption. Start its provider
+// before accepting the answer, then dispatch the input committed with the resolution.
+func (m *Manager) resolveIndependentQuestion(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	interaction store.PendingInteraction,
+	question toolspkg.ClarifyQuestion,
+	answer toolspkg.ClarifyAnswer,
+) (PendingInteractionResolution, error) {
+	orphan := interaction.Status == store.PendingInteractionStatusOrphaned
+	resume := orphan && State(meta.State) == StateStopped &&
+		isDaemonShutdownStop(sessionMetaStopReason(meta), meta.StopActor, meta.StopDetail)
+	if resume {
+		if interaction.ExpiresAt != nil && !m.now().Before(*interaction.ExpiresAt) {
+			err := m.expireRestartQuestion(ctx, meta.ID, interaction.InteractionID, m.now().UTC())
+			return PendingInteractionResolution{}, errors.Join(toolspkg.ErrClarifyCanceled, err)
+		}
+		if _, err := m.resumeUnlessHeld(ctx, meta.ID, resumeWithoutDispatch); err != nil {
+			return PendingInteractionResolution{}, err
+		}
+	}
+	resolution, err := m.resolveOrphanedInteraction(
+		ctx,
+		interaction,
+		answer.Resolution(question),
+		resolvedByFromContext(ctx, "operator:control"),
+		clarifyAnswerIndices(&answer),
+		clarifyAnswerText(&answer),
+		storedClarifyAnswer(answer),
+	)
+	if err == nil && resolution.Outcome == store.PendingInteractionOutcomeResolvedAfterRestart {
+		if resume {
+			m.afterSessionResumed(ctx, meta.ID)
+		} else if _, active := m.Get(meta.ID); active {
+			m.startNextQueuedInputPromptWithContext(ctx, meta.ID)
+		}
+	}
+	return resolution, err
+}
+
 func restartAnswerMessage(question toolspkg.ClarifyQuestion, resolution string) string {
 	const header = "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\n"
 	const instruction = "\nContinue the interrupted work. Verify the current state before you repeat an action."
