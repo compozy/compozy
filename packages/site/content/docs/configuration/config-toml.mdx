@@ -1576,6 +1576,7 @@ for eligibility, pending-interaction handling, and external-effect limits.
 `on_limit` permits the next route in `fallback_chain` when a provider reaches its limit. The default is `true`.
 `min_wait` accepts durations from `1m` through `24h`. The default is `15m`. Only the first refusal must meet this threshold.
 Changes apply to the next refusal and preserve the active route.
+You can also change both values in **Settings → General → Sessions**.
 See [Provider limits](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 ## `[session.auth_recovery]`
@@ -3070,6 +3071,8 @@ cursors and catch-up work.
 
 These limits apply to job prechecks and trigger readers. Restart the daemon after you change `max_concurrent`.
 Other changes apply immediately.
+With `enabled = false`, a job with a precheck does not start on its schedule. A trigger from a file or GitHub template reads nothing.
+In **Settings → Automation**, change `enabled` with **Use the “Check first” step** and the limits in **Advanced — limits**.
 
 | Key                 | Default | Allowed values  | Purpose                                                 |
 | ------------------- | ------- | --------------- | ------------------------------------------------------- |

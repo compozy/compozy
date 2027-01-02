@@ -42,6 +42,9 @@ Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat t
 5. `compozy session show <id> -o json` `.session.runtime.effective` is the accepted route.
 6. With `session.provider_fallback.on_limit=false`, a later rate limit keeps the current behavior (`retry`, session available) and writes no
    `session.fallback.used` event.
+   Repeat with **Settings → General → Sessions → Switch models at a usage limit**. Turn it off and save, then turn it on and select another
+   minimum wait. Compare both values with `compozy config get` and confirm that no restart is necessary.
+   Save the page from a linked computer also. Confirm that the save succeeds.
 7. Stop and resume the session. Confirm that it loads the native ACP session on seat two.
    Remove the route and stop the session.
    If the project `AGENT.md` changed, review it again, update its approval digest and restart the daemon.

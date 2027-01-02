@@ -9,6 +9,7 @@ import {
   staleErrorCurrentRevision,
   withExpectedRevision,
 } from "../lib/revision";
+import { withoutDesktopAppKeys } from "../lib/general-config";
 import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 import { useCheckSettingsUpdate } from "./use-settings-update-mutations";
@@ -119,7 +120,7 @@ export function useSettingsGeneralPage() {
 
   const submitSave = (submittedDraft: GeneralConfig, expectedRevision: string | undefined) => {
     const body: SettingsUpdateGeneralRequest = withExpectedRevision(
-      { config: submittedDraft },
+      { config: withoutDesktopAppKeys(submittedDraft) },
       expectedRevision
     );
     mutation.mutate(body, {

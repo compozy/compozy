@@ -134,6 +134,7 @@ function renderPage({
   let policies: OperationResponse<"browserVaultPoliciesForProfile", 200>["policies"] = [];
   let config = {
     ...settingsGeneralSectionFixture.config,
+    native_apps_enabled: true,
     browser: { ...browser, cookie_import_enabled: !disabled },
   };
   const writes: { path: string; method: string; params: URLSearchParams; body: unknown }[] = [];
@@ -429,6 +430,8 @@ describe("BrowserSettingsPage", () => {
         },
       })
     );
+    // The daemon refuses a desktop app key from another computer.
+    expect(JSON.stringify(writes[0]?.body)).not.toContain("native_apps_");
   });
 
   it("Should save changed sleep and control times and reject a time out of range", async () => {
