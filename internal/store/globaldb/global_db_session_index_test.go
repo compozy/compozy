@@ -229,7 +229,6 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 		if info, changed, err := db.UnpinSession(ctx, ws, remote.ID); err != nil || !changed || info.PinnedAt != nil {
 			t.Fatal(info, changed, err)
 		}
-
 	})
 
 	t.Run("Should filter the full search population by badge before the result limit", func(t *testing.T) {

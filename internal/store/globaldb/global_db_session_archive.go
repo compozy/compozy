@@ -240,7 +240,7 @@ func guardRemoteSubagentArchive(
 	ctx context.Context, q *sqlcgen.Queries, current *store.SessionInfo, archived bool,
 ) error {
 	by := current.StartedBy
-	if by.Kind != "computer" || by.ComputerID == "" || by.SessionID == "" {
+	if by.Kind != computerOrigin || by.ComputerID == "" || by.SessionID == "" {
 		return store.ErrSubagentNotArchivable
 	}
 	live, err := q.HasLiveTargetDelegation(ctx, current.ID)

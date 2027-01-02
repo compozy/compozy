@@ -143,7 +143,7 @@ func constrainedPlan(
 	cause error,
 ) (session.DelegationPlan, error) {
 	refusal, _ := errors.AsType[*Refusal](cause)
-	remote := refusal != nil && refusal.Code == "computer_not_transitive"
+	remote := refusal != nil && refusal.Code == notTransitive
 	p, err := LocalConstraint(&to.Request, name, remote, false, errors.Is(cause, errLocalOnly), cause)
 	if err != nil {
 		return session.DelegationPlan{}, err
@@ -364,7 +364,7 @@ func (s *Source) parentGrant(ctx context.Context, parent string) (Grant, *sessio
 		return Grant{}, nil, err
 	}
 	if remote {
-		return Grant{}, nil, &Refusal{Code: "computer_not_transitive"}
+		return Grant{}, nil, &Refusal{Code: notTransitive}
 	}
 	if p.Type == session.SessionTypeTriage {
 		return Grant{}, nil, errLocalOnly

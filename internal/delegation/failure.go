@@ -17,6 +17,7 @@ const (
 	spawnHookDenied  = "spawn_hook_denied"
 	missingModel     = "model_unavailable"
 	noEligible       = "no_eligible_computer"
+	notTransitive    = "computer_not_transitive"
 	tooLarge         = "code_too_large"
 	transferFailed   = "file_transfer_failed"
 	filesTooLarge    = "files_too_large"
