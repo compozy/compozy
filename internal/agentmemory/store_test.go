@@ -1183,6 +1183,23 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatalf("unexpected merges = %v", plan.drops)
 		}
 	})
+	t.Run("Should preserve distinct quoted identifiers in both merge steps", func(t *testing.T) {
+		t.Parallel()
+		for _, text := range []string{
+			"Keep ‘ID’\nKeep ‘Id’", "Keep “ID”\nKeep “Id”", "Keep 'ID'\nKeep 'Id'",
+			"Keep \"ID\"\nKeep \"Id\"", "Keep `ID`\nKeep `Id`",
+		} {
+			plan := equalNotes(candidates(text))
+			if len(plan.live) != 2 {
+				t.Errorf("automatic merge lost an identifier in %q", text)
+				continue
+			}
+			plan.accept([]Pair{{Keep: 2, Drop: 1}})
+			if len(plan.live) != 2 {
+				t.Errorf("proposed merge lost an identifier in %q", text)
+			}
+		}
+	})
 	t.Run("Should move both sources on edit and reverse both removal marks", func(t *testing.T) {
 		t.Parallel()
 		s, l, before, id := setup(t, false)
