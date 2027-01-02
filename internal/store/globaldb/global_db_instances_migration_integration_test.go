@@ -302,6 +302,60 @@ func TestInstanceMoveInventory(t *testing.T) {
 
 // IT-018. One generation replaces the carry. Receipts still belong to the computer that paid.
 func TestInstanceMoveBudget(t *testing.T) {
+	t.Run("Should retain day and month usage after a move from a restored source", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		target := openTestGlobalDB(t)
+		q := sqlcgen.New(target.db)
+		at := time.Date(2027, 1, 5, 12, 0, 0, 0, time.Local)
+		const profile = store.DefaultProfileID
+		const id = "restored"
+		if _, err := target.db.ExecContext(ctx, `INSERT INTO agent_instances
+ (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+ VALUES (?,?,?,'active','human','','2027-01-01','2027-01-01')`, id, profile, id); err != nil {
+			t.Fatal(err)
+		}
+		receive := func(generation, tokens int64, usd *big.Rat, unpriced bool) {
+			t.Helper()
+			total := agentinstance.DailyBudgetUsage{Tokens: tokens, USD: usd, HasUnpricedUsage: unpriced}
+			source := moveUsage{Day: store.LocalDay(at), Daily: total, Monthly: total}
+			if err := applyMoveUsage(ctx, q, profile, id, generation, &source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// A sends 10. B spends 20 before A restores its older copy.
+		receive(2, 10, big.NewRat(10, 1), true)
+		if _, err := target.db.ExecContext(ctx, `INSERT INTO token_usage_receipts
+ (profile_id,session_id,turn_id,instance_id,day,total_tokens,usd_amount,cost_status,created_at)
+ VALUES (?,'main','local',?,?,20,'20','estimated',?)`,
+			profile, id, store.LocalDay(at), store.FormatTimestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		wantUsage := func(tokens int64, usd *big.Rat) {
+			t.Helper()
+			got, err := readMoveUsage(ctx, q, profile, id, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, period := range []agentinstance.DailyBudgetUsage{got.Daily, got.Monthly} {
+				if period.Tokens != tokens || period.USD == nil || period.USD.Cmp(usd) != 0 ||
+					!period.HasUnpricedUsage {
+					t.Fatalf("agent usage = %+v, want %d tokens, USD %s and unpriced usage", period, tokens, usd)
+				}
+			}
+		}
+		receive(4, 10, big.NewRat(10, 1), false)
+		wantUsage(30, big.NewRat(30, 1))
+		// A newer token total and a newer price can arrive on separate trips.
+		receive(5, 35, nil, false)
+		wantUsage(35, big.NewRat(30, 1))
+		receive(6, 25, big.NewRat(125, 4), false)
+		wantUsage(35, big.NewRat(125, 4))
+		invalid := moveUsage{Day: store.LocalDay(at), Monthly: agentinstance.DailyBudgetUsage{USD: big.NewRat(-1, 1)}}
+		if err := applyMoveUsage(ctx, q, profile, id, 7, &invalid); !errors.Is(err, errDailyBudgetTotalsInvalid) {
+			t.Fatalf("invalid source total = %v", err)
+		}
+	})
 	t.Run("Should carry the exact day and month across repeated moves and midnight", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
