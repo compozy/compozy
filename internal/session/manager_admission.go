@@ -69,6 +69,7 @@ func (m *Manager) trackSessionStartAdmission() func() { return admission.Track(m
 
 // ResumeQueuedInputDispatch wakes queues after daemon admission opens.
 func (m *Manager) ResumeQueuedInputDispatch() {
+	m.resumeDeferredRestartUpgrades()
 	if m.inputQueue == nil {
 		return
 	}

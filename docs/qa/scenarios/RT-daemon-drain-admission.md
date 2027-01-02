@@ -36,6 +36,12 @@ During boot recovery, confirm the readout reports closed admission with `safe_to
 Start a guarded update while recovery is still running and verify admission stays closed when
 recovery finishes and the update proceeds only once its drain is safe.
 
+Acquire a drain lease during the first boot after an upgrade with an interrupted turn and an open question.
+Verify that the daemon records readiness and updates its heartbeat after five minutes.
+Check that the question expires at its deadline. Confirm that no continuation attempt starts during the drain.
+Run `compozy undrain` twice. Verify that the interrupted turn continues once.
+Repeat the boot and stop the daemon during the drain. Check for database errors during shutdown.
+
 With an applicable update available, run `compozy update --if-idle` while work is running.
 Verify it reports the unsafe status, exits non-zero, and leaves admission and the installed version
 unchanged. Retry after a manual drain and settlement and verify the update proceeds. In a fresh

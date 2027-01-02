@@ -337,7 +337,8 @@ func (m *Manager) openRestartProvider(
 		return nil, false, err
 	}
 	if row == nil || row.ID != claim.InterruptionID || row.TurnID != checkpoint.TurnID ||
-		row.State == store.InterruptionClaimed || row.InputID != claim.failedInputID || (claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
+		row.State == store.InterruptionClaimed || row.InputID != claim.failedInputID ||
+		(claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
 		(row.State == store.InterruptionAsking) != (claim.Question != nil) {
 		return nil, false, store.ErrStaleInterruption
 	}

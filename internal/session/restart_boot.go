@@ -2,9 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
 	"time"
 
+	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // WithRestartMaxAge overrides the 24-hour automatic continuation window.
@@ -91,6 +96,61 @@ func (m *Manager) StartRestartMaintenance() {
 			}
 		}
 	}()
+}
+
+// The upgrade has replaced the unchecked row. Keep its turn until admission opens.
+// Check the gate under the same lock as the handoff so an undrain cannot miss it.
+func (m *Manager) deferRestartUpgrade(meta *store.SessionMeta, turn string) bool {
+	gate, ok := m.workAdmission.(*admission.Gate)
+	if !ok {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if gate.State() != admission.StateDraining {
+		return false
+	}
+	if m.deferredRestartUpgrades == nil {
+		m.deferredRestartUpgrades = make(map[string]*restartJob)
+	}
+	id := meta.ID
+	m.deferredRestartUpgrades[id] = &restartJob{
+		info: sessionInfoFromMeta(meta),
+		run: func(ctx context.Context, attempt *restartAttempt) error {
+			if m.daemonShuttingDown() {
+				return ErrDaemonShuttingDown
+			}
+			if gate.State() == admission.StateDraining {
+				return errRestartDeferred
+			}
+			resumed, err := m.resumeInterruptedAttempt(ctx, id, turn, attempt)
+			if err != nil && !errors.Is(err, ErrRestartContinuationSkipped) && ctx.Err() == nil {
+				m.warnRestartFailure(ctx, id, err)
+			}
+			if resumed {
+				return nil
+			}
+			return err
+		},
+	}
+	return true
+}
+
+func (m *Manager) resumeDeferredRestartUpgrades() {
+	m.mu.Lock()
+	deferred := m.deferredRestartUpgrades
+	m.deferredRestartUpgrades = nil
+	m.mu.Unlock()
+	if len(deferred) == 0 {
+		return
+	}
+	m.startTrackedPromptTask(func() {
+		ctx := m.resumeLifecycle.retryCtx
+		jobs := restartJobs(slices.Collect(maps.Values(deferred)))
+		if jobs.run(ctx) == nil && len(jobs) > 0 {
+			jobs.retry(ctx, defaultSubagentRecoveryRetryDelay)
+		}
+	})
 }
 
 func (m *Manager) stopRestartMaintenance(ctx context.Context) error {

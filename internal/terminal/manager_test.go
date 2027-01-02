@@ -7827,8 +7827,8 @@ func TestTerminalRestartRecords(t *testing.T) {
 	t.Run("Should read only the saved run after three starts without a process", func(t *testing.T) {
 		t.Parallel()
 		row := Record{
-			RunRef: RunRef{ID: "term-012345abcdef", WorkspaceID: "workspace-a", ProfileID: "profile-a", Run: 5},
-			State:  EndedState, EndReason: DidNotStart, OutputRun: 2, OutputState: "saved", OutputClipped: true,
+			ID: "term-012345abcdef", WorkspaceID: "workspace-a", ProfileID: "profile-a", Run: 5,
+			State: EndedState, EndReason: DidNotStart, OutputRun: 2, OutputState: "saved", OutputClipped: true,
 		}
 		db := &relaunchTestStore{
 			row:  row,

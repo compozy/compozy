@@ -203,18 +203,28 @@ func (m *Manager) checkUpgradeInterruption(
 	if err := repo.ProjectInterruption(ctx, u); err != nil {
 		return err
 	}
+	return m.finishInterruptionUpgrade(ctx, repo, &meta, u.ID, resume)
+}
+
+func (m *Manager) finishInterruptionUpgrade(
+	ctx context.Context, repo interruptionStore, meta *store.SessionMeta, id string, resume bool,
+) error {
 	current, err := repo.SessionInterruption(ctx, meta.ID, "")
-	if err != nil || current == nil || current.ID != u.ID {
+	if err != nil || current == nil || current.ID != id {
 		return err
 	}
-	m.publishRestartChange(&meta)
-	if resume && current.State == store.InterruptionHeld && !m.restartBoot.at.IsZero() {
-		_, err := m.ResumeInterruptedSession(ctx, meta.ID)
-		if !errors.Is(err, ErrRestartContinuationSkipped) {
-			return err
-		}
+	m.publishRestartChange(meta)
+	if !resume || current.State != store.InterruptionHeld || m.restartBoot.at.IsZero() {
+		return nil
 	}
-	return nil
+	if m.deferRestartUpgrade(meta, current.TurnID) {
+		return nil
+	}
+	_, err = m.ResumeInterruptedSession(ctx, meta.ID)
+	if errors.Is(err, ErrRestartContinuationSkipped) {
+		return nil
+	}
+	return err
 }
 
 func (m *Manager) qualifyUpgrade(

@@ -396,6 +396,7 @@ type Manager struct {
 	sessionHealthStaleAfter      time.Duration
 	restartMaintenanceCancel     context.CancelFunc
 	restartMaintenanceDone       chan struct{}
+	deferredRestartUpgrades      map[string]*restartJob
 	restartQuestionChanged       chan struct{}
 	lifecycleCtx                 context.Context
 	now                          func() time.Time

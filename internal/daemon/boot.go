@@ -286,11 +286,11 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 
 	d.finishServiceRestartBoot(ctx, nil)
 	d.publishBootState(state)
+	if manager, ok := state.sessions.(*session.Manager); ok {
+		manager.StartRestartMaintenance()
+	}
 	if !d.IsDraining() {
 		resumeQueuedInputDispatch(state.sessions)
-		if manager, ok := state.sessions.(*session.Manager); ok {
-			manager.StartRestartMaintenance()
-		}
 	}
 	// The discovery record names ready only once boot has committed; until then it carries the phase
 	// that was current when it was written. A failed rewrite leaves the conservative earlier phase.

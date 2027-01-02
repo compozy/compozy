@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/admission"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -21,6 +22,60 @@ import (
 // their serial order. Owner: session restart continuation.
 func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
+	t.Run("Should continue an upgraded turn once after admission opens", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var gate admission.Gate
+		h, target := interruptedRestartSession(t, WithWorkAdmissionChecker(&gate))
+		m := h.manager
+		m.SetRestartPolicy(m.now(), time.Time{}, false)
+		db := m.inputQueueStore.(*globaldb.GlobalDB)
+		_, err := db.DB().ExecContext(ctx, `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id = ? AND state = 'held'`, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, err := gate.Acquire("update")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.RunInterruptionUpgrade(ctx); err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.SessionInterruption(ctx, target.ID, "")
+		if err != nil || row == nil || row.State != store.InterruptionHeld || row.TurnID == "" {
+			t.Fatalf("upgraded interruption = %+v, %v", row, err)
+		}
+		attempts := func(want int) {
+			t.Helper()
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartAttemptEvent, Limit: 2})
+			if err != nil || len(rows) != want {
+				t.Fatalf("attempts = %d, want %d, error = %v", len(rows), want, err)
+			}
+		}
+		attempts(0)
+		if _, live := m.Get(target.ID); live || len(managerPromptCalls(h)) != 1 {
+			t.Fatal("provider received work during drain")
+		}
+		if !lease.Release() {
+			t.Fatal("lost drain lease")
+		}
+		m.ResumeQueuedInputDispatch()
+		m.ResumeQueuedInputDispatch()
+		waitForCondition(t, "upgraded continuation", func() bool { return len(managerPromptCalls(h)) >= 2 })
+		if err := m.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 1}); err != nil {
+			t.Fatal(err)
+		}
+		attempts(1)
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || !strings.Contains(calls[1].Message, "The daemon restarted") {
+			t.Fatalf("provider calls = %+v", calls)
+		}
+	})
 	// Recovery owns dispatch order even when input arrives before a provider exists.
 	for _, tc := range []struct {
 		name                                                                        string
