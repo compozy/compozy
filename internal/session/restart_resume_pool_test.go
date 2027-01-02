@@ -667,7 +667,6 @@ func crashRestartRetry(
 	t *testing.T, m *Manager, row *store.SessionInterruption, saveBoundary bool,
 ) *store.SessionInterruption {
 	t.Helper()
-	ctx := t.Context()
 	active, entry := leaseRestartInput(t, m, row, nil)
 	if entry.ID == row.InputID || entry.TurnID != restartDispatchTurn(row.TurnID, row.InputID) {
 		t.Fatalf("reused failed dispatch: %+v", entry)
