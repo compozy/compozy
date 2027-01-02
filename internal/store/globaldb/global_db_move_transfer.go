@@ -1,7 +1,6 @@
 package globaldb
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -101,6 +100,7 @@ func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
 	// These switches and endpoint identifiers belong only to the source hold.
 	data.State.Static = nil
 	data.State.Webhooks = nil
+	secrets := redact.RegisteredSecretSnapshot()
 	for _, row := range data.Rows[moveDiscards] {
 		var event struct {
 			Payload string `json:"payload"`
@@ -112,7 +112,7 @@ func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
 		if err != nil {
 			return empty, errMoveScope
 		}
-		if redact.ExactString(string(body)) != string(body) {
+		if redact.ExactString(string(body)) != string(body) || secrets.NeedsPayloadRedaction(string(body)) {
 			return empty, &instancemove.Refusal{Code: "move_discarded_event_secret"}
 		}
 	}
@@ -123,11 +123,11 @@ func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
 	if int64(len(raw)) > maxBytes {
 		return empty, errMoveSize
 	}
-	safe, err := redact.ExactBinaryJSON(raw)
+	unsafe, err := secrets.NeedsNestedJSONRedaction(raw)
 	if err != nil {
 		return empty, err
 	}
-	if !bytes.Equal(safe, raw) {
+	if unsafe {
 		return empty, &instancemove.Refusal{Code: instancemove.Blocked}
 	}
 	return instancemove.Payload{Data: raw, Digest: digestMove(raw)}, nil
