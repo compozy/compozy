@@ -1,8 +1,9 @@
 package cli
 
 import (
-	"crypto/rand"
 	"errors"
+	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
+	shellquote "github.com/kballard/go-shellquote"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 const sessionCreateExample = `  # Start a session in the current workspace using the configured default agent
@@ -37,17 +40,18 @@ const sessionCreateExample = `  # Start a session in the current workspace using
 const sessionNewWorktreeAutoValue = "__compozy_auto__"
 
 type sessionCreateCommandFlags struct {
-	userScope    bool
-	agentName    string
-	cwd          string
-	name         string
-	workspaceRef string
-	parentID     string
-	lineageKind  string
-	folderID     string
-	worktreeRef  string
-	newWorktree  string
-	fromSession  string
+	userScope      bool
+	agentName      string
+	cwd            string
+	name           string
+	workspaceRef   string
+	parentID       string
+	lineageKind    string
+	folderID       string
+	worktreeRef    string
+	newWorktree    string
+	fromSession    string
+	idempotencyKey string
 }
 
 func newSessionCreateCommand(deps commandDeps) *cobra.Command {
@@ -61,6 +65,8 @@ func newSessionCreateCommand(deps commandDeps) *cobra.Command {
 			return flags.run(cmd, deps)
 		},
 	}
+	cmd.Flags().
+		StringVar(&flags.idempotencyKey, "idempotency-key", "", "Stable retry key (Auto generates one when omitted)")
 	cmd.Flags().BoolVar(&flags.userScope, "user", false, "Create a session in User scope")
 	cmd.Flags().StringVar(&flags.agentName, "agent", "", "Agent definition name (defaults to config default)")
 	cmd.Flags().
@@ -120,6 +126,9 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	if err != nil {
 		return err
 	}
+	if err := warnLegacyAutoComputer(cmd, deps, client); err != nil {
+		return err
+	}
 	if err := prepareProfileReadSelection(cmd, deps, optionalProfileResolutionClient(client), client); err != nil {
 		return err
 	}
@@ -146,16 +155,55 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 		FolderID:        strings.TrimSpace(flags.folderID),
 		NewWorktree:     sessionNewWorktreeRequest(cmd.Flags().Changed("new-worktree"), flags.newWorktree),
 	}
+	request.IdempotencyKey = strings.TrimSpace(flags.idempotencyKey)
 	if auto {
 		request.Computer = automaticComputer
-		request.IdempotencyKey = rand.Text()
+		request.IdempotencyKey, err = deriveIdempotencyKey(request.IdempotencyKey)
+		if err != nil {
+			return err
+		}
 	}
 	// Only the create request carries the identity, so the lookups before it keep the access of the operator.
 	created, err := client.CreateSession(withClientAgentCredentials(cmd.Context(), creator), request)
 	if err != nil {
+		if auto {
+			return autoCreateFailure(cmd, &request, err)
+		}
 		return sessionCreatorRefusal(err)
 	}
 	return writeCommandOutput(cmd, sessionBundle(&created, deps.now))
+}
+
+// Keep the resolved project and profile even if the next invocation has a different working directory.
+func autoCreateFailure(cmd *cobra.Command, req *CreateSessionRequest, err error) error {
+	api, ok := errors.AsType[*daemonAPIError](err)
+	if !ok || api.payload.Code != "session_create_unconfirmed" || !api.payload.Retryable {
+		return sessionCreatorRefusal(err)
+	}
+	args := []string{"compozy", "session", "new", "--computer", automaticComputer, "--workspace", req.Workspace}
+	if profile, ok := commandProfileResolution(cmd); ok && profile.Profile.Name != "" {
+		args = append(args, "--profile", profile.Profile.Name)
+	}
+	cmd.Flags().Visit(func(flag *pflag.Flag) {
+		switch flag.Name {
+		case computerFlagName, workspaceFlagName, profileFlagName, "user", "cwd", "idempotency-key":
+			return
+		case "new-worktree":
+			if flag.Value.String() == sessionNewWorktreeAutoValue {
+				args = append(args, "--new-worktree")
+				return
+			}
+		}
+		args = append(args, "--"+flag.Name+"="+flag.Value.String())
+	})
+	retry := shellquote.Join(append(args, "--idempotency-key", req.IdempotencyKey)...)
+	failure := *api
+	failure.payload.Details = map[string]string{}
+	maps.Copy(failure.payload.Details, api.payload.Details)
+	failure.payload.Details[idempotencyKeyField] = req.IdempotencyKey
+	failure.payload.Details["retry_command"] = retry
+	failure.payload.Error += "\n" + commandLabel(cmd, "Retry within 10 minutes with this command.") + "\n" + retry
+	return &failure
 }
 
 // A linked computer named auto takes precedence until v0.10.0. Only session creation
@@ -173,6 +221,20 @@ func sessionCreateClient(deps commandDeps) (DaemonClient, bool, error) {
 	deps.computerTarget = nil
 	client, err = clientFromDeps(deps)
 	return client, true, err
+}
+
+// Remove this warning with the legacy name lookup in v0.10.0.
+func warnLegacyAutoComputer(cmd *cobra.Command, deps commandDeps, client DaemonClient) error {
+	remote, ok := client.(*daemonClient)
+	if !ok || remote.target.computerID == "" || deps.computerTarget == nil {
+		return nil
+	}
+	if name, selected := deps.computerTarget(); !selected || name != automaticComputer {
+		return nil
+	}
+	const message = "auto names a computer here. Use its ID %s. From v0.10.0, auto selects a computer."
+	_, err := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, message)+"\n", remote.target.computerID)
+	return err
 }
 
 // creatorCredentials uses the calling session by default. A refused identity must

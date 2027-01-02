@@ -134,7 +134,7 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 			message := uilocale.English.Format("native_placement_unconfirmed_without_key",
 				map[string]string{placementComputerParam: d.Chosen.Name})
 			uncertain := nativePlacementError(
-				"session_create_unconfirmed",
+				sessionCreateUnconfirmed,
 				message,
 				http.StatusServiceUnavailable,
 				failure,
@@ -150,6 +150,11 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 }
 
 func nativeCreateError(err error) error {
+	if expired, ok := errors.AsType[*placementReplayExpired](err); ok {
+		message := uilocale.English.Format("native_placement_unconfirmed_without_key",
+			map[string]string{placementComputerParam: expired.computer})
+		return nativePlacementError(sessionCreateUnconfirmed, message, http.StatusServiceUnavailable, err)
+	}
 	if errors.Is(err, errSessionCreateKeyReused) {
 		return nativePlacementError(
 			deriveCodeIdempotencyConflict,

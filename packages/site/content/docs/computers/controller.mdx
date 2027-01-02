@@ -184,9 +184,15 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 | `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                        |
 | `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                            |
 
+For `POST /api/host/capacity`, send `workspace_id` only to the computer that owns the selected project.
+It checks that checkout against `repository_key`. Other computers use the repository key alone.
+
 Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `placement_runtime` for preview and create.
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
-After a lost response, repeat the same request with the same `idempotency_key` within ten minutes.
+Auto generates a key for `session new` unless you supply `--idempotency-key`.
+If the CLI shows a retry command, use that command within ten minutes. It includes the original key.
+For the API, repeat the same request with the same `idempotency_key` only when `retryable` is true.
+If the key can no longer identify the session, inspect existing sessions before you try again.
 The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
 A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
 A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.

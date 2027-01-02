@@ -24,8 +24,18 @@ type placementBinding struct {
 	input         computers.PlacementRequest
 	decision      computers.PlacementDecision
 	reservationID string
-	expires       time.Time
-	busy          chan struct{}
+	// expires tracks caller activity. Only a confirmed send can extend targetUntil.
+	targetUntil time.Time
+	expires     time.Time
+	busy        chan struct{}
+}
+
+const sessionCreateUnconfirmed = "session_create_unconfirmed"
+
+type placementReplayExpired struct{ computer string }
+
+func (*placementReplayExpired) Error() string {
+	return "the target may have expired the session create key"
 }
 
 type placementBindings struct {
@@ -125,6 +135,9 @@ func (h *BaseHandlers) placeAutoSession(
 	if replay && in.reach != nil && !in.reach(d.Chosen.ComputerID) {
 		return computers.NoEligibleComputer(map[string]string{string(d.Chosen.ComputerID): hostNotPermitted})
 	}
+	if replay && !h.nowUTC().Before(binding.targetUntil) {
+		return &placementReplayExpired{computer: d.Chosen.Name}
+	}
 	for {
 		if d.Chosen.ComputerID == "" {
 			d, grant, err = h.reserveAutoSession(ctx, service, binding, &in, profile)
@@ -133,7 +146,13 @@ func (h *BaseHandlers) placeAutoSession(
 			}
 		}
 		binding.decision, binding.reservationID = d, grant.ID
+		// The target records or refreshes the key after dispatch. A lost reply
+		// cannot prove that a repeat reached it, so keep the earlier bound.
+		sent := h.nowUTC()
 		result := sendPlacedSession(send, in.request, d, grant, replay)
+		if !replay || result.outcome == placementAccepted {
+			binding.targetUntil = sent.Add(sessionCreateTTL(d.Chosen.ComputerID != computers.LocalID))
+		}
 		if result.outcome == placementAccepted || result.outcome == placementUnconfirmed {
 			return nil
 		}
