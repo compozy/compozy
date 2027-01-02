@@ -436,7 +436,11 @@ func (n *daemonNativeTools) listNativeInstances(ctx context.Context, api *core.A
 }
 
 func nativeInstanceError(id toolspkg.ToolID, err error, maxActive int) error {
-	for _, domain := range []error{agentinstance.ErrConflict, agentinstance.ErrInstanceMoving, agentinstance.ErrInstanceMoved} {
+	for _, domain := range []error{
+		agentinstance.ErrConflict,
+		agentinstance.ErrInstanceMoving,
+		agentinstance.ErrInstanceMoved,
+	} {
 		if !errors.Is(err, domain) {
 			continue
 		}
