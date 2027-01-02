@@ -8,6 +8,7 @@ export {
   JobReadStatusPill,
   ReadEvidenceList,
 } from "./components/check-in-tool-calls";
+export { ProposalPace } from "./components/proposal-pace";
 export { checkInReason, proposalKindLabel } from "./lib/agent-check-in-activity";
 export {
   summarizeToolCalls,

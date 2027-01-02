@@ -197,6 +197,23 @@ describe("SessionStore transcript (US-013)", () => {
     stop();
   });
 
+  // UT-046: a tap on an agent notice can open a session that the user archived after it.
+  it("Should show the transcript of an archived session", async () => {
+    const { stop: leave, open, computer } = setup();
+    leave();
+    computer.summary = {
+      ...RUNNING,
+      state: "stopped",
+      turn_running: false,
+      archived_at: "2026-12-21T14:00:00Z",
+    };
+    const { store, stop } = open();
+    await advance(0);
+    expect(screenState(store).status).toBe("ready");
+    expect(texts(store)).toEqual(["Find the lost events.", "I look at the archive."]);
+    stop();
+  });
+
   it("Should keep the unchanged parts of a message when the computer sends it again", async () => {
     const { store, stop, streams } = setup();
     await advance(0);

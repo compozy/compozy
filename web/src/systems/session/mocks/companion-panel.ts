@@ -7,6 +7,7 @@ import { companionBudgetFixture } from "./companion-budget";
 import {
   companionTodayFixture,
   incompleteDayCardFixture,
+  noticesDayCardFixture,
   quietDayCardFixture,
   unreadDayCardFixture,
 } from "./companion-day-card";
@@ -149,6 +150,15 @@ export function companionPanelState(state: string): AlwaysOnCompanionPanelViewPr
       return { ...base, today: { ...companionTodayFixture, card: unreadDayCardFixture } };
     case "day-quiet":
       return { ...base, today: { ...companionTodayFixture, card: quietDayCardFixture } };
+    case "day-limit":
+      return {
+        ...base,
+        today: {
+          ...companionTodayFixture,
+          card: noticesDayCardFixture,
+          notices: { used: 6, limit: 6, onChangeLimit: quiet },
+        },
+      };
     case "day-unavailable":
       return { ...base, today: { ...companionTodayFixture, card: null, failed: true } };
     case "loading":

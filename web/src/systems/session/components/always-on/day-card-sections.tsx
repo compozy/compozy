@@ -1,13 +1,16 @@
 /** The items of a day card: new first, then pending, then the finished ones under a fold. */
+import {
+  briefingText,
+  webLink,
+  type DayItem,
+  type DaySection,
+} from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Disclosure, Pill, cn } from "@compozy/ui";
 import { Check, TriangleAlert } from "@compozy/ui/icons";
 
 import { isSingular } from "@/lib/plural";
-
-import { briefingText, type DayItem, type DaySection } from "../../lib/day-card";
-import { webLink } from "../../lib/session-report";
 
 function ItemText({ item }: { item: DayItem }) {
   const url = webLink(item.resource_ref);

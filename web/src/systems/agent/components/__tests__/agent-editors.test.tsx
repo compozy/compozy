@@ -1754,8 +1754,13 @@ describe("Heartbeat", () => {
       expect(await screen.findByText(/Uses Haiku 5.5 for routine checks/)).toBeVisible();
       expect(screen.queryByText(/cheaper than/)).toBeNull();
       expect(screen.getByText("Picked 25% · 2 of 8 seen")).toBeVisible();
-      await user.click(screen.getByRole("button", { name: "Show again" }));
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Show again" })).toBeNull());
+      expect(
+        screen.getByText(/^Slower, because you did not answer the last 2\. Until/)
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Return to normal pace" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Return to normal pace" })).toBeNull()
+      );
       expect(released).toBe(true);
       expect(await screen.findByText("About 90% cheaper than Opus 5.6.")).toBeVisible();
       await user.click(screen.getByRole("button", { name: "Change" }));

@@ -90,9 +90,30 @@ export const quietDayCardFixture: AgentDayCard = {
   ],
 };
 
+/** Two notices above the daily limit, on a day without a report: no schedule and no anchor. */
+export const noticesDayCardFixture: AgentDayCard = {
+  ...dayCardFixture,
+  anchor_report_id: "",
+  revision: 0,
+  sections: [
+    {
+      job_id: "_notices",
+      title: "The staging build is ready",
+      body: "You can open it now.",
+      incomplete: false,
+      quiet: false,
+      items: [
+        { key: "notice-2", title: "The staging build is ready", state: "info" },
+        { key: "notice-1", title: "Bruno answered the checkout thread", state: "info" },
+      ],
+    },
+  ],
+};
+
 export const companionTodayFixture: CompanionToday = {
   card: dayCardFixture,
   loading: false,
   failed: false,
   onRetry: () => undefined,
+  notices: { used: 4, limit: 6, onChangeLimit: () => undefined },
 };

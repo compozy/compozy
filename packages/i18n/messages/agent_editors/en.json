@@ -21,8 +21,8 @@
     "agent_editors_routine_proposals": "Proposals in the last 14 days",
     "agent_editors_routine_rate": "Picked {percent} · {picked} of {seen} seen",
     "agent_editors_routine_unseen": "No views yet",
-    "agent_editors_routine_until": "Paused until",
-    "agent_editors_routine_release": "Show again",
+    "agent_editors_routine_until": "Until",
+    "agent_editors_routine_release": "Return to normal pace",
     "agent_editors_routine_month": "Monthly limit for this agent",
     "agent_editors_routine_month_hint": "Set either limit or both. Zero or a blank field removes that limit.",
     "agent_editors_routine_usage": "This month · {amount} · {tokens} tokens",
@@ -828,5 +828,10 @@
     "agent_editors_this_check_is_incomplete": "This check is incomplete",
     "agent_editors_incomplete_check_cannot_say_nothing_new": "Some sources did not answer, so this check cannot say that nothing is new.",
     "agent_editors_incomplete_check_kept_proposals": "What this check found stays. Some sources did not answer, so there can be more.",
-    "agent_editors_it_could_not_read_sources": "It could not read {sources}."
+    "agent_editors_it_could_not_read_sources": "It could not read {sources}.",
+    "agent_editors_routine_pace_ignored_one": "Slower, because you did not answer the last one.",
+    "agent_editors_routine_pace_ignored_other": "Slower, because you did not answer the last {count}.",
+    "agent_editors_routine_pace_dismissed": "Slower, because you dismissed the last ones.",
+    "agent_editors_routine_pace_slower": "Slower for now.",
+    "agent_editors_routine_source_kind": "Source: {source}"
 }
