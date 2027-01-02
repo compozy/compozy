@@ -28,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspace"
@@ -409,14 +410,19 @@ func checkDelayedPlacementRetry(t *testing.T, grant string, wait time.Duration) 
 			)
 		}
 		if !replay {
-			target.reserve(key, *placed, targetNow)
+			if _, owner, err := target.claim(ctx, key, *placed, targetNow); err != nil || !owner {
+				t.Fatalf("initial claim: owner %v, error %v", owner, err)
+			}
 			target.settle(key, &session.Info{ID: firstID}, "", targetNow, sessionCreateTTL(true))
 			controllerNow = controllerNow.Add(wait) // The first reply times out.
 			return placementAttempt{outcome: placementUnconfirmed}
 		}
 		// Delay the repeat through nearly the full send timeout, independently of the controller clock.
 		arrival := targetNow.Add(controllerNow.Sub(sent) + wait - time.Millisecond)
-		record, owner := target.reserve(key, *placed, arrival)
+		record, owner, err := target.claim(ctx, key, *placed, arrival)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if owner || record.sessionID != firstID {
 			t.Fatalf("duplicate at %v with grant %q and timeout %v", arrival, grant, wait)
 		}
@@ -453,25 +459,116 @@ func checkDelayedPlacementRetry(t *testing.T, grant string, wait time.Duration) 
 	}
 }
 
+func newPlacementManager(t *testing.T, limit int) *session.Manager {
+	t.Helper()
+	home, err := config.ResolveHomePathsFrom(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(limit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := m.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return m
+}
+
+type placementWorktrees struct{ worktreeServiceStub }
+
+func (placementWorktrees) PlacementBase(context.Context, string, string) (string, bool, error) {
+	return "base", false, nil
+}
+
+// CheckReceivedWorktreeRetry uses the authenticated desktop fixture from the external API test package.
+func CheckReceivedWorktreeRetry(t *testing.T, desktop context.Context) {
+	t.Helper()
+	now := time.Unix(1000, 0)
+	first, disconnect := context.WithCancel(desktop)
+	defer disconnect()
+	var worktrees, sessions int
+	var created *session.Info
+	manager := struct {
+		sessionManagerStub
+		hostSlotLedger
+	}{hostSlotLedger: newPlacementManager(t, 2)}
+	manager.status = func(context.Context, string) (*session.Info, error) { return created, nil }
+	h := BaseHandlers{
+		SessionCreateRegistry: &SessionCreateRegistry{},
+		Now:                   func() time.Time { return now },
+		Sessions:              manager,
+		Workspaces: workspaceServiceStub{get: func(_ context.Context, id string) (workspace.Workspace, error) {
+			return workspace.Workspace{ID: id}, nil
+		}},
+		Worktrees: placementWorktrees{
+			worktreeServiceStub{
+				create: func(ctx context.Context, _ string, _ worktree.CreateOptions) (*worktree.Worktree, error) {
+					worktrees++
+					disconnect() // The caller loses the answer after the target owns the key.
+					if err := ctx.Err(); err != nil {
+						t.Fatalf("worktree canceled after claim: %v", err)
+					}
+					return &worktree.Worktree{ID: "wt"}, nil
+				},
+			},
+		},
+		SessionAcceptance: worktreeSessionAcceptanceFunc(
+			func(ctx context.Context, opts *session.CreateAcceptedOpts) (*session.Info, error) {
+				sessions++
+				if ctx.Err() != nil || opts.Session.Worktree != "wt" {
+					t.Fatalf("accept worktree %q: %v", opts.Session.Worktree, ctx.Err())
+				}
+				created = &session.Info{
+					ID:          "created",
+					WorkspaceID: opts.Session.Workspace,
+					ProfileID:   opts.Session.ProfileID,
+				}
+				return created, nil
+			},
+		),
+	}
+	receive := func(ctx context.Context, want int) {
+		t.Helper()
+		const body = `{"workspace":"ws","new_worktree":{},"placed":{"reason":"all_full"},"idempotency_key":"retry"}`
+		response := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(response)
+		c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/sessions", strings.NewReader(body))
+		h.CreateSession(c)
+		if response.Code != want {
+			t.Fatalf("create status %d, want %d: %s", response.Code, want, response.Body)
+		}
+	}
+	receive(first, http.StatusCreated)
+	expires := now.Add(sessionCreateTTL(true))
+	retry, cancel := context.WithCancel(desktop)
+	defer cancel()
+	h.Now = func() time.Time {
+		// The clock read pauses the handler just before claim. The send expires first.
+		cancel()
+		now = expires.Add(time.Minute)
+		return now
+	}
+	receive(retry, statusClientClosedRequest)
+	if worktrees != 1 || sessions != 1 || len(h.sessionCreates.entries) != 1 {
+		t.Fatalf(
+			"after retry: %d worktrees, %d sessions, %d keys, want one of each",
+			worktrees,
+			sessions,
+			len(h.sessionCreates.entries),
+		)
+	}
+}
+
 func TestPlacementProtocol(t *testing.T) {
 	t.Parallel()
 	t.Run("Should report a definite HTTP and native refusal after a competing start (UT-051)", func(t *testing.T) {
 		t.Parallel()
-		home, err := config.ResolveHomePathsFrom(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(1))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := m.Shutdown(ctx); err != nil {
-				t.Error(err)
-			}
-		}()
+		m := newPlacementManager(t, 1)
 		h := BaseHandlers{Sessions: m, SessionCreateRegistry: &SessionCreateRegistry{}}
 		grant, err := m.ReserveSlot(session.SlotRequest{Owner: "local", RequestID: "auto"}, 1)
 		if err != nil {
@@ -631,7 +728,10 @@ func TestPlacementProtocol(t *testing.T) {
 			// Cross the old deadline during caller resolution. A different key triggers pruning.
 			now = expires.Add(time.Second)
 			other := sessionCreateKey{id: "other"}
-			h.sessionCreates.reserve(other, contract.CreateSessionRequest{}, now)
+			_, owner, err := h.sessionCreates.claim(t.Context(), other, contract.CreateSessionRequest{}, now)
+			if err != nil || !owner {
+				t.Fatalf("other claim: owner %v, error %v", owner, err)
+			}
 			h.sessionCreates.settle(other, nil, "", now, sessionCreateReplayTTL)
 			placed.Placed = nil
 			info, _, create, err := h.claimCreateResult(t.Context(), key, *placed, sessionCreateReplayTTL, true)
@@ -645,6 +745,46 @@ func TestPlacementProtocol(t *testing.T) {
 		}
 		if !entry.expires.Equal(now.Add(sessionCreateReplayTTL)) || h.sessionCreates.entries[key].heldByPlacement {
 			t.Fatalf("local replay did not refresh and release its record: %+v", entry)
+		}
+	})
+	t.Run("Should consume a native worktree grant only on a live claim [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		m := newPlacementManager(t, 2)
+		h := BaseHandlers{Sessions: m, SessionCreateRegistry: &SessionCreateRegistry{}}
+		grant, err := m.ReserveSlot(session.SlotRequest{Owner: "device:peer", RequestID: "native"}, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := NativeSessionPlacement{
+			Owner: grant.Owner, ReservationID: grant.ID,
+			Placed: &contract.SessionPlacementInput{Reason: "local_full"},
+		}
+		req := contract.CreateSessionRequest{
+			IdempotencyKey: "native",
+			NewWorktree:    &contract.NewSessionWorktreeRequest{},
+		}
+		expired, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = h.AcceptNativeSession(expired, toolspkg.Scope{}, req, p, nil, nil)
+		if !errors.Is(err, context.Canceled) || len(h.sessionCreates.entries) != 0 {
+			t.Fatalf("canceled native claim: %v, keys %d", err, len(h.sessionCreates.entries))
+		}
+
+		retry, disconnect := context.WithCancel(t.Context())
+		defer disconnect()
+		created := false
+		create := func(ctx context.Context, _ store.ComputerPlacement, accept func(*session.Info)) (toolspkg.ToolResult, error) {
+			disconnect()
+			if err := ctx.Err(); err != nil {
+				return toolspkg.ToolResult{}, err
+			}
+			accept(&session.Info{ID: "native-session"})
+			created = true
+			return toolspkg.ToolResult{}, nil
+		}
+		_, err = h.AcceptNativeSession(retry, toolspkg.Scope{}, req, p, create, nil)
+		if err != nil || !created || m.OccupiedSlots() != 0 {
+			t.Fatalf("native retry: created %v, occupied %d, error %v", created, m.OccupiedSlots(), err)
 		}
 	})
 	t.Run("Should fit the whole retry before the target forgets either grant mode [IT-002]", func(t *testing.T) {

@@ -14,7 +14,6 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspaceaccess"
-	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (input sessionCreateInput) placementRequest(id string) contract.CreateSessionRequest {
@@ -132,11 +131,6 @@ func (n *daemonNativeTools) placedSessionCreate(ctx context.Context, scope tools
 	input sessionCreateInput, placement core.NativeSessionPlacement) (toolspkg.ToolResult, error) {
 	if n.deps.Placement == nil {
 		return toolspkg.ToolResult{}, forwardDenied(req.ToolID)
-	}
-	if placement.Owner != string(computers.LocalID) && input.NewWorktree != nil {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), worktree.MoveProjectTimeout)
-		defer cancel()
 	}
 	return n.deps.Placement().AcceptNativeSession(ctx, scope, input.placementRequest(req.ToolCallID), placement,
 		func(admitted context.Context, p store.ComputerPlacement, accepted func(*session.Info)) (toolspkg.ToolResult, error) {
