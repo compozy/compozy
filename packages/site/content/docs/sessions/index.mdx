@@ -943,6 +943,7 @@ agent's workspace.
 The desktop sends `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` with `notice_id` after input in the focused window with that notice visible.
 This operator request returns 204. A presence lease alone never cancels a phone notice.
 A day card uses `card:<anchor_report_id>:<revision>`.
+The card receipt clears **New** only for items that first appeared at or before that revision.
 Linked desktops and phones need `sessions:operate`. A report receipt cancels only the card revision in that report.
 
 Browser clients can subscribe once to

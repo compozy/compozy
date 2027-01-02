@@ -33,7 +33,8 @@ const goalControlInputSchema = `{
 		"session_id":{"type":"string","minLength":1},
 		"operation":{"type":"string","enum":["set","replace","status","pause","resume","stop","clear"]},
 		"objective":{"type":"string"},
-		"expected_run_id":{"type":"string"},
+		"expected_run_id":{"type":"string",
+			"description":"Require this run for replace. Specify it for pause, resume or stop to protect a newer run."},
 		"request_id":{"type":"string","minLength":1,
 			"description":"Reuse this ID when you retry set or replace in the main session."},
 		"runtime":{

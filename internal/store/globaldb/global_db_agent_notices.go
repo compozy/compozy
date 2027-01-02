@@ -42,13 +42,22 @@ func (g *SessionRepo) noticeLocation(ctx context.Context, id string) (*time.Loca
 	return time.Local, nil
 }
 
-func (r *InstanceRepo) NoticeUsage(ctx context.Context, id string) (int, int, error) {
+// CurrentDay uses the same agent preferences as the scheduled check and notice limit.
+func (r *InstanceRepo) CurrentDay(ctx context.Context, id string) (string, error) {
 	zone, err := r.sessions.noticeLocation(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return r.now().In(zone).Format(time.DateOnly), nil
+}
+
+func (r *InstanceRepo) NoticeUsage(ctx context.Context, id string) (int, int, error) {
+	day, err := r.CurrentDay(ctx, id)
 	if err != nil {
 		return 0, 0, err
 	}
 	n, err := r.readQueries.CountAgentNotices(ctx, sqlcgen.CountAgentNoticesParams{
-		InstanceID: id, Day: r.now().In(zone).Format(time.DateOnly),
+		InstanceID: id, Day: day,
 	})
 	return int(n), r.sessions.noticeLimit(), err
 }

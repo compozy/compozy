@@ -1,6 +1,13 @@
 -- name: GetDayCard :one
 SELECT * FROM agent_instance_day_cards WHERE instance_id = ? AND day = ?;
 
+-- name: GetDayCardForReceipt :one
+SELECT * FROM agent_instance_day_cards
+WHERE anchor_report_id = sqlc.arg(anchor_report_id) AND instance_id IN (
+    SELECT i.id FROM agent_instances i JOIN sessions s ON i.main_session_id = s.id
+    WHERE s.id = sqlc.arg(session_id)
+);
+
 -- name: ListDayCards :many
 SELECT * FROM agent_instance_day_cards WHERE instance_id = ? ORDER BY day DESC LIMIT sqlc.arg(page_limit);
 

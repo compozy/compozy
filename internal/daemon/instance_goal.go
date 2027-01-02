@@ -115,6 +115,9 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 	if cmd.Verb == session.GoalCommandVerbStatus {
 		return s.statusSessionGoal(ctx, ws, id)
 	}
+	if cmd.ExpectedRunID != "" && link.RunID != cmd.ExpectedRunID {
+		return s.instanceGoalConflict(ctx, ws, id, goalControlStale)
+	}
 	if link.RunID == "" {
 		return s.cancelGoalReservation(ctx, instance, link, cmd, actor)
 	}
@@ -123,6 +126,9 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 		return session.GoalDispatchDecision{}, err
 	}
 	if !projection.Found || projection.Cleared || string(projection.RunID) != link.RunID {
+		if cmd.ExpectedRunID != "" {
+			return s.instanceGoalConflict(ctx, ws, id, goalControlStale)
+		}
 		return goalCommandErrorDecision(session.GoalReasonNotActive, nil), nil
 	}
 	if cmd.Verb == session.GoalCommandVerbResume {
@@ -132,7 +138,8 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 	}
 	decision, err := s.dispatchSessionGoalControl(ctx, ws, link.SessionID, cmd, runtime, actor)
 	if err == nil && decision.Result != nil {
-		if cmd.Verb == session.GoalCommandVerbStop || cmd.Verb == session.GoalCommandVerbClear {
+		if decision.Result.Outcome == session.GoalOutcomeStopped ||
+			decision.Result.Outcome == session.GoalOutcomeCleared {
 			err = s.settleInstanceGoal(ctx, &link)
 		}
 		annotateGoal(decision.Result.Snapshot, link)

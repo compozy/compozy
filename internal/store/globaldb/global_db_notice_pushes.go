@@ -65,6 +65,9 @@ func insertNoticePush(ctx context.Context, q *sqlcgen.Queries, row *store.Notice
 
 func (g *SessionRepo) MarkNoticeSeen(ctx context.Context, sessionID, noticeID string) error {
 	return g.executeWriteQuery(ctx, "mark notice seen", func(ctx context.Context, q *sqlcgen.Queries) error {
+		if err := markDayCardSeen(ctx, q, sessionID, noticeID); err != nil {
+			return err
+		}
 		return q.MarkNoticeSeen(
 			ctx,
 			sqlcgen.MarkNoticeSeenParams{SessionID: sessionID, NoticeID: noticeID, UpdatedAt: g.now().UnixMicro()},

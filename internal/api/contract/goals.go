@@ -144,14 +144,20 @@ func (r SessionGoalCommandRequest) Validate() error {
 			return fmt.Errorf("goal objective is required for %q", op)
 		}
 		if expectedRunID != "" {
-			return fmt.Errorf("expected_run_id is only valid for %q", SessionGoalOperationReplace)
+			return fmt.Errorf("operation %q does not accept expected_run_id", op)
 		}
 	case SessionGoalOperationReplace:
 		if objective == "" || expectedRunID == "" {
 			return fmt.Errorf("objective and expected_run_id are required for %q", op)
 		}
-	case SessionGoalOperationStatus, SessionGoalOperationPause,
-		SessionGoalOperationResume, SessionGoalOperationStop, SessionGoalOperationClear:
+	case SessionGoalOperationPause, SessionGoalOperationResume, SessionGoalOperationStop:
+		if objective != "" || r.Runtime != nil {
+			return fmt.Errorf("operation %q does not accept objective or runtime", op)
+		}
+		if r.ExpectedRunID != "" && expectedRunID == "" {
+			return fmt.Errorf("expected_run_id cannot be blank")
+		}
+	case SessionGoalOperationStatus, SessionGoalOperationClear:
 		if objective != "" || expectedRunID != "" || r.Runtime != nil {
 			return fmt.Errorf("operation %q does not accept objective, expected_run_id, or runtime", op)
 		}

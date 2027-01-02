@@ -198,7 +198,8 @@ The main session receives every report.
 
 In the app, **Today** in the companion panel shows the card of the present day.
 New items come first, then pending items. Finished items are under a fold.
-The mark **New** stays until you see the conversation of the agent.
+The **New** mark stays until you see the card. Opening the conversation does not clear it.
+In the JSON response, `today` gives the current date in the agent's time zone, even when `time_zone` is `Local`.
 
 The conversation shows one card for each day, always with the present items.
 Each later check is one line with **Go to the card**. **Earlier versions** opens the checks of the day.

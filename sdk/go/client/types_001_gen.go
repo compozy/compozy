@@ -371,6 +371,7 @@ type AddCredentialApproverRequest struct {
 
 // AddFollowUpRequest is a daemon API value.
 type AddFollowUpRequest struct {
+	RequestID     string     `json:"request_id,omitempty"`
 	Expects       string     `json:"expects,omitempty"`
 	Title         string     `json:"title"`
 	Kind          string     `json:"kind,omitempty"`
