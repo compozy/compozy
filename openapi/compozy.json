@@ -1163,6 +1163,9 @@
           "person": {
             "type": "string"
           },
+          "request_id": {
+            "type": "string"
+          },
           "source_account": {
             "type": "string"
           },
@@ -2422,6 +2425,9 @@
               "$ref": "#/components/schemas/DayCard"
             },
             "type": "array"
+          },
+          "today": {
+            "type": "string"
           }
         },
         "required": [
@@ -16378,6 +16384,10 @@
           "new_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "new_revision": {
+            "format": "int64",
+            "type": "integer"
           },
           "resource_ref": {
             "type": "string"
@@ -33119,6 +33129,7 @@
             "type": "string"
           },
           "text": {
+            "nullable": true,
             "type": "string"
           },
           "window_id": {

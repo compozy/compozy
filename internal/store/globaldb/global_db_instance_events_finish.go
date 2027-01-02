@@ -15,7 +15,8 @@ func consumeFinishedInstanceEvents(
 	req *heartbeat.FinishRequest,
 	completed int,
 ) error {
-	if completed != 1 {
+	// A retry can repeat a write even when the check failed or stopped before the response.
+	if completed != 1 && !req.HasWrites {
 		return nil
 	}
 	err := q.ConsumeInstanceEventBatch(ctx, sqlcgen.ConsumeInstanceEventBatchParams{

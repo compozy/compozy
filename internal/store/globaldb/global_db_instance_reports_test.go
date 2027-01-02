@@ -2787,8 +2787,8 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 func TestObservedReadSettlement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, interveningJob               string
-		scheduled, proposal, possibleWrite bool
+		name, interveningJob                          string
+		scheduled, proposal, possibleWrite, doneWrite bool
 	}{
 		{name: "keep an ambient event and its digest open"},
 		{name: "skip a successful job between equal heartbeat failures", interveningJob: "ok"},
@@ -2796,6 +2796,8 @@ func TestObservedReadSettlement(t *testing.T) {
 		{name: "settle a briefing on the third failure", scheduled: true},
 		{name: "keep a new proposal on an equal retry", scheduled: true, proposal: true},
 		{name: "stop after a possible write", scheduled: true, possibleWrite: true},
+		{name: "consume a trigger after a possible write", possibleWrite: true},
+		{name: "consume a trigger after a completed write", doneWrite: true},
 	} {
 		t.Run("Should "+tc.name+" [IT-002]", func(t *testing.T) {
 			t.Parallel()
@@ -2864,7 +2866,7 @@ func TestObservedReadSettlement(t *testing.T) {
 				); err != nil {
 					t.Fatal(err)
 				}
-				if tc.possibleWrite {
+				if tc.possibleWrite || tc.doneWrite {
 					write, err := repo.Begin(
 						ctx,
 						toolspkg.CheckInAttempt{ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite},
@@ -2872,6 +2874,11 @@ func TestObservedReadSettlement(t *testing.T) {
 					)
 					if err != nil || !write.Allowed {
 						t.Fatalf("write: %+v %v", write, err)
+					}
+					if tc.doneWrite {
+						if err := repo.FinishToolCall(ctx, occ, write.Seq, "ok", "", time.Second); err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 				missing := []automation.UnsatisfiedRead{
@@ -2989,7 +2996,7 @@ func TestObservedReadSettlement(t *testing.T) {
 					}
 				}
 			}
-			run("first", "a", 1, 1, false, tc.possibleWrite)
+			run("first", "a", 1, 1, false, tc.possibleWrite || tc.doneWrite)
 			if tc.interveningJob != "" {
 				createEvent("between", true)
 				want := 1
@@ -3023,7 +3030,15 @@ func TestObservedReadSettlement(t *testing.T) {
 				run("first", "a", 2, want, false, false)
 				return
 			}
-			if tc.possibleWrite {
+			if tc.possibleWrite || tc.doneWrite {
+				if err := db.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				reopened := openGlobalDBForTest(t, db.Path())
+				_, facts, err := reopened.Instances().CollectorFacts(ctx, id, heartbeat.CollectorScope{})
+				if err != nil || len(facts.AutomationEvents) != 0 {
+					t.Fatalf("pending triggers after restart: %+v %v", facts.AutomationEvents, err)
+				}
 				return
 			}
 			if tc.proposal {
@@ -3278,8 +3293,8 @@ func testBriefingDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal := read(0, 0, 20, day, zone)
-	if !equal.Sections[0].Items[0].NewAt.IsZero() {
-		t.Fatal("seen item marked new")
+	if equal.Sections[0].Items[0].NewAt.IsZero() {
+		t.Fatal("a report receipt or chat visit cleared an unseen card")
 	}
 	if first.Revision != 1 || equal.Revision != 1 || equal.AnchorReportID != first.AnchorReportID {
 		t.Fatal(equal)
@@ -3296,10 +3311,37 @@ func testBriefingDay(t *testing.T) {
 	for i := 2; i < 11; i++ {
 		read(0, i*20, 20, day, zone)
 	}
+	// A card from an older daemon has timestamps but no per-item revisions.
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE agent_instance_day_cards SET sections_json = json_remove(sections_json, '$[0].items[0].new_revision')
+		 WHERE instance_id = ? AND day = ?`, id, day); err != nil {
+		t.Fatal(err)
+	}
 	second := read(1, 0, 1, day, zone)
 	if second.Revision != 12 || len(second.Sections) != 2 || second.Sections[0].JobID != jobs[0] {
 		t.Fatal(second)
 	}
+	// The reports have the same timestamp. Only the revision separates the two sections.
+	checkReceipt := func(sessionID string, revision int64, firstNew, secondNew bool) {
+		t.Helper()
+		notice := fmt.Sprintf("card:%s:%d", first.AnchorReportID, revision)
+		if err := db.MarkNoticeSeen(ctx, sessionID, notice); err != nil {
+			t.Fatal(err)
+		}
+		cards, err := db.Instances().ListDayCards(ctx, id, 1)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 2 {
+			t.Fatal(cards, err)
+		}
+		for i, want := range []bool{firstNew, secondNew} {
+			if got := !cards[0].Sections[i].Items[0].NewAt.IsZero(); got != want {
+				t.Fatalf("receipt %s from %s: section %d new = %v, want %v", notice, sessionID, i, got, want)
+			}
+		}
+	}
+	checkReceipt("foreign", 12, true, true)
+	checkReceipt("event-delivery-main", 13, true, true)
+	checkReceipt("event-delivery-main", 11, false, true)
+	checkReceipt("event-delivery-main", 11, false, true)
 	items, err := db.Instances().DayCardItems(ctx, id, day, jobs[1])
 	if err != nil || len(items) != 1 || items[0].Key == first.Sections[0].Items[0].Key {
 		t.Fatal(items, err)
@@ -3350,6 +3392,8 @@ func testBriefingDay(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	checkReceipt("event-delivery-main", 12, false, true)
+	checkReceipt("new-main", 12, false, false)
 	for _, index := range []int{0, 219} {
 		returned := read(0, index, 1, day, zone)
 		if returned.Revision != 12 || returned.AnchorReportID != first.AnchorReportID {
@@ -3526,6 +3570,9 @@ func testNoticeRace(t *testing.T) {
 				func() int { return limit },
 				func(context.Context, string) (*time.Location, error) { return zone, nil },
 			)
+			if today, err := repo.CurrentDay(ctx, id); err != nil || today != day || today == at.Format(time.DateOnly) {
+				t.Fatalf("agent day = %q, want %q: %v", today, day, err)
+			}
 			sessionID := owner.MainSessionID
 			if producer == "child" {
 				sessionID = "child"

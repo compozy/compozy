@@ -43,12 +43,20 @@ func (e *goalCommandAPIError) Error() string {
 		return nilToolErrorString
 	}
 	if e.result.ReasonCode != nil {
-		return string(*e.result.ReasonCode)
+		return string(*e.result.ReasonCode) + e.currentRunDetail()
 	}
 	if strings.TrimSpace(e.status) != "" {
 		return fmt.Sprintf("daemon api %s: %s", e.status, e.result.Outcome)
 	}
 	return string(e.result.Outcome)
+}
+
+func (e *goalCommandAPIError) currentRunDetail() string {
+	if e.result.ReasonCode != nil && *e.result.ReasonCode == contract.GoalReasonControlStale &&
+		e.result.Snapshot != nil && e.result.Snapshot.RunID != "" {
+		return " (run_id=" + e.result.Snapshot.RunID + ")"
+	}
+	return ""
 }
 
 func (c *daemonClient) doSessionPrompt(

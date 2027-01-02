@@ -446,12 +446,13 @@ func nativeGoalControlRequest(
 		Operation:     contract.SessionGoalOperation(strings.TrimSpace(input.Operation)),
 		RequestID:     input.RequestID,
 		Objective:     strings.TrimSpace(input.Objective),
-		ExpectedRunID: strings.TrimSpace(input.ExpectedRunID),
+		ExpectedRunID: input.ExpectedRunID,
 		Runtime:       input.Runtime,
 	}
 	if err := request.Validate(); err != nil {
 		return request, toolspkg.NewToolError(toolspkg.ErrorCodeInvalidInput, toolID, err.Error(),
 			fmt.Errorf("%w: %w", toolspkg.ErrToolInvalidInput, err), toolspkg.ReasonSchemaInvalid)
 	}
+	request.ExpectedRunID = strings.TrimSpace(request.ExpectedRunID)
 	return request, nil
 }

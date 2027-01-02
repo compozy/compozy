@@ -99,39 +99,32 @@ func automationRunAggregateTable(runs []RunRecord, labels map[string]string) fun
 
 func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 	items := page.Runs
+	headers := []string{
+		"ID", sessionProfileValue, automationTargetValue, automationStatusValue, automationAttemptValue,
+		automationSessionValue, "Scheduled", automationStartedValue, automationEndedValue, automationErrorValue,
+		"Delivery Error", cliReasonValue,
+	}
+	showAction := false
+	for i := range items {
+		if automationRunMetadataString(items[i].Metadata, "action_id") != "" {
+			showAction = true
+			headers = append(headers, "Action")
+			break
+		}
+	}
 	bundle := listBundle(
 		page,
 		items,
 		"Automation Runs",
-		[]string{
-			"ID",
-			sessionProfileValue,
-			automationTargetValue,
-			automationStatusValue,
-			automationAttemptValue,
-			automationSessionValue,
-			"Scheduled",
-			automationStartedValue,
-			automationEndedValue,
-			automationErrorValue,
-			"Delivery Error", cliReasonValue,
-		},
+		headers,
 		"automation_runs",
 		[]string{
-			"id",
-			profileNameOutputKey,
-			automationTargetKey,
-			automationStatusKey,
-			automationAttemptKey,
-			automationSessionIDKey,
-			"scheduled_at",
-			automationStartedAtKey,
-			automationEndedAtKey,
-			automationErrorKey,
-			"delivery_error",
+			"id", profileNameOutputKey, automationTargetKey, automationStatusKey, automationAttemptKey,
+			automationSessionIDKey, "scheduled_at", automationStartedAtKey, automationEndedAtKey,
+			automationErrorKey, "delivery_error",
 		},
 		func(item RunRecord) []string {
-			return []string{
+			row := []string{
 				stringOrDash(item.ID),
 				stringOrDash(item.ProfileName),
 				stringOrDash(OutputHuman.automationRunTarget(item)),
@@ -144,6 +137,10 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 				stringOrDash(item.Error),
 				stringOrDash(item.DeliveryError), stringOrDash(automationRunReason(item)),
 			}
+			if showAction {
+				row = append(row, stringOrDash(automationRunAction(item.Metadata)))
+			}
+			return row
 		},
 		func(item RunRecord) []string {
 			return []string{
@@ -176,6 +173,19 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			page.Page.NextCursor,
 		},
 	)
+}
+
+func automationRunAction(metadata map[string]any) string {
+	id := automationRunMetadataString(metadata, "action_id")
+	if id == "" {
+		return ""
+	}
+	state := humanState("automation.", automationRunMetadataString(metadata, "action_state"))
+	reason := humanState("auto_accept.", automationRunMetadataString(metadata, "action_reason"))
+	if reason != "" {
+		state = strings.TrimSpace(state + " (" + strings.ReplaceAll(reason, "_", " ") + ")")
+	}
+	return strings.TrimSpace(id + " " + state)
 }
 
 func automationRunPageRows(page *contract.CursorPagePayload) []keyValue {

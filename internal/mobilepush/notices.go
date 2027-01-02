@@ -166,7 +166,8 @@ func (p *noticeSweep) missing(ctx context.Context, rows []store.NoticePush) (map
 			}
 			known[eventID] = make(map[remoteproto.DeviceID]bool)
 			for _, result := range outcome.Results {
-				known[eventID][result.DeviceID] = result.State != remoteproto.PushStateDropped
+				known[eventID][result.DeviceID] = result.State != remoteproto.PushStateDropped ||
+					result.Reason == remoteproto.PushReasonDeliveryUnknown
 			}
 		}
 		for _, phone := range p.phones {

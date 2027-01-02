@@ -47,6 +47,9 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
    - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
    - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Run `compozy automation jobs history "$JOB"` in English and Portuguese.
+     Verify the action ID, queued or refused state, refusal reason, run status and precheck result.
+     Verify that `-o json` keeps the same metadata in both languages.
    - Upgrade with a queued automatic pick. Expect execution only if current approval covers the exact stored prompt.
    - Approve different instructions before the upgrade. Expect cancellation and one failure report.
    - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
@@ -72,6 +75,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
      Its card must say that there can be more.
    - Verify that a possible write stops retries. A different job must show its own failure.
+   - Repeat with a trigger and a failed read. Interrupt the check during the write and restart the daemon.
+     Expect one write attempt, a failed check and no pending trigger. Verify that the source positions and digest stay unchanged.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
@@ -149,6 +154,9 @@ its name saves.
    Open **Show evidence**. Each step shows its tool and its result. **Open the checked reply** goes to the checked turn.
    Open the same delivery in the Activity panel. Expect the gap and the next step. Repeat in Portuguese.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
+   Repeat with an automatic pick. Revoke approval before the correction starts.
+   Expect one refusal report, a canceled correction and no second turn.
+   Repeat with a restart after revocation. Verify the same result and one original pick.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
@@ -313,6 +321,23 @@ The weekly limit is one false new item per agent. Do not average across agents.
    Repeat in another profile. Expect the local count and no phone alert.
 9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
 
+## Retry a manual follow-up after a lost response
+
+1. Create an approval with `follow-ups add` and a unique `--request-id`. Discard the response.
+2. Restart the daemon. Repeat the request with the same ID through UDS. Verify one row and one ID.
+3. Edit the deadline. Repeat the original request through `compozy__follow_up_add`. Expect the same ID and the edited deadline.
+4. Change the subject and repeat the POST with the same ID. Expect HTTP 409 and no second approval.
+
+## Change a follow-up while another window changes it
+
+Not walked.
+
+1. Open **Change** on a wait for an approval in two windows. In the first window, save **File**. In the second, change only the deadline and save. Expect the new deadline, and **File** as the answer.
+2. Repeat, but select **Reply** in the second window before the first one saves. Expect the second window to show **File**, a text about the change, and **Save** disabled until you choose again.
+3. Add an item in the panel and drop the response. Expect the dialog to stay open and to say that the result is not known. Select **Add** again without changes. Expect one item in the list.
+   Repeat, but change the title before the second **Add**. Expect a new item with the new title.
+4. Open the panel of an agent on a computer with a version from before the answer types. Expect no **Approval** or **File**, and a text that asks for the update. Change a deadline there. Expect it to save.
+
 ## Read the day in the companion panel (always-on-parity S26)
 
 Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
@@ -331,6 +356,11 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 12. Set the limit to 0. Expect the count only, without a limit.
 13. Do not answer two proposals of one kind. Expect the kind in **Needs you** and in the check-in editor, with the reason and the end time. Select **Return to normal pace**. Expect the kind to leave the list. Dismiss proposals of another kind, and expect the other reason.
 14. Repeat steps 2, 4, 10 and 13 at 390 px in Portuguese with the keyboard only.
+15. Open a remote agent just after midnight on its host. Keep the browser one day behind.
+16. Verify that **Today** matches `today` from the host, even with `time_zone` set to `Local`.
+17. Close the panel. Leave the chat with the card outside the viewport. Reload and verify **New**.
+18. Send the previous card revision receipt. Verify **New** on the latest addition and the pending phone alert.
+19. View the current revision. Reload and verify that **New** and the alert have cleared.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
 

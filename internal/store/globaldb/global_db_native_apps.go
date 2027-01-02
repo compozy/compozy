@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -74,4 +75,36 @@ func (g *GlobalDB) ChangeNativeAppGrant(
 		return fmt.Errorf("change desktop app permission: %w", err)
 	}
 	return nil
+}
+
+func (g *GlobalDB) StopNativeApps(ctx context.Context, ids []string) error {
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	return sqlcgen.New(g.DB()).StopNativeApps(ctx, string(raw))
+}
+
+func (g *GlobalDB) ClearNativeAppStop(ctx context.Context, id string) (bool, error) {
+	n, err := sqlcgen.New(g.DB()).ClearNativeAppStop(ctx, id)
+	return n > 0, err
+}
+
+func (g *GlobalDB) NativeAppStopped(ctx context.Context, id string) (bool, error) {
+	n, err := sqlcgen.New(g.DB()).NativeAppStopped(ctx, id)
+	return n != 0, err
+}
+
+func (g *GlobalDB) NativeAppStops(ctx context.Context, profile string) ([]nativeapps.StoppedRun, error) {
+	rows, err := sqlcgen.New(g.DB()).ListNativeAppStops(ctx, profile)
+	if err != nil {
+		return nil, fmt.Errorf("list desktop input stops: %w", err)
+	}
+	stops := make([]nativeapps.StoppedRun, 0, len(rows))
+	for _, row := range rows {
+		stops = append(stops, nativeapps.StoppedRun{
+			SessionID: row.SessionID, WorkspaceID: row.WorkspaceID, AgentName: row.AgentName,
+		})
+	}
+	return stops, nil
 }

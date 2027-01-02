@@ -314,6 +314,7 @@ export type AddFollowUpRequest = {
   kind?: string;
   owner?: string;
   person?: string;
+  request_id?: string;
   source_account?: string;
   source_ref?: string;
   source_tool?: string;
@@ -670,6 +671,7 @@ export type AgentInstanceDailyBudgetUsage = {
 
 export type AgentInstanceDayCardsResponse = {
   day_cards: Array<DayCard>;
+  today?: string;
 };
 
 export type AgentInstanceDecisionsResponse = {
@@ -4296,6 +4298,7 @@ export type DayCard = {
 export type DayCardItem = {
   key: string;
   new_at?: string;
+  new_revision?: number;
   resource_ref?: string;
   state: string;
   title: string;
@@ -9065,7 +9068,7 @@ export type NativeAppInput = {
   key?: string;
   menu?: Array<string>;
   snapshot_id?: string;
-  text?: string;
+  text?: string | null;
   window_id?: string;
 };
 

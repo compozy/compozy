@@ -11,13 +11,14 @@ import { use, type ReactNode } from "react";
 import { Disclosure, Skeleton } from "@compozy/ui";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { ReportToolCalls, type AgentInstancePayload } from "@/systems/agent";
+import { ReportToolCalls, type AgentDayCard, type AgentInstancePayload } from "@/systems/agent";
 import { unreadSources } from "@/systems/agent/companion-view";
 
+import { useDayCardSeen } from "../../../hooks/use-day-card-seen";
 import { useDayReport } from "../../../hooks/use-day-report";
 import { reportClock } from "../../../lib/session-away";
 import { dayRunResult } from "../../../lib/session-day-reports";
-import { dayCardNotice, reportNotice } from "../../../lib/session-notice";
+import { reportNotice } from "../../../lib/session-notice";
 import { reportPayload } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import { SessionReportJumpContext } from "../../../lib/session-report-jump";
@@ -91,6 +92,24 @@ function EarlierRuns({
   );
 }
 
+/** Holds the card. Its "New" marks leave after the person sees it here. */
+function SeenDayCard({
+  card,
+  instance,
+  children,
+}: {
+  card: AgentDayCard;
+  instance: AgentInstancePayload | undefined;
+  children: ReactNode;
+}) {
+  const ref = useDayCardSeen(instance, useCurrentComputerId(), card);
+  return (
+    <div className="flex min-w-0 flex-col" ref={ref}>
+      {children}
+    </div>
+  );
+}
+
 function ReportOfDay({
   agent,
   data,
@@ -125,13 +144,13 @@ function ReportOfDay({
   if (!card) return loading ? <Skeleton className="h-28 w-full rounded-lg" /> : children;
   return (
     <>
-      <SeenNotice notice={dayCardNotice(instance, computerId, card)}>
+      <SeenDayCard card={card} instance={instance}>
         <DayCard
           agent={agent}
           card={card}
           history={<EarlierRuns instance={instance} runs={runs} />}
         />
-      </SeenNotice>
+      </SeenDayCard>
       {asks ? children : null}
     </>
   );

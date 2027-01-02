@@ -10,11 +10,16 @@ import { isGoalStarting, isLinkedGoal, requestedGoalObjective } from "../lib/lin
 import { sessionKeys } from "../lib/query-keys";
 import type { SessionGoalResponse, SessionState } from "../types";
 import { describeGoalCommandFailure } from "../lib/session-goal-chat-transport";
-import { mutateSessionGoal } from "../adapters/session-goal-api";
+import { controlSessionGoal } from "../adapters/session-goal-api";
 import { useGoalCommandResult } from "./use-goal-command-result";
 import { useSessionGoalFeedback } from "./use-session-store";
 import { useSessionGoal } from "./use-sessions";
 import { type GoalControlAction, useLoopStream } from "@/systems/loops";
+
+interface GoalCommand {
+  action: GoalControlAction;
+  runId?: string;
+}
 
 export function useSessionGoalHeader(
   workspaceId: string,
@@ -90,21 +95,21 @@ export function useSessionGoalHeader(
   });
 
   const mutation = useMutation({
-    mutationFn: async (action: GoalControlAction) => {
+    mutationFn: async ({ action, runId }: GoalCommand) => {
       // An older read must not replace the control's acknowledged state.
       await queryClient.cancelQueries({ queryKey: goalKey });
       const operation = action === "approve" ? "resume" : action;
-      const next = await mutateSessionGoal(
+      const next = await controlSessionGoal(
         workspaceId,
         sessionId,
-        { operation },
-        undefined,
+        { operation, runId },
         computerId
       );
       await queryClient.cancelQueries({ queryKey: goalKey });
       // Control errors stay beside these controls; prompt-command errors belong to the composer.
       applyResult(next, next.outcome !== "error");
       if (next.outcome === "error") {
+        void queryClient.invalidateQueries({ queryKey: goalKey });
         throw new Error(
           describeGoalCommandFailure(next.reason_code, locale) ??
             m.session_actions_couldnt_update_the_goal_try_again({}, { locale })
@@ -119,11 +124,11 @@ export function useSessionGoalHeader(
     },
   });
 
-  const command = (action: GoalControlAction) => {
+  const command = (action: GoalControlAction, runId = snapshot?.run_id) => {
     if (readOnly || submitting.current) return;
     if ((action === "resume" || action === "approve") && continuationDisabledReason) return;
     submitting.current = true;
-    mutation.mutate(action);
+    mutation.mutate({ action, runId });
   };
 
   const result = feedback?.result;
@@ -158,7 +163,7 @@ export function useSessionGoalHeader(
         ? () => command("approve")
         : undefined,
     onClear: !readOnly && snapshot && !snapshot.live ? () => command("clear") : undefined,
-    onStop: !readOnly && snapshot?.live ? () => command("stop") : undefined,
+    onStop: !readOnly && snapshot?.live ? (runId: string) => command("stop", runId) : undefined,
     onPause:
       !readOnly &&
       !starting &&
@@ -173,7 +178,7 @@ export function useSessionGoalHeader(
       (snapshot.status === "paused" || snapshot.run_status === "paused")
         ? () => command("resume")
         : undefined,
-    pendingAction: mutation.isPending ? mutation.variables : undefined,
+    pendingAction: mutation.isPending ? mutation.variables.action : undefined,
     snapshot,
   };
 }
