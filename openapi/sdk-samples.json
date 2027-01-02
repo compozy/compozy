@@ -2962,6 +2962,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "listAgentInstanceDayCards": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceDayCards({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceDayCards(ctx, client.ListAgentInstanceDayCardsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "agents",
+            "app_access": "denied"
+        },
         "listAgentInstanceDecisions": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.listAgentInstanceDecisions({ path: { \"id\": \"id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListAgentInstanceDecisions(ctx, client.ListAgentInstanceDecisionsParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",

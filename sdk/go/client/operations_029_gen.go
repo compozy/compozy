@@ -9,6 +9,88 @@ import (
 	"strings"
 )
 
+// ListCmdPaletteCommands List command palette commands
+func (c *Client) ListCmdPaletteCommands(ctx context.Context, params ListCmdPaletteCommandsParams) (*CmdPaletteCommandsResponse, error) {
+	path := "/api/cmd-palette/commands"
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Client != nil {
+		query.Set("client", *params.Client)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CmdPaletteCommandsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListComputerMovesParams carries the path, query, and header parameters.
+type ListComputerMovesParams struct {
+	State *string `url:"state"`
+}
+
+// ListComputerMoves List session moves without driving them
+func (c *Client) ListComputerMoves(ctx context.Context, params ListComputerMovesParams) (*ComputerMoveListResponse, error) {
+	path := "/api/session-moves"
+	query := url.Values{}
+	if params.State != nil {
+		query.Set("state", *params.State)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ComputerMoveListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListComputerSSHHosts Discover SSH hosts on the controller
+func (c *Client) ListComputerSSHHosts(ctx context.Context) (*ComputerSSHHostsResponse, error) {
+	path := "/api/computers/ssh-hosts"
+	var out ComputerSSHHostsResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListComputers List computers added to this controller
+func (c *Client) ListComputers(ctx context.Context) (*ComputerListResponse, error) {
+	path := "/api/computers"
+	var out ComputerListResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCredentialApprovers List approval devices
+func (c *Client) ListCredentialApprovers(ctx context.Context) (*CredentialApproversResponse, error) {
+	path := "/api/credentials/approvers"
+	var out CredentialApproversResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListCredentialFieldsParams carries the path, query, and header parameters.
+type ListCredentialFieldsParams struct {
+	Ref     string  `url:"ref"`
+	Profile *string `url:"profile"`
+}
+
 // ListCredentialFields List field names
 func (c *Client) ListCredentialFields(ctx context.Context, params ListCredentialFieldsParams) (*CredentialFieldsResponse, error) {
 	path := "/api/credentials/items/fields"
@@ -355,94 +437,6 @@ func (c *Client) ListFileEntries(ctx context.Context, params ListFileEntriesPara
 		path += "?" + query.Encode()
 	}
 	var out FileEntriesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListFirstTasksParams carries the path, query, and header parameters.
-type ListFirstTasksParams struct {
-	Workspace string  `url:"workspace"`
-	Locale    *string `url:"locale"`
-	Provider  *string `url:"provider"`
-	Profile   *string `url:"profile"`
-}
-
-// ListFirstTasks Preview tasks, reads, provider and model
-func (c *Client) ListFirstTasks(ctx context.Context, params ListFirstTasksParams) (*FirstTaskCatalog, error) {
-	path := "/api/first-tasks"
-	query := url.Values{}
-	query.Set("workspace", params.Workspace)
-	if params.Locale != nil {
-		query.Set("locale", *params.Locale)
-	}
-	if params.Provider != nil {
-		query.Set("provider", *params.Provider)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out FirstTaskCatalog
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListGlobalSessionEventsParams carries the path, query, and header parameters.
-type ListGlobalSessionEventsParams struct {
-	SessionID     string  `url:"session_id"`
-	Since         *string `url:"since"`
-	Limit         *int    `url:"limit"`
-	AfterSequence *int64  `url:"after_sequence"`
-	Type          *string `url:"type"`
-	AgentName     *string `url:"agent_name"`
-	TurnID        *string `url:"turn_id"`
-	Archive       *string `url:"archive"`
-	Profile       *string `url:"profile"`
-	AllProfiles   *bool   `url:"all_profiles"`
-}
-
-// ListGlobalSessionEvents List persisted session events for a Global session
-func (c *Client) ListGlobalSessionEvents(ctx context.Context, params ListGlobalSessionEventsParams) (*SessionEventsResponse, error) {
-	path := "/api/sessions/{session_id}/events"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	if params.AfterSequence != nil {
-		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
-	}
-	if params.Type != nil {
-		query.Set("type", *params.Type)
-	}
-	if params.AgentName != nil {
-		query.Set("agent_name", *params.AgentName)
-	}
-	if params.TurnID != nil {
-		query.Set("turn_id", *params.TurnID)
-	}
-	if params.Archive != nil {
-		query.Set("archive", *params.Archive)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionEventsResponse
 	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}

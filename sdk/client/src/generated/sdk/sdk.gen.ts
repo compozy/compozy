@@ -1267,6 +1267,9 @@ import type {
   ListAgentInstanceCheckInsData,
   ListAgentInstanceCheckInsErrors,
   ListAgentInstanceCheckInsResponses,
+  ListAgentInstanceDayCardsData,
+  ListAgentInstanceDayCardsErrors,
+  ListAgentInstanceDayCardsResponses,
   ListAgentInstanceDecisionsData,
   ListAgentInstanceDecisionsErrors,
   ListAgentInstanceDecisionsResponses,
@@ -3318,6 +3321,29 @@ export class agents extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/agent-instances/{id}/check-ins",
+      ...options,
+    });
+  }
+
+  /**
+   * List daily briefings for an agent instance
+   */
+  public listAgentInstanceDayCards<ThrowOnError extends boolean = true>(
+    options: Options<ListAgentInstanceDayCardsData, ThrowOnError>
+  ): RequestResult<
+    ListAgentInstanceDayCardsResponses,
+    ListAgentInstanceDayCardsErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ListAgentInstanceDayCardsResponses,
+      ListAgentInstanceDayCardsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/agent-instances/{id}/day-cards",
       ...options,
     });
   }

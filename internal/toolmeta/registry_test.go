@@ -119,6 +119,7 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__agent_instance_proposal_snooze":    expectedNativeEntry("Snoozing", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_proposal_unsnooze":  expectedNativeEntry("Unsnoozing", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_pause":              expectedNativeEntry("Pausing", " ", false, "🤖", "auto"),
+		"compozy__agent_instance_day_cards":          expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_reports":            expectedNativeEntry("Reading", " ", false, "🤖", "auto"),
 		"compozy__agent_instance_resume":             expectedNativeEntry("Resuming", " ", false, "🤖", "auto"),
 		"compozy__case_conclude":                     expectedNativeEntry("Concluding", " ", false, "🤖", "auto"),

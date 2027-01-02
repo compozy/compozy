@@ -325,13 +325,22 @@ func triagePrompt(
 	if len(targets) > 0 {
 		target = targets[0]
 	}
+	var present []agentinstance.DayCardItem
+	if target.Scheduled != nil {
+		present = target.Scheduled.PresentItems
+	}
 	data, err := json.Marshal(struct {
+		Present []agentinstance.DayCardItem `json:"present_items,omitempty"`
 		agentinstance.TriageDispositions
 		Items         []heartbeat.DigestItem       `json:"items"`
 		Reports       []agentinstance.Report       `json:"recent_reports"`
 		RequiredReads []heartbeat.RequiredReadSpec `json:"required_reads,omitempty"`
 	}{
-		Items: items, Reports: reports, TriageDispositions: dispositions, RequiredReads: target.RequiredReads,
+		Present:            present,
+		Items:              items,
+		Reports:            reports,
+		TriageDispositions: dispositions,
+		RequiredReads:      target.RequiredReads,
 	})
 	if err != nil {
 		return "", err
@@ -357,13 +366,7 @@ func triagePrompt(
 		final = "Return only the JSON object. Include read_evidence with each result, including a quiet result. "
 	}
 	if target.Scheduled != nil && target.Scheduled.DeliveryMode == heartbeat.CheckModeReportAlways {
-		output = `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
-			`Use "proposals" for actionable items. `
-		if evidence {
-			output += `Set "quiet" to true for an empty briefing. `
-		} else {
-			output += "Return NOTHING_TO_REPORT only for an empty briefing. "
-		}
+		output = briefingOutput(evidence)
 	}
 	prompt := fmt.Sprintf(
 		task+output+"Keep each title within %d Unicode code points and each body within %d "+

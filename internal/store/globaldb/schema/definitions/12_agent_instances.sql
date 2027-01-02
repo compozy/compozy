@@ -132,7 +132,9 @@ CREATE TABLE agent_instance_wake_state (
     triage_session_id TEXT NOT NULL DEFAULT '',
     occurrence_started_at TEXT NOT NULL DEFAULT '',
     rotation_due_session TEXT NOT NULL DEFAULT '',
-    occurrence_cancelled INTEGER NOT NULL DEFAULT 0 CHECK (occurrence_cancelled IN (0, 1))
+    occurrence_cancelled INTEGER NOT NULL DEFAULT 0 CHECK (occurrence_cancelled IN (0, 1)),
+    occurrence_day TEXT NOT NULL DEFAULT '',
+    occurrence_zone TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX idx_agent_instance_wake_state_due ON agent_instance_wake_state(next_wake_at, instance_id);
@@ -399,3 +401,25 @@ CREATE TABLE agent_instance_goals (
 CREATE UNIQUE INDEX uq_instance_open_goal ON agent_instance_goals(instance_id)
     WHERE state IN ('reserved', 'active');
 CREATE INDEX idx_instance_goal_history ON agent_instance_goals(instance_id, created_at, id);
+
+CREATE TABLE agent_instance_day_cards (
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    day TEXT NOT NULL CHECK (length(day) = 10),
+    time_zone TEXT NOT NULL,
+    anchor_report_id TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 0),
+    sections_json TEXT NOT NULL CHECK (json_valid(sections_json) AND json_type(sections_json) = 'array'),
+    checked_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (instance_id, day)
+);
+
+CREATE INDEX idx_agent_instance_day_cards_day ON agent_instance_day_cards(day);
+
+CREATE TABLE agent_instance_day_card_keys (
+    instance_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    key_digest TEXT NOT NULL,
+    PRIMARY KEY (instance_id, day, key_digest),
+    FOREIGN KEY (instance_id, day) REFERENCES agent_instance_day_cards(instance_id, day) ON DELETE CASCADE
+);

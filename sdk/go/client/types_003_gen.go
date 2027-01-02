@@ -4,6 +4,11 @@ package client
 
 import "time"
 
+// AgentInstancePickResponse is a daemon API value.
+type AgentInstancePickResponse struct {
+	Pick Pick `json:"pick"`
+}
+
 // AgentInstanceProposal is a daemon API value.
 type AgentInstanceProposal struct {
 	Kind             string                        `json:"kind,omitempty"`
@@ -49,6 +54,9 @@ type AgentInstanceProposalSource struct {
 
 // AgentInstanceReportPayload is a daemon API value.
 type AgentInstanceReportPayload struct {
+	DayCard          *DayCard                   `json:"day_card,omitempty"`
+	DayCardRef       *DayCardRef                `json:"day_card_ref,omitempty"`
+	Items            []BriefingItem             `json:"items,omitempty"`
 	Gap              string                     `json:"gap,omitempty"`
 	NextAction       string                     `json:"next_action,omitempty"`
 	Evidence         []DeliveryEvidenceStep     `json:"evidence,omitempty"`
@@ -432,16 +440,4 @@ type AgentPermissionRulePayload struct {
 	Kind     string `json:"kind,omitempty"`
 	Path     string `json:"path,omitempty"`
 	Decision string `json:"decision"`
-}
-
-// AgentProbeHealthPayload is a daemon API value.
-type AgentProbeHealthPayload struct {
-	AgentName  string    `json:"agent_name,omitempty"`
-	Provider   string    `json:"provider,omitempty"`
-	Command    string    `json:"command,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Status     string    `json:"status"`
-	Error      string    `json:"error,omitempty"`
-	CheckedAt  time.Time `json:"checked_at"`
-	DurationMS int64     `json:"duration_ms"`
 }

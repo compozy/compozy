@@ -138,6 +138,54 @@ func reportTestMainError(format string, args ...any) {
 func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should store each day and its announcement keys independently", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		assertTableColumns(
+			t,
+			db.db,
+			"agent_instance_day_cards",
+			[]string{
+				"instance_id",
+				"day",
+				"time_zone",
+				"anchor_report_id",
+				"revision",
+				"sections_json",
+				"checked_at",
+				"updated_at",
+			},
+		)
+		assertTableColumns(t, db.db, "agent_instance_day_card_keys", []string{"instance_id", "day", "key_digest"})
+		assertTableColumns(
+			t,
+			db.db,
+			"agent_instance_wake_state",
+			[]string{
+				"sources_asked",
+				"source_outcomes_failed",
+				"instance_id",
+				"next_wake_at",
+				"last_wake_at",
+				"last_digest",
+				"last_digest_at",
+				"automation_cursor",
+				"unattended_turns",
+				"engaged_at",
+				"events_omitted",
+				"quiet_streak",
+				"failure_streak",
+				"occurrence_id",
+				"triage_session_id",
+				"occurrence_started_at",
+				"rotation_due_session",
+				"occurrence_cancelled", //nolint:misspell // Persisted column name.
+				"occurrence_day",
+				"occurrence_zone",
+			},
+		)
+	})
+
 	t.Run("Should reject unknown delivery check states and retain the prior state", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

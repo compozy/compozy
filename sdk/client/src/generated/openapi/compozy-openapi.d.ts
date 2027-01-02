@@ -474,6 +474,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/agent-instances/{id}/day-cards": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List daily briefings for an agent instance */
+    get: operations["listAgentInstanceDayCards"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/agent-instances/{id}/decisions": {
     parameters: {
       query?: never;
@@ -12835,6 +12852,9 @@ export interface components {
       /** Format: int64 */
       tokens: number;
     };
+    AgentInstanceDayCardsResponse: {
+      day_cards: components["schemas"]["DayCard"][];
+    };
     AgentInstanceDecisionsResponse: {
       decisions: components["schemas"]["ActionDecision"][];
       next_cursor: string;
@@ -13031,6 +13051,8 @@ export interface components {
       cause?: string;
       /** Format: date-time */
       created_at: string;
+      day_card?: components["schemas"]["DayCard"] | null;
+      day_card_ref?: components["schemas"]["DayCardRef"] | null;
       delivery_state?: string;
       detail?: string;
       diagnostics?: string[];
@@ -13039,6 +13061,7 @@ export interface components {
       expired_by?: string;
       gap?: string;
       id: string;
+      items?: components["schemas"]["BriefingItem"][];
       kind: string;
       next_action?: string;
       occurrence_id?: string;
@@ -14115,6 +14138,12 @@ export interface components {
       status: string;
       tone: string;
       usage: components["schemas"]["RunUsage"];
+    };
+    BriefingItem: {
+      key?: string;
+      resource_ref?: string;
+      state: string;
+      title: string;
     };
     BrowserAnnotationElementDetail: {
       component_name?: string;
@@ -16306,6 +16335,40 @@ export interface components {
       total_sessions: number;
       user_home_dir: string;
       version?: string;
+    };
+    DayCard: {
+      anchor_report_id: string;
+      /** Format: date-time */
+      checked_at: string;
+      day: string;
+      instance_id: string;
+      /** Format: int64 */
+      revision: number;
+      sections: components["schemas"]["DayCardSection"][];
+      time_zone: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DayCardItem: {
+      key: string;
+      /** Format: date-time */
+      new_at?: string;
+      resource_ref?: string;
+      state: string;
+      title: string;
+    };
+    DayCardRef: {
+      anchor_report_id: string;
+      day: string;
+      /** Format: int64 */
+      revision: number;
+    };
+    DayCardSection: {
+      body: string;
+      incomplete: boolean;
+      items: components["schemas"]["DayCardItem"][];
+      job_id: string;
+      title: string;
     };
     DecideRequest: {
       controller_computer_id: string;
@@ -35502,6 +35565,108 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AgentInstanceCheckInsResponse"];
+        };
+      };
+      /** @description Invalid profile selection */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProfileErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Request failed */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  listAgentInstanceDayCards: {
+    parameters: {
+      query?: {
+        /** @description Number of day cards from 1 to 90. The default is 14. */
+        limit?: number;
+        /** @description Read one profile's rows by name */
+        profile?: string;
+        /** @description Read the owner-labeled all-profiles aggregate */
+        all_profiles?: boolean;
+      };
+      header?: never;
+      path: {
+        /** @description Instance ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AgentInstanceDayCardsResponse"];
         };
       };
       /** @description Invalid profile selection */

@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// IngressPayload is a daemon API value.
+type IngressPayload struct {
+	SubjectKind                 string     `json:"subject_kind"`
+	SubjectID                   string     `json:"subject_id"`
+	ScopeKind                   string     `json:"scope_kind"`
+	WorkspaceID                 string     `json:"workspace_id,omitempty"`
+	URL                         string     `json:"url,omitempty"`
+	Reachability                string     `json:"reachability"`
+	EndpointGeneration          uint64     `json:"endpoint_generation"`
+	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
+	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
+	EnablePath                  string     `json:"enable_path,omitempty"`
+}
+
+// Input is a daemon API value.
+type Input struct {
+	AppID        string   `json:"app_id,omitempty"`
+	WindowID     string   `json:"window_id,omitempty"`
+	SnapshotID   string   `json:"snapshot_id,omitempty"`
+	Action       string   `json:"action,omitempty"`
+	ElementID    string   `json:"element_id,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Key          string   `json:"key,omitempty"`
+	Menu         []string `json:"menu,omitempty"`
+	Direction    string   `json:"direction,omitempty"`
+	Amount       int      `json:"amount,omitzero"`
+	IncludeImage bool     `json:"include_image,omitzero"`
+}
+
+// InputRef is a daemon API value.
+type InputRef struct {
+	Kind InputRefKind `json:"kind"`
+}
+
 // InputRefKind is a daemon API value.
 type InputRefKind string
 
@@ -404,45 +438,4 @@ type LoginImportRemoval struct {
 	RemovedSites        int                      `json:"removed_sites"`
 	WaitingDestinations []LoginImportDestination `json:"waiting_destinations"`
 	FailedDestinations  []LoginImportDestination `json:"failed_destinations"`
-}
-
-// LoginImportRequest is a daemon API value.
-type LoginImportRequest struct {
-	Source          string                  `json:"source,omitempty"`
-	SourceProfile   string                  `json:"source_profile"`
-	Sites           []string                `json:"sites,omitzero"`
-	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
-	PromptAnnounced bool                    `json:"prompt_announced,omitempty"`
-	LoginRequest    *LoginImportRequestLink `json:"login_request,omitempty"`
-}
-
-// LoginImportRequestLink is a daemon API value.
-type LoginImportRequestLink struct {
-	WorkspaceID string `json:"workspace_id"`
-	TabID       string `json:"tab_id"`
-	RequestID   string `json:"request_id"`
-}
-
-// LoginImportSite is a daemon API value.
-type LoginImportSite struct {
-	Site        string `json:"site"`
-	CookieCount int    `json:"cookie_count"`
-	Selected    bool   `json:"selected"`
-}
-
-// LoginImportSites is a daemon API value.
-type LoginImportSites struct {
-	Sites []LoginImportSite `json:"sites"`
-}
-
-// LoginImportSource is a daemon API value.
-type LoginImportSource struct {
-	ID               string `json:"id"`
-	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
-}
-
-// LoginImportSourceProfile is a daemon API value.
-type LoginImportSourceProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
 }

@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// AgentProbeHealthPayload is a daemon API value.
+type AgentProbeHealthPayload struct {
+	AgentName  string    `json:"agent_name,omitempty"`
+	Provider   string    `json:"provider,omitempty"`
+	Command    string    `json:"command,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error,omitempty"`
+	CheckedAt  time.Time `json:"checked_at"`
+	DurationMS int64     `json:"duration_ms"`
+}
+
 // AgentReachResponse is a daemon API value.
 type AgentReachResponse struct {
 	Protocol string `json:"protocol"`
@@ -427,22 +439,4 @@ type AppTokensResponse struct {
 type ApplyAgentImportRequest struct {
 	Digest    string   `json:"digest"`
 	Selection []string `json:"selection"`
-}
-
-// Approval is a daemon API value.
-type Approval struct {
-	ID        string     `json:"id"`
-	DeviceID  DeviceID   `json:"device_id"`
-	JKT       string     `json:"jkt"`
-	Name      string     `json:"name"`
-	State     string     `json:"state"`
-	CreatedAt time.Time  `json:"created_at"`
-	ExpiresAt time.Time  `json:"expires_at"`
-	DecidedAt *time.Time `json:"decided_at"`
-}
-
-// ApprovalDelivery is a daemon API value.
-type ApprovalDelivery struct {
-	ApprovalID string `json:"approval_id"`
-	State      string `json:"state"`
 }

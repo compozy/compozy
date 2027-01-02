@@ -118,7 +118,14 @@ type AgentInstanceAdoptRequest struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"session_id"`
 }
+type AgentInstanceDayCardsResponse struct {
+	DayCards []agentinstance.DayCard `json:"day_cards"`
+}
+
 type AgentInstanceReportPayload struct {
+	DayCard         *agentinstance.DayCard               `json:"day_card,omitempty"`
+	DayCardRef      *agentinstance.DayCardRef            `json:"day_card_ref,omitempty"`
+	Items           []heartbeat.BriefingItem             `json:"items,omitempty"`
 	Gap             string                               `json:"gap,omitempty"`
 	NextAction      string                               `json:"next_action,omitempty"`
 	Evidence        []agentinstance.DeliveryEvidenceStep `json:"evidence,omitempty"`
