@@ -77,7 +77,7 @@ func TestTerminalOpenAPIContract(t *testing.T) {
 			"deleteTerminal":             append([]int{200, 404, 410}, common...),
 			"dismissTerminalRecord":      append([]int{204, 404}, common...),
 			"setTerminalRestartable":     append([]int{200, 404}, common...),
-			"runTerminalAgain":           append([]int{200, 404, 422}, common...),
+			"runTerminalAgain":           append([]int{200, 404, 422, 429}, common...),
 			"mintTerminalAttachTicket":   append([]int{201, 404, 422}, common...),
 			"streamTerminal":             append([]int{101}, common...),
 			"execTerminal":               append([]int{200, 202, 422}, common...),
