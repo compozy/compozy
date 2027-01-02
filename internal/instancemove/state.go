@@ -55,8 +55,10 @@ const (
 )
 
 type Definition struct {
-	Digest string            `json:"digest"`
-	Files  map[string]string `json:"files,omitempty"`
+	VaultNames []string          `json:"vault_names,omitempty"`
+	MCPLogins  []string          `json:"mcp_logins,omitempty"`
+	Digest     string            `json:"digest"`
+	Files      map[string]string `json:"files,omitempty"`
 }
 
 type Plan struct {

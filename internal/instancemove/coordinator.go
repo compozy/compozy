@@ -132,6 +132,8 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	j := &Journal{Transfer: *t, Plan: plan, AccountID: local.AccountID, Phase: "preflight", Role: Source,
 		Attempt: 1, Timeout: cfg.PhaseTimeout, Token: rand.Text()}
 	reply, err := c.send(ctx, j, "admit", nil)
+	// Only admission needs the requested names. Persist the missing names from the reply.
+	j.Definition.VaultNames, j.Definition.MCPLogins = nil, nil
 	if err != nil {
 		return nil, err
 	}

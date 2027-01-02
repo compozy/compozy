@@ -23,6 +23,7 @@ import (
 
 type moveDefinition struct {
 	key            agentmemory.Key
+	agent          *config.AgentDef
 	base, relative string
 	files          map[string][]byte
 }
@@ -72,6 +73,7 @@ func (s *instanceMoveState) definition(
 			return d, moveBlocked()
 		}
 		d.key.Origin = entry.MemoryOrigin
+		d.agent = &entry.Def
 		content, err := portableAgent(&entry.Def)
 		if err != nil {
 			return d, err

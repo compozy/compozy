@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
@@ -68,11 +70,13 @@ func moveBlockers(ctx context.Context, db globalSQLExecutor, scope moveScope) ([
 }
 
 type MoveResources struct {
-	Jobs, Triggers   []string
-	Enabled          map[string]bool
-	Static, Webhooks []string
-	Main             string
-	Worktrees        map[string]string
+	Jobs, Triggers        []string
+	Enabled               map[string]bool
+	Names                 map[string]string
+	VaultRefs, CheckTools []string
+	Static, Webhooks      []string
+	Main                  string
+	Worktrees             map[string]string
 }
 
 func (r *InstanceRepo) MoveResources(ctx context.Context, x *instancemove.Transfer) (MoveResources, error) {
@@ -117,13 +121,19 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
  SELECT kind,id,json_extract(spec_json,'$.source') AS source,json_extract(spec_json,'$.event') AS event,
  json_extract(spec_json,'$.profile_id') AS profile,json_extract(spec_json,'$.workspace_id') AS workspace,
  json_extract(spec_json,'$.agent_name') AS name,json_extract(spec_json,'$.target_kind') AS target,
- json_extract(spec_json,'$.target_instance_scope') AS scope,json_extract(spec_json,'$.enabled') AS enabled
+ json_extract(spec_json,'$.target_instance_scope') AS scope,json_extract(spec_json,'$.enabled') AS enabled,
+ json_extract(spec_json,'$.name') AS title,
+ coalesce(json_extract(spec_json,'$.precheck.with.vault_ref'),json_extract(spec_json,'$.template_config.vault_ref')) AS ref,
+ coalesce(json_extract(spec_json,'$.precheck.with.tool_id'),json_extract(spec_json,'$.template_config.tool_id')) AS tool
  FROM resource_records WHERE kind IN ('automation.job','automation.trigger')
- UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled
+ UNION SELECT 'automation.job',id,source,NULL,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled,
+ name,json_extract(precheck_json,'$.with.vault_ref'),json_extract(precheck_json,'$.with.tool_id')
  FROM automation_jobs WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.job' AND id=automation_jobs.id)
- UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled
+ UNION SELECT 'automation.trigger',id,source,event,profile_id,workspace_id,agent_name,target_kind,target_instance_scope,enabled,
+ name,json_extract(nullif(template_config_json,''),'$.vault_ref'),json_extract(nullif(template_config_json,''),'$.tool_id')
  FROM automation_triggers WHERE NOT EXISTS(SELECT 1 FROM resource_records WHERE kind='automation.trigger' AND id=automation_triggers.id)
- ) SELECT kind,id,coalesce(source,'dynamic'),coalesce(event,''),coalesce(enabled,0) FROM definitions
+ ) SELECT kind,id,coalesce(source,'dynamic'),coalesce(event,''),coalesce(enabled,0),
+ coalesce(nullif(title,''),id),coalesce(ref,''),coalesce(tool,'') FROM definitions
  WHERE profile=? AND name=? AND target='agent_instance' AND
  CASE WHEN scope='global' THEN '' ELSE coalesce(workspace,'') END=? ORDER BY kind,id`,
 		x.Source.ProfileID, x.AgentName, x.Source.WorkspaceID)
@@ -132,11 +142,19 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
 	}
 	defer rows.Close()
 	res.Enabled = map[string]bool{}
+	res.Names = map[string]string{}
 	for rows.Next() {
 		var enabled bool
-		var kind, id, source, event string
-		if err := rows.Scan(&kind, &id, &source, &event, &enabled); err != nil {
+		var kind, id, source, event, name, ref, tool string
+		if err := rows.Scan(&kind, &id, &source, &event, &enabled, &name, &ref, &tool); err != nil {
 			return err
+		}
+		res.Names[id] = name
+		if ref != "" {
+			res.VaultRefs = append(res.VaultRefs, ref)
+		}
+		if tool != "" {
+			res.CheckTools = append(res.CheckTools, tool)
 		}
 		switch {
 		case source != "dynamic":
@@ -197,36 +215,76 @@ func (r *InstanceRepo) MovePlan(
 	if err != nil {
 		return plan, err
 	}
-	for _, code := range []string{"identity", "limits", "definition", "skills", "memory", "checks", "events", "reports",
-		"day_cards", "follow_ups", "reminders", "pace", "picks", "timers", "pull_requests", "always_ask", "cases",
-		"suspicious_items", "uncertain_actions", "confirmed_writes", "deliveries"} {
+	if err := r.moveCounts(ctx, scope, &plan); err != nil {
+		return plan, err
+	}
+	for _, code := range []string{"identity", "limits", "definition", "skills", "events",
+		"day_cards", "pace", "picks", "pull_requests", "always_ask", "cases",
+		"suspicious_items", "uncertain_actions", "confirmed_writes"} {
 		plan.Moves = append(plan.Moves, instancemove.Item{Code: code})
 	}
 	for _, code := range []string{"vault", "mcp_logins", "browser_logins", "tool_permissions", "script_approvals",
 		"authority_approvals", "desktop_permissions", "transcripts", "receipts", "notice_pushes"} {
 		plan.Stays = append(plan.Stays, instancemove.Item{Code: code})
 	}
-	for _, code := range []string{"vault", "mcp_logins", "browser_logins"} {
-		plan.Missing = append(
-			plan.Missing,
-			instancemove.Item{Code: code, ResourceID: x.InstanceID, Detail: "check_on_target"},
-		)
-	}
 	for _, id := range res.Jobs {
-		plan.Moves = append(plan.Moves, instancemove.Item{Code: "jobs", ResourceID: id, Count: 1})
+		plan.Moves = append(plan.Moves, instancemove.Item{Code: "jobs", Name: res.Names[id], ResourceID: id, Count: 1})
 	}
 	for _, id := range res.Triggers {
-		plan.Moves = append(plan.Moves, instancemove.Item{Code: "triggers", ResourceID: id, Count: 1})
+		plan.Moves = append(
+			plan.Moves,
+			instancemove.Item{Code: "triggers", Name: res.Names[id], ResourceID: id, Count: 1},
+		)
 	}
 	for _, id := range res.Static {
-		plan.Stays = append(plan.Stays, instancemove.Item{Code: "static_jobs", ResourceID: id, Count: 1})
+		plan.Stays = append(
+			plan.Stays,
+			instancemove.Item{Code: "static_jobs", Name: res.Names[id], ResourceID: id, Count: 1},
+		)
 	}
 	for _, id := range res.Webhooks {
-		item := instancemove.Item{Code: "webhook_addresses", ResourceID: id, Count: 1}
+		item := instancemove.Item{Code: "webhook_addresses", Name: res.Names[id], ResourceID: id, Count: 1}
 		plan.Stays = append(plan.Stays, item)
 		plan.Missing = append(plan.Missing, item)
 	}
 	return plan, nil
+}
+
+// A pending deadline or snooze belongs to the follow-up. Open approval requests block the move.
+func (r *InstanceRepo) moveCounts(ctx context.Context, scope moveScope, plan *instancemove.Plan) error {
+	var follows, reports, reminders, timers, deliveries int64
+	var next string
+	err := r.readDB.QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM agent_follow_ups WHERE instance_id=?1),
+ (SELECT count(*) FROM agent_instance_reports WHERE instance_id=?1 AND `+moveReportWindow+`),
+ (SELECT count(*) FROM agent_follow_ups WHERE instance_id=?1 AND
+ (state='snoozed' OR (state='open' AND due_at IS NOT NULL AND deadline_generation>nudged_generation))),
+ (SELECT count(*) FROM session_monitors WHERE session_id=(SELECT main_session_id FROM agent_instances WHERE id=?1)
+ AND kind='timer' AND status IN ('active','delivering')),
+ (SELECT count(DISTINCT delivery_id) FROM agent_delivery_sources WHERE `+moveDelivery+`),
+ coalesce((SELECT next_wake_at FROM agent_instance_wake_state WHERE instance_id=?1),'')`, scope.args[:6]...).
+		Scan(&follows, &reports, &reminders, &timers, &deliveries, &next)
+	if err != nil {
+		return err
+	}
+	for _, item := range []instancemove.Item{
+		{Code: "follow_ups", Count: follows}, {Code: "reports", Count: reports}, {Code: "reminders", Count: reminders},
+		{Code: "timers", Count: timers}, {Code: "deliveries", Count: deliveries},
+	} {
+		if item.Count > 0 {
+			plan.Moves = append(plan.Moves, item)
+		}
+	}
+	check := instancemove.Item{Code: "checks"}
+	if next != "" {
+		at, err := store.ParseTimestamp(next)
+		if err != nil {
+			return err
+		}
+		check.Detail = at.Format(time.RFC3339)
+	}
+	plan.Moves = append(plan.Moves, check)
+	return nil
 }
 
 func (r *InstanceRepo) AdmitMove(ctx context.Context, x *instancemove.Transfer) (instancemove.Plan, error) {

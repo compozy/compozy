@@ -128,6 +128,22 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		f := newMoveFixture(t)
 		ctx := t.Context()
 		f.seedPending(t)
+		res, err := f.a.Instances().MoveResources(ctx, &f.x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := f.a.Instances().MovePlan(ctx, &f.x, &res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := map[string]int64{}
+		for _, item := range plan.Moves {
+			counts[item.Code] += item.Count
+		}
+		if counts["reports"] != 1 || counts["timers"] != 3 || counts["jobs"] != 2 || res.Names["act-job"] != "Act" ||
+			len(plan.Missing) != 1 || plan.Missing[0].Name != "Local" {
+			t.Fatalf("unexpected move plan = %+v", plan)
+		}
 		snap := f.freeze(t)
 		f.want(t, f.a, `SELECT count(*) FROM session_input_queue WHERE dispatchable=1`, "0")
 		if err := f.a.CheckMoveDispatch(ctx, "check-job"); !errors.Is(err, agentinstance.ErrInstanceMoving) {
