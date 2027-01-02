@@ -102,20 +102,20 @@ Ele não executa o comando anterior.
 
 ## Continue depois de uma reinicialização
 
-Uma reinicialização do CompozyOS encerra o processo de cada terminal. A janela do Terminal permanece e mostra a saída salva como texto.
+Após uma reinicialização, a janela do Terminal mostra a saída salva como texto, se houver. Antes de repetir um comando, verifique quais processos continuam ativos.
 A barra abaixo dela informa o que encerrou o terminal e quando.
 
 - **Executar de novo** inicia o mesmo comando na mesma pasta e na mesma janela. A saída anterior fica acima da nova até a nova execução terminar.
 - **Novo shell aqui** abre um novo shell na mesma pasta. Essa opção aparece quando o terminal era o seu próprio shell.
 - **Fechar** apaga o registro e a saída salva.
 
-O CompozyOS não salva a saída depois de uma falha, quando o desligamento demora demais ou quando você desativa o salvamento. O comando e **Executar de novo** continuam disponíveis. Um comando que tinha um segredo não pode ser executado de novo, porque o CompozyOS não guarda o segredo.
+O CompozyOS não salva a saída depois de uma falha, quando o desligamento demora demais ou quando você desativa o salvamento. O comando e **Executar de novo** continuam disponíveis. Se detectar um segredo nos argumentos ou no ambiente, o CompozyOS omite **Executar de novo**.
 Se as permissões da sessão mudaram, a barra pede a sua aprovação. **Executar de novo** dá essa aprovação.
 No limite de terminais do projeto, feche um terminal e selecione **Executar de novo**.
 
 Na lista de terminais da sessão, os terminais encerrados ficam em uma seção separada e não contam como abertos. O menu de cada linha executa o comando de novo, abre a saída salva ou remove o terminal da lista.
 
-Uma linha no fim da conversa mostra os terminais da sessão que foram encerrados. Ela permanece até você executar os comandos de novo ou fechar os terminais. O agente fica sabendo deles com a sua próxima mensagem.
+Uma linha no fim da conversa mostra os terminais da sessão que foram encerrados. Ela permanece até você executar os comandos de novo ou fechar os terminais. O próximo turno informa ao agente quais terminais terminaram. Um monitor pode enviar um aviso separado.
 
 O CompozyOS remove os segredos que detecta e salva até 64 KiB da saída mais recente. Para desativar esse recurso, abra **Configurações → Terminal** e desative **Salvar a saída quando uma reinicialização encerrar um terminal**, ou defina `save_output = false` em `[terminal]`. Cada projeto mantém até 200 terminais encerrados por sete dias.
 

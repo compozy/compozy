@@ -617,7 +617,7 @@
     "List commands available to a session": "Listar comandos disponíveis para uma sessão",
     "Request native agent compaction and wait for its turn (experimental)": "Solicitar a compactação nativa do agente e aguardar seu turno (experimental)",
     "Continue a session with another agent, runtime, or declared route": "Continuar uma sessão com outro agente, runtime ou rota declarada",
-    "Continue a turn that a daemon restart interrupted": "Continuar um turno que o reinício do daemon interrompeu",
+    "Continue a turn that a daemon restart interrupted": "Continuar um turno que a reinicialização do daemon interrompeu",
     "Read session events": "Ler eventos da sessão",
     "Create a session folder": "Criar uma pasta de sessões",
     "Delete a session folder; its sessions return to the workspace root": "Excluir uma pasta de sessões e devolver as sessões à raiz do workspace",

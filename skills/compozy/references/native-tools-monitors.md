@@ -105,7 +105,9 @@ The daemon delivers a pending wake once without terminal output.
 A `pull_request` monitor reads the forge before it checks the deadline. A change takes priority over a timeout.
 A restart that ends a local terminal or browser watch reports `daemon_restarted`.
 The command ended without an exit code. The wake includes the redacted command and working directory when available.
-Check for side effects. Start the command again only if it is safe to repeat. Do not read the old terminal.
+The monitor covers only the run that ended. Check the current run with `compozy__terminal_list`.
+A marked command can start again automatically. Check for side effects before you repeat a command.
+Use `compozy__terminal_read` with the earlier run number to read any saved output.
 You can reopen a dormant browser tab.
 A session monitor checks its targets again after recovery and keeps its deadline.
 A shutdown never fires a session monitor. While an owner check is retried after a restart the monitor stays

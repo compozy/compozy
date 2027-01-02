@@ -125,7 +125,7 @@ Antes de chamar uma ferramenta, consulte o descritor atual com `compozy__tool_in
 
 Para uma pergunta, informe `choice` com índice a partir de 1 ou `text`. Para várias perguntas, envie `answers` na ordem original com `choice_index` a partir de 0 ou `text` em cada item. Para dispensar o questionário inteiro, envie apenas `cancel: true` junto com os IDs da sessão e da solicitação. O cancelamento não coloca uma resposta na fila.
 
-As decisões de aprovação e os esclarecimentos persistem após a reinicialização do daemon. Resolver com sucesso uma interação órfã retorna `resolved-after-restart`. Uma operação concorrente pode retornar `already-resolved`. Se a fila persistente de entrada estiver cheia, o resultado será `queue-full` e a interação continuará pendente.
+Uma reinicialização cancela os pedidos de permissão pendentes. As perguntas abertas mantêm o prazo original. Após a reinicialização, responder a uma pergunta retorna `resolved-after-restart`. Para continuar o turno sem resposta, envie `cancel: true`. Uma operação concorrente pode retornar `already-resolved`. Se a fila persistente de entrada estiver cheia, o resultado será `queue-full` e a interação continuará pendente.
 
 ## Páginas relacionadas
 

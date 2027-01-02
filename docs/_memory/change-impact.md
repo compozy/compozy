@@ -1,3 +1,72 @@
+## Restart continuity — 2027-01-01
+
+- **Behavior.** A planned restart, system stop or crash lets eligible turns continue after boot. An explicit daemon or service stop keeps checkpoints for manual continuation.
+  The cutoff for automatic continuation is 24 hours. After a crash, the last daemon heartbeat supplies the time, with turn activity as the fallback.
+  Three unclean starts in five minutes pause automatic recovery for that boot. Monitors, subagents and interrupted Loop leases wait for a healthy boot.
+  A resumed child sends no shutdown wake. A parent that requested notification gets the decision if the child stays stopped.
+  Startup staggers overdue jobs. A missed `at` job runs once. Recurring `skip_missed` jobs get ten minutes of grace by default at startup.
+- **Session contract.** `state` and `stop_reason` retain their meanings. Optional `restart` gives `idle`, `continuing` or `interrupted`, the reason, IDs and `can_continue`.
+  Session detail can include `missing_path`. The catalog and session use the same badge rules. Released sessions return to idle or done for unseen results.
+  The badge shows waiting during continuation and waiting for input during a question. A refusal needs attention until acknowledgement. Waits and monitors do not mistake pending recovery for idle.
+  One interruption admits at most one continuation ahead of queued input. A new operator message can replace it before dispatch.
+  A question keeps its deadline. An answer or Cancel continues the turn. Expiry requires a decision. The daemon cancels pending permissions.
+  The next turn carries a note about ended terminals, surviving processes and canceled requests. Delivery repeats until a turn completes.
+- **Monitors.** A lost local terminal run or browser watch reports `daemon_restarted`. A queued terminal wake excludes that loss from the note.
+  Timers retain deadlines. Pull request monitors read the forge before timeout. A refusal to resume the owner leaves an `interrupted` result.
+- **Terminal contract.** Existing HTTP and UDS reads and catalog streams expose runs and ended records with `include_run=true`.
+  An ended record has `state: exited` and `ended`. **Run again** keeps the ID and increments `run`. Each run reserves separate output offsets.
+  Reads default to the current run. A numbered read can return the previous output. Writes, signals, closes, waits and monitors default to run 1.
+  A stale action returns `terminal_run_changed`. A stream or monitor stays with its run. Closing an ended terminal deletes its record.
+  A clean shutdown can save 64 KiB of redacted output. Pruning keeps up to 200 ended records per workspace for seven days.
+  Detected secrets prevent replay. Marked commands reject inline secrets and stdin credentials. Credential references resolve again at launch.
+- **Automatic starts.** Only marked commands can start again within 24 hours, without a model turn. An operator stop or crash-loop pause prevents this.
+  The daemon checks process identity and policy. Only a verified listener from the previous run can receive a stop signal.
+  A foreign listener, uncertain identity or missing approval blocks the start. Approval reuse requires the same request and policy.
+  A port or pattern has 60 seconds to confirm readiness. Otherwise the live run shows `unconfirmed`. Without a probe, five seconds suffice.
+  Early failures trigger retries after 5 and 30 seconds. Three failures in ten minutes stop retries.
+- **Scheduling.** One restart or update can wait for turns, subagents, Loop claims, runnable input, automation runs and continuations.
+  Typing delays it for two minutes after the last key, up to ten minutes total. A build alone can end during the restart.
+  New work can start while the schedule waits. Without an answer, the schedule keeps waiting. The daemon checks idle again under the admission lease before replacement.
+- **Reports and isolation.** Impact shows up to 20 items per effect. Reports apply profile, workspace and caller scope before counts, pagination and actions.
+  Only `hidden.items` counts excluded items. Agent access to ended records requires ownership. A remote sender also needs current authorization.
+  The newest report includes earlier open interruptions. Surviving processes do not increase counts. **Continue all** uses one operator request per profile.
+  When work settles or five minutes pass after readiness, new pending work or attention triggers one notice per affected profile.
+  An unread notice less than 30 minutes old receives the new counts. A failed automatic start alone sends no notice.
+- **Native tools.** New `compozy__daemon_restart_impact`, `compozy__daemon_restarts`, `compozy__session_continue_interrupted` and `compozy__terminal_run_again`.
+  Agents can override only age and attempt limits. `compozy__terminal_exec` accepts `restartable` and `ready`. List and read expose runs and saved output.
+  Only operators manage schedules and change existing marks.
+- **HTTP and UDS.** Under `/api/daemon`, `restart-impact` previews work, `scheduled-restarts` creates, reads and answers schedules, and `restarts` serves history, detail and continuation.
+  Sessions add `POST /api/sessions/{id}/continue-interrupted`. Workspace terminals add `POST …/{id}/run-again`, `DELETE …/{id}/record` and `PATCH …/{id}`.
+  Immediate routes keep their behavior. The Go and TypeScript clients include the new contracts.
+- **CLI.** `daemon restart` adds `--dry-run`, `--when-idle`, `--wait`, `--status`, `--keep-waiting` and `--cancel`. Updates support `update --when-idle --wait`.
+  New commands include `service stop`, `daemon restarts`, `terminal run-again` and `terminal restartable`.
+  `session continue-interrupted` accepts a session ID or `--restart` with the newest report ID.
+  Use `terminal exec --restartable` with optional `--ready-port` or `--ready-pattern`. Use `terminal list --state exited` for ended records.
+- **Hooks and extensions.** System interruptions use the existing shutdown classification. No new hook, manifest permission or MCP sidecar.
+  Host API session reads and notifications expose `restart` without the missing path. Swarm distinguishes quiet members from refusals and reports the reason to the lead.
+- **Config.** Home-only `daemon.restart.ask_after` requires a restart. It defaults to one hour and accepts five minutes through 24 hours.
+  Live `terminal.save_output` and `terminal.relaunch` default to true. Settings preserve omitted values. `session.restart.auto_continue` still controls automatic continuation.
+- **State and compatibility (SD-013).** Global migration `00293` adds command, directory and turn context to monitors.
+  `00294` adds interruptions, restart history, items, notice decisions, terminal records, notes and schedules. Existing daemon stops enter the upgrade check as `unchecked`.
+  `00295` adds process identity, terminal runs, output clipping and run 1 for existing monitors.
+  `00296` populates interruption and quota state, maintains both with triggers and rebuilds catalog indexes. The first upgrade reconciles the catalog.
+  History retains 50 starts. Settled interruptions expire after 30 days. Home metadata tracks unclean starts. The CLI records stop intent and receipts by PID and start time.
+  Restart boundaries add optional `notice_delivered_for`. Operation journals correlate schedules with their operations.
+  The bell accepts stored `restart_paused` notices with resource `daemon`. This state reader has no expiry.
+  Public changes are additive. No public shim or removal release applies. Web replaces its local stopped-to-done rule.
+- **Web, desktop and phone.** Web adds **Continue**, question history, ended terminals, automatic start controls and **Last restart** in Settings.
+  Web and desktop show impact and the menubar wait. An older linked daemon offers only the immediate action. App-only updates skip the dialog.
+  The phone shows the interruption and accepts answers or a new message. It has no **Continue** or question **Cancel** action.
+- **Docs and skill.** Both locales cover daemon operations, CLI, settings, sessions, monitors, scheduling, Swarm, Terminal and phone behavior.
+  `skills/compozy/` covers scoped reads, recovery, questions, watches and safe command repetition.
+- **Limits.** External side effects can precede a lost result. Redaction is best effort. A crash can lose output.
+  An unmarked command can start without a record if reservation fails. A remote agent cannot authorize automatic starts.
+  A provider command change can block continuation. Work without an admitted turn can wait through a crash-loop pause without a report item.
+  Swarm can show an unknown stop cause for a refusal. An older CLI can stop the daemon without recording operator intent.
+- **QA.** `APP-desktop-settings-restart-in-place`, `APP-update-recovery-state`, `APP-web-update-indicator`, `BR-browser-wake-on-error`, `ET-session-terminals-beside-chat`, `ET-swarm`,
+  `ET-terminal-browser-lifecycle`, `ET-terminal-cli-public-contract`, `ET-terminal-redaction-boundaries`, `RT-daemon-drain-admission`, `RT-daemon-restart-continuation`,
+  `RT-session-monitor-wake`, `RT-web-restart-report`, `RT-web-restart-when-idle` and `TA-schedule-catchup-overlap`. The integration walk is pending.
+
 ## Antigravity launch and quota through the provider proxy — 2026-12-31
 
 - **Behavior.** A routed `agy` session starts as `agy acp --gemini-dir <dir>`. The CLI refuses the flag before `acp`.

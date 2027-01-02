@@ -364,7 +364,8 @@ these rules.
 7. Repeat and stop the daemon before you select Continue. The notice stays, and an error message tells you to try again.
 8. Interrupt a session again and mark it as seen. It says Idle, and the transcript keeps Continue.
 9. Remove the project folder. The notice names the missing folder and has no Continue.
-10. Repeat steps 2 and 8 on the phone. Repeat step 4 in Portuguese, in the light theme and at 390 px.
+10. On the phone, check both sessions in the list. Mark the interrupted session as seen and check the status again.
+    Repeat step 4 on the web in Portuguese, in the light theme and at 390 px.
 
 E2E-001 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1, 2, 4 and 5 for the session list and the transcript.
 

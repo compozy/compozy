@@ -27,10 +27,9 @@ The interrupted turn receives one durable continuation asking the agent to verif
 before repeating actions. A tool call without a recorded result is aborted with an unknown outcome;
 the action may already have happened. Recovery does not promise exactly-once external effects.
 Queued inputs remain ordered behind the continuation. Restart notices appear in the session timeline
-and in `compozy session events`; interrupted sessions retain `stop_reason: "shutdown"` without a
-fabricated provider failure. Confirmed provider crashes retain their failure classification.
+and in `compozy session events`; a planned restart preserves `stop_reason: "shutdown"`. Confirmed provider crashes retain their failure classification.
 
-In the web app and on the phone, an interrupted session shows one of these states:
+After a restart, the web app and the phone can show these session states:
 
 | State           | Meaning                                                                        |
 | --------------- | ------------------------------------------------------------------------------ |
@@ -79,8 +78,7 @@ During boot recovery, new prompts receive HTTP `503` with code `daemon_starting`
 `retryable: true`. Retry with the same message identity after the daemon is ready. Continue/fork
 retain their existing `new_work_admission_unavailable` code with the retryable boot guidance.
 
-`compozy daemon stop` and explicit session stops cancel work and never schedule automatic
-continuation. Use `compozy daemon restart` to preserve restart intent. A session that
+`compozy daemon stop` keeps the checkpoint for manual continuation. Stopping one session cancels its turn. Use `compozy daemon restart` to preserve restart intent. A session that
 [waits for quota](/docs/agents/provider-proxy#waiting-for-quota) has no work in progress, so its wait
 also survives `compozy daemon stop`. You can opt out in `config.toml`:
 
