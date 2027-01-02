@@ -89,8 +89,103 @@ func TestHostAgentLimits(t *testing.T) {
 	})
 }
 
+type capacityWorkspaces struct{ workspaceServiceStub }
+
+func (w capacityWorkspaces) ResolveForProfile(ctx context.Context, id, _ string) (workspace.ResolvedWorkspace, error) {
+	return w.Resolve(ctx, id)
+}
+
+type capacityRepositories struct{ WorktreeService }
+
+func (capacityRepositories) RepositoryKey(_ context.Context, root string) (string, error) {
+	if root == "/other" {
+		return "other", nil
+	}
+	return "repo", nil
+}
+
 func TestHostCapacity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check only the selected checkout of the project [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		roots := []workspace.Workspace{
+			{ID: "a", RootDir: "/one"},
+			{ID: "b", RootDir: "/two"},
+			{ID: "c", RootDir: "/other"},
+		}
+		cfg := config.DefaultWithHome(config.HomePaths{})
+		cfg.Computers.LocalRunAgents = true
+		h := BaseHandlers{
+			Config:    cfg,
+			Worktrees: capacityRepositories{},
+			Workspaces: capacityWorkspaces{workspaceServiceStub{
+				list: func(context.Context) ([]workspace.Workspace, error) { return roots, nil },
+				get: func(_ context.Context, id string) (workspace.Workspace, error) {
+					for _, ws := range roots {
+						if ws.ID == id {
+							return ws, nil
+						}
+					}
+					return workspace.Workspace{}, workspace.ErrWorkspaceNotFound
+				},
+				resolve: func(_ context.Context, id string) (workspace.ResolvedWorkspace, error) {
+					ws := workspace.ResolvedWorkspace{Workspace: workspace.Workspace{ID: id}, Config: cfg}
+					if id == "b" {
+						ws.Config.Worktrees.SetupCommand = "setup"
+						ws.Agents = []config.AgentDef{{Name: "review", Provider: "codex", Prompt: "Review."}}
+					}
+					return ws, nil
+				},
+			}},
+		}
+		req := contract.HostCapacityRequest{RepositoryKey: "repo", AgentName: "review"}
+		if got := h.HostCapacity(t.Context(), &req); got.WorkspaceID != "a" || got.State != hostAgentMissing {
+			t.Fatalf("origin lookup: %+v", got)
+		}
+		req.WorkspaceID = "b"
+		if got := h.HostCapacity(t.Context(), &req); got.WorkspaceID != "b" || !got.HasSetupCommand ||
+			slices.Contains(got.Missing, contract.HostMissingItem{State: hostAgentMissing, Name: "review"}) {
+			t.Fatalf("selected checkout: %+v", got)
+		}
+		req.Profile = "denied"
+		if got := h.HostCapacity(t.Context(), &req); got.State != hostNotPermitted || got.HasSetupCommand {
+			t.Fatalf("denied profile: %+v", got)
+		}
+		req.Profile = ""
+		for _, id := range []string{"missing", "c"} {
+			req.WorkspaceID = id
+			if got := h.HostCapacity(t.Context(), &req); got.State != hostProjectMissing || got.WorkspaceID != "" {
+				t.Fatalf("invalid checkout %q: %+v", req.WorkspaceID, got)
+			}
+		}
+	})
+	t.Run("Should send the checkout ID only to its owner and reject a different answer [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		var sent contract.HostCapacityRequest
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			body := `{"capabilities":["placement/1"]}`
+			if r.URL.Path == contract.HostCapacityPath {
+				sent = contract.HostCapacityRequest{}
+				if err := json.UnmarshalRead(r.Body, &sent); err != nil {
+					return nil, err
+				}
+				body = `{"state":"available","workspace_id":"another"}`
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}}
+		r := computers.PlacementRequest{RepositoryKey: "repo", WorkspaceID: "selected", ProjectComputerID: "owner"}
+		owner := computers.PlacementCandidate{ComputerID: "owner"}
+		h.placementCapacity(t.Context(), r, &owner)
+		if sent.WorkspaceID != "selected" || owner.State != hostProjectMissing || owner.WorkspaceID != "" {
+			t.Fatalf("owner: %+v, %+v", sent, owner)
+		}
+		peer := computers.PlacementCandidate{ComputerID: "peer"}
+		h.placementCapacity(t.Context(), r, &peer)
+		if sent.WorkspaceID != "" || sent.RepositoryKey != "repo" || peer.State != computers.Available ||
+			peer.WorkspaceID != "another" {
+			t.Fatalf("peer: %+v, %+v", sent, peer)
+		}
+	})
 	t.Run("Should check only requested names and allow a provisional project skill (UT-037)", func(t *testing.T) {
 		t.Parallel()
 		ready := &settings.MCPServerRuntimeStatus{State: settings.MCPServerRuntimeStateReady}
@@ -196,7 +291,7 @@ func TestHostCapacity(t *testing.T) {
 		cache := &hostCapacityCache{}
 		h := BaseHandlers{Settings: cache}
 		ws := &workspace.ResolvedWorkspace{
-			ID: "ws",
+			Workspace: workspace.Workspace{ID: "ws"},
 			Agents: []config.AgentDef{
 				{Name: "review", MCPServers: []config.MCPServer{{Name: "linear", Disabled: new(true)}}},
 			},
@@ -366,6 +461,7 @@ func TestPlacementProtocol(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		entry.targetUntil = h.nowUTC().Add(sessionCreateTTL(true))
 		entry.reservationID = "ended"
 		finish()
 		var sends int
@@ -393,6 +489,66 @@ func TestPlacementProtocol(t *testing.T) {
 		in.reach = func(id remoteproto.ComputerID) bool { return id == target.ComputerID }
 		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err != nil || sends != 2 {
 			t.Fatalf("retry: %v, sends %d", err, sends)
+		}
+	})
+	t.Run("Should extend the target window only after confirmed delivery [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		controllerNow := time.Unix(8000, 0)
+		targetNow := time.Unix(1000, 0)
+		h := BaseHandlers{
+			SessionCreateRegistry: &SessionCreateRegistry{},
+			Now:                   func() time.Time { return controllerNow },
+		}
+		key := sessionCreateKey{id: "lost"}
+		input := autoSessionRequest{request: contract.CreateSessionRequest{IdempotencyKey: key.id}}
+		entry, finish, err := h.placements.claim(t.Context(), key, input.request, h.nowUTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.decision.Chosen = computers.PlacementCandidate{ComputerID: "peer", Name: "peer"}
+		entry.targetUntil = controllerNow.Add(sessionCreateTTL(true))
+		finish()
+		target := BaseHandlers{
+			SessionCreateRegistry: &SessionCreateRegistry{}, Now: func() time.Time { return targetNow },
+			Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{ID: id}, nil
+			}},
+		}
+		_, _, settle, err := target.claimCreateResult(t.Context(), key, input.request, sessionCreateTTL(true), true)
+		if err != nil || settle == nil {
+			t.Fatalf("first target claim: %v", err)
+		}
+		settle(&session.Info{ID: "first"}, "")
+		sends := 0
+		send := func(computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt {
+			sends++
+			if sends == 1 {
+				info, _, create, err := target.claimCreateResult(
+					t.Context(),
+					key,
+					input.request,
+					sessionCreateTTL(true),
+					true,
+				)
+				if err != nil || create != nil || info == nil || info.ID != "first" {
+					t.Fatalf("target replay: session %+v, error %v", info, err)
+				}
+				return placementAttempt{outcome: placementAccepted}
+			}
+			return placementAttempt{outcome: placementUnconfirmed}
+		}
+		for i, delta := range []time.Duration{8 * time.Minute, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
+			controllerNow = controllerNow.Add(delta)
+			targetNow = targetNow.Add(delta)
+			err := h.placeAutoSession(t.Context(), key, input, "default", send)
+			if i < 3 && err != nil {
+				t.Fatal(err)
+			}
+			if i == 3 {
+				if _, ok := errors.AsType[*placementReplayExpired](err); !ok || sends != 3 {
+					t.Fatalf("expired replay: sends %d, error %v", sends, err)
+				}
+			}
 		}
 	})
 	t.Run("Should preserve a confirmed session through a lost worktree response [IT-002]", func(t *testing.T) {

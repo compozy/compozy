@@ -1,4 +1,5 @@
 {
+    "Stable retry key (Auto generates one when omitted)": "Chave estável para nova tentativa (o Auto gera uma se omitida)",
     "Retry failed subagent returns": "Tentar novamente os retornos do subagent que falharam",
     "Add a local project to a linked computer": "Adicionar um projeto local a um computador vinculado",
     "Preview the computer for a new session": "Ver qual computador receberá uma nova sessão",

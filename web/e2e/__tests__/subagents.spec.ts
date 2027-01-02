@@ -650,6 +650,21 @@ linkedTest.describe("a subagent on another computer", () => {
       await expect(remoteRow).toHaveCount(1, { timeout: 20_000 });
       await expect(remoteRow).toContainText(`Subagent of ${parentTitle} on ${source}`);
       await expect(here.locator(listRow).filter({ hasText: remoteTitle })).toHaveCount(0);
+
+      // The open branch of the parent lists the subagent only while its own row is not on screen.
+      // The fold shows that the branch has loaded, so a count of zero means that it hides the row.
+      const branchRow = sidebar
+        .locator('[data-slot="session-subagent-row"]')
+        .filter({ hasText: remoteTitle });
+      await here.locator(`[data-segment="subagents"][data-testid$="-${parentId}"]`).click();
+      const fold = there.getByTestId(`session-sidebar-computer-${host.id}-toggle`);
+      await fold.click();
+      await expect(branchRow).toHaveCount(1, { timeout: 20_000 });
+      await expect(remoteRow).toHaveCount(0);
+      await fold.click();
+      await expect(remoteRow).toHaveCount(1, { timeout: 20_000 });
+      await expect(branchRow).toHaveCount(0);
+      await expect(here.getByText("Shown under its computer.")).toBeVisible();
     }
   );
 });

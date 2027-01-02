@@ -63,7 +63,7 @@ func (h *BaseHandlers) HostCapacity(
 		addHostMissing(&result, "local_execution_disabled", "")
 	}
 	if req.RepositoryKey != "" && h.Workspaces != nil {
-		result.WorkspaceID = h.localWorkspaceForPlacement(ctx, req.RepositoryKey)
+		result.WorkspaceID = h.localWorkspaceForPlacement(ctx, req.RepositoryKey, req.WorkspaceID)
 	}
 	var resolved *workspace.ResolvedWorkspace
 	selection, err := h.hostProfile(ctx, req.Profile)

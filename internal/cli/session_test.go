@@ -925,6 +925,25 @@ func TestSessionPromptRejectsInvalidSpeed(t *testing.T) {
 func TestSessionNewWorkspaceOptions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should offer the original Auto key only within the retry window [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		cmd := newSessionCreateCommand(newTestDeps(t, nil))
+		if err := cmd.ParseFlags([]string{"--new-worktree", "--name", "two words"}); err != nil {
+			t.Fatal(err)
+		}
+		req := CreateSessionRequest{Workspace: "ws-one", IdempotencyKey: "original"}
+		api := &daemonAPIError{payload: contract.ErrorPayload{Code: "session_create_unconfirmed", Error: "Unconfirmed"}}
+		if got := autoCreateFailure(cmd, &req, api); got != api || strings.Contains(got.Error(), "original") {
+			t.Fatalf("expired key: %v", got)
+		}
+		api.payload.Retryable = true
+		got := autoCreateFailure(cmd, &req, api)
+		if !strings.Contains(got.Error(), "--new-worktree ") ||
+			!strings.Contains(got.Error(), "--idempotency-key original") {
+			t.Fatalf("missing retry command: %v", got)
+		}
+	})
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -941,6 +960,11 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 			request: CreateSessionRequest{Workspace: workspaceaccess.UserSelector},
 		},
 
+		{
+			name:    "Should forward the supplied session retry key [IT-002]",
+			args:    []string{"session", "new", "--workspace", "ws_abc", "--idempotency-key", "retry", "-o", "json"},
+			request: CreateSessionRequest{Workspace: "ws_abc", IdempotencyKey: "retry"},
+		},
 		{
 			name: "Should use a registered workspace",
 			args: []string{"session", "new", "--workspace", "ws_abc", "-o", "json"},
@@ -1000,6 +1024,7 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 				createSessionFn: func(_ context.Context, request CreateSessionRequest) (SessionRecord, error) {
 					if request.AgentName != tt.request.AgentName ||
 						request.Workspace != tt.request.Workspace ||
+						request.IdempotencyKey != tt.request.IdempotencyKey ||
 						request.WorkspacePath != tt.request.WorkspacePath ||
 						request.Worktree != tt.request.Worktree ||
 						!reflect.DeepEqual(request.NewWorktree, tt.request.NewWorktree) {
@@ -7015,6 +7040,61 @@ func TestSubagentLanguage(t *testing.T) {
 }
 
 func TestSubagentCommands(t *testing.T) {
+	t.Run("Should request placement messages in the human language for show and return", func(t *testing.T) {
+		const (
+			en   = "This computer is at its automatic limit."
+			pt   = "Este computador atingiu o limite automático."
+			path = "/api/workspaces/ws-subagents/subagents/sub-1"
+		)
+		for _, tc := range []struct{ lang, format, header, message string }{
+			{"en", "human", "", en},
+			{cliPortuguese, "human", cliPortuguese, pt},
+			{cliPortuguese, "json", "", en},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			var requests []string
+			transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, "[]"), nil
+				case "/api/workspaces/project":
+					return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"ws-subagents"}}`), nil
+				case path, path + "/return":
+					requests = append(requests, r.Method+" "+r.URL.Path)
+					language := r.Header.Get("Accept-Language")
+					if language != tc.header {
+						return nil, fmt.Errorf("%s: Accept-Language %q, want %q", r.URL.Path, language, tc.header)
+					}
+					row := subagentCLIRecord()
+					row.ParentSessionID = "parent"
+					row.Placement = &hooks.SubagentPlacementPayload{Reason: "local_full", Message: en}
+					if language == cliPortuguese {
+						row.Placement.Message = pt
+					}
+					body, err := json.Marshal(row)
+					return newHTTPResponse(http.StatusOK, string(body)), err
+				default:
+					return nil, fmt.Errorf("unexpected URL %s", r.URL)
+				}
+			})
+			deps := newTestDeps(t, nil)
+			deps.newClient = func(target ClientTarget) (DaemonClient, error) {
+				return &daemonClient{target: target, httpClient: &http.Client{Transport: transport}}, nil
+			}
+			for _, verb := range []string{"show", "return"} {
+				out, stderr, err := executeRootCommand(t, deps, "session", "subagents", verb,
+					"parent", "sub-1", "--workspace", "project", "-o", tc.format)
+				if err != nil || !strings.Contains(out, tc.message) || tc.format == "json" && !json.Valid([]byte(out)) {
+					t.Fatalf("%s, %s, %s: %q, %q, %v", tc.lang, tc.format, verb, out, stderr, err)
+				}
+			}
+			if !slices.Equal(requests, []string{"GET " + path, "GET " + path, "POST " + path + "/return"}) {
+				t.Fatalf("subagent requests: %v", requests)
+			}
+		}
+	})
 	t.Run("Should preserve a remote failure in JSON output", func(t *testing.T) {
 		t.Parallel()
 		row := subagentCLIRecord()

@@ -71,6 +71,10 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 		return h.createPlacedRemoteSession(c, d.Chosen, profile.ProfileName, placed, replay)
 	}
 	err = h.placeAutoSession(ctx, key, autoSessionRequest{request: req}, profile.ProfileName, send)
+	if expired, ok := errors.AsType[*placementReplayExpired](err); ok {
+		unconfirmedSession(c, expired.computer, "")
+		return
+	}
 	if errors.Is(err, errSessionCreateKeyReused) {
 		c.AbortWithStatusJSON(
 			http.StatusConflict,
@@ -179,8 +183,9 @@ func unconfirmedSession(c *gin.Context, name, key string) placementAttempt {
 	c.AbortWithStatusJSON(
 		http.StatusServiceUnavailable,
 		contract.ErrorPayload{
-			Code:  "session_create_unconfirmed",
-			Error: uilocale.FromRequest(c.Request).Format(message, map[string]string{placementComputerParam: name}),
+			Code:      sessionCreateUnconfirmed,
+			Retryable: strings.TrimSpace(key) != "",
+			Error:     uilocale.FromRequest(c.Request).Format(message, map[string]string{placementComputerParam: name}),
 		},
 	)
 	return placementAttempt{outcome: placementUnconfirmed}

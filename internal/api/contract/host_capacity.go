@@ -32,6 +32,7 @@ type HostRequiredSkill struct {
 }
 
 type HostCapacityRequest struct {
+	WorkspaceID        string              `json:"workspace_id,omitempty"`
 	RepositoryKey      string              `json:"repository_key"`
 	Profile            string              `json:"profile,omitempty"`
 	AgentName          string              `json:"agent_name,omitempty"`

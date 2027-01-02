@@ -1,4 +1,6 @@
 {
+    "Retry within 10 minutes with this command.": "Use este comando para tentar novamente em até 10 minutos.",
+    "auto names a computer here. Use its ID %s. From v0.10.0, auto selects a computer.": "Aqui, auto é o nome de um computador. Use o ID %s. A partir da v0.10.0, auto selecionará um computador.",
     "Computer      %s (%s)\n": "Computador    %s (%s)\n",
     "Session       %s on %s\n": "Sessão        %s em %s\n",
     "Account       %s\n": "Conta         %s\n",
