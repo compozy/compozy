@@ -1068,8 +1068,10 @@ func sourceFailureReceipt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := receipt{Result: &Result{Status: store.SubagentStatusFailed, Error: "The provider stopped."}}
-			r.Failure = failure{code: tc.code, name: tc.name}.payload()
+			r := receipt{
+				Failure: failure{code: tc.code, name: tc.name}.payload(),
+				Result:  &Result{Status: store.SubagentStatusFailed, Error: "The provider stopped."},
+			}
 			if err := s.settleReturn(ctx, e, &r); err != nil {
 				t.Fatal(err)
 			}

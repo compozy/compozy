@@ -108,7 +108,7 @@ func (t *Target) captureFiles(ctx context.Context, e *entry, out *output) {
 		f.Skipped = append(f.Skipped, hooks.SubagentSkippedFilePayload(entry))
 	}
 	if err != nil {
-		if detail, ok := errors.AsType[*worktree.FileError](err); ok && detail.Code == "files_too_large" {
+		if detail, ok := errors.AsType[*worktree.FileError](err); ok && detail.Code == filesTooLarge {
 			f.State = fileLarge
 			f.Path = e.progress.Path
 		}

@@ -57,7 +57,7 @@ func refusal(err error) Answer {
 	}
 	if f, ok := errors.AsType[*worktree.FileError](err); ok {
 		switch f.Code {
-		case "files_too_large", "file_not_allowed", transferFailed:
+		case filesTooLarge, "file_not_allowed", transferFailed:
 			return Answer{Refusal: f.Code}
 		}
 		return Answer{Refusal: invalidRequest}

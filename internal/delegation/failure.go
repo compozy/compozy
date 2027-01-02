@@ -16,6 +16,7 @@ const (
 	noEligible       = "no_eligible_computer"
 	tooLarge         = "code_too_large"
 	transferFailed   = "file_transfer_failed"
+	filesTooLarge    = "files_too_large"
 	failedDelegation = "delegation_failed"
 )
 
@@ -89,7 +90,7 @@ var failureMessages = map[string]string{
 	invalidRequest:               "%s could not accept the subagent request.",
 	transferFailed:               "The file transfer to %s failed.",
 	"file_not_allowed":           "A file cannot be sent to %s.",
-	"files_too_large":            "The files exceed the transfer limit on %s.",
+	filesTooLarge:                "The files exceed the transfer limit on %s.",
 	tooLarge:                     "The commits exceed the transfer limit on %s.",
 	"missing_part":               "%s did not receive all the required files.",
 	"canceled":                   "The subagent request on %s was canceled.",
