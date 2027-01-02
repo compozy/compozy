@@ -57,6 +57,26 @@ func (q *Queries) DelegationInputsToRelease(ctx context.Context) ([]SessionSubag
 	return items, nil
 }
 
+const deleteExpiredTargetDelegation = `-- name: DeleteExpiredTargetDelegation :execrows
+DELETE FROM remote_delegations
+WHERE source_computer_id = ? AND delegation_id = ? AND updated_at = ?
+ AND (phase = 'closed' OR (phase = 'settled' AND source_unlinked_at <> ''))
+`
+
+type DeleteExpiredTargetDelegationParams struct {
+	SourceComputerID string `json:"source_computer_id"`
+	DelegationID     string `json:"delegation_id"`
+	UpdatedAt        string `json:"updated_at"`
+}
+
+func (q *Queries) DeleteExpiredTargetDelegation(ctx context.Context, arg DeleteExpiredTargetDelegationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteExpiredTargetDelegation, arg.SourceComputerID, arg.DelegationID, arg.UpdatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const expiredTargetDelegations = `-- name: ExpiredTargetDelegations :many
 SELECT source_computer_id, delegation_id, request_digest, phase, request_json, progress_json, session_id, workspace_id, worktree_id, manifest_json, parts_json, prepared_json, reserved_until, cancel_requested_at, revision, state_json, result_json, last_seen_at, source_unlinked_at, created_at, updated_at FROM remote_delegations WHERE (phase = 'closed' AND updated_at < ?1)
  OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < ?1)
@@ -420,56 +440,6 @@ DELETE FROM session_subagent_remotes WHERE phase = 'closed' AND updated_at < ?
 func (q *Queries) PruneSourceDelegations(ctx context.Context, updatedAt string) error {
 	_, err := q.db.ExecContext(ctx, pruneSourceDelegations, updatedAt)
 	return err
-}
-
-const pruneTargetDelegations = `-- name: PruneTargetDelegations :many
-DELETE FROM remote_delegations WHERE (phase = 'closed' AND updated_at < ?1)
- OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < ?1) RETURNING source_computer_id, delegation_id, request_digest, phase, request_json, progress_json, session_id, workspace_id, worktree_id, manifest_json, parts_json, prepared_json, reserved_until, cancel_requested_at, revision, state_json, result_json, last_seen_at, source_unlinked_at, created_at, updated_at
-`
-
-func (q *Queries) PruneTargetDelegations(ctx context.Context, cutoff string) ([]RemoteDelegation, error) {
-	rows, err := q.db.QueryContext(ctx, pruneTargetDelegations, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RemoteDelegation{}
-	for rows.Next() {
-		var i RemoteDelegation
-		if err := rows.Scan(
-			&i.SourceComputerID,
-			&i.DelegationID,
-			&i.RequestDigest,
-			&i.Phase,
-			&i.RequestJson,
-			&i.ProgressJson,
-			&i.SessionID,
-			&i.WorkspaceID,
-			&i.WorktreeID,
-			&i.ManifestJson,
-			&i.PartsJson,
-			&i.PreparedJson,
-			&i.ReservedUntil,
-			&i.CancelRequestedAt,
-			&i.Revision,
-			&i.StateJson,
-			&i.ResultJson,
-			&i.LastSeenAt,
-			&i.SourceUnlinkedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const touchTargetDelegation = `-- name: TouchTargetDelegation :exec

@@ -205,5 +205,6 @@ type Journals interface {
 	TargetDelegations(context.Context) ([]store.TargetDelegation, error)
 	InsertTargetDelegation(context.Context, *store.TargetDelegation) error
 	SaveTargetDelegation(context.Context, *store.TargetDelegation, *store.TargetDelegation) error
-	PruneDelegations(context.Context, time.Time) ([]store.TargetDelegation, error)
+	PruneSourceDelegations(context.Context, time.Time) error
+	DeleteExpiredTargetDelegation(context.Context, *store.TargetDelegation) error
 }

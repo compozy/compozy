@@ -79,7 +79,7 @@ func (t *Target) Maintain(ctx context.Context, s *Source, logger *slog.Logger) {
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	retire := func() {
-		if err := t.retention(ctx); err != nil {
+		if err := t.retention(ctx, logger); err != nil {
 			logger.WarnContext(ctx, "Cannot retire expired delegations", "error", err)
 		}
 	}
@@ -99,7 +99,7 @@ func (t *Target) Maintain(ctx context.Context, s *Source, logger *slog.Logger) {
 	}
 }
 
-func (t *Target) retention(ctx context.Context) error {
+func (t *Target) retention(ctx context.Context, logger *slog.Logger) error {
 	rows, err := t.DB.TargetDelegations(ctx)
 	if err != nil {
 		return err
@@ -120,13 +120,9 @@ func (t *Target) retention(ctx context.Context) error {
 			next := *row
 			next.SourceUnlinkedAt = timestamp(t.Now())
 			next.UpdatedAt = next.SourceUnlinkedAt
-			if err := t.DB.SaveTargetDelegation(
-				ctx,
-				row,
-				&next,
-			); err != nil &&
-				!errors.Is(err, store.ErrDelegationConflict) {
-				return err
+			err := t.DB.SaveTargetDelegation(ctx, row, &next)
+			if !errors.Is(err, store.ErrDelegationConflict) {
+				t.retry.record(ctx, logger, "unlink/"+source+"/"+row.DelegationID, t.Now(), err)
 			}
 		}
 	}
@@ -137,19 +133,36 @@ func (t *Target) retention(ctx context.Context) error {
 	}
 	for i := range expired {
 		row := &expired[i]
-		if !validID.MatchString(row.SourceComputerID) || !validID.MatchString(row.DelegationID) {
-			return errInvalid
+		key := "retire/" + row.SourceComputerID + "/" + row.DelegationID
+		err := t.retire(ctx, row)
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		e, err := t.load(ctx, row.SourceComputerID, row.DelegationID)
-		if err != nil {
-			return err
-		}
-		if err := t.removeParts(ctx, e); err != nil {
-			return err
-		}
+		t.retry.record(ctx, logger, key, t.Now(), err)
 	}
-	_, err = t.DB.PruneDelegations(ctx, cutoff)
-	return err
+	return t.DB.PruneSourceDelegations(ctx, cutoff)
+}
+
+func (t *Target) retire(ctx context.Context, row *store.TargetDelegation) error {
+	if !validID.MatchString(row.SourceComputerID) || !validID.MatchString(row.DelegationID) {
+		return errInvalid
+	}
+	unlock, err := t.locks.acquire(ctx, row.SourceComputerID+"/"+row.DelegationID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	e, err := t.load(ctx, row.SourceComputerID, row.DelegationID)
+	if err != nil {
+		return err
+	}
+	if e.row.UpdatedAt != row.UpdatedAt {
+		return nil
+	}
+	if err := t.removeParts(ctx, e); err != nil {
+		return err
+	}
+	return t.DB.DeleteExpiredTargetDelegation(ctx, row)
 }
 
 // Only interrupted uploads are temporary. Accepted parts remain under journal ownership.

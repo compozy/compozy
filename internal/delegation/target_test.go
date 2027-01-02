@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -518,9 +519,16 @@ func TestTargetRetention(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ".incoming-1")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("interrupted upload: %v", err)
 	}
+	bad := e.row
+	bad.DelegationID = "bad"
+	bad.Phase = closed
+	bad.ProgressJson = "{"
+	if err := target.DB.InsertTargetDelegation(ctx, &bad); err != nil {
+		t.Fatal(err)
+	}
 	now = now.Add(30 * 24 * time.Hour)
 	target.AccountLink = func(context.Context, string) error { return computers.ErrOffline }
-	if err := target.retention(ctx); err != nil {
+	if err := target.retention(ctx, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
@@ -528,18 +536,18 @@ func TestTargetRetention(t *testing.T) {
 		t.Fatalf("offline: %+v %v", row, err)
 	}
 	target.AccountLink = func(context.Context, string) error { return computers.ErrNotFound }
-	if err := target.retention(ctx); err != nil {
+	if err := target.retention(ctx, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(14*24*time.Hour - time.Second)
-	if err := target.retention(ctx); err != nil {
+	if err := target.retention(ctx, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "files.part")); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(2 * time.Second)
-	if err := target.retention(ctx); err != nil {
+	if err := target.retention(ctx, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := target.DB.TargetDelegation(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
@@ -547,5 +555,8 @@ func TestTargetRetention(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expired parts: %v", err)
+	}
+	if _, err := target.DB.TargetDelegation(ctx, "source", bad.DelegationID); err != nil {
+		t.Fatalf("lost cleanup owner: %v", err)
 	}
 }

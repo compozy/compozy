@@ -233,24 +233,22 @@ func writeRemoteRoster(
 	return nil
 }
 
-func (g *SessionRepo) PruneDelegations(ctx context.Context, cutoff time.Time) ([]store.TargetDelegation, error) {
-	var removed []store.TargetDelegation
-	err := g.executeWriteQuery(ctx, "prune delegation journals", func(ctx context.Context, q *sqlcgen.Queries) error {
-		at := store.FormatTimestamp(cutoff)
-		if err := q.PruneSourceDelegations(ctx, at); err != nil {
-			return err
-		}
-		rows, err := q.PruneTargetDelegations(ctx, at)
-		if err != nil {
-			return err
-		}
-		removed = make([]store.TargetDelegation, len(rows))
-		for i := range rows {
-			removed[i] = store.TargetDelegation(rows[i])
-		}
-		return nil
+func (g *SessionRepo) PruneSourceDelegations(ctx context.Context, cutoff time.Time) error {
+	return g.executeWriteQuery(ctx, "prune source delegations", func(ctx context.Context, q *sqlcgen.Queries) error {
+		return q.PruneSourceDelegations(ctx, store.FormatTimestamp(cutoff))
 	})
-	return removed, err
+}
+
+func (g *SessionRepo) DeleteExpiredTargetDelegation(ctx context.Context, row *store.TargetDelegation) error {
+	return g.executeWriteQuery(
+		ctx,
+		"delete expired target delegation",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			return delegationWrite(q.DeleteExpiredTargetDelegation(ctx, sqlcgen.DeleteExpiredTargetDelegationParams{
+				SourceComputerID: row.SourceComputerID, DelegationID: row.DelegationID, UpdatedAt: row.UpdatedAt,
+			}))
+		},
+	)
 }
 
 // Contact does not invalidate a concurrent worker's conditional write.

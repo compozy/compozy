@@ -32,9 +32,10 @@ WHERE id = sqlc.arg(id) AND status IN ('queued','running','waiting');
 DELETE FROM session_subagent_remotes WHERE phase = 'closed' AND updated_at < ?
  AND (request_json = '' OR CASE WHEN json_valid(bundle_json) THEN json_extract(bundle_json,'$.Released') = 1 ELSE 0 END);
 
--- name: PruneTargetDelegations :many
-DELETE FROM remote_delegations WHERE (phase = 'closed' AND updated_at < sqlc.arg(cutoff))
- OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff)) RETURNING *;
+-- name: DeleteExpiredTargetDelegation :execrows
+DELETE FROM remote_delegations
+WHERE source_computer_id = ? AND delegation_id = ? AND updated_at = ?
+ AND (phase = 'closed' OR (phase = 'settled' AND source_unlinked_at <> ''));
 
 -- name: InsertSourceDelegation :execrows
 INSERT INTO session_subagent_remotes (delegation_id, subagent_id, attached, computer_id, attempt, phase, grant_json, request_json, bundle_json, attempts_json, start_sent_at, revision, cancel_requested_at, cancel_reason, last_contact_at, return_json, created_at, updated_at)
