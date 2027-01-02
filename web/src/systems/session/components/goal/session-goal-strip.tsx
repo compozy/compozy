@@ -5,14 +5,18 @@ import { useId, useState } from "react";
 
 import { Eyebrow, Pill, Spinner, TranscriptDisclosure, type PillTone } from "@compozy/ui";
 
+import { isGoalStarting } from "../../lib/linked-goal";
 import { describeGoalCommandFailure } from "../../lib/session-goal-chat-transport";
 
 import type { GoalComposerAffordance, SessionGoalSnapshot } from "./goal-status-types";
+import { LinkedGoalLine } from "./linked-goal-line";
 import { SessionGoalControls, type SessionGoalControlsProps } from "./session-goal-controls";
 import { SessionGoalStripBody } from "./session-goal-strip-body";
 
 export interface SessionGoalStripProps extends SessionGoalControlsProps {
   snapshot: SessionGoalSnapshot;
+  /** The Goal of an always-on agent, shown in the main chat while it runs in its own session. */
+  linked?: boolean;
   composerAffordance?: GoalComposerAffordance;
   onPrefillComposer?: (text: string) => void;
 }
@@ -77,15 +81,45 @@ function goalState(
   return { state: "blocked", label: m.session_inspector_blocked({}, { locale }), tone: "warning" };
 }
 
+/** The words of a linked Goal: it works elsewhere, so its state names the work, not this chat. */
+function linkedGoalState(
+  snapshot: SessionGoalSnapshot,
+  locale: Locale
+): ReturnType<typeof goalState> {
+  if (isGoalStarting(snapshot))
+    return {
+      state: "starting",
+      label: m.session_inspector_goal_starting({}, { locale }),
+      tone: "neutral",
+    };
+  const state = goalState(snapshot, locale);
+  if (state.state === "active")
+    return { ...state, label: m.session_inspector_goal_working({}, { locale }) };
+  if (state.state === "done")
+    return { ...state, label: m.session_inspector_goal_finished({}, { locale }) };
+  return state;
+}
+
+/** Causes that hold a Goal and that the person can act on. */
+const EXPLAINED_CAUSES: ReadonlySet<string> = new Set([
+  "goal_wait_timeout",
+  "goal_wait_unavailable",
+  "instance_paused",
+  "instance_budget_exhausted",
+]);
+
 /** Explains waiting, control transitions, and wait attention causes on the Goal surface. */
 function goalStateGuidance(
   state: string,
-  cause: SessionGoalSnapshot["cause"],
+  { cause, run_status: runStatus }: SessionGoalSnapshot,
+  linked: boolean,
   locale: Locale
 ): string | null {
-  if (cause === "goal_wait_timeout" || cause === "goal_wait_unavailable") {
-    return describeGoalCommandFailure(cause, locale);
-  }
+  if (cause && EXPLAINED_CAUSES.has(cause)) return describeGoalCommandFailure(cause, locale);
+  if (linked && runStatus === "needs-approval")
+    return m.session_inspector_goal_waits_for_approval({}, { locale });
+  if (linked && state === "paused") return m.session_inspector_goal_linked_paused({}, { locale });
+  if (linked && state === "stopped") return m.session_inspector_goal_linked_stopped({}, { locale });
   switch (state) {
     case "paused":
       return m.session_inspector_goal_paused_resume_it_explicitly_to_continue({}, { locale });
@@ -121,6 +155,7 @@ const PENDING_LABEL = (locale: Locale) => ({
 /** One control surface: explicit state and actions, followed by the objective and its details. */
 export function SessionGoalStrip({
   snapshot,
+  linked = false,
   composerAffordance,
   onPrefillComposer,
   ...controls
@@ -129,14 +164,18 @@ export function SessionGoalStrip({
 
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const state = goalState(snapshot, locale);
+  const state = linked ? linkedGoalState(snapshot, locale) : goalState(snapshot, locale);
   const moved = snapshot.bound_session_id !== snapshot.origin_session_id;
   const facts = m.session_inspector_step_turns_used_of_turn_limit(
     { turns_used: snapshot.turns_used, turn_limit: snapshot.turn_limit },
     { locale }
   );
-  const pending = controls.pendingAction !== undefined || state.state === "pausing";
-  const guidance = goalStateGuidance(state.state, snapshot.cause, locale);
+  // A Goal that waits for its run has no steps yet.
+  const ownFacts = linked && !snapshot.run_id ? null : facts;
+  const goalFacts = moved ? m.session_inspector_moved_facts({ facts }, { locale }) : ownFacts;
+  const pending =
+    controls.pendingAction !== undefined || state.state === "pausing" || state.state === "starting";
+  const guidance = goalStateGuidance(state.state, snapshot, linked, locale);
   const label = controls.pendingAction
     ? PENDING_LABEL(locale)[controls.pendingAction]
     : state.label;
@@ -191,13 +230,14 @@ export function SessionGoalStrip({
             data-testid="goal-strip-facts"
             className="ml-auto shrink-0 text-transcript-meta text-subtle tabular-nums"
           >
-            {moved ? m.session_inspector_moved_facts({ facts }, { locale }) : facts}
+            {goalFacts}
           </span>
         }
       />
       {guidance && (!pending || state.state === "pausing") ? (
         <p className="px-1 pt-1 text-transcript-caption text-subtle">{guidance}</p>
       ) : null}
+      {linked ? <LinkedGoalLine snapshot={snapshot} /> : null}
       {snapshot.context.diagnostic ? (
         <p role="status" className="px-1 pt-1 text-transcript-caption text-subtle">
           {m.session_inspector_context_usage_is_unavailable_goal_controls_remain_available(

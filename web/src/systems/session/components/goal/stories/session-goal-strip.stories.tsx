@@ -197,6 +197,49 @@ export const Moved: Story = {
   },
 };
 
+const linkedGoal = {
+  bound_session_id: "session_goal",
+  branch: "goal/transcript",
+  goal_session_id: "session_goal",
+  instance_id: "ainst-1",
+  link_state: "active",
+  origin_session_id: "session_goal",
+} satisfies Partial<SessionGoalSnapshot>;
+
+export const LinkedStarting: Story = {
+  args: {
+    linked: true,
+    snapshot: snapshot({
+      ...linkedGoal,
+      branch: "",
+      last_verdict: null,
+      link_state: "reserved",
+      run_id: "",
+      run_status: "queued",
+      status: "waiting",
+      turns_used: 0,
+    }),
+  },
+};
+
+export const LinkedWorking: Story = {
+  args: { linked: true, snapshot: snapshot(linkedGoal) },
+};
+
+export const LinkedNeedsApproval: Story = {
+  args: {
+    linked: true,
+    snapshot: snapshot({ ...linkedGoal, run_status: "needs-approval", status: "paused" }),
+  },
+};
+
+export const LinkedSameFolder: Story = {
+  args: {
+    linked: true,
+    snapshot: snapshot({ ...linkedGoal, branch: "", shared_folder: true }),
+  },
+};
+
 export const WithDraftAction: Story = {
   args: {
     snapshot: snapshot(),

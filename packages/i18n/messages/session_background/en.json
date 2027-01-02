@@ -403,5 +403,20 @@
     "session_background_delivery_open_turn": "Open the checked reply",
     "session_background_delivery_step_done": "Done",
     "session_background_delivery_step_failed": "Failed",
-    "session_background_delivery_step_running": "Not finished"
+    "session_background_delivery_step_running": "Not finished",
+    "session_background_goal_result_done": "The Goal is finished",
+    "session_background_goal_result_failed": "The Goal failed",
+    "session_background_goal_result_stopped": "The Goal was stopped",
+    "session_background_goal_result_exhausted": "The Goal reached its step limit",
+    "session_background_goal_result_unfinished": "The Goal ended before it was complete",
+    "session_background_goal_result_verdict": "Last verdict: {verdict}",
+    "session_background_goal_result_issues": "Still open",
+    "session_background_goal_result_branch": "Branch: {branch}",
+    "session_background_team": "Team",
+    "session_background_team_open": "Open team",
+    "session_background_team_working": "Team: {live} of {limit} working",
+    "session_background_team_limit": "Paused. This agent reached its daily limit.",
+    "session_background_team_limit_detail": "No team member starts a new turn until you resume the agent.",
+    "session_background_team_paused": "Paused with the agent.",
+    "session_background_team_disabled": "New team members are turned off for this agent."
 }

@@ -147,7 +147,9 @@ function GoalPrimaryControl({
 export function SessionGoalControls(props: SessionGoalControlsProps) {
   const locale = useLocale();
 
-  const [stopRunId, setStopRunId] = useState<string | null>(null);
+  // A linked Goal keeps its session when it gets its run, so an open confirmation stays open.
+  const goalId = props.snapshot?.goal_session_id || props.snapshot?.run_id || null;
+  const [stopGoalId, setStopGoalId] = useState<string | null>(null);
   const primary = primaryAction(props, locale);
   const stoppable = props.snapshot?.live === true && props.onStop !== undefined;
   if (!primary && !stoppable) return null;
@@ -172,7 +174,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
           size="sm"
           variant="quiet"
           disabled={pending}
-          onClick={() => setStopRunId(props.snapshot?.run_id ?? null)}
+          onClick={() => setStopGoalId(goalId)}
           data-testid="goal-control-stop"
         >
           {props.pendingAction === "stop" ? (
@@ -186,9 +188,9 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
         </Button>
       ) : null}
       <ConfirmDialog
-        open={stopRunId !== null && stopRunId === props.snapshot?.run_id && stoppable}
+        open={stopGoalId !== null && stopGoalId === goalId && stoppable}
         onOpenChange={open => {
-          if (!open) setStopRunId(null);
+          if (!open) setStopGoalId(null);
         }}
         title={m.session_inspector_stop_this_goal({}, { locale })}
         description={m.session_inspector_this_interrupts_the_current_goal_turn_and_ends(
@@ -200,7 +202,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
         cancelLabel={m.session_inspector_keep_goal({}, { locale })}
         icon={Square}
         onConfirm={() => {
-          setStopRunId(null);
+          setStopGoalId(null);
           props.onStop?.();
         }}
       />
