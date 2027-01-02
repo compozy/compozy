@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	instanceMoveCommand = "move-to-computer"
-	instanceMoveRestore = "restore-here"
+	instanceMoveCommand   = "move-to-computer"
+	instanceMoveRestore   = "restore-here"
+	instanceMoveDryRun    = "dry-run"
+	instanceMoveCanceled  = "move canceled"
+	instanceMovePreflight = "preflight"
 )
 
 func newInstanceMoveCommand(deps commandDeps) *cobra.Command {
@@ -56,11 +59,11 @@ func newInstanceMoveCommand(deps commandDeps) *cobra.Command {
 	flags.StringVar(&request.TargetComputerID, "to", "", "Target computer name or ID")
 	flags.StringVar(&request.TargetProfileID, "target-profile", "", "Target profile ID")
 	flags.StringVar(&request.TargetWorkspaceID, "target-workspace", "", "Target workspace ID")
-	flags.BoolVar(&dryRun, "dry-run", false, "Show the plan without moving the agent")
-	flags.BoolVar(&yes, "yes", false, "Confirm the move")
-	cmd.MarkFlagsMutuallyExclusive("dry-run", "yes")
+	flags.BoolVar(&dryRun, instanceMoveDryRun, false, "Show the plan without moving the agent")
+	flags.BoolVar(&yes, yesFlagName, false, "Confirm the move")
+	cmd.MarkFlagsMutuallyExclusive(instanceMoveDryRun, yesFlagName)
 	cmd.AddCommand(
-		instanceMoveAction(deps, "status", "Show the agent move status"),
+		instanceMoveAction(deps, statusCommandKey, "Show the agent move status"),
 		instanceMoveAction(deps, "cancel", "Cancel the agent move before confirmation"),
 		instanceMoveAction(deps, instanceMoveRestore, "Restore the local copy of the agent"),
 	)
@@ -103,7 +106,7 @@ func (c *daemonClient) moveAgentInstance(cmd *cobra.Command, id string,
 		fmt.Fprint(cmd.ErrOrStderr(), instanceMoveText(&result))
 		fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "%s %q to %s? [y/N] "), commandLabel(cmd, "Move"),
 			result.AgentName, cmp.Or(result.Target.ComputerName, result.Target.ComputerID))
-		if err := readMoveConfirmation(cmd, cmd.InOrStdin(), commandLabel(cmd, "move canceled")); err != nil {
+		if err := readMoveConfirmation(cmd, cmd.InOrStdin(), commandLabel(cmd, instanceMoveCanceled)); err != nil {
 			return err
 		}
 		result = contract.AgentInstanceMoveResponse{}
@@ -132,11 +135,11 @@ func instanceMoveAction(deps commandDeps, action, short string) *cobra.Command {
 			}
 			path := "/api/agent-instance-moves/" + url.PathEscape(strings.TrimSpace(args[0]))
 			var result contract.AgentInstanceMoveResponse
-			if action == "status" || (action == instanceMoveRestore && !yes) {
+			if action == statusCommandKey || (action == instanceMoveRestore && !yes) {
 				if err := client.doJSON(cmd.Context(), http.MethodGet, path, nil, nil, &result); err != nil {
 					return err
 				}
-				if action == "status" {
+				if action == statusCommandKey {
 					return writeInstanceMove(cmd, &result, false)
 				}
 				if !result.CanRestore {
@@ -144,7 +147,11 @@ func instanceMoveAction(deps commandDeps, action, short string) *cobra.Command {
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "Restore %q here from the copy made at %s? [y/N] "),
 					result.AgentName, moveLocalTime(result.CopyAt))
-				if err := readMoveConfirmation(cmd, cmd.InOrStdin(), commandLabel(cmd, "move canceled")); err != nil {
+				if err := readMoveConfirmation(
+					cmd,
+					cmd.InOrStdin(),
+					commandLabel(cmd, instanceMoveCanceled),
+				); err != nil {
 					return err
 				}
 				result = contract.AgentInstanceMoveResponse{}
@@ -157,7 +164,7 @@ func instanceMoveAction(deps commandDeps, action, short string) *cobra.Command {
 		},
 	}
 	if action == instanceMoveRestore {
-		cmd.Flags().BoolVar(&yes, "yes", false, "Confirm the restore")
+		cmd.Flags().BoolVar(&yes, yesFlagName, false, "Confirm the restore")
 	}
 	return cmd
 }
@@ -167,11 +174,11 @@ func writeInstanceMove(cmd *cobra.Command, m *contract.AgentInstanceMoveResponse
 		return err
 	}
 	switch {
-	case (preview || m.Phase == "preflight") && !m.Eligible:
+	case (preview || m.Phase == instanceMovePreflight) && !m.Eligible:
 		return withCommandExitCode(2, cliErrorf("The agent cannot move yet."))
-	case m.Phase == "canceled":
-		return withCommandExitCode(3, cliErrorf("move canceled"))
-	case m.Phase == "failed" || m.Phase == "superseded":
+	case m.Phase == instancemove.Canceled:
+		return withCommandExitCode(3, cliErrorf(instanceMoveCanceled))
+	case m.Phase == instancemove.Failed || m.Phase == instancemove.Superseded:
 		return withCommandExitCode(1, cliErrorf("The agent move failed."))
 	}
 	return nil

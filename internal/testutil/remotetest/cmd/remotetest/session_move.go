@@ -368,19 +368,24 @@ func withAgentMoveBarrier[T http.Handler](barriers string, wrap func(T) http.Han
 	return func(app T) http.Handler {
 		next := wrap(app)
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/v1/computers/") &&
-				strings.HasSuffix(req.URL.Path, "/agent-instance-moves/reserve") {
-				if _, err := os.Stat(filepath.Join(barriers, "agent-move-refuse")); err == nil {
-					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("Cache-Control", "no-store")
-					w.WriteHeader(http.StatusConflict)
-					_ = json.NewEncoder(w).Encode(map[string]string{
-						"code": remoteproto.AgentMoveInProgress, "error": "A computer is moving this agent.",
-					})
-					return
-				}
+			if req.Method != http.MethodPost || !strings.HasPrefix(req.URL.Path, "/v1/computers/") ||
+				!strings.HasSuffix(req.URL.Path, "/agent-instance-moves/reserve") {
+				next.ServeHTTP(w, req)
+				return
 			}
-			next.ServeHTTP(w, req)
+			if _, err := os.Stat(filepath.Join(barriers, "agent-move-refuse")); err != nil {
+				next.ServeHTTP(w, req)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusConflict)
+			if err := json.NewEncoder(w).Encode(map[string]string{
+				"code": remoteproto.AgentMoveInProgress, "error": "A computer is moving this agent.",
+			}); err != nil {
+				// The response already has a status. Never forward a refused reservation.
+				return
+			}
 		})
 	}
 }

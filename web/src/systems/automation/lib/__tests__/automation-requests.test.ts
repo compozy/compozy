@@ -20,6 +20,7 @@ import {
   setAutomationFormEvent,
   setAutomationFormStart,
 } from "../automation-form-draft";
+import { linkedActionOptions } from "../automation-linked-action";
 import {
   buildAutomationJobRequest,
   buildAutomationJobUpdateRequest,
@@ -60,6 +61,14 @@ describe("check and source of an automation", () => {
     const older = buildAutomationJobUpdateRequest(automationJobToDraft(makeDetailJob()));
     expect(older).not.toHaveProperty("precheck");
     expect(older).not.toHaveProperty("clear_precheck");
+  });
+
+  it("Should read no linked actions from an older CompozyOS that sends null", () => {
+    const heartbeat = {
+      actions: null,
+      authority: { digest: "", status: "none", check_ins: {}, actions: null },
+    } as unknown as Parameters<typeof linkedActionOptions>[0];
+    expect(linkedActionOptions(heartbeat)).toEqual([]);
   });
 
   it("Should keep a linked action, and remove it with an empty ID when the mode cannot run it", () => {

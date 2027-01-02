@@ -25,9 +25,17 @@ func agentMoveOperations() []OperationSpec {
 			RequestBody: req,
 			Responses:   []ResponseSpec{ok(result)},
 		},
-		{Method: httpMethodPost, Path: start, OperationID: "startAgentInstanceMove",
-			Summary: "Move an agent to another computer", Parameters: agent, RequestBody: req,
-			Responses: []ResponseSpec{{Status: http.StatusAccepted, Description: "Accepted", Body: result}}},
+		{
+			Method:      httpMethodPost,
+			Path:        start,
+			OperationID: "startAgentInstanceMove",
+			Summary:     "Move an agent to another computer",
+			Parameters:  agent,
+			RequestBody: req,
+			Responses: []ResponseSpec{
+				{Status: http.StatusAccepted, Description: specAcceptedDescription, Body: result},
+			},
+		},
 		{Method: httpMethodGet, Path: status, OperationID: "getAgentInstanceMove",
 			Summary: "Read the status of an agent move", Parameters: move, Responses: []ResponseSpec{ok(result)}},
 		{
@@ -55,7 +63,7 @@ func agentMovePeerOperations() []OperationSpec {
 			RequestBody: instancemove.Message{}, Responses: moveResponses(http.StatusOK, instancemove.Reply{})}
 		if op == "payload" {
 			spec.RequestBody = []byte{}
-			spec.RequestContentType = "application/octet-stream"
+			spec.RequestContentType = requestOctetStream
 		}
 		ops = append(ops, spec)
 	}

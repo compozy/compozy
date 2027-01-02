@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/vault"
@@ -43,7 +42,7 @@ func isOverlayManagedSource(source JobSource) bool {
 
 func applyWebhookSecretRef(current Trigger, previous *Trigger, write *WebhookSecretWrite) Trigger {
 	next := cloneTrigger(current)
-	if !strings.EqualFold(strings.TrimSpace(next.Event), "webhook") {
+	if !strings.EqualFold(strings.TrimSpace(next.Event), triggerEventWebhook) {
 		next.WebhookSecretRef = ""
 		return next
 	}
@@ -62,7 +61,7 @@ func applyWebhookSecretRef(current Trigger, previous *Trigger, write *WebhookSec
 }
 
 func requireWebhookSecretRef(trigger Trigger) error {
-	if !strings.EqualFold(strings.TrimSpace(trigger.Event), "webhook") {
+	if !strings.EqualFold(strings.TrimSpace(trigger.Event), triggerEventWebhook) {
 		return nil
 	}
 	if strings.TrimSpace(trigger.WebhookSecretRef) == "" {
@@ -70,6 +69,8 @@ func requireWebhookSecretRef(trigger Trigger) error {
 	}
 	return nil
 }
+
+const webhookResourcePrefix = "wbh"
 
 func defaultAutomationWebhookSecretRef(triggerID string) string {
 	return "vault:automation/triggers/" + strings.TrimSpace(triggerID) + "/webhook-secret"
@@ -104,7 +105,7 @@ func (m *Manager) applyWebhookSecretWritePointer(
 }
 
 func (m *Manager) applyWebhookSecretWrite(ctx context.Context, trigger Trigger, write WebhookSecretWrite) error {
-	if !strings.EqualFold(strings.TrimSpace(trigger.Event), "webhook") {
+	if !strings.EqualFold(strings.TrimSpace(trigger.Event), triggerEventWebhook) {
 		if strings.TrimSpace(write.Ref) != "" || write.Value != nil {
 			return errors.New("automation: webhook secret write is only valid for webhook triggers")
 		}
@@ -160,17 +161,19 @@ func (m *Manager) deleteOwnedWebhookSecretIfPresent(ctx context.Context, trigger
 }
 
 func (m *Manager) ensureTriggerWebhookID(ctx context.Context, trigger Trigger) (Trigger, error) {
-	if !strings.EqualFold(strings.TrimSpace(trigger.Event), "webhook") || strings.TrimSpace(trigger.WebhookID) != "" {
+	if !strings.EqualFold(strings.TrimSpace(trigger.Event), triggerEventWebhook) ||
+		strings.TrimSpace(trigger.WebhookID) != "" {
 		return trigger, nil
 	}
 
 	next := cloneTrigger(trigger)
-	next.WebhookID = stableConfigID("wbh", next.ID)
+	next.WebhookID = stableConfigID(webhookResourcePrefix, next.ID)
 	return m.store.UpdateTrigger(ctx, next)
 }
 
 func (m *Manager) currentWebhookSecret(ctx context.Context, trigger Trigger) (string, error) {
-	if !strings.EqualFold(strings.TrimSpace(trigger.Event), "webhook") || strings.TrimSpace(trigger.ID) == "" {
+	if !strings.EqualFold(strings.TrimSpace(trigger.Event), triggerEventWebhook) ||
+		strings.TrimSpace(trigger.ID) == "" {
 		return "", nil
 	}
 	if strings.TrimSpace(trigger.WebhookSecretRef) == "" || m.webhookSecrets == nil {
@@ -187,7 +190,7 @@ func (m *Manager) currentWebhookSecret(ctx context.Context, trigger Trigger) (st
 }
 
 func (m *Manager) restoreWebhookSecret(ctx context.Context, trigger Trigger, secret string) error {
-	if !strings.EqualFold(strings.TrimSpace(trigger.Event), "webhook") {
+	if !strings.EqualFold(strings.TrimSpace(trigger.Event), triggerEventWebhook) {
 		return m.deleteOwnedWebhookSecretIfPresent(ctx, trigger)
 	}
 	if strings.TrimSpace(secret) == "" {

@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
+
+const moveJobResource = "automation.job"
 
 const moveSessions = `WITH owned AS (
  SELECT id FROM sessions WHERE instance_id=?1 OR spend_instance_id=?1
@@ -163,15 +166,15 @@ func listMoveResources(ctx context.Context, db globalSQLExecutor, x *instancemov
 			res.CheckTools = append(res.CheckTools, tool)
 		}
 		switch {
-		case source != "dynamic":
+		case source != string(automation.JobSourceDynamic):
 			res.Static = append(res.Static, id)
-		case kind == "automation.job":
+		case kind == moveJobResource:
 			res.Enabled[id] = enabled
 			res.Jobs = append(res.Jobs, id)
 		default:
 			res.Enabled[id] = enabled
 			res.Triggers = append(res.Triggers, id)
-			if event == "webhook" {
+			if event == automation.TriggerEventWebhook {
 				res.Webhooks = append(res.Webhooks, id)
 			}
 		}

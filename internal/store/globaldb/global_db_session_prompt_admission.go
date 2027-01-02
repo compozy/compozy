@@ -210,21 +210,7 @@ func claimSessionPromptAdmission(
 		return store.SessionPromptAdmission{}, false, err
 	}
 
-	message, err := queries.GetSessionPromptAdmissionByMessageID(
-		ctx,
-		sqlcgen.GetSessionPromptAdmissionByMessageIDParams{
-			WorkspaceID: req.WorkspaceID, SessionID: req.SessionID, MessageID: req.MessageID,
-		},
-	)
-	if err == nil {
-		return store.SessionPromptAdmission{}, false, fmt.Errorf(
-			"%w: message_id %q is already bound to idempotency_key %q",
-			store.ErrSessionPromptMessageConflict,
-			req.MessageID,
-			message.IdempotencyKey,
-		)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if err := checkPromptMessageID(ctx, queries, &req); err != nil {
 		return store.SessionPromptAdmission{}, false, err
 	}
 	if err := checkMoveInput(ctx, exec, req.SessionID); err != nil {
@@ -263,6 +249,31 @@ func claimSessionPromptAdmission(
 		err = registerAdmissionReplyWatch(ctx, exec, admission)
 	}
 	return admission, true, err
+}
+
+func checkPromptMessageID(
+	ctx context.Context,
+	queries *sqlcgen.Queries,
+	req *store.SessionPromptAdmissionRequest,
+) error {
+	message, err := queries.GetSessionPromptAdmissionByMessageID(
+		ctx,
+		sqlcgen.GetSessionPromptAdmissionByMessageIDParams{
+			WorkspaceID: req.WorkspaceID, SessionID: req.SessionID, MessageID: req.MessageID,
+		},
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(
+		"%w: message_id %q is already bound to idempotency_key %q",
+		store.ErrSessionPromptMessageConflict,
+		req.MessageID,
+		message.IdempotencyKey,
+	)
 }
 
 func encodeSessionPromptAdmissionPayload(
