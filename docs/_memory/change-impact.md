@@ -50,11 +50,14 @@
   `00294` adds interruptions, restart history, items, notice decisions, terminal records, notes and schedules. Existing daemon stops enter the upgrade check as `unchecked`.
   `00295` adds process identity, terminal runs, output clipping and run 1 for existing monitors.
   `00296` populates interruption and quota state, maintains both with triggers and rebuilds catalog indexes. The first upgrade reconciles the catalog.
-  History retains 50 starts. Settled interruptions expire after 30 days. Home metadata tracks unclean starts. The CLI records stop intent and receipts by PID and start time.
+  The daemon retains 50 starts. History hides a `system` row only when it has no cause and no items.
+  A new installation shows empty history. The first heartbeat remains available. A first start that recovers work after an upgrade stays visible.
+  Settled interruptions expire after 30 days. Home metadata tracks unclean starts. The CLI records stop intent and receipts by PID and start time.
   Restart boundaries add optional `notice_delivered_for`. Operation journals correlate schedules with their operations.
   The bell accepts stored `restart_paused` notices with resource `daemon`. This state reader has no expiry.
   Public changes are additive. No public shim or removal release applies. Web replaces its local stopped-to-done rule.
 - **Web, desktop and phone.** Web adds **Continue**, question history, ended terminals, automatic start controls and **Last restart** in Settings.
+  The report says **The system stopped CompozyOS** for a system signal and **Restarted** for a system stop without a known cause.
   Web and desktop show impact and the menubar wait. An older linked daemon offers only the immediate action. App-only updates skip the dialog.
   The phone shows the interruption and accepts answers or a new message. It has no **Continue** or question **Cancel** action.
 - **Docs and skill.** Both locales cover daemon operations, CLI, settings, sessions, monitors, scheduling, Swarm, Terminal and phone behavior.
