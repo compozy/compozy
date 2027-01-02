@@ -7,6 +7,7 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   agentDayCardsOptions,
   type AgentDayCard,
+  type AgentDayCards,
   type AgentInstancePayload,
 } from "@/systems/agent";
 
@@ -38,8 +39,8 @@ export function useDayReport(
   const runs = loaded && found >= 0 ? loaded : [data];
   const position = Math.max(found, 0);
   const shows = Boolean(instance) && position === 0;
-  const ofDay = (cards: readonly AgentDayCard[] | null) =>
-    cards?.find(card => card.anchor_report_id === day.anchorId) ?? null;
+  const ofDay = (days: AgentDayCards | null) =>
+    days?.day_cards.find(card => card.anchor_report_id === day.anchorId) ?? null;
   const recent = useQuery({
     ...agentDayCardsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: shows,

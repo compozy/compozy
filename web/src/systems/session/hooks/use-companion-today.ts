@@ -7,9 +7,8 @@ import { agentDayCardsOptions } from "@/systems/agent";
 
 import type { CompanionScope } from "../components/always-on/companion/always-on-companion-types";
 import { companionNeedsOptions } from "../lib/companion-needs-query-options";
-import { presentDayCard, type CompanionToday, type DayNotices } from "../lib/day-card";
-import { dayCardNotice } from "../lib/session-notice";
-import { useNoticeSeen } from "./use-notice-seen";
+import { nextDayRead, presentDayCard, type CompanionToday, type DayNotices } from "../lib/day-card";
+import { useDayCardSeen } from "./use-day-card-seen";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
@@ -41,12 +40,16 @@ export function useCompanionToday(scope: CompanionScope): CompanionToday | undef
   const query = useWindowQuery({
     ...agentDayCardsOptions(instance ?? NO_INSTANCE, computerId),
     enabled: Boolean(instance) && !archived,
+    refetchInterval: ({ state }) =>
+      state.data?.today
+        ? nextDayRead(Math.max(state.dataUpdatedAt, state.errorUpdatedAt), Date.now())
+        : false,
   });
   const notices = useDayNotices(scope);
-  // The tick moves the panel to the next day at midnight without a new read.
-  const now = useRelativeTick(query.data?.[0]?.updated_at ?? "");
+  // For a computer that gives no day, the tick moves the panel to the next day at midnight.
+  const now = useRelativeTick(query.data?.day_cards[0]?.updated_at ?? "");
   const card = archived ? null : presentDayCard(query.data, now);
-  const onCardNode = useNoticeSeen(dayCardNotice(instance, computerId, card));
+  const onCardNode = useDayCardSeen(instance, computerId, card);
   if (!instance || archived || query.data === null) return undefined;
   return {
     card,

@@ -16,6 +16,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { personAtScreen } from "@/test/person-at-screen";
 import type {
   AgentDayCard,
+  AgentDayCards,
   AgentInstanceAway,
   AgentInstancePayload,
   AgentInstanceReport,
@@ -50,7 +51,7 @@ const reads = vi.hoisted(() => ({
   unsnooze: vi.fn(async () => ({ cleared: true }) as unknown),
   occurrence: vi.fn(async () => null as unknown),
   away: vi.fn(async () => null as AgentInstanceAway | null),
-  dayCards: vi.fn(async () => [] as AgentDayCard[] | null),
+  dayCards: vi.fn(async () => ({ day_cards: [] }) as AgentDayCards | null),
   resume: vi.fn(async () => undefined as unknown),
 }));
 
@@ -2062,7 +2063,7 @@ describe("SessionReportPart day card [UT-032]", () => {
     reads.reports.mockResolvedValue([]);
     reads.projected.mockReset().mockResolvedValue([]);
     reads.away.mockResolvedValue(null);
-    reads.dayCards.mockReset().mockResolvedValue([dayCardFixture]);
+    reads.dayCards.mockReset().mockResolvedValue({ day_cards: [dayCardFixture] });
   });
 
   it("Should show one card with the present items, and a line that goes to it for each later run", async () => {
@@ -2107,16 +2108,16 @@ describe("SessionReportPart day card [UT-032]", () => {
   });
 
   it("Should read the kept days for a card older than the shared read", async () => {
-    reads.dayCards.mockImplementation(async (...args: unknown[]) =>
-      args[1] === 90 ? [dayCardFixture] : []
-    );
+    reads.dayCards.mockImplementation(async (...args: unknown[]) => ({
+      day_cards: args[1] === 90 ? [dayCardFixture] : [],
+    }));
     show([SAME]);
 
     expect(await screen.findByRole("article", { name: "Monday, December 28" })).toBeVisible();
   });
 
   it("Should keep the items after a check that missed a source and name that source", async () => {
-    reads.dayCards.mockResolvedValue([incompleteDayCardFixture]);
+    reads.dayCards.mockResolvedValue({ day_cards: [incompleteDayCardFixture] });
     show([OPENED, INCOMPLETE]);
 
     const card = within(await screen.findByRole("article", { name: "Monday, December 28" }));
@@ -2255,7 +2256,7 @@ describe("SessionReportPart phone notices [SC-006]", () => {
     reads.reports.mockResolvedValue([]);
     reads.projected.mockReset().mockResolvedValue([]);
     reads.away.mockResolvedValue(null);
-    reads.dayCards.mockReset().mockResolvedValue([]);
+    reads.dayCards.mockReset().mockResolvedValue({ day_cards: [] });
     receipts.send.mockReset().mockResolvedValue("sent");
     person = personAtScreen();
   });
@@ -2392,7 +2393,7 @@ describe("SessionReportPart phone notices [SC-006]", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const anchor = "arpt-card-seen";
     const card = { ...dayCardFixture, anchor_report_id: anchor };
-    reads.dayCards.mockResolvedValue([card]);
+    reads.dayCards.mockResolvedValue({ day_cards: [card] });
     const data = { ...activity(anchor), payload: { day_card: card } };
     render(desktop(data), { wrapper: harness(vi.fn(), client) });
     await screen.findAllByText(INSTANCE.label);
@@ -2403,9 +2404,9 @@ describe("SessionReportPart phone notices [SC-006]", () => {
     person.input(shown, click());
     expect(receipts.send).toHaveBeenCalledTimes(1);
 
-    reads.dayCards.mockResolvedValue([
-      { ...card, revision: 3, sections: incompleteDayCardFixture.sections },
-    ]);
+    reads.dayCards.mockResolvedValue({
+      day_cards: [{ ...card, revision: 3, sections: incompleteDayCardFixture.sections }],
+    });
     await act(() => client.invalidateQueries());
     await screen.findByText("The last check was incomplete. This is from the last complete check.");
     expect(receipts.send).toHaveBeenCalledTimes(1);
@@ -2415,5 +2416,84 @@ describe("SessionReportPart phone notices [SC-006]", () => {
       [{ ...MAIN, noticeId: `card:${anchor}:2`, computerId: "local" }],
       [{ ...MAIN, noticeId: `card:${anchor}:3`, computerId: "local" }],
     ]);
+  });
+
+  describe("for a day card with New", () => {
+    const OLD = "2026-12-20T18:30:00Z";
+
+    async function openCard(anchor: string, overrides: Partial<AgentDayCard>, owner = {}) {
+      reads.instances.mockResolvedValue([{ ...INSTANCE, ...owner }]);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const card = { ...dayCardFixture, anchor_report_id: anchor, ...overrides };
+      reads.dayCards.mockResolvedValue({ day_cards: [card] });
+      const data = { ...activity(anchor), payload: { day_card: card } };
+      render(desktop(data), { wrapper: harness(vi.fn(), client) });
+      await screen.findAllByText(INSTANCE.label);
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const shown = screen.getByTestId("day-card");
+      person.show(shown);
+      person.input(shown, click());
+      await act(async () => undefined);
+      return { card, client, shown };
+    }
+
+    const quiet = dayCardFixture.sections.map(section => ({
+      ...section,
+      items: section.items.map(item => ({ ...item, new_at: undefined })),
+    }));
+
+    it.each([
+      ["another profile", "arpt-new-profile", {}, { profile_name: "design" }],
+      ["an earlier day", "arpt-new-old", { updated_at: OLD }, {}],
+    ])("Should send its receipt for %s", async (_, anchor, overrides, owner) => {
+      await openCard(anchor, overrides, owner);
+      expect(receipts.send).toHaveBeenCalledExactlyOnceWith({
+        ...MAIN,
+        noticeId: `card:${anchor}:2`,
+        computerId: "local",
+      });
+    });
+
+    it.each([
+      ["another profile", "arpt-quiet-profile", {}, { profile_name: "design" }],
+      ["an earlier day", "arpt-quiet-old", { updated_at: OLD }, {}],
+    ])("Should send nothing without New for %s", async (_, anchor, overrides, owner) => {
+      await openCard(anchor, { ...overrides, sections: quiet }, owner);
+      expect(receipts.send).not.toHaveBeenCalled();
+    });
+
+    it("Should keep New while the person reads, and read the card again on the next visit", async () => {
+      const { card, client } = await openCard("arpt-new-next", {});
+      const count = reads.dayCards.mock.calls.length;
+      await waitFor(() =>
+        expect(
+          client.getQueryCache().findAll({ queryKey: agentKeys.dayCardReads(INSTANCE.id) })[0]
+            ?.state.isInvalidated
+        ).toBe(true)
+      );
+      expect(screen.getByText("1 new")).toBeVisible();
+      expect(reads.dayCards).toHaveBeenCalledTimes(count);
+      reads.dayCards.mockResolvedValue({ day_cards: [{ ...card, sections: quiet }] });
+      await act(() => client.refetchQueries({ stale: true }));
+      await waitFor(() => expect(screen.queryByText("1 new")).not.toBeInTheDocument());
+    });
+
+    it("Should send the receipt again after a failure, but not for each input", async () => {
+      vi.useFakeTimers({
+        toFake: ["Date", "setTimeout", "clearTimeout"],
+        now: new Date("2026-12-28T18:31:00Z"),
+        shouldAdvanceTime: true,
+      });
+      receipts.send.mockRejectedValueOnce(new Error("offline"));
+      const { shown } = await openCard("arpt-new-offline", {});
+      person.input(shown, click());
+      expect(receipts.send).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      person.show(shown);
+      person.input(shown, click());
+      await act(async () => undefined);
+      person.input(shown, click());
+      expect(receipts.send).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -3,7 +3,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
 import type { RefCallback } from "react";
 
-import type { AgentDayCard } from "@/systems/agent/companion-view";
+import type { AgentDayCard, AgentDayCards } from "@/systems/agent/companion-view";
 
 /** What the panel needs for its block "Today". */
 export interface CompanionToday {
@@ -43,12 +43,31 @@ function dayFormat(timeZone: string): Intl.DateTimeFormat {
   return format;
 }
 
-/** The card of the present day in the zone of its computer. An earlier day is not "today". */
+/**
+ * The card of the present day. The computer gives its own day, because the preferences of the agent
+ * can have another zone than a card that is already open. An older computer gives no day, so the
+ * zone of each card applies there. An earlier day is not "today".
+ */
 export function presentDayCard(
-  cards: readonly AgentDayCard[] | null | undefined,
+  days: AgentDayCards | null | undefined,
   now: number
 ): AgentDayCard | null {
-  return cards?.find(card => card.day === dayFormat(card.time_zone).format(now)) ?? null;
+  if (!days) return null;
+  const { today, day_cards } = days;
+  return (
+    day_cards.find(card => card.day === (today || dayFormat(card.time_zone).format(now))) ?? null
+  );
+}
+
+const QUARTER_HOUR_MS = 15 * 60_000;
+
+/**
+ * The wait until the next read of the day. Only the computer knows when its day ends, and each time
+ * zone has its midnight on a quarter of an hour. A read from before the last quarter is due now.
+ */
+export function nextDayRead(readAt: number, now: number): number {
+  const next = (Math.floor(readAt / QUARTER_HOUR_MS) + 1) * QUARTER_HOUR_MS;
+  return Math.max(next - now, 1_000);
 }
 
 /** The words of the desktop for a schedule that has none of its own. */

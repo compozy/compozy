@@ -197,7 +197,7 @@ function isJsonContentType(value: string | null): boolean {
   return value?.toLowerCase().includes("json") ?? false;
 }
 
-function isGoalCommandResult(value: unknown): value is SessionGoalCommandResult {
+export function isGoalCommandResult(value: unknown): value is SessionGoalCommandResult {
   return (
     typeof value === "object" &&
     value !== null &&

@@ -1,9 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRelativeTick } from "@compozy/ui";
 import { useWindowQuery } from "@/hooks/use-window-query";
+import { createClientId } from "@/lib/client-id";
 import { isRemoteComputerId } from "@/lib/computer-scope";
-import { invalidateAgentInstances } from "@/systems/agent";
+import { agentDayCardsOptions, invalidateAgentInstances } from "@/systems/agent";
 import { changeCompanionFollowUp, type FollowUpTarget } from "../adapters/companion-follow-ups-api";
 import type { CompanionScope } from "../components/always-on/companion/always-on-companion-types";
 import { followUpsOptions } from "../lib/companion-follow-ups-query-options";
@@ -12,23 +13,69 @@ import {
   partitionFollowUps,
   type CompanionFollowUps,
   type FollowUpAction,
+  type FollowUpItem,
 } from "../lib/companion-follow-ups";
+import { FollowUpSaveError, followUpSaveFailure } from "../lib/follow-up-save";
+import { setsTerms, termsConflict } from "../lib/follow-up-terms";
 
-export function useCompanionFollowUps({
-  instance,
-  computerId,
-  readOnly,
-  archived,
-}: CompanionScope): CompanionFollowUps {
+interface FollowUpSave {
+  owner: FollowUpTarget;
+  action: FollowUpAction;
+  /** The item that was on the screen. */
+  seen?: FollowUpItem;
+  /** An Add before this one had no known result, so this one uses its key. */
+  repeated: boolean;
+  requestId?: string;
+}
+
+/** The key of each Add without a known result. It outlives the panel, which can close before. */
+const openAdds = new Map<string, string>();
+
+const NO_INSTANCE = { id: "", profile_name: "" };
+
+async function saveFollowUp(client: QueryClient, { owner, action, seen, requestId }: FollowUpSave) {
+  if (action.type === "update" && seen && setsTerms(action.body)) {
+    const rows = await client.fetchQuery({ ...followUpsOptions(owner), staleTime: 0 });
+    const now = rows.find(row => row.id === action.id);
+    if (now && termsConflict(seen, now, action.body)) throw new FollowUpSaveError("changed");
+  }
+  return changeCompanionFollowUp(
+    owner,
+    action.type === "add"
+      ? { type: "add", body: { ...action.body, request_id: requestId } }
+      : action
+  );
+}
+
+/**
+ * Each row of a computer with the answer rules names what it expects. Without rows, the day cards
+ * tell: they came in the same version, and the panel already reads them.
+ */
+function useAnswerRules(
+  { instance, computerId }: CompanionScope,
+  rows: readonly FollowUpItem[] | undefined
+): boolean | undefined {
+  const { data } = useQuery({
+    ...agentDayCardsOptions(instance ?? NO_INSTANCE, computerId),
+    enabled: false,
+  });
+  if (!isRemoteComputerId(computerId)) return true;
+  if (rows?.length) return rows.some(row => Boolean(row.expects));
+  return data === undefined ? undefined : data !== null;
+}
+
+export function useCompanionFollowUps(scope: CompanionScope): CompanionFollowUps {
+  const { instance, computerId, readOnly, archived } = scope;
   const target = { computerId, id: instance?.id ?? "", profile: instance?.profile_name ?? "" };
   const navigate = useNavigate();
   const client = useQueryClient();
   const options = followUpsOptions(target);
+  const scopeKey = JSON.stringify(options.queryKey);
   const query = useWindowQuery(options);
+  const answerRules = useAnswerRules(scope, query.data);
   const mutation = useMutation({
     mutationKey: options.queryKey,
-    mutationFn: ({ owner, action }: { owner: FollowUpTarget; action: FollowUpAction }) =>
-      changeCompanionFollowUp(owner, action),
+    mutationFn: (save: FollowUpSave) => saveFollowUp(client, save),
     onSettled: async (_data, _error, { owner, action }) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: followUpsOptions(owner).queryKey }),
@@ -41,12 +88,15 @@ export function useCompanionFollowUps({
   const enabled = instance?.follow_ups_enabled ?? true;
   return {
     ...partitionFollowUps(query.data ?? [], target.id, now),
-    scopeKey: JSON.stringify(options.queryKey),
+    scopeKey,
     readOnly: locked,
     enabled,
+    answerRules,
     loading: query.isLoading,
     loadFailed: query.isError,
-    saveFailed: mutation.isError,
+    saveFailure: mutation.isError
+      ? followUpSaveFailure(mutation.variables.action, mutation.error, mutation.variables.repeated)
+      : null,
     busy: mutation.isPending,
     onOpenMessage: (id, search) => void navigate({ to: "/session/$id", params: { id }, search }),
     remoteComputer: isRemoteComputerId(computerId) ? computerId : undefined,
@@ -55,10 +105,20 @@ export function useCompanionFollowUps({
     onAction: async action => {
       if (locked || mutation.isPending || client.isMutating({ mutationKey: options.queryKey }))
         return false;
+      const adds = action.type === "add";
+      const repeated = adds && openAdds.has(scopeKey);
+      if (adds && !repeated) openAdds.set(scopeKey, createClientId());
+      const requestId = adds ? openAdds.get(scopeKey) : undefined;
+      const seen =
+        action.type === "update" ? query.data?.find(row => row.id === action.id) : undefined;
       try {
-        await mutation.mutateAsync({ owner: target, action });
+        await mutation.mutateAsync({ owner: target, action, seen, repeated, requestId });
+        if (adds) openAdds.delete(scopeKey);
         return true;
-      } catch {
+      } catch (error) {
+        if (adds && followUpSaveFailure(action, error, repeated) !== "unknown") {
+          openAdds.delete(scopeKey);
+        }
         return false;
       }
     },
