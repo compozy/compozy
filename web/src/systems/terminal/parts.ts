@@ -18,12 +18,14 @@ export {
   type TerminalListRowProps,
 } from "./components/terminal-list-row";
 export { useTerminalRunAgain } from "./hooks/use-terminal-run-again";
+export { useTerminalRestartable } from "./hooks/use-terminal-restartable";
 export { dismissTerminalRecord } from "./adapters/terminal-runs-api";
 export {
   terminalRunAgainLabel,
   terminalRunAgainRefusalNote,
   type TerminalRunAgainRefusal,
 } from "./lib/terminal-ended";
+export { terminalNeedsPerson, terminalStartsAgainNow } from "./lib/terminal-relaunch";
 export { terminalRun } from "./lib/terminal-run";
 export { useKnownTerminalTitle } from "./hooks/use-known-terminal-title";
 export {

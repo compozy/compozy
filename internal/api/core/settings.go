@@ -2,6 +2,7 @@ package core
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -346,6 +347,17 @@ func (h *BaseHandlers) DeleteSettingsHook(c *gin.Context) {
 	h.deleteSettingsCollectionItem(c, req)
 }
 
+type restartSourceKey struct{}
+
+// RestartRequestSource distinguishes the local CLI from the settings screen.
+func RestartRequestSource(ctx context.Context) string {
+	source, ok := ctx.Value(restartSourceKey{}).(string)
+	if !ok {
+		return ""
+	}
+	return source
+}
+
 // TriggerSettingsRestart starts the asynchronous daemon restart flow.
 func (h *BaseHandlers) TriggerSettingsRestart(c *gin.Context) {
 	if h.SettingsRestart == nil {
@@ -353,8 +365,9 @@ func (h *BaseHandlers) TriggerSettingsRestart(c *gin.Context) {
 		return
 	}
 
-	ctx := c.Request.Context()
+	ctx := context.WithValue(c.Request.Context(), restartSourceKey{}, "settings")
 	if h.transportName() == transportNameUDSAPI {
+		ctx = context.WithValue(ctx, restartSourceKey{}, "cli")
 		if generation := strings.TrimSpace(c.GetHeader(compozyupdate.RestartExecutorHeader)); generation != "" {
 			ctx = compozyupdate.WithRestartExecutor(ctx, generation)
 		}

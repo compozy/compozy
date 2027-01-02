@@ -1100,6 +1100,13 @@
             "resource": "providers",
             "app_access": "denied"
         },
+        "continueDaemonRestart": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.continueDaemonRestart({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ContinueDaemonRestart(ctx, client.ContinueDaemonRestartParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
+            "app_access": "denied"
+        },
         "continueInterruptedSession": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.continueInterruptedSession({ path: { \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ContinueInterruptedSession(ctx, client.ContinueInterruptedSessionParams{SessionID: \"session_id\"}, client.ContinueInterruptedRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -2001,6 +2008,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetCredentialSource(ctx, client.GetCredentialSourceParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "credentials",
+            "app_access": "denied"
+        },
+        "getDaemonRestart": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.getDaemonRestart({ path: { \"id\": \"id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.GetDaemonRestart(ctx, client.GetDaemonRestartParams{ID: \"id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
             "app_access": "denied"
         },
         "getDoctor": {
@@ -3226,6 +3240,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListCredentialUses(ctx, client.ListCredentialUsesParams{})\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "credentials",
+            "app_access": "denied"
+        },
+        "listDaemonRestarts": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.settings.listDaemonRestarts();",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListDaemonRestarts(ctx, client.ListDaemonRestartsParams{})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "settings",
             "app_access": "denied"
         },
         "listExtensionCommands": {
@@ -5151,6 +5172,13 @@
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SetSettingsProviderEnabled(ctx, client.SetSettingsProviderEnabledParams{Name: \"name\"}, client.SetSettingsProviderEnabledRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "settings",
+            "app_access": "denied"
+        },
+        "setTerminalRestartable": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.setTerminalRestartable({ path: { \"workspace_id\": \"workspace_id\", \"id\": \"id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.SetTerminalRestartable(ctx, client.SetTerminalRestartableParams{WorkspaceID: \"workspace_id\", ID: \"id\"}, client.TerminalRestartableRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "workspaces",
             "app_access": "denied"
         },
         "setToolApprovalGrant": {

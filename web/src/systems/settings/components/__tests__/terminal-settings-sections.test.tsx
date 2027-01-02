@@ -215,20 +215,21 @@ describe("TerminalSettingsSections", () => {
     expect(field).not.toHaveAttribute("aria-invalid", "true");
   });
 
-  it("Should show the stored choice to save output and change no other setting", async () => {
+  it.each([
+    ["save_output", "Save output when a restart ends a terminal"],
+    ["relaunch", "Start commands again after a restart"],
+  ])("Should show the stored choice of %s and change no other setting", async (key, name) => {
     const user = userEvent.setup();
-    const initial = { ...terminalSettingsFixture, save_output: false };
+    const initial = { ...terminalSettingsFixture, [key]: false };
     const onDraft = vi.fn();
     render(<Harness initial={initial} onDraft={onDraft} />);
 
-    const toggle = screen.getByRole("switch", {
-      name: "Save output when a restart ends a terminal",
-    });
+    const toggle = screen.getByRole("switch", { name });
     expect(toggle).not.toBeChecked();
     await user.click(toggle);
 
     expect(toggle).toBeChecked();
-    expect(onDraft).toHaveBeenLastCalledWith({ ...initial, save_output: true });
+    expect(onDraft).toHaveBeenLastCalledWith({ ...initial, [key]: true });
   });
 
   it("Should offer no setting for a key that the daemon omits", () => {
@@ -237,6 +238,7 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByTestId("settings-terminal-detached-ttl")).toBeVisible();
     expect(screen.queryByTestId("settings-terminal-agent-idle-ttl")).not.toBeInTheDocument();
     expect(screen.queryByTestId("settings-terminal-save-output")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("settings-terminal-relaunch")).not.toBeInTheDocument();
   });
 
   it("Should carry a limit change through to the control", async () => {
@@ -267,6 +269,7 @@ describe("readTerminalSettings", () => {
       ...FULL_BLOCK,
       agent_idle_ttl: "0s",
       save_output: false,
+      relaunch: false,
       appearance: terminalAppearanceFixture,
     };
     expect(readTerminalSettings({ terminal: current }).values).toEqual(current);
@@ -315,6 +318,7 @@ describe("readTerminalSettings", () => {
       ["shell_integration", "true"],
       ["recording", 0],
       ["save_output", "true"],
+      ["relaunch", 1],
       ["scrollback_bytes", "1048576"],
       ["recording_retention_days", "30"],
       ["max_per_workspace", Number.NaN],

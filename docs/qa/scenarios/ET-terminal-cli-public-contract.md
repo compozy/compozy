@@ -133,3 +133,15 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 6. Send a write, signal, close, wait and monitor request for run 1. Expect `terminal_run_changed` and no effect on run 2.
 7. Read the output of run 1. Close run 2 and verify that the previous output is unavailable.
 8. Dismiss the other terminal. Verify that the record and its window disappear from all layouts.
+
+## Automatic starts in a disposable project
+
+1. Start a local server with `compozy terminal exec --restartable --ready-port 5173 -- bun dev`.
+2. Record its terminal ID and run. Restart the lab daemon. Confirm the same ID, next run and port.
+3. Check `relaunch.state` through HTTP and UDS with `include_run=true`. Expect `ready` and no new model turn.
+4. Use `compozy terminal restartable <id> --off`. Restart again and verify that the server remains stopped.
+5. Repeat with `--on` and `terminal.relaunch = false`. Verify that the global setting prevents the start.
+6. Restore the setting. Occupy the port with another process before recovery. Expect `port_in_use` and an intact listener.
+7. Repeat with a watcher and `--ready-pattern`. Use an unmatched pattern and confirm `unconfirmed` after 60 seconds.
+8. Make the watcher exit before readiness. Verify the 5-second and 30-second delays, then `attempt_limit`.
+9. Select **Run again**. Confirm that the counter resets and the terminal retains its ID.

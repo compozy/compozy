@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+// HostedPeer is a daemon API value.
+type HostedPeer struct {
+	ComputerID ComputerID `json:"computer_id"`
+	Name       string     `json:"name"`
+	HostedURL  string     `json:"hosted_url"`
+}
+
+// HostedStatus is a daemon API value.
+type HostedStatus struct {
+	Enabled       bool    `json:"enabled"`
+	State         string  `json:"state"`
+	Hostname      *string `json:"hostname"`
+	Diagnosis     string  `json:"diagnosis,omitempty"`
+	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
+}
+
 // Identity is a daemon API value.
 type Identity struct {
 	Kind ActorKind2 `json:"kind"`
@@ -429,18 +445,4 @@ type LoginImportDestination struct {
 type LoginImportFailure struct {
 	Code    ErrorCode `json:"code"`
 	Message string    `json:"message"`
-}
-
-// LoginImportOperation is a daemon API value.
-type LoginImportOperation struct {
-	OperationID string              `json:"operation_id"`
-	Result      OperationResult     `json:"result"`
-	Error       *LoginImportFailure `json:"error,omitempty"`
-}
-
-// LoginImportProfile is a daemon API value.
-type LoginImportProfile struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	LastUsed bool   `json:"last_used"`
 }

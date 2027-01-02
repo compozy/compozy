@@ -184,6 +184,37 @@ Uma atualização apenas do app mantém o daemon em execução.
 A flag `--wait` acompanha o mesmo ID durante a troca do daemon. Retorna 0 após sucesso e 1 após falha, cancelamento ou substituição.
 Se o daemon não aceitar agendamentos, o comando retorna `when_idle_unsupported` sem reiniciar.
 
+## Como consultar um relatório de reinicialização
+
+Liste as reinicializações recentes. Use o ID da primeira coluna para consultar um relatório.
+
+```shell
+compozy daemon restarts --limit 20
+compozy daemon restarts rst-7d0e55 -o json
+```
+
+O daemon mantém 50 relatórios. Cada página mostra 20 entradas por padrão. Use `--limit` para solicitar de 1 a 50 entradas.
+Para ver a próxima página, informe o mesmo ID e use `--cursor` com o valor de `next_cursor`.
+Use `--profile` para consultar um perfil ou `--all-profiles` para consultar todos os perfis.
+
+O relatório mais recente inclui as interrupções abertas de reinicializações anteriores. A contagem delas aparece em `earlier.needs_you`.
+Um processo que permaneceu ativo aparece apenas na lista. Ele não aumenta a contagem de turnos retomados.
+A ferramenta nativa `compozy__daemon_restarts` aplica o escopo de quem fez a chamada antes de contar ou listar os itens.
+
+Quando um novo item exige atenção, o daemon envia um aviso por perfil afetado.
+Ele decide quando a recuperação termina ou cinco minutos após ficar disponível, o que ocorrer primeiro.
+Ele atualiza um aviso não lido dos últimos 30 minutos sem emitir outro alerta.
+Interrupções anteriores, por si só, não geram outro aviso.
+
+Para retomar os turnos abertos de um perfil, use o ID da reinicialização mais recente.
+
+```shell
+compozy session continue-interrupted --restart rst-7d0e55
+```
+
+Consulte o resultado de cada turno. Uma recusa mantém o turno aberto. Uma solicitação desatualizada não inicia outro turno.
+Responda às perguntas abertas separadamente.
+
 ## Como atualizar após a conclusão dos trabalhos
 
 ```bash

@@ -42,6 +42,16 @@ export const terminalStartedAgainAt: TerminalMomentFormat = (iso, now, locale) =
     : m.terminal_started_again_on({ date, time }, { locale });
 };
 
+/** The same for a command that CompozyOS started, without a click. */
+export const terminalCameBackAt: TerminalMomentFormat = (iso, now, locale) => {
+  const moment = read(iso, now, locale);
+  if (!moment) return m.terminal_started_again_after_restart({}, { locale });
+  const { date, time } = moment;
+  return moment.today
+    ? m.terminal_started_again_after_restart_at({ time }, { locale })
+    : m.terminal_started_again_after_restart_on({ date, time }, { locale });
+};
+
 /** "15:02" in a list, or "Jan 2" on a later day. */
 export const terminalListMoment: TerminalMomentFormat = (iso, now, locale) => {
   const moment = read(iso, now, locale);

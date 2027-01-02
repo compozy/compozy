@@ -174,7 +174,13 @@ func terminalListResult(
 			continue
 		}
 		row := map[string]any{"id": item.ID, "cwd": item.Cwd, "mode": item.Mode, "state": item.State}
-		row["run"], row["restartable"] = item.Run, item.Restartable
+		row["run"] = item.Run
+		if item.Restartable != nil {
+			row["restartable"] = *item.Restartable
+		}
+		if item.Relaunch != nil {
+			row["relaunch"] = item.Relaunch
+		}
 		if item.Ended != nil {
 			row["ended"] = item.Ended
 		}

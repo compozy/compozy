@@ -42,7 +42,7 @@ func (d *Daemon) bootTerminal(ctx context.Context, state *bootState, cleanup *bo
 	if err != nil {
 		return fmt.Errorf("daemon: create terminal manager: %w", err)
 	}
-	if err := manager.RecoverRecords(ctx); err != nil {
+	if err := manager.RecoverRecordsAt(ctx, state.restartCrashAt); err != nil {
 		return fmt.Errorf("daemon: recover terminal records: %w", err)
 	}
 	if err := manager.Start(ctx); err != nil {
@@ -118,6 +118,7 @@ func terminalManagerOptions(
 	journal *terminaljournal.Service,
 ) []terminalpkg.Option {
 	options := []terminalpkg.Option{
+		terminalpkg.WithRelaunchPolicy(terminalRestartPolicy(state)),
 		terminalpkg.WithProcessRegistry(state.processRegistry),
 		terminalpkg.WithSessionWriteGuard(func(ctx context.Context, id string) (context.Context, func(), error) {
 			return session.GuardMoveWriter(ctx, state.sessions, id)
@@ -181,7 +182,9 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 			if err != nil {
 				return terminalpkg.Settings{}, err
 			}
-			return browserTerminalSettings(&resolved.Config, home), nil
+			settings := browserTerminalSettings(&resolved.Config, home)
+			settings.Relaunch = settings.Relaunch && state.currentConfig().Terminal.Relaunch
+			return settings, nil
 		}
 		profileName, err := state.profiles.ProfileName(ctx, profileID)
 		if err != nil {
@@ -195,17 +198,26 @@ func terminalSettingsProvider(state *bootState, home string) terminalpkg.Setting
 				err,
 			)
 		}
-		return browserTerminalSettings(&resolved.Config, home), nil
+		settings := browserTerminalSettings(&resolved.Config, home)
+		settings.Relaunch = settings.Relaunch && state.currentConfig().Terminal.Relaunch
+		return settings, nil
 	}
 }
 
 func terminalSettings(config compozyconfig.TerminalConfig) terminalpkg.Settings {
 	return terminalpkg.Settings{
-		SaveOutput: config.SaveOutput, DefaultShell: config.DefaultShell, ShellIntegration: config.ShellIntegration,
-		ScrollbackBytes: config.ScrollbackBytes, DetachedTTL: config.DetachedTTL,
-		ExitRetention: config.ExitRetention, AgentIdleTTL: config.AgentIdleTTL, Recording: config.Recording,
+		SaveOutput:             config.SaveOutput,
+		Relaunch:               config.Relaunch,
+		DefaultShell:           config.DefaultShell,
+		ShellIntegration:       config.ShellIntegration,
+		ScrollbackBytes:        config.ScrollbackBytes,
+		DetachedTTL:            config.DetachedTTL,
+		ExitRetention:          config.ExitRetention,
+		AgentIdleTTL:           config.AgentIdleTTL,
+		Recording:              config.Recording,
 		RecordingRetentionDays: config.RecordingRetentionDays,
-		MaxPerWorkspace:        config.MaxPerWorkspace, MaxPerDaemon: config.MaxPerDaemon,
-		MaxSubscribers: config.MaxSubscribers,
+		MaxPerWorkspace:        config.MaxPerWorkspace,
+		MaxPerDaemon:           config.MaxPerDaemon,
+		MaxSubscribers:         config.MaxSubscribers,
 	}
 }

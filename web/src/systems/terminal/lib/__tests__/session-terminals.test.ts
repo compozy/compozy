@@ -10,6 +10,7 @@ import {
   DETECTED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   REMOTE_AGENT_TERMINAL,
+  serverDidNotStart,
   TERMINAL_FIXTURE_SESSION,
   TERMINAL_FIXTURE_SUBAGENT_SESSION,
 } from "../../mocks/terminal-fixtures";
@@ -44,6 +45,18 @@ describe("sessionTerminals", () => {
     const model = sessionTerminals([exited, AGENT_IDLE_TERMINAL], [], TERMINAL_FIXTURE_SESSION);
     expect(model).toMatchObject({ liveCount: 1, mark: null });
     expect(model.terminals.map(row => row.state)).toEqual(["idle", "exited"]);
+  });
+
+  it.each([
+    { reason: "port_in_use", mark: "input" },
+    { reason: "a_reason_of_a_later_daemon", mark: "input" },
+    { reason: "operator_stop", mark: "running" },
+    { reason: "disabled", mark: "running" },
+  ])("Should mark a command that did not start again: $reason", ({ reason, mark }) => {
+    const server = serverDidNotStart({ reason });
+    const model = sessionTerminals([AGENT_RUNNING_TERMINAL, server], [], TERMINAL_FIXTURE_SESSION);
+    // It waits for a person only when nobody chose that it stays ended.
+    expect(model).toMatchObject({ liveCount: 1, mark });
   });
 
   it("Should claim nothing from a daemon that names no owner", () => {

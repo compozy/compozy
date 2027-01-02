@@ -53,6 +53,19 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-redaction-boundaries; ET-te
 9. Repeat steps 2 to 5 in light and dark, at 390 px, in English and Brazilian Portuguese. An archived session offers
    only Open.
 
+## Commands that start again
+
+1. Ask the agent to start a dev server with `restartable`. Open the list. Expect "Starts again after a restart" on its
+   row, and **Start again after a restart** with a check mark in its menu. No other row has this item.
+2. Turn it off. Expect "Ends at the next restart" in the row, and no mark in the head of the terminal. Reload. Expect the
+   same choice. Turn it on again, then off.
+3. Restart CompozyOS. Expect the row under **Ended** with **Run again**, and no new process.
+4. Put another process on the port of a marked server and restart. Expect the attention mark on the button, its tooltip
+   with the name of the command, and "Did not start again: port … is in use" under **Ended**.
+5. Restart the server in one client while the menu is open in a second client. Change the choice in the second client.
+   Expect a message, the present value, and no second request.
+6. Repeat in light and dark, at 390 px, and in Brazilian Portuguese.
+
 ## Password in the conversation
 
 1. Ask the agent to run `sudo -k; sudo true` in a visible terminal. Type nothing. Expect the question above the composer in

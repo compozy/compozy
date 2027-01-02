@@ -223,6 +223,7 @@ const (
 	// ToolIDVaultList lists global redacted Vault secret metadata.
 	ToolIDVaultList           ToolID = "compozy__vault_list"
 	ToolIDDaemonRestartImpact ToolID = "compozy__daemon_restart_impact"
+	ToolIDDaemonRestarts      ToolID = "compozy__daemon_restarts"
 	// ToolIDListLogs reads redacted runtime logs.
 	ToolIDListLogs ToolID = "compozy__logs"
 	// ToolIDToolArtifactRead pages one retained oversized tool result.

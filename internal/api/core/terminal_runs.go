@@ -107,3 +107,36 @@ func (h *BaseHandlers) DismissTerminalRecord(c *gin.Context) {
 	}
 	c.Status(http.StatusNoContent)
 }
+
+func (h *BaseHandlers) SetTerminalRestartable(c *gin.Context) {
+	if hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+		h.respondTerminalError(c, terminalpkg.ErrPolicyDenied)
+		return
+	}
+	var request struct {
+		Run         int   `json:"run"`
+		Restartable *bool `json:"restartable"`
+	}
+	if err := decodeStrictJSONBody(c, &request); err != nil || request.Run < 1 || request.Restartable == nil {
+		h.respondTerminalError(c, terminalRequestError(errors.New("specify a positive terminal run and restartable")))
+		return
+	}
+	runs, ref, actor, ok := h.terminalRunTarget(c, request.Run, "terminal.exec")
+	if !ok {
+		return
+	}
+	names, err := h.profileOwnerIdentities(c.Request.Context())
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	info, err := runs.SetRestartable(c.Request.Context(), ref, actor, *request.Restartable)
+	if err != nil {
+		h.respondTerminalError(c, err)
+		return
+	}
+	c.JSON(
+		http.StatusOK,
+		contract.TerminalResponse{Terminal: contract.TerminalInfoPayloadFromDomain(info, names[ref.ProfileID].Name)},
+	)
+}
