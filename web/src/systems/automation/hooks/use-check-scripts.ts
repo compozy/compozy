@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 
-import { projectCheckScriptOptions, projectCheckScriptsOptions } from "../lib/query-options";
+import {
+  projectCheckScriptOptions,
+  projectCheckScriptsOptions,
+} from "../lib/check-script-query-options";
 import { useHeartbeatSourceCatalogQuery } from "@/systems/agent";
 
 export interface CheckScripts {

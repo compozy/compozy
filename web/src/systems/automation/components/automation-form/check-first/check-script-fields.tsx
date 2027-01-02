@@ -19,7 +19,7 @@ import {
 
 import type { CheckScripts } from "../../../hooks/use-check-scripts";
 import { checkText, patchCheckParams } from "../../../lib/automation-precheck";
-import { PROJECT_CHECK_SCRIPTS } from "../../../lib/query-options";
+import { PROJECT_CHECK_SCRIPTS } from "../../../lib/check-script-query-options";
 import type { AutomationPrecheck } from "../../../types";
 
 interface CheckScriptFieldsProps {
