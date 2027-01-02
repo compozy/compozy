@@ -103,6 +103,12 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
     Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
     Restore storage. Expect one refusal, one warning and no extra automatic start.
+    Check that the held manual prompt is canceled. Send a new prompt. Verify that only the new prompt runs.
+    Block the failed-start event write. Verify that recovery saves the event before another provider start.
+    Set the limit to five. Block workspace resolution for three attempts. Restore access and verify one continuation.
+    Repeat with a limit of two. Verify one refusal after the second failure.
+    Block three move journal reads. Restore access and verify that the first attempt still runs.
+    Block the parent metadata read for a side session descendant. Restore access. Verify that no warning appears.
     Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
 19. Interrupt a Loop action. Make its workspace unavailable during boot.
     Verify that the node pauses for review and the daemon reaches readiness.

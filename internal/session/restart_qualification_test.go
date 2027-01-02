@@ -446,6 +446,15 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 
 func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session) {
 	t.Helper()
+	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), opts...)
+}
+
+func interruptedRestartWithBudget(
+	t *testing.T,
+	cfg compozyconfig.SessionRestartConfig,
+	opts ...Option,
+) (*harness, *Session) {
+	t.Helper()
 	ctx := t.Context()
 	db := openManagerInputQueueStore(t)
 	h := newHarness(t, append(opts,
@@ -453,6 +462,9 @@ func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session
 		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
 		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(db),
 	)...)
+	workspace := h.resolver.byRef[h.workspaceID]
+	workspace.Config.Session.Restart = cfg
+	h.resolver.upsert(&workspace)
 	registerManagerInputQueueWorkspace(t, db, h)
 	target := createSession(t, h)
 	registerManagerInputQueueSession(t, db, h, target)
@@ -672,6 +684,209 @@ func TestRestartContinuationRuntime(t *testing.T) {
 // The session manager retries temporary failures after readiness. Only a final refusal needs attention.
 func TestRestartContinuationRetry(t *testing.T) {
 	t.Parallel()
+	restart := func(h *harness, target *Session) restartJobs {
+		return restartJobs{{info: target.Info(), run: func(ctx context.Context, attempt *restartAttempt) error {
+			_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, attempt)
+			return err
+		}}}
+	}
+	t.Run("Should preserve the first attempt across move journal read failures", func(t *testing.T) {
+		t.Parallel()
+		h, target := interruptedRestartSession(t)
+		jobs := restart(h, target)
+		m := h.manager
+		catalog := m.sessionCatalog
+		t.Cleanup(func() { m.sessionCatalog = catalog })
+		m.sessionCatalog = unavailableCheckpointGuard{SessionCatalog: catalog, err: errors.New("journal unavailable")}
+		for range 3 {
+			if err := jobs.run(t.Context()); err != nil || len(jobs) != 1 || jobs[0].attempt.number != 1 {
+				t.Fatalf("deferred jobs = %+v, error = %v", jobs, err)
+			}
+		}
+		m.sessionCatalog = catalog
+		if err := jobs.run(t.Context()); err != nil || len(jobs) != 0 {
+			t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+		}
+		if err := m.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || !strings.Contains(calls[1].Message, "The daemon restarted") {
+			t.Fatalf("provider calls = %+v", calls)
+		}
+	})
+	t.Run("Should persist a failed start before the next provider attempt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, target := interruptedRestartSession(t)
+		jobs := restart(h, target)
+		m := h.manager
+		open := m.openStore
+		m.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if err != nil {
+				return nil, err
+			}
+			return &restartSkipFaultRecorder{EventRecorder: recorder, failType: restartAttemptFailedEvent}, nil
+		}
+		h.driver.mu.Lock()
+		h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+			return nil, errors.New("temporary start failure")
+		}
+		h.driver.mu.Unlock()
+		for range 2 {
+			if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+			}
+		}
+		m.openStore = open
+		h.driver.mu.Lock()
+		h.driver.startHook = nil
+		h.driver.mu.Unlock()
+		if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+			t.Fatalf("event reconciliation = %v, pending jobs = %d", err, len(jobs))
+		}
+		for _, kind := range []string{restartAttemptEvent, restartAttemptFailedEvent} {
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: kind, Limit: 3})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("%s count = %d, error = %v", kind, len(rows), err)
+			}
+		}
+		if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+			t.Fatalf("provider retry = %v, pending jobs = %d", err, len(jobs))
+		}
+		if err := m.WaitForPromptDrains(ctx); err != nil || len(managerPromptCalls(h)) != 2 {
+			t.Fatalf("prompt count = %d, error = %v", len(managerPromptCalls(h)), err)
+		}
+	})
+	for _, tc := range []struct {
+		name           string
+		limit, outages int
+	}{
+		{"Should allow recovery after three workspace failures with a five attempt budget", 5, 3},
+		{"Should settle held manual input when two workspace failures exhaust the budget", 2, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			cfg := compozyconfig.SessionRestartConfig{
+				AutoContinue: true,
+				MaxAttempts:  tc.limit,
+				Window:       9 * time.Minute,
+			}
+			h, target := interruptedRestartWithBudget(t, cfg)
+			m := h.manager
+			jobs := restart(h, target)
+			m.reserveRestartInput(target.ID)
+			outage := func(err error) {
+				h.resolver.mu.Lock()
+				h.resolver.resolveErr = err
+				h.resolver.mu.Unlock()
+			}
+			var manual SendPromptResult
+			for i := range tc.outages {
+				outage(errors.New("workspace unavailable"))
+				err := jobs.run(ctx)
+				outage(nil)
+				if err != nil || (i+1 < tc.limit && len(jobs) != 1) {
+					t.Fatalf("attempt %d, pending jobs = %d, error = %v", i+1, len(jobs), err)
+				}
+				if i == 0 && tc.outages == tc.limit {
+					manual, err = m.SendPrompt(
+						ctx,
+						target.ID,
+						SendPromptOpts{Message: "manual work", Caller: PromptCaller{Kind: "human"}},
+					)
+					if err != nil || manual.Status != store.SessionPromptResultStatusQueued {
+						t.Fatalf("manual input = %+v, error = %v", manual, err)
+					}
+				}
+			}
+			if tc.outages < tc.limit {
+				if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+					t.Fatalf("recovery = %v, pending jobs = %d", err, len(jobs))
+				}
+				if err := m.WaitForPromptDrains(ctx); err != nil || len(managerPromptCalls(h)) != 2 {
+					t.Fatalf("prompt count = %d, error = %v", len(managerPromptCalls(h)), err)
+				}
+				return
+			}
+			if _, held := m.restartInputsHeld.Load(target.ID); held || len(jobs) != 0 {
+				t.Fatal("the configured limit did not release the hold")
+			}
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("refusals = %d, error = %v", len(rows), err)
+			}
+			checkpoint, err := decodeRestartCheckpoint(rows[0])
+			if err != nil || checkpoint.Reason != "restart_limit_workspace_unavailable" ||
+				checkpoint.Window != cfg.Window {
+				t.Fatalf("refusal = %+v, error = %v", checkpoint, err)
+			}
+			entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
+			if err != nil || entry.Status != store.SessionInputQueueStatusCanceled || len(managerPromptCalls(h)) != 1 {
+				t.Fatalf("held prompt = %q, error = %v", entry.Status, err)
+			}
+			result, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "new manual work"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, result.Events)
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != 2 || !strings.Contains(calls[1].Message, "new manual work") {
+				t.Fatalf("provider calls after refusal = %+v", calls)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		kind store.LineageKind
+		want int
+	}{
+		{"Should hide a side descendant after a temporary parent read failure", store.LineageKindSide, 0},
+		{"Should warn for a public child after a temporary parent read failure", store.LineageKindRoot, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				m, _ := newNotifyTestManager()
+				m.promptDrains = make(map[chan struct{}]struct{})
+				m.resumeLifecycle.retryCtx = t.Context()
+				reads, notices := 0, 0
+				m.readSessionMeta = func(string) (store.SessionMeta, error) {
+					reads++
+					if reads == 1 {
+						return store.SessionMeta{}, errors.New("parent unavailable")
+					}
+					return store.SessionMeta{ID: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws",
+						Lineage: &store.SessionLineage{Kind: tc.kind}}, nil
+				}
+				m.operatorNoticeOutbox = notifyWriteStub{enqueue: func(context.Context, OperatorNotification) error {
+					notices++
+					return nil
+				}}
+				m.notifyRestartRefusal(t.Context(), &store.SessionMeta{
+					ID:          "child",
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "ws",
+					SessionType: string(SessionTypeSpawned),
+					Lineage:     &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "parent"},
+				}, store.SessionRestartCheckpoint{TurnID: "turn", Reason: restartDisabledReason})
+				synctest.Wait()
+				if notices != 0 {
+					t.Fatal("warning sent before ancestry was known")
+				}
+				time.Sleep(defaultSubagentRecoveryRetryDelay)
+				synctest.Wait()
+				if reads != 2 || notices != tc.want {
+					t.Fatalf("parent reads = %d, warnings = %d", reads, notices)
+				}
+			})
+		})
+	}
 	t.Run("Should queue manual input while an interrupted delegated child waits for its parent", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -719,10 +934,11 @@ func TestRestartContinuationRetry(t *testing.T) {
 			m.reserveRestartInput("unclaimed")
 			job := &restartJob{info: &Info{ID: id}, run: func(_ context.Context, attempt *restartAttempt) error {
 				if attempt.number == 1 {
-					if !m.claimRestartInput(id) {
+					claim := m.claimRestartInput(id)
+					if claim == nil {
 						t.Error("could not claim the captured turn")
 					}
-					m.holdRestartJob(id, true, attempt)
+					m.holdRestartJob(id, claim, attempt)
 					return errors.New("temporary start failure")
 				}
 				return nil
@@ -782,10 +998,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 				h.resolver.resolveErr = store.ErrWorkspaceArchived
 			}
 			h.resolver.mu.Unlock()
-			jobs := restartJobs{{info: target.Info(), run: func(ctx context.Context, attempt *restartAttempt) error {
-				_, err := m.bootResumeAttempt(ctx, target.ID, false, attempt)
-				return err
-			}}}
+			jobs := restart(h, target)
 			for range tc.attempts - 1 {
 				if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
 					t.Fatalf("temporary failure lost the pending job: %v", err)

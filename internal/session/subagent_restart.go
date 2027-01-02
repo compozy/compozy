@@ -64,6 +64,11 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 		return errors.Join(errRestartDeferred, err)
 	}
 	if store.IsSubagentStatusTerminal(row.Status) {
+		if recovery.settling != "" {
+			if err := s.finishRestartDelivery(ctx, &row); err != nil {
+				return errors.Join(errRestartDeferred, err)
+			}
+		}
 		return nil
 	}
 	snap, err := s.runtime.Snapshot(ctx, child)
@@ -90,6 +95,30 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 	}
 	recovery.admissionPending = false
 	return s.resumeStoppedChild(ctx, &row, snap, recovery, attempt)
+}
+
+// A terminal write can succeed before both routing and parking the result fail.
+// Recheck ownership under the parent lock. A claimed wake already owns its delivery.
+func (s *subagentService) finishRestartDelivery(ctx context.Context, row *store.SessionSubagent) error {
+	unlock := s.lock(row.ParentSessionID)
+	defer unlock()
+	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !store.IsSubagentStatusTerminal(current.Status) || current.ChildSessionID == nil ||
+		*current.ChildSessionID != *row.ChildSessionID || s.deletingDelivery(current.ID) {
+		return nil
+	}
+	if current.Delivery == store.SubagentDeliveryNone {
+		if err := s.planDelivery(ctx, &current); err != nil {
+			return err
+		}
+	}
+	return s.settleParent(ctx, current.ParentSessionID)
 }
 
 func (s *subagentService) resumeStoppedChild(

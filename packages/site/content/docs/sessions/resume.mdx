@@ -40,9 +40,11 @@ The next turn uses your new selection.
 
 The daemon retries temporary workspace, worktree, route, provider and MCP failures after startup.
 The delay doubles between attempts, up to one minute. Other sessions can continue.
+If the workspace configuration is unavailable, the daemon uses the attempt limit and window from the saved checkpoint.
 A failed resume records `session.restart_attempt_failed` without the provider error text.
 When the limit applies, `session.restart_skipped` identifies the last cause.
-Check the session warning and send a message to continue after you correct the problem.
+If recovery leaves the session stopped, CompozyOS cancels manual prompts queued during those attempts.
+Check the session warning. After you correct the problem, send a new message to continue.
 
 Automatic continuation pauses for pending permission or clarification requests, changes to the
 provider binding, permissions or worktree, maintenance commands, archived sessions, or

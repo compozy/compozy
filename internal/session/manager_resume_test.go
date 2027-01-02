@@ -958,6 +958,7 @@ type restartSkipFaultRecorder struct {
 	query, slow   bool
 	beforeCapture func()
 	skipID        string
+	failType      string
 	attempts      atomic.Int32
 	entered       chan struct{}
 	release       <-chan struct{}
@@ -977,7 +978,7 @@ func (r *restartSkipFaultRecorder) AppendEventIfAbsent(
 	if event.Type == restartInterruptedEvent && r.beforeCapture != nil {
 		r.beforeCapture()
 	}
-	if !r.query && event.ID == r.skipID && r.attempts.Add(1) == 1 {
+	if !r.query && (event.ID == r.skipID || event.Type == r.failType) && r.attempts.Add(1) == 1 {
 		if !r.slow {
 			return store.SessionEvent{}, false, errors.New("transient restart skip write failure")
 		}

@@ -28,6 +28,7 @@ type memorySubagents struct {
 	rewrites             map[string]string
 	orphans              []string
 	committedAdmission   bool
+	pendingErr           error
 	finalizeFailures     int
 	markFailures         int
 	readWakeErrs         []error
@@ -411,6 +412,9 @@ func (d *memorySubagents) SettleWake(_ context.Context, id string, canceled bool
 func (d *memorySubagents) SetPending(_ context.Context, ids []string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.pendingErr != nil {
+		return d.pendingErr
+	}
 	for _, id := range ids {
 		row := d.rows[id]
 		if row.Delivery != store.SubagentDeliveryClaimed && !store.IsSubagentDeliveryFinal(row.Delivery) {

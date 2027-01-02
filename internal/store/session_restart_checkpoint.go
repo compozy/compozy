@@ -7,6 +7,8 @@ type SessionRestartCheckpoint struct {
 	InterruptedAt      time.Time                `json:"interrupted_at,omitzero"`
 	TurnID             string                   `json:"turn_id"`
 	Runtime            *SessionRuntimeSelection `json:"runtime,omitzero"`
+	MaxAttempts        int                      `json:"max_attempts,omitzero"`
+	Window             time.Duration            `json:"window,omitzero,format:nano"`
 	RuntimeRevision    int64                    `json:"runtime_revision,omitempty"`
 	Delivery           string                   `json:"delivery,omitempty"`
 	PolicyDigest       string                   `json:"policy_digest,omitempty"`

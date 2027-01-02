@@ -40,7 +40,9 @@ A runtime selection change applies to the next turn. The interrupted turn retain
 The daemon retries temporary failures after startup with increasing delays. A delegated child waits
 for its parent. A temporary failure keeps the delegation open. Read `session.restart_attempt_failed`
 for a failed resume. At the attempt limit, check the session warning and the last cause in
-`session.restart_skipped`. Correct the problem before you send a new prompt.
+`session.restart_skipped`. If the workspace configuration is unavailable, the saved checkpoint supplies the attempt limit and window.
+A final refusal cancels manual prompts held for that recovery when the session remains stopped.
+Correct the problem before you send a new prompt.
 
 Automatic continuation is skipped for explicit stops, pending approval or clarification, maintenance
 commands, completed turns, archived sessions, changed provider binding/permission

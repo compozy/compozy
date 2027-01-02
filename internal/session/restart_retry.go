@@ -13,8 +13,9 @@ import (
 
 // Only the stage code may reach the event log. Dependency errors can contain credentials.
 type restartFault struct {
-	reason string
-	cause  error
+	reason       string
+	cause        error
+	pendingStart *store.SessionRestartCheckpoint
 }
 
 func (e *restartFault) Error() string { return "session: restart failed: " + e.reason }
@@ -231,13 +232,15 @@ func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMe
 ) error {
 	failure := attempt.failure
 	if failure.refusal == "" {
-		cfg := compozyconfig.DefaultSessionRestartConfig()
-		if workspace, err := m.resolveStoredSessionConfig(ctx, meta); err == nil {
-			cfg = workspace.Config.Session.Restart
-		}
 		reason := "recovery_failed"
 		if fault, ok := errors.AsType[*restartFault](failure.cause); ok {
 			reason = fault.reason
+			if fault.pendingStart != nil {
+				if err := m.appendRestartStartFailure(ctx, meta, fault.pendingStart); err != nil {
+					return errors.Join(errRestartDeferred, err)
+				}
+				fault.pendingStart = nil
+			}
 		}
 		if !failure.counted && reason != restartResumeFailedReason && boundary != nil {
 			checkpoint := *boundary
@@ -247,6 +250,7 @@ func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMe
 			}
 			failure.counted = true
 		}
+		cfg := m.restartRetryConfig(ctx, meta, boundary)
 		if attempt.number < cfg.MaxAttempts {
 			limit, err := m.restartLimitReason(ctx, meta, cfg)
 			if err != nil {
@@ -264,19 +268,45 @@ func (m *Manager) retryRestartFailure(ctx context.Context, meta *store.SessionMe
 	return fmt.Errorf("%w: %s", ErrRestartContinuationSkipped, failure.refusal)
 }
 
+// Use the last accepted budget during a workspace outage. Older checkpoints omit it.
+func (m *Manager) restartRetryConfig(ctx context.Context, meta *store.SessionMeta,
+	boundary *store.SessionRestartCheckpoint,
+) compozyconfig.SessionRestartConfig {
+	if workspace, err := m.resolveStoredSessionConfig(ctx, meta); err == nil {
+		return workspace.Config.Session.Restart
+	}
+	if boundary != nil {
+		cfg := compozyconfig.SessionRestartConfig{MaxAttempts: boundary.MaxAttempts, Window: boundary.Window}
+		if cfg.Validate() == nil {
+			return cfg
+		}
+	}
+	return compozyconfig.DefaultSessionRestartConfig()
+}
+
 func (m *Manager) recordRestartStartFailure(ctx context.Context, meta *store.SessionMeta,
 	checkpoint store.SessionRestartCheckpoint, cause error,
 ) error {
 	writeCtx, cancel := detachedPromptStopContext(ctx, m)
 	defer cancel()
 	checkpoint.Reason = restartResumeFailedReason
+	fault := &restartFault{reason: checkpoint.Reason, cause: cause}
+	if err := m.appendRestartStartFailure(writeCtx, meta, &checkpoint); err != nil {
+		fault.pendingStart = &checkpoint
+		fault.cause = errors.Join(cause, err)
+	}
+	return fault
+}
+
+func (m *Manager) appendRestartStartFailure(ctx context.Context, meta *store.SessionMeta,
+	checkpoint *store.SessionRestartCheckpoint,
+) error {
 	if checkpoint.TurnID == "" {
-		turnID, err := m.idleRestartTurnID(writeCtx, meta)
+		turnID, err := m.idleRestartTurnID(ctx, meta)
 		if err != nil {
-			return errors.Join(cause, err)
+			return err
 		}
 		checkpoint.TurnID = turnID
 	}
-	writeErr := m.appendRestartEvent(writeCtx, meta, restartAttemptFailedEvent, checkpoint, "")
-	return &restartFault{reason: checkpoint.Reason, cause: errors.Join(cause, writeErr)}
+	return m.appendRestartEvent(ctx, meta, restartAttemptFailedEvent, *checkpoint, "")
 }

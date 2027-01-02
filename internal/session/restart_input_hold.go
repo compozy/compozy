@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -23,7 +24,54 @@ func (m *Manager) restartInputHoldLimit() time.Duration {
 }
 
 type restartInputHold struct {
-	timer *time.Timer
+	timer   *time.Timer
+	claimed bool
+	manual  *restartManualInputs
+}
+
+// The same batch follows the reservation across claims and backoff. A prompt can
+// commit after the refusal, so registration and refusal share a lock.
+type restartManualInputs struct {
+	mu      sync.Mutex
+	entries []string
+	refused bool
+}
+
+func (m *Manager) trackRestartManualInput(hold *restartInputHold, id, entry string) {
+	batch := hold.manual
+	batch.mu.Lock()
+	refused := batch.refused
+	if !refused {
+		batch.entries = append(batch.entries, entry)
+	}
+	batch.mu.Unlock()
+	if refused {
+		m.cancelRefusedInputs(id, []string{entry})
+	}
+}
+
+func (m *Manager) cancelRefusedInputs(id string, entries []string) {
+	// Only cancel manual entries accepted behind this interruption. Older work,
+	// quota replays, agent messages and synthetic wakes have separate owners.
+	ctx := m.resumeLifecycle.retryCtx
+	cancel := func(entry string) bool {
+		err := m.cancelUndeliverableInput(ctx, id, entry, nil)
+		return errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) || !queueStoreRetryable(ctx, err)
+	}
+	pending := slices.DeleteFunc(entries, cancel)
+	if len(pending) == 0 {
+		return
+	}
+	m.startTrackedPromptTask(func() {
+		delay := defaultSubagentRecoveryRetryDelay
+		for waitForQueuedInputRetry(ctx, delay) {
+			pending = slices.DeleteFunc(pending, cancel)
+			if len(pending) == 0 {
+				return
+			}
+			delay = min(2*delay, subagentWakeMaxRetryDelay)
+		}
+	})
 }
 
 // bootProcessesCheckpoint is the common policy for boot reservation and recovery.
@@ -80,20 +128,23 @@ func (m *Manager) childRestartNeedsInputHold(ctx context.Context, id string) boo
 	return pending || err != nil
 }
 
-func (m *Manager) holdRestartJob(id string, previous any, attempt *restartAttempt) {
-	hold := &restartInputHold{}
+func (m *Manager) holdRestartJob(id string, previous *restartInputHold, attempt *restartAttempt) {
+	hold := &restartInputHold{manual: &restartManualInputs{}}
 	if previous == nil {
 		if _, loaded := m.restartInputsHeld.LoadOrStore(id, hold); loaded {
 			return
 		}
-	} else if !m.restartInputsHeld.CompareAndSwap(id, previous, hold) {
-		return
+	} else {
+		hold.manual = previous.manual
+		if !m.restartInputsHeld.CompareAndSwap(id, previous, hold) {
+			return
+		}
 	}
 	attempt.releaseInput = func() { m.restartInputsHeld.CompareAndDelete(id, hold) }
 }
 
 func (m *Manager) newRestartInputHold(id string) *restartInputHold {
-	hold := &restartInputHold{}
+	hold := &restartInputHold{manual: &restartManualInputs{}}
 	hold.timer = time.AfterFunc(m.restartInputHoldLimit(), func() {
 		m.restartInputsHeld.CompareAndDelete(id, hold)
 	})
@@ -125,17 +176,22 @@ func (req *promptRequest) validateRestartHold(held bool) error {
 	return nil
 }
 
-func (m *Manager) claimRestartInput(id string) bool {
-	value, loaded := m.restartInputsHeld.LoadOrStore(id, true)
+func (m *Manager) claimRestartInput(id string) *restartInputHold {
+	claim := &restartInputHold{claimed: true, manual: &restartManualInputs{}}
+	value, loaded := m.restartInputsHeld.LoadOrStore(id, claim)
 	if !loaded {
-		return true
+		return claim
 	}
 	hold, reserved := value.(*restartInputHold)
-	if !reserved || !m.restartInputsHeld.CompareAndSwap(id, hold, true) {
-		return false
+	if !reserved || hold.claimed {
+		return nil
+	}
+	claim.manual = hold.manual
+	if !m.restartInputsHeld.CompareAndSwap(id, hold, claim) {
+		return nil
 	}
 	hold.stop()
-	return true
+	return claim
 }
 
 // A boot attempt holds input through the retry decision. Direct recovery has no retry budget.
@@ -149,7 +205,7 @@ func (m *Manager) resumeInterruptedAttempt(
 		return false, nil
 	}
 	if err != nil {
-		if attempt != nil && attempt.failure != nil {
+		if attempt != nil {
 			return false, errors.Join(errRestartDeferred, err)
 		}
 		return false, err
@@ -166,14 +222,15 @@ func (m *Manager) resumeInterruptedAttempt(
 			return false, err
 		}
 	}
-	if !m.claimRestartInput(id) {
+	claim := m.claimRestartInput(id)
+	if claim == nil {
 		return false, fmt.Errorf("%w: restart recovery already running", ErrPromptInProgress)
 	}
 	resumed, err := m.runClaimedRestart(ctx, bootCtx, id, expectedTurn, attempt, err)
 	if attempt != nil && !resumed && restartCanRetry(err, attempt.number) {
-		m.holdRestartJob(id, true, attempt)
+		m.holdRestartJob(id, claim, attempt)
 	} else {
-		m.finishRestartInput(ctx, id, resumed)
+		m.finishRestartInput(ctx, id, claim, resumed, errors.Is(err, ErrRestartContinuationSkipped))
 	}
 	return resumed, err
 }
@@ -195,14 +252,23 @@ func (m *Manager) runClaimedRestart(
 	return false, m.reconcileRestartFailure(bootCtx, id, attempt)
 }
 
-func (m *Manager) finishRestartInput(ctx context.Context, id string, resumed bool) {
-	m.restartInputsHeld.Delete(id)
+func (m *Manager) finishRestartInput(ctx context.Context, id string, claim *restartInputHold, resumed, refused bool) {
+	_, live := m.Get(id)
+	if refused && !live && !m.daemonShuttingDown() {
+		batch := claim.manual
+		batch.mu.Lock()
+		batch.refused = true
+		entries := batch.entries
+		batch.mu.Unlock()
+		m.cancelRefusedInputs(id, entries)
+	}
+	m.restartInputsHeld.CompareAndDelete(id, claim)
 	if m.daemonShuttingDown() {
 		return
 	}
 	if resumed {
 		m.dispatchResumedInputs(ctx, id)
-	} else if _, live := m.Get(id); live {
+	} else if live {
 		m.startNextQueuedInputPrompt(id)
 	}
 }
@@ -281,7 +347,7 @@ func (m *Manager) consumeRestartNotice(session *Session, turnID, source string) 
 
 func (m *Manager) releaseBootReservation(id string) {
 	value, _ := m.restartInputsHeld.Load(id)
-	if hold, ok := value.(*restartInputHold); ok && m.restartInputsHeld.CompareAndDelete(id, hold) {
+	if hold, ok := value.(*restartInputHold); ok && !hold.claimed && m.restartInputsHeld.CompareAndDelete(id, hold) {
 		hold.stop()
 	}
 }
@@ -299,7 +365,8 @@ func (m *Manager) releaseSettledBootReservations(pending restartJobs) {
 		if id, ok := key.(string); ok && held[id] {
 			return true
 		}
-		if hold, ok := value.(*restartInputHold); ok && m.restartInputsHeld.CompareAndDelete(key, hold) {
+		if hold, ok := value.(*restartInputHold); ok && !hold.claimed &&
+			m.restartInputsHeld.CompareAndDelete(key, hold) {
 			hold.stop()
 		}
 		return true

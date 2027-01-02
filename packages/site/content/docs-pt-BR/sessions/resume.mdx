@@ -31,9 +31,11 @@ O próximo turno usa a nova seleção.
 
 Após a inicialização, o daemon repete as tentativas se houver falhas temporárias no workspace, na worktree, na rota, no provider ou no MCP.
 O intervalo dobra a cada tentativa até um minuto. As outras sessões podem continuar.
+Se a configuração do workspace estiver indisponível, o daemon usa o limite de tentativas e o período salvos no checkpoint.
 Uma falha na retomada gera `session.restart_attempt_failed` sem o texto do erro do provider.
 Quando as tentativas se esgotam, `session.restart_skipped` indica a última causa.
-Confira o aviso da sessão. Corrija o problema e envie uma mensagem para continuar.
+Se a sessão continuar parada após a recusa, o CompozyOS cancela os prompts manuais que entraram na fila durante as tentativas.
+Confira o aviso da sessão. Corrija o problema e envie uma nova mensagem para continuar.
 
 A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças no vínculo com o provider, nas permissões ou na worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
 Se o CompozyOS não conseguir resolver o workspace ou a rota de uma ação interrompida de um Loop, o nó pausa para revisão.

@@ -141,7 +141,7 @@ func (m *Manager) admitTargetPrompt(
 	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
 	admissionReq store.SessionPromptAdmissionRequest, parked, queuedInstance bool,
 ) (SendPromptResult, error) {
-	_, held := m.restartInputsHeld.Load(preparation.request.target)
+	reservation, held := m.restartInputsHeld.Load(preparation.request.target)
 	queueOnly := parked || queuedInstance || held
 	if queueOnly {
 		// The fingerprint keeps the requested mode so a retry matches across a
@@ -179,16 +179,24 @@ func (m *Manager) admitTargetPrompt(
 	if err := req.validateRestartHold(held); err != nil {
 		return SendPromptResult{}, err
 	}
+	var result SendPromptResult
 	if parked || (queueOnly && target.session == nil) {
-		return m.enqueueAdmittedOfflinePrompt(
+		result, err = m.enqueueAdmittedOfflinePrompt(
 			ctx,
 			preparation.request.target,
 			admissionReq,
 			parked,
 			preparation.request.supersede,
 		)
+	} else {
+		result, err = m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queueOnly)
 	}
-	return m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queueOnly)
+	if hold, ok := reservation.(*restartInputHold); ok && !parked && !queuedInstance && err == nil &&
+		!result.Replayed && result.Status == store.SessionPromptResultStatusQueued && !req.appIngress &&
+		isOperatorPromptMeta(req.meta) && !req.meta.Origin.IsComponent() {
+		m.trackRestartManualInput(hold, req.target, result.QueueEntryID)
+	}
+	return result, err
 }
 
 func (m *Manager) lockMessageBudget(workspaceID, target, sender string) func() {

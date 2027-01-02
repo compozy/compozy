@@ -40,6 +40,7 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint.Runtime = storeSessionRuntimeSelection(effectiveRuntimeFromMeta(&meta))
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
+	checkpoint.MaxAttempts, checkpoint.Window = active.restartConfig.MaxAttempts, active.restartConfig.Window
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
 	if active.restartBoundary != nil {
 		checkpoint.NoticeDeliveredFor = active.restartBoundary.NoticeDeliveredFor
@@ -314,8 +315,7 @@ func (m *Manager) notifyRestartRefusal(
 		return
 	}
 	info := sessionInfoFromMeta(meta)
-	if !isPublicSessionCatalogInfo(info) || isInternalVerificationSession(info) ||
-		m.sideFamilyMember(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage) {
+	if !isPublicSessionCatalogInfo(info) || isInternalVerificationSession(info) {
 		return
 	}
 	bellOnly := isChildOrSubagentSession(info)
@@ -329,7 +329,14 @@ func (m *Manager) notifyRestartRefusal(
 		SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
 		Title: "Interrupted by CompozyOS restart.", Body: "Automatic continuation paused. Review this session.",
 	}
-	if err := m.deliverRestartNotice(ctx, notice, bellOnly); err == nil {
+	deliver := func(ctx context.Context) error {
+		hidden, err := m.sideFamilyMembership(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
+		if err != nil || hidden {
+			return err
+		}
+		return m.deliverRestartNotice(ctx, notice, bellOnly)
+	}
+	if err := deliver(ctx); err == nil {
 		return
 	}
 	// The refusal already settled the turn. Retry only its warning with the same identity.
@@ -337,7 +344,7 @@ func (m *Manager) notifyRestartRefusal(
 		retryCtx := m.resumeLifecycle.retryCtx
 		delay := defaultSubagentRecoveryRetryDelay
 		for waitForQueuedInputRetry(retryCtx, delay) {
-			if err := m.deliverRestartNotice(retryCtx, notice, bellOnly); err == nil {
+			if err := deliver(retryCtx); err == nil {
 				return
 			}
 			delay = min(2*delay, subagentWakeMaxRetryDelay)
