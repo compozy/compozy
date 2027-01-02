@@ -129,14 +129,15 @@ compozy session list --subagents exclude
   O daemon mantém até 256 solicitações na fila por ordem de chegada. Uma chamada assíncrona pode retornar `queued` com o ID do subagente antes da criação da sessão filha.
   Você pode cancelar a solicitação pelo ID. A sessão pai pode concluir o turno durante a espera.
   Se as sessões pai em espera ocuparem todas as vagas, a última recebe `queued` mesmo no modo de espera. O resultado reativa a sessão pai.
-  O daemon informa uma falha se a fila estiver cheia. Uma reinicialização interrompe solicitações que ainda não têm sessão filha.
+  O daemon informa uma falha se a fila estiver cheia. Uma reinicialização interrompe solicitações locais que ainda não têm sessão filha.
+  Para um início remoto, consulte `computer.start` antes de enviar outro pedido. Os dois computadores preservam o registro após reiniciar.
 - **Carga da CPU.** Com o [monitor de carga](/docs/configuration/config-toml#daemonload), a delegação também aguarda quando o número de agentes em atividade atinge o de CPUs lógicas.
   Esse limite tem um mínimo de dois. Um [limite configurado](/docs/configuration/config-toml#limits) menor continua em vigor.
   Se a carga exceder o limite, as inicializações aguardam a queda da carga. Após `admission_max_wait`, o daemon admite até uma inicialização por amostra se houver capacidade.
-- **Arquivos compartilhados.** Por padrão, subagentes trabalham no mesmo projeto e worktree da sessão pai. Edições simultâneas no mesmo arquivo podem entrar em conflito. Atribua arquivos diferentes ou solicite trabalho somente para leitura.
+- **Arquivos compartilhados.** Por padrão, subagentes trabalham no mesmo projeto e na mesma worktree da sessão pai. Edições simultâneas no mesmo arquivo podem entrar em conflito. Atribua arquivos diferentes ou solicite trabalho somente para leitura.
 - **Efeito da parada.** Parar a sessão pai cancela as delegações em espera e em execução.
   Interromper um turno cancela os pedidos dele na fila. Os subagentes em execução continuam sem reativar a sessão pai. Leia as respostas com `compozy session subagents show`.
-- **As aprovações ficam com o subagente.** Quando um subagente precisa da sua aprovação, o cartão mostra “Aguardando você”. Abra-o e responda ali.
+- **As aprovações ficam com o subagente.** O cartão local mostra “Aguardando você”. O remoto mostra “Precisa de você”. Abra o subagente e responda ali.
 - **Reinicializações preservam o trabalho.** Resultados e reativações pendentes persistem após uma reinicialização ou falha do CompozyOS. Subagentes interrompidos que atendem aos requisitos recarregam as sessões nativas, continuam uma vez e entregam o resultado à sessão pai. Aprovações pendentes, alterações de permissões ou de vínculos do runtime e falhas repetidas na reinicialização pausam a continuação automática. Parar explicitamente o CompozyOS ou a sessão pai cancela o trabalho, sem retomada automática na próxima inicialização. Consulte os controles de recuperação e o limite de tentativas em [Retomada](/docs/sessions/resume).
 - **O arquivamento acompanha a sessão pai.** Arquivar ou desarquivar a sessão pai também arquiva ou desarquiva os subagentes. Sessões de subagentes não têm ação própria de arquivamento.
 
@@ -163,7 +164,9 @@ Os dados de conclusão incluem campos de identidade e o campo opcional `usage`. 
 
 A delegação aceita `labels` opcionais de texto. O sistema as salva no log de auditoria e as inclui em `subagent.settled` e no status do subagente quando há valores. O sistema remove espaços nas pontas de chaves e valores. Os limites são 16 chaves, 32 bytes por chave, 256 bytes por valor e 2 KiB no total. Chaves vazias e as chaves reservadas `subagent_id`, `parent_session_id`, `workspace_id`, `event`, `timestamp` e `status` são rejeitadas. O host não interpreta as etiquetas.
 
-Extensões e hooks de configuração podem observar a conclusão de todos os subagentes pelo hook `subagent.settled`. Os dados identificam o subagente, as sessões sessão pai e filha, o status final, o provider, o modelo e a duração da execução. Também incluem `isolation` e, para subagentes isolados, um objeto `worktree` com a identidade do checkout e os dados disponíveis do Git e do PR na conclusão.
+Extensões e hooks de configuração podem observar a conclusão de todos os subagentes pelo hook `subagent.settled`. Para trabalho remoto, consulte `computer.session_id` quando disponível. O campo local `child_session_id` fica nulo.
+Os dados podem incluir `placement`, `computer`, `code_return` e `file_return`.
+Eles identificam o subagente, a sessão pai, o status final, o provider, o modelo e a duração da execução. Também incluem `isolation` e, para subagentes isolados, um objeto `worktree` com a identidade do checkout e os dados disponíveis do Git e do PR na conclusão.
 
 ```json
 {
@@ -262,7 +265,7 @@ Para alterações de código independentes, peça ao agente que delegue com `iso
 }
 ```
 
-`base_ref` é opcional e só vale com isolamento por worktree. Uma nova delegação usa por padrão o HEAD atual do checkout do solicitante. Uma [rodada de correção](#corrective-rounds-and-handoff) pode herdar a branch do subagente anterior. Um novo worktree inclui as alterações com commit. O nome da branch combina o namespace de execução configurado, o título da tarefa e um sufixo de ID. Assim, delegações simultâneas com o mesmo título usam branches distintas. Filhas em modo compartilhado herdam o checkout da sessão pai. Filhas isoladas de um subagente isolado começam no HEAD desse checkout.
+`base_ref` é opcional e só vale com isolamento por worktree. Uma nova delegação usa por padrão o HEAD atual do checkout do solicitante. Uma [rodada de correção](#corrective-rounds-and-handoff) pode herdar a branch local anterior ou o commit devolvido por um subagente remoto. Uma nova worktree inclui as alterações com commit. O nome da branch combina o namespace de execução configurado, o título da tarefa e um sufixo de ID. Assim, delegações simultâneas com o mesmo título usam branches distintas. Filhas em modo compartilhado herdam o checkout da sessão pai. Filhas isoladas de um subagente isolado começam no HEAD desse checkout.
 
 O primeiro prompt informa à filha a branch e as instruções de entrega. Uma falha de preparação retorna `isolation_failed`. Uma recusa de um hook de worktree ou de criação retorna `capability_denied`.
 
@@ -275,7 +278,7 @@ compozy session subagents show <subagent-id> --json
 
 O objeto `worktree` inclui ID, nome, caminho, branch, `base_ref` solicitada, `base_sha` efetivo e dados observados do Git e do PR. O campo `commits_ahead` conta a partir do commit de criação, mesmo que a referência solicitada mude depois. Campos Git ausentes indicam informação indisponível. O status de PR `unknown` indica ausência de provider ou falha na consulta. Já `none` indica que a consulta funcionou e não encontrou PR. Subagentes compartilhados têm `isolation: "shared"` e não incluem o objeto `worktree`.
 
-O worktree isolado permanece após conclusão, cancelamento, parada da sessão pai ou arquivamento. Use os comandos de worktree existentes para inspecioná-lo, entregar o trabalho ou removê-lo. A recuperação remove apenas checkouts ainda não admitidos, limpos e sem commits após o de criação. Checkouts alterados são preservados.
+A worktree isolada permanece após conclusão, cancelamento, parada da sessão pai ou arquivamento. No computador que executou o subagente, use os comandos de worktree para inspecioná-la, entregar o trabalho ou removê-la. A recuperação remove apenas checkouts ainda não admitidos, limpos e sem commits após o de criação. Checkouts alterados são preservados.
 
 Campos de conclusão, inclusive `pull_request_status`, ficam ausentes durante a execução da filha. Ao final, o status de PR `unknown` indica consulta indisponível ou falha no serviço de hospedagem. Um PR ainda pode existir.
 
@@ -292,9 +295,11 @@ Quando todos estiverem cheios, a tarefa aguarda na fila local se este computador
 Consulte `placement.reason` no resultado ou no status. Um resultado remoto inclui `computer`.
 
 Use `computer: "auto"` para uma escolha automática quando apenas o balanceamento de carga estiver ativo.
+Com o balanceamento desativado, esse pedido explícito retorna `no_eligible_computer`.
 Se um computador vinculado já tiver o nome `auto`, esse nome o seleciona até a versão v0.10.0. Use o ID.
 Trabalho compartilhado, check-ins e sessões com pastas extras ou restrições de pasta ficam aqui.
-O trabalho fica aqui se o repositório não tiver um remote `origin` ou se outro computador não puder usá-lo.
+Se o repositório não tiver um remote `origin` que outro computador possa usar, o trabalho fica aqui.
+O resultado mostra `placement.reason: "local_checkout_state"` e `placement.cause: "no_origin"`.
 Um merge ou rebase em andamento, submódulos alterados ou mudanças no Git LFS também mantêm o trabalho aqui.
 A escolha automática nunca solicita novo acesso. Um comando de preparação remoto exige acesso total.
 
@@ -311,18 +316,25 @@ Passe o nome ou ID de um computador vinculado a `compozy__subagent_delegate`. Us
 }
 ```
 
+Você pode escolher por nome ou ID mesmo com as duas opções desativadas. O destino ainda aplica o limite de execução simultânea.
+Um subagente remoto exige `isolation: "worktree"`. Um pedido remoto por nome com isolamento compartilhado retorna `computer_requires_worktree`.
+O modo automático ignora computadores antigos sem `placement/1` ou `delegation/1`.
+
 Os dois computadores precisam do projeto. O destino precisa do agente, provedor, modelo, skills e servidores MCP necessários.
 Um comando de preparação no destino exige acesso total. O destino usa a própria conta do provedor.
 Computadores com a mesma conta compartilham a cota.
-A sessão pai precisa de acesso ao computador. Check-ins e sessões com restrições de pasta não podem enviar subagentes.
-Os arquivos listados saem deste computador. Não inclua segredos nesses arquivos.
-A worktree começa no commit selecionado. As alterações sem commit ficam aqui.
+A sessão pai precisa de acesso ao computador. Conceda ao dispositivo de origem as permissões `sessions:operate` e `files:write` no destino.
+Check-ins e sessões com restrições de pasta não podem enviar subagentes.
+O destino recebe o commit selecionado e os arquivos de entrada ignorados pelo Git em `files`. Não inclua segredos nesses arquivos.
+Para receber o relatório do exemplo, o commit inicial precisa ignorar `qa/report.txt`.
+As demais alterações sem commit ficam aqui.
 O subagente remoto só pode delegar no próprio computador.
 
 Consulte `computer` em `compozy__subagent_status` para ver destino, conta, último contato e `waiting_for`.
 Use `session_id`, `workspace_id` e o nome do computador para consultar o histórico ou responder a uma solicitação.
 O campo local `child_session_id` fica nulo. O trabalho pode estar em execução mesmo sem confirmação de início.
-A parada fica pendente até chegar ao destino. Se a resposta se perder, evite enviar a tarefa de novo.
+Se você cancelar com o destino offline, `computer.cancel` mostra `requested` enquanto a parada estiver pendente. Se a resposta se perder, não envie a tarefa de novo.
+O destino para o subagente após 24 horas sem contato com a origem.
 
 Quando uma linha remota ativa tem `code_return`, os resultados estão em trânsito.
 A sessão pai recebe um resultado após os dois retornos. A espera síncrona que lê o resultado evita outro aviso.

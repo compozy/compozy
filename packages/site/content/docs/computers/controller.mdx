@@ -39,7 +39,7 @@ See [View sessions by computer](/docs/sessions#view-sessions-by-computer) for th
 
 - Run `compozy computer routes devbox` to see available routes. Remove a learned address with `compozy computer routes devbox remove direct:10.0.0.42:47823`.
 - Run `compozy computer disable devbox` to pause connections from this controller. Run `compozy computer enable devbox` to resume them.
-- Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and `local` is reserved. Run `compozy computer rename local "Studio"` to rename this computer.
+- Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and the names `local` and `auto` are reserved. Run `compozy computer rename local "Studio"` to rename this computer.
 - Run `compozy computer remove devbox` to remove the entry and its routes from this controller. Add `--unlink` to unlink the computer from the account and free its slot. Agents already running there keep running.
 
 Use `--computer local` to target the local daemon.
@@ -58,11 +58,15 @@ To change the configuration of another computer, run `compozy config` in a termi
 
 Enable `computers.load_balancing` on the controller and register the same Git repository on each computer that can run the project. Set each computer's preference to **Prefer** (100), **Normal** (50), **Less often** (25), or **Manual only** (0).
 
+Load balancing starts off. To [choose a computer for subagents](/docs/sessions/subagents#choose-a-computer-automatically), also enable **Use other computers for subagents**.
+Only subagents with their own worktree can run on another computer. Shared work stays here.
+
 New linked computers start at **Manual only**, including computers added through SSH. This computer defaults to **Normal**. Existing preferences stay the same.
 Each reservation, start, or active turn uses one slot. Idle sessions and agents that only wait for their subagents use no automatic slots.
 
 Run `compozy computer placement --workspace <name-or-id>` to see the choice, reason and slots on each computer.
-The preview reserves no slot. Creation checks capacity again.
+The preview reserves no slot. Run `compozy session new --computer auto` in the project to check capacity again and start the session.
+Until v0.10.0, an existing computer named `auto` takes precedence in this command. Use its ID to select it explicitly.
 
 Auto requires the same repository, agent and requested runtime.
 Among computers with free slots, the highest preference wins. At equal preference, this computer comes first.
@@ -71,8 +75,8 @@ Then Auto compares the occupied share, the number of free slots and the name. A 
 Auto skips linked computers without `placement/1` or without an answer in two seconds.
 It also skips computers on battery, with less than 10 GB free or with CPU load at or above 95%.
 The same rule applies at or below 5% free memory. An unknown reading does not exclude a computer.
-These conditions count as full here. If all candidates are full, the session enters the normal queue here.
-If this computer cannot run the project, Auto chooses the candidate with the lowest occupied share.
+These conditions count as full here. When all eligible computers are full, Auto uses the normal queue here if this computer qualifies.
+Otherwise, it queues work on the eligible computer with the lowest occupied share.
 
 Read `reason` in the preview or in `session.placement` after creation.
 
@@ -90,7 +94,7 @@ An existing worktree, folder or parent session keeps the work on its computer.
 
 An SSH computer with a live connection remains eligible when a service warning appears in its status.
 
-Set `computers.local_run_agents` to `false` once you have added a remote computer. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
+To stop new local work, add a remote computer first. Then set `computers.local_run_agents` to `false`. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
 
 ### See the limit and the reason in the app
 
@@ -107,11 +111,11 @@ Auto cannot use a computer that does not have the project. To add it from this c
 - In **New session**, select **Auto**. A row with "Project not found" has **Add project**.
 - In **Settings → Computers**, open the details of the computer. In **Status**, the **Projects** group lists the projects of this computer that the other one does not have.
 
-The other computer clones the project from its origin with its own Git access. CompozyOS copies no files, secrets or provider sign-ins, and the preference of that computer does not change. Large projects can take some minutes.
+The other computer clones the project from its origin with its own Git access. The controller sends no local changes, Git credentials or provider sign-ins. The preference of the other computer stays the same. Large projects can take some minutes.
 
 After the clone, **Projects** shows the folder and what is still missing, for example "claude is not signed in on devbox." If the clone fails, the row shows the Git message. Correct the problem, then select **Try again**.
 
-Use a connected computer with `sessions:operate`, `settings:write` and `files:write`. Select a project with an origin. A project without one shows "No origin".
+Use a connected computer with `sessions:operate`, `settings:write` and `files:write`. Use a project with an HTTPS or SSH `origin` at its registered root. A project without one shows "No origin" in **Projects**.
 
 ## Move a session to another computer
 
@@ -174,7 +178,7 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 | `POST /api/host/capacity`                          | The local operator or a linked controller with `sessions:operate` can check the requested project and runtime. Phones have no access.                       |
 | `POST /api/host/reservations`                      | A linked controller with `sessions:operate` can reserve one slot for 60 seconds. Reuse the same `request_id` on retry. Phones have no access.               |
 | `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                      |
-| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                 |
+| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, `distribute_subagents` or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                 |
 | `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here. |
 | `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                 |
 | `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                     |
@@ -204,7 +208,9 @@ Both responses include the destination workspace ID, path and preference.
 Each item in `missing` gives the state and name of an unavailable default agent, provider or model.
 A preference of zero keeps the computer on **Manual only**.
 
-If the response is lost, repeat the request. Concurrent requests share the clone.
+On current versions, repeat the request after a lost response. Concurrent requests share the clone.
+If the project exists but the capacity check fails, repeat the request to see what is missing.
+
 An older destination without `project-add/1` returns `200` with `created` and `missing` set to `null`.
 Update that computer before a retry. After an interruption, an older version can clone the project twice.
 

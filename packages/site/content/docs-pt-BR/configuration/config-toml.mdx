@@ -2643,7 +2643,7 @@ Se você não reconhecer um dispositivo, abra **Cofre → 1Password** antes de c
 
 ## `[computers]`
 
-Estas chaves entram em vigor imediatamente a partir do arquivo global `config.toml` da instalação.
+Estas chaves entram em vigor imediatamente a partir do arquivo global `config.toml` da instalação. Na CLI, use `--scope user`.
 
 | Campo                         | Padrão  | Comportamento                                                                                                                                                                                  |
 | ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2656,6 +2656,11 @@ Estas chaves entram em vigor imediatamente a partir do arquivo global `config.to
 O daemon divide o número de CPUs lógicas por dois. Ele também subtrai 4 GiB da memória total e divide o restante por dois.
 Ele arredonda os resultados para baixo e usa o menor valor, entre 1 e 12. Se a memória for desconhecida, só a CPU entra no cálculo.
 Um valor positivo de `limits.max_concurrent_agents` limita o resultado e o valor configurado. A mudança de `automatic_limit` tem efeito imediato.
+
+**Ativar balanceamento de carga** habilita o modo automático para sessões.
+Também permite informar `computer: "auto"` para um subagente.
+Ative **Usar outros computadores para subagentes** para [escolher automaticamente](/docs/sessions/subagents#choose-a-computer-automatically) quando a chamada omitir `computer`.
+Desativar o balanceamento oculta a segunda opção e preserva o valor dela.
 
 Com a mesma preferência, o modo automático usa este computador enquanto houver vagas.
 Se todos estiverem cheios, a sessão entra na fila normal. Escolher um computador pelo nome também usa a fila normal.

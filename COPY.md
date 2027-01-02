@@ -337,6 +337,24 @@ The agent compacts its own context window. CompozyOS observes that compaction wh
 - Meter after a compaction: while the daemon reports the context as unknown because a compaction cleared it (`context.cleared_by`), the context meter and its tooltip read "Context usage unknown" with the sentence "Context compacted. Waiting for the agent's next usage report." Before any report, and in every other empty case, the sentence stays "This agent hasn't reported context usage."
 - Never in this feature's copy: "CompozyOS compacts the session", "summarizes older messages", a "{threshold} full" warning, "pressure", or "archived". A rebuild into a new agent session is a bounded replay, not a compaction.
 
+### Computer Distribution Terms
+
+- **Automatic limit.** In "Load balancing", use "{occupied} of {limit} agents", "Automatic limit" and "{limit} (calculated)".
+  When the hard limit applies, use "{setting} lowers it to {limit}."
+- **Auto.** Use "Run on" and "Auto" in New session. Use "Runs here because" and "Could not update from origin." in session details.
+  For an unusable origin, say "This repository has no origin that another computer can use."
+- **Subagent distribution.** Under "Enable load balancing", use "Use other computers for subagents".
+  The description reads "Subagents with their own worktree can run on the computers below when this one is full."
+- **Remote subagent.** Put the computer before the state. Use "Sending to {computer}", "Start not confirmed", "Queued on {computer}" or "Needs you".
+  Use "Offline · last contact {time}", "Stopping when {computer} is back", "Returning results" or "{computer} is no longer linked" as applicable.
+  Details use "Computer", "Account", "Placed" and "Not on {computer}". A separate row reads "Subagent of {title} on {computer}".
+- **Listed files and commits.** Use "Files", "Folder" and "Copy folder path". For "Code", use "Ref", "Copy ref", "Merges cleanly" or "Conflicts with this checkout".
+  A retry uses "Try again" and "Until {date}".
+- **Add project.** In "Projects" or beside "Project not found", use "Add project", then "Adding project…".
+  Use "No origin" for a missing remote. Use "Added at {path}." or "Already there at {path}." for the result.
+  If the destination cannot report missing items, use "Update CompozyOS on {computer} to see what is missing."
+  For "Manual only", say "Auto does not use this computer."
+
 ### Subagent Terms
 
 A subagent is a child agent session that another session's turn delegates one task to. The glossary entry **Subagent** is authoritative. Nouns are `subagent`, `session`, and `agent`; never "thread", "worker", or "task" in this feature's copy. The wake prompt agents receive is fixed English for agents, not UI copy.

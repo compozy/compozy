@@ -170,7 +170,8 @@ compozy session list --subagents exclude
   The daemon can queue 256 additional requests in order. An async request can return `queued` with a subagent ID before a child session exists.
   You can cancel the request by ID. The parent can finish its turn while the request waits.
   If waiting parents occupy every slot, the last caller receives `queued` even in wait mode. The result wakes the parent.
-  The daemon reports a failed start if the queue is full. A restart interrupts requests that have no child session yet.
+  The daemon reports a failed start if the queue is full. A restart interrupts local requests that have no child session yet.
+  For a remote start, check `computer.start` before you send another request. The two computers keep a record across restarts.
 - **CPU load.** With [load monitoring](/docs/configuration/config-toml#daemonload), delegated starts also wait when the number of working agents reaches the logical CPU count.
   This threshold has a minimum of two. A smaller [configured limit](/docs/configuration/config-toml#limits) still applies.
   Above the load threshold, starts wait for relief. After `admission_max_wait`, the daemon admits at most one start per sample while capacity permits.
@@ -178,8 +179,7 @@ compozy session list --subagents exclude
   editing the same file at once can step on each other, so ask for separate files or read-only work.
 - **Stop and interrupt.** Stopping the parent session cancels queued and running delegations.
   Interrupting a turn cancels its queued requests. Running children continue without a wake. Read their answers with `compozy session subagents show`.
-- **Approvals stay with the subagent.** When a subagent needs your approval, its card reads "Waiting
-  for you". Open it and answer there.
+- **Approvals stay with the subagent.** A local card reads "Waiting for you". A remote card reads "Needs you". Open the subagent and answer there.
 - **Restarts preserve work.** Results and pending wake-ups survive a CompozyOS restart or crash.
   Eligible interrupted subagents reload their native sessions and continue once, then deliver their
   results to the parent. Pending approvals, changed permissions or runtime bindings, and repeated
@@ -232,7 +232,9 @@ The settled payload includes identity fields and optional `usage`. When the suba
 Delegation accepts optional string `labels`, persisted in the audit log and echoed in `subagent.settled` and subagent status when nonempty. Keys and values are trimmed; labels allow at most 16 keys, 32 bytes per key, 256 bytes per value, and 2 KiB total. Empty keys and the reserved keys `subagent_id`, `parent_session_id`, `workspace_id`, `event`, `timestamp`, and `status` are rejected. The host does not interpret labels.
 
 Extensions and config hooks can observe every finished subagent with the `subagent.settled` hook.
-Its payload names the subagent, its parent and child sessions, the final status, the provider and
+For remote work, read `computer.session_id` when available. The local `child_session_id` stays null.
+The payload can include `placement`, `computer`, `code_return` and `file_return`.
+It identifies the subagent, its parent, the final status, the provider and
 model, and how long it ran. It also includes `isolation` and, for isolated subagents, a `worktree`
 object with checkout identity and available Git/PR settlement facts:
 
@@ -360,7 +362,7 @@ For independent code changes, ask the agent to delegate with `isolation: "worktr
 
 `base_ref` is optional and only valid with worktree isolation. A fresh delegation defaults to the
 caller checkout's current HEAD. A [corrective round](#corrective-rounds-and-handoff) can inherit the
-prior subagent's branch. A new worktree carries committed changes. The branch
+prior local branch or the commit returned by a remote subagent. A new worktree carries committed changes. The branch
 name combines the configured run namespace, task title and an ID suffix, so concurrent delegates
 with the same title have distinct branches. Shared children inherit the parent's checkout;
 isolated children of an isolated subagent start from that checkout's HEAD.
@@ -383,7 +385,7 @@ provider or a failed lookup; `none` means a successful lookup found no PR. Share
 `isolation: "shared"` and no `worktree` object.
 
 The isolated worktree remains after completion, cancellation, parent stop and archive. Use the
-existing worktree commands to inspect, deliver or remove it. Recovery removes only unadmitted,
+worktree commands on the computer that ran the subagent to inspect, deliver or remove it. Recovery removes only unadmitted,
 clean checkouts with no commits beyond the creation commit; changed checkouts are retained.
 
 Settlement fields, including `pull_request_status`, are omitted while the child is running.
@@ -403,9 +405,11 @@ When all eligible computers are full, the task waits in the local queue if this 
 Read `placement.reason` in the result or status. A remote result includes `computer`.
 
 Use `computer: "auto"` for one automatic choice when only load balancing is on.
+With load balancing off, this explicit request returns `no_eligible_computer`.
 If a linked computer already has the name `auto`, that name selects it until v0.10.0. Use its ID.
 Shared work, check-ins and sessions with extra folders or folder limits stay here.
-Work stays here if another computer cannot use the repository's `origin` or if `origin` is missing.
+If the repository has no `origin` that another computer can use, the work stays here.
+The result shows `placement.reason: "local_checkout_state"` and `placement.cause: "no_origin"`.
 A merge, rebase, changed submodule or Git LFS change also keeps work here.
 Automatic selection never requests new access. A remote setup command requires Full access.
 
@@ -422,18 +426,25 @@ Pass a linked computer name or ID to `compozy__subagent_delegate`. Set `computer
 }
 ```
 
+Select a computer by name or ID even when both switches are off. The target still enforces its concurrency limit.
+A remote subagent requires `isolation: "worktree"`. A named remote request with shared isolation returns `computer_requires_worktree`.
+Auto skips older computers without `placement/1` or `delegation/1`.
+
 Both computers need the project. The target needs the agent, provider, model and required skills and MCP servers.
 A setup command there requires Full access. The target uses its own provider account.
 Computers that use the same account share its quota.
-The parent needs access to the computer. Check-ins and sessions with folder limits cannot send a subagent.
-Listed files leave this computer. Keep secrets out of those files.
-The worktree starts at the selected commit. Uncommitted changes stay here.
+The parent needs access to the computer. Grant the source device `sessions:operate` and `files:write` on the destination.
+Check-ins and sessions with folder limits cannot send a subagent.
+The target receives the selected commit and the ignored inputs in `files`. Keep secrets out of those files.
+To receive the report in the example, the starting commit must ignore `qa/report.txt`.
+Other uncommitted changes stay here.
 A remote child can delegate only on its own computer.
 
 Read `computer` in `compozy__subagent_status` for the target, account, last contact and `waiting_for`.
 Use its `session_id` and `workspace_id` with the computer name to read history or answer a request.
 The local `child_session_id` stays null. An unknown start can already be running.
-A stop stays requested until the target receives it. Do not send another task after a lost response.
+If you cancel while the target is offline, `computer.cancel` shows `requested` while the stop is pending. Do not send another task after a lost response.
+The destination stops the subagent after 24 hours without contact from the source.
 
 While a live remote row has `code_return`, the results are in transit.
 The parent receives one result after both returns finish. A synchronous wait that reads the result gets no extra wake.
