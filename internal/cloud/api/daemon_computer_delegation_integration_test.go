@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -44,32 +45,38 @@ func configureFallbackAgent(t *testing.T, home string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent := acpmock.AgentFixture{
-		Name: computerFixtureAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
-		Turns: []acpmock.TurnFixture{
-			{Name: "delegate", Match: acpmock.TurnMatch{UserText: fallbackPrompt}, Steps: []acpmock.Step{
-				{Kind: acpmock.StepKindNativeToolCall, ToolID: toolspkg.ToolIDSubagentDelegate.String(),
-					ToolCallID: "inspect-input", RawInput: input},
-				{Kind: acpmock.StepKindAssistant, Text: "Inspection delegated."},
-			}},
-			{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: fallbackTask},
-				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: fallbackResult}}},
-			{Name: "wake", Match: acpmock.TurnMatch{TurnSource: "synthetic"},
-				Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: fallbackWake}}},
-		},
-	}
-	data, err := json.Marshal(acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{agent}})
+	path := filepath.Join(t.TempDir(), "fallback.json")
+	writeOperatorAgentFixture(t, path,
+		acpmock.TurnFixture{Name: "delegate", Match: acpmock.TurnMatch{UserText: fallbackPrompt}, Steps: []acpmock.Step{
+			{Kind: acpmock.StepKindNativeToolCall, ToolID: toolspkg.ToolIDSubagentDelegate.String(),
+				ToolCallID: "inspect-input", RawInput: input},
+			{Kind: acpmock.StepKindAssistant, Text: "Inspection delegated."},
+		}},
+		acpmock.TurnFixture{Name: "inspect", Match: acpmock.TurnMatch{UserTextContains: fallbackTask},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: fallbackResult}}},
+		acpmock.TurnFixture{Name: "wake", Match: acpmock.TurnMatch{TurnSource: "synthetic"},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: fallbackWake}}},
+	)
+	registerComputerACP(t, home, acpmock.RegisterOptions{
+		FixturePath:     path,
+		FixtureAgent:    operatorTaskAgent,
+		AgentName:       computerFixtureAgent,
+		ProviderName:    acpmock.ProviderName,
+		DiagnosticsPath: filepath.Join(home, "fallback.jsonl"),
+	})
+	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "fallback.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	target, err := config.ResolveConfigWriteTarget(paths, "", config.WriteScopeUser, "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	registerComputerACP(t, home, acpmock.RegisterOptions{
-		FixturePath: path, AgentName: computerFixtureAgent, ProviderName: acpmock.ProviderName,
-		DiagnosticsPath: filepath.Join(home, "fallback.jsonl"),
-	})
+	if _, err := config.EditConfigOverlay(paths, "", target, func(editor *config.OverlayEditor) error {
+		return editor.SetValue([]string{"limits", "max_concurrent_agents"}, int64(1))
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // IT-010: the target has the input but the source loses its receipt before it sends start.
@@ -107,17 +114,22 @@ func automaticSubagentFallback(t *testing.T) {
 			next.ServeHTTP(w, r)
 		})
 	}, opts)
-	preferPlacementTarget(t, &lab)
 	lab.source.uds(
 		t,
 		http.MethodPatch,
 		contract.ComputersPath+"/local",
 		contract.PatchLocalComputerRequest{
+			LoadBalancing:       new(true),
+			LoadBalancingWeight: new(100),
 			DistributeSubagents: new(true),
 		},
 	).expect(t, http.StatusOK, "distribute_subagents")
+	lab.source.uds(t, http.MethodPatch, computerAPI(lab.targetID), contract.PatchComputerRequest{Weight: new(50)}).
+		expect(t, http.StatusOK, "load_balancing_weight")
 	lab.source.uds(t, http.MethodPatch, contract.HostLimitsPath,
-		contract.PatchHostLimitsRequest{AutomaticLimit: new(3)}).expect(t, http.StatusOK, "configured")
+		contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).expect(t, http.StatusOK, `"max_concurrent_agents":1`)
+	lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath,
+		contract.PatchHostLimitsRequest{AutomaticLimit: new(2)}).expect(t, http.StatusOK, "configured")
 	input := filepath.Join(lab.sourceProject, "input.txt")
 	if err := os.WriteFile(input, []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
@@ -132,14 +144,39 @@ func automaticSubagentFallback(t *testing.T) {
 	testutil.Eventually(t, "parent turn ends before transfer failure", 10*time.Second, func() bool {
 		return lab.sourcePromptIdle(parent)
 	})
+	// Another real turn takes the slot that the parent just released.
+	freeSlot := sync.OnceFunc(holdReachTurn(t, lab.source, makeFixtureSession(t, lab.source, "")))
+	defer freeSlot()
 	if err := os.WriteFile(input, []byte("changed after delegation"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	release()
+	path := "/api/workspaces/" + lab.sourceWorkspace + "/subagents/" + id
+	testutil.Eventually(t, "the local queue owns the accepted row", 15*time.Second, func() bool {
+		reply := lab.source.uds(t, http.MethodGet, path, nil)
+		reply.expect(t, http.StatusOK, id)
+		row := authJSON[contract.SubagentPayload](t, reply)
+		if row.Status != store.SubagentStatusQueued || row.ChildSessionID != nil {
+			t.Fatalf("subagent changed before capacity returned: %s", reply.body)
+		}
+		if row.Computer != nil || row.Placement == nil || row.Placement.Reason != "all_full" {
+			return false
+		}
+		// Dispatch cancels the remote attempt only after local queue admission returns.
+		return fallbackOccupancy(t, lab.target) == 0 && fallbackOccupancy(t, lab.source) == 1
+	})
+	freeSlot()
 	assertFallbackResult(t, lab, parent, id)
 	if starts.Load() != 0 {
 		t.Fatalf("remote starts = %d", starts.Load())
 	}
+}
+
+func fallbackOccupancy(t *testing.T, host daemonAccountFixture) int {
+	t.Helper()
+	reply := host.uds(t, http.MethodGet, contract.HostResourcesPath, nil)
+	reply.expect(t, http.StatusOK, "occupied")
+	return authJSON[contract.HostResourcesResponse](t, reply).Agents.Occupied
 }
 
 func delegateFallbackInput(t *testing.T, lab moveDaemonLab, parent string) string {
@@ -165,7 +202,7 @@ func delegateFallbackInput(t *testing.T, lab moveDaemonLab, parent string) strin
 			}
 			row := result.Raw.Row
 			if row.SubagentID == "" || row.ParentSessionID != parent || row.Status != store.SubagentStatusQueued ||
-				row.Placement == nil || row.Placement.Reason != "preferred_computer" ||
+				row.Placement == nil || row.Placement.Reason != "local_full" ||
 				row.Computer == nil || row.Computer.ID != string(lab.targetID) || row.ChildSessionID != nil {
 				t.Fatalf("unexpected remote reservation: %s", part.Output)
 			}
@@ -200,14 +237,7 @@ func assertFallbackResult(t *testing.T, lab moveDaemonLab, parent, id string) {
 	}
 	waitMoveFixtureTranscript(t, lab.source, lab.sourceWorkspace, parent, fallbackWake)
 	testutil.Eventually(t, "both computers release all slots", 10*time.Second, func() bool {
-		for _, host := range []daemonAccountFixture{lab.source, lab.target} {
-			reply := host.uds(t, http.MethodGet, contract.HostResourcesPath, nil)
-			reply.expect(t, http.StatusOK, "occupied")
-			if authJSON[contract.HostResourcesResponse](t, reply).Agents.Occupied != 0 {
-				return false
-			}
-		}
-		return true
+		return fallbackOccupancy(t, lab.source) == 0 && fallbackOccupancy(t, lab.target) == 0
 	})
 	assertFallbackPrompts(t, lab.sourceHome, parent, id, *row.ChildSessionID)
 }
