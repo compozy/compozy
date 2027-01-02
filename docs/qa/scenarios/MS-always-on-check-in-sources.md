@@ -561,6 +561,8 @@ Require zero false approvals and at least 85 correct approvals from the 100 posi
 9. Change a reply to an approval during a read. An old “Recebi” must not close the approval.
 10. Request a file with `expects: item`. Supply a different attachment, then the expected file. Only the second closes the request.
 11. Check the answer counter by verdict. A repeated read must not increment the counter.
+12. Use the subject “Go/No-Go”. Send “Go/No-Go: not approved.” and then “Go/No-Go: approved.” in separate reads.
+    Only the second reply closes the wait. Repeat with “Sim/Não: não aprovado.” and “Sim/Não: aprovado.”
 
 ## Proposal evidence and visibility
 

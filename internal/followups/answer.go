@@ -167,13 +167,14 @@ func (i Item) hasRefusal(s string, open []Item) bool {
 }
 
 func (i Item) approvalVerdict(s string, at time.Time, open []Item) string {
-	if i.hasRefusal(s, open) {
+	response, named := i.approvalResponse(s, open)
+	if i.hasRefusal(response, open) {
 		return refused
 	}
 	if s == "" || strings.ContainsAny(s, "?？؟“”«»\"") || condition.MatchString(s) {
 		return unclear
 	}
-	if i.approvedByName(s, open) {
+	if named && approvalSentence.MatchString(response) {
 		return accepted
 	}
 	if !approvalSentence.MatchString(s) || slices.ContainsFunc(open, i.ApprovalPeer) ||
@@ -210,38 +211,45 @@ func normalizedSubject(subject string) string {
 	return strings.ToLower(strings.Join(strings.Fields(subject), " "))
 }
 
-func (i Item) approvedByName(s string, open []Item) bool {
-	subject := normalizedSubject(i.Subject)
-	if subject == "" || !namedSentence(s, subject) {
-		return false
+// Only a unique subject can remove words such as "No" in "Go/No-Go" from the answer.
+func (i Item) approvalResponse(s string, open []Item) (string, bool) {
+	response, named := splitApprovalSubject(s, normalizedSubject(i.Subject))
+	if !named {
+		return s, false
 	}
 	for _, other := range open {
-		if i.ApprovalPeer(other) && namedSentence(s, normalizedSubject(other.Subject)) {
-			return false
+		if !i.ApprovalPeer(other) {
+			continue
+		}
+		if _, matches := splitApprovalSubject(s, normalizedSubject(other.Subject)); matches {
+			return s, false
 		}
 	}
-	return true
+	return response, true
 }
 
-func namedSentence(s, subject string) bool {
-	if subject == "" {
-		return false
+func splitApprovalSubject(s, subject string) (string, bool) {
+	// A bare negation in "not approved" must never become a subject.
+	if subject == "" || refusal.FindString(subject) == subject {
+		return s, false
 	}
 	const punctuation = " ,:.-!–—"
 	if rest, ok := strings.CutPrefix(s, subject); ok && strings.TrimLeft(rest, punctuation) != rest {
 		rest = strings.TrimLeft(rest, punctuation)
-		return approvalSentence.MatchString(strings.TrimPrefix(rest, "is "))
+		return strings.TrimPrefix(rest, "is "), true
 	}
 	rest, ok := strings.CutSuffix(s, subject)
 	if !ok || strings.TrimRight(rest, punctuation) == rest {
-		return false
+		return s, false
 	}
 	rest = strings.TrimRight(rest, punctuation)
 	for _, article := range []string{" the", " o", " a"} {
 		if prefix, ok := strings.CutSuffix(rest, article); ok {
-			return prefix == "i approve" || prefix == "we approve" || prefix == "aprovo" || prefix == "eu aprovo" ||
-				prefix == "aprovamos"
+			switch prefix {
+			case "i approve", "we approve", "aprovo", "eu aprovo", "aprovamos":
+				return prefix, true
+			}
 		}
 	}
-	return approvalSentence.MatchString(rest)
+	return rest, true
 }
