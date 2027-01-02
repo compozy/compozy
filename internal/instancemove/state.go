@@ -26,19 +26,45 @@ type Endpoint struct {
 	WorkspaceID  string `json:"workspace_id"`
 }
 
+type Usage struct {
+	Day   PeriodUsage `json:"day"`
+	Month PeriodUsage `json:"month"`
+}
+
+type PeriodUsage struct {
+	Tokens     int64   `json:"tokens"`
+	USD        string  `json:"usd"`
+	TokenLimit *int64  `json:"token_limit,omitempty"`
+	USDLimit   *string `json:"usd_limit,omitempty"`
+	Unpriced   bool    `json:"unpriced"`
+}
+
 type Item struct {
-	Code   string `json:"code"`
-	Name   string `json:"name,omitempty"`
-	Count  int64  `json:"count,omitzero"`
-	Detail string `json:"detail,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+	ResourceID string `json:"resource_id,omitempty"`
+	Code       string `json:"code"`
+	Name       string `json:"name,omitempty"`
+	Count      int64  `json:"count,omitzero"`
+	Detail     string `json:"detail,omitempty"`
+}
+
+const (
+	MaxDefinitionFiles     = 4096
+	MaxDefinitionPathBytes = 1024
+)
+
+type Definition struct {
+	Digest string            `json:"digest"`
+	Files  map[string]string `json:"files,omitempty"`
 }
 
 type Plan struct {
-	Moves            []Item `json:"moves"`
-	Stays            []Item `json:"stays"`
-	Missing          []Item `json:"missing"`
-	Blockers         []Item `json:"blockers"`
-	DefinitionDigest string `json:"definition_digest,omitempty"`
+	Usage      *Usage     `json:"usage,omitempty"`
+	Moves      []Item     `json:"moves"`
+	Stays      []Item     `json:"stays"`
+	Missing    []Item     `json:"missing"`
+	Blockers   []Item     `json:"blockers"`
+	Definition Definition `json:"definition,omitzero"`
 }
 
 // Snapshot contains only portable state. Freeze and Import persist both JSON strings
@@ -57,7 +83,7 @@ type Payload struct {
 // move row before Freeze or Import. Release and RemoveImport also accept a partial operation.
 type State interface {
 	Preflight(context.Context, *Transfer) (Plan, error)
-	Admit(context.Context, *Transfer, string) (Plan, error) // Compare the source definition digest.
+	Admit(context.Context, *Transfer, Definition) (Plan, error) // Compare the source definition digest.
 	Freeze(context.Context, *Transfer) (Snapshot, error)
 	Release(context.Context, *Transfer, Snapshot) error
 	Export(context.Context, *Transfer, Snapshot) (Payload, error)
