@@ -7,10 +7,12 @@ import { git, previousSources } from "./localized-copy.mjs";
 
 const roots = ["web", "packages", "desktop", "mobile", "extensions", "internal", "sdk/react"];
 const catalog = /^(?:packages\/i18n|extensions\/[^/]+)\/messages\/[^/]+\/en\.json$/u;
+// Android draws an alert while the app is closed. It reads the same words without their domain.
+const androidWords = /^mobile\/modules\/compozy-bridge\/.*\.kt$/u;
 const messageKey = /^[a-z][a-z0-9]*_[a-z0-9_]+$/u;
 
 function relevant(path) {
-  if (catalog.test(path)) return true;
+  if (catalog.test(path) || androidWords.test(path)) return true;
   if (nonProduct.test(path) || /\/(?:testdata|e2e|sqlcgen|vendor)\/|_test\.go$/u.test(path))
     return false;
   return /\.(?:[jt]sx?|[cm]js|go|html|tmpl)$/u.test(path);
@@ -56,12 +58,20 @@ function collectNative(path, text, targets) {
   }
 }
 
+function collectAndroid(text, targets) {
+  for (const match of text.matchAll(/\b(?:get|opt)String\("((?:alert|channel)_[a-z_]*)(\$)?/gu)) {
+    record(targets, match[2] ? "dynamic" : "references", `mobile_notifications_${match[1]}`);
+  }
+}
+
 function collect(path, text, ...targets) {
   if (!text || !relevant(path) || text.startsWith("// Code generated")) return;
   if (catalog.test(path)) {
     for (const key of Object.keys(JSON.parse(text))) {
       for (const data of targets) data.keys.set(key, path);
     }
+  } else if (androidWords.test(path)) {
+    collectAndroid(text, targets);
   } else if (/\.(?:go|html|tmpl)$/u.test(path)) {
     collectNative(path, text, targets);
   } else {

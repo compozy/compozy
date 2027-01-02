@@ -269,6 +269,6 @@ function reportContent(
     if (words) return row(words);
   }
   const text = body ?? firstText(payload, "detail", "reason");
-  if (!text) return null;
-  return row({ title: title ?? m.mobile_transcript_report({}, { locale }), text });
+  if (!title && !text) return null;
+  return row({ title: title ?? m.mobile_transcript_report({}, { locale }), text: text ?? "" });
 }
