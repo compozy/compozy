@@ -8,7 +8,7 @@
 // composer's context meter is the one toggle for the Context rail (#1487): pressed while open.
 // Owning layer: the session-window recovery and stop-attention actions.
 import type { ThreadMessage } from "@assistant-ui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render as renderUI, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -19,7 +19,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { QuestionnaireTalkButton } from "@/systems/session/components/session-questionnaire-talk-button";
 import { AgentMessagesDrawerContext } from "@/systems/session/contexts/agent-messages-context-value";
-import { SessionWindowPresentationContext, type SessionPayload } from "@/systems/session";
+import {
+  SessionReportJumpContext,
+  SessionWindowPresentationContext,
+  type SessionPayload,
+} from "@/systems/session";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { sessionFindRequestStore } from "@/systems/session/lib/session-find-request";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 
 // The real drawer consumes the application query/UI providers even when closed.
@@ -61,6 +67,8 @@ const mocks = vi.hoisted(() => ({
   sessionThreadProps: vi.fn(),
   sessionThreadMounts: 0,
   sessionThreadDrawerContext: null as unknown,
+  reportJump: null as ((reportId: string) => void) | null,
+  queryClient: null as QueryClient | null,
   questionnaireTalkRequestId: null as string | null,
   toastError: vi.fn(),
   toastInfo: vi.fn(),
@@ -70,6 +78,8 @@ vi.mock("../session-window-module-loader", () => ({
   loadSessionThread: async () => ({
     SessionThread: (props: Record<string, unknown>) => {
       mocks.sessionThreadDrawerContext = use(AgentMessagesDrawerContext);
+      mocks.reportJump = use(SessionReportJumpContext);
+      mocks.queryClient = useQueryClient();
       useEffect(() => {
         mocks.sessionThreadMounts += 1;
       }, []);
@@ -328,6 +338,7 @@ describe("SessionWindowContent", () => {
     mocks.controls.handleStop.mockReset();
     mocks.sessionThreadMounts = 0;
     mocks.sessionThreadDrawerContext = null;
+    mocks.reportJump = null;
     mocks.questionnaireTalkRequestId = null;
     mocks.controls.isStopping = false;
     mocks.controls.isStopRetrying = false;
@@ -1020,6 +1031,32 @@ describe("SessionWindowContent", () => {
     });
     expect(mocks.sessionThreadDrawerContext).toBeNull();
     expect(mocks.sessionThreadMounts).toBe(1);
+  });
+
+  // US-014: a later check of the day goes to its card, so the window must give the thread the jump.
+  it("Should let a report of the thread move this conversation to another report [UT-032]", async () => {
+    render(renderContent(quietSession));
+    await waitFor(() => expect(mocks.reportJump).not.toBeNull());
+    const report = { report_id: "arpt-day-1", instance_id: "ainst-1", kind: "activity" };
+    mocks.queryClient?.setQueryData(sessionKeys.transcript("ws-alpha", quietSession.id), {
+      pageParams: [],
+      pages: [
+        {
+          entries: [
+            {
+              start_sequence: 41,
+              message: { id: "m-1", parts: [{ type: "data-compozy-report", data: report }] },
+            },
+          ],
+        },
+      ],
+    });
+
+    act(() => mocks.reportJump?.("arpt-day-1"));
+
+    const { request } = sessionFindRequestStore.getSnapshot().context;
+    expect(request).toMatchObject({ sequence: 41, text: "" });
+    if (request) act(() => sessionFindRequestStore.trigger.settled({ key: request.key }));
   });
 
   // CodeRabbit 5099856068: "See the talk" closes Questions when Questions is, or becomes, an

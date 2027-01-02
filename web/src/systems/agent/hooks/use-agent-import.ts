@@ -35,6 +35,7 @@ export function useAgentImport() {
       if (next) setDraft(now => now && nextImportDraft(now.sourceId, next, now, true));
     },
   });
+  // react-doctor-disable-next-line react-doctor/query-mutation-missing-invalidation -- Planning only returns a preview; `applying` writes and refreshes the caches.
   const planning = useMutation({
     mutationFn: (params: { sourceId: string; name?: string }) =>
       planAgentImport(profile, {

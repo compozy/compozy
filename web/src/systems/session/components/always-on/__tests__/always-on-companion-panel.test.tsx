@@ -55,6 +55,15 @@ import {
   type CompanionFollowUps,
 } from "../../../lib/companion-follow-ups";
 import { companionNeedsFixture } from "../../../mocks/companion-needs";
+import {
+  companionTodayFixture,
+  dayCardFixture,
+  incompleteDayCardFixture,
+} from "../../../mocks/companion-day-card";
+import { useCompanionToday } from "../../../hooks/use-companion-today";
+import { presentDayCard } from "../../../lib/day-card";
+import { reportClock } from "../../../lib/session-away";
+import { CompanionTodaySection } from "../companion/companion-today";
 import { CompanionNeedsYouSection } from "../companion/always-on-companion-needs-you";
 import { extractCompanionProposals } from "../companion/always-on-companion-types";
 import * as decisionTransport from "@/systems/agent/adapters/agent-decision-api";
@@ -92,6 +101,7 @@ const containerMocks = vi.hoisted(() => ({
   })),
   updateJob: vi.fn(),
   automationSettings: vi.fn(),
+  dayCards: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } })),
@@ -141,6 +151,10 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
   pauseAgentInstance: containerMocks.pause,
   resumeAgentInstance: containerMocks.resume,
   runAgentInstanceCheck: containerMocks.checkNow,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
+  fetchAgentDayCards: containerMocks.dayCards,
 }));
 
 vi.mock("@/systems/agent/adapters/agent-memory-api", async importOriginal => ({
@@ -298,6 +312,27 @@ describe("AlwaysOnCompanionPanelView [IT-007]", () => {
     expect(within(skillsBlock).queryByRole("button", { name: /Pick|Run/ })).toBeNull();
     expect(within(skillsBlock).queryByRole("button", { name: /Snooze/ })).toBeNull();
     expect(within(skillsBlock).queryByRole("button", { name: /Dismiss/ })).toBeNull();
+  });
+
+  // Invariant: the panel shows the open team of the agent and why it stands still; no team, no row.
+  it("Should show the team with its count and open the Swarm panel", async () => {
+    const onOpenTeam = vi.fn();
+    const { rerender } = render(
+      <AlwaysOnCompanionPanelView {...companionPanelState("team")} onOpenTeam={onOpenTeam} />,
+      { wrapper: Wrapper }
+    );
+    const team = screen.getByTestId("companion-team");
+    expect(team).toHaveTextContent("Team: 3 of 4 working");
+    await userEvent.click(within(team).getByRole("button", { name: "Open team" }));
+    expect(onOpenTeam).toHaveBeenCalledOnce();
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("team-limit")} />);
+    expect(screen.getByTestId("companion-team")).toHaveTextContent(
+      "Paused. This agent reached its daily limit."
+    );
+
+    rerender(<AlwaysOnCompanionPanelView {...companionPanelState("empty")} />);
+    expect(screen.queryByTestId("companion-team")).not.toBeInTheDocument();
   });
 
   it("Should hide 'Later today' snooze preset at/after 17:00 local and show it before 17:00", async () => {
@@ -768,6 +803,7 @@ describe("Companion panel composition [UT-024]", () => {
     expect(screen.getAllByTestId("companion-follow-up-overdue")).toHaveLength(1);
     const ordered = [
       ...groups,
+      screen.getByTestId("companion-today"),
       screen.getByTestId("companion-follow-ups"),
       screen.getByRole("region", { name: "Schedules and watches" }),
     ];
@@ -1077,6 +1113,103 @@ describe("Uncertain operations in the companion and the dock [UT-024]", () => {
     expect(screen.getByText("Isto foi enviado?")).toBeVisible();
     expect(screen.getByText(uncertainMail.target)).toBeVisible();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
+describe("Companion day card [UT-031]", () => {
+  it("Should count the new items, lead with them and fold the finished ones", async () => {
+    const user = userEvent.setup();
+    render(<CompanionTodaySection today={companionTodayFixture} />, { wrapper: Wrapper });
+    const today = within(screen.getByRole("region", { name: "Today" }));
+    expect(today.getByText("1 new")).toBeVisible();
+    expect(today.getAllByRole("heading").map(heading => heading.textContent)).toEqual([
+      "Inbox and calendar",
+      "Morning brief",
+    ]);
+    const inbox = within(today.getByRole("region", { name: "Inbox and calendar" }));
+    expect(inbox.getAllByRole("listitem").map(item => item.textContent?.trim())).toEqual([
+      "Lucas moved the roadmap call to 16:30 and asks you to confirm New",
+      "Two support threads from Northwind have no answer since Friday",
+    ]);
+    expect(today.getByRole("link", { name: /purchase order 1182/ })).toHaveAttribute(
+      "href",
+      "https://example.com/orders/1182"
+    );
+    expect(today.queryByText("Confirm the room for Wednesday")).toBeNull();
+    await user.click(today.getByRole("button", { name: "2 done" }));
+    expect(today.getByText("Confirm the room for Wednesday")).toBeVisible();
+    expect(today.getByText(`Checked at ${reportClock(dayCardFixture.checked_at)}`)).toBeVisible();
+  });
+
+  it("Should keep the items of a schedule that missed a source and mark only that schedule", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider reducedMotion="never" skipAnimations>
+          <CompanionTodaySection
+            today={{ ...companionTodayFixture, card: incompleteDayCardFixture }}
+          />
+        </UIProvider>
+      </LocaleProvider>
+    );
+    const warning = "A última verificação ficou incompleta. Isto é da última verificação completa.";
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    const inbox = within(screen.getByRole("region", { name: "Inbox and calendar" }));
+    expect(inbox.getByText(warning)).toBeVisible();
+    expect(inbox.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it.each([
+    ["day-unread", "No check was complete yet today."],
+    ["day-quiet", "Nothing to report so far."],
+    ["empty", "No card yet today. The first scheduled briefing opens it."],
+  ])("Should say what the day has without items: %s", (state, text) => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelState(state)} />, { wrapper: Wrapper });
+    const today = within(screen.getByTestId("companion-today"));
+    expect(today.getByText(text)).toBeVisible();
+    expect(today.queryByText("No items matched for this briefing.")).toBeNull();
+    expect(today.queryByText(/ new$/)).toBeNull();
+  });
+
+  it("Should offer another try after a failed read and keep a card that it has", async () => {
+    const onRetry = vi.fn();
+    const view = render(
+      <CompanionTodaySection
+        today={{ ...companionTodayFixture, card: null, failed: true, onRetry }}
+      />,
+      { wrapper: Wrapper }
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/No card yet/)).toBeNull();
+    view.rerender(<CompanionTodaySection today={{ ...companionTodayFixture, failed: true }} />);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText("Inbox and calendar")).toBeVisible();
+  });
+
+  it("Should read the day in the zone of the computer and never show an earlier day as today", () => {
+    const lastMinute = Date.parse("2026-12-29T02:59:00Z");
+    expect(presentDayCard([dayCardFixture], lastMinute)).toBe(dayCardFixture);
+    expect(presentDayCard([dayCardFixture], lastMinute + 60_000)).toBeNull();
+    const noon = new Date(2026, 11, 28, 12).getTime();
+    const local = { ...dayCardFixture, time_zone: "Local" };
+    expect(presentDayCard([local], noon)).toBe(local);
+  });
+
+  it("Should leave the block out for a computer that has no day cards", async () => {
+    containerMocks.dayCards.mockResolvedValue(null);
+    const instance = agentInstanceFixture();
+    const { result } = renderHook(
+      () =>
+        useCompanionToday({
+          instance,
+          computerId: LOCAL_COMPUTER_ID,
+          readOnly: false,
+          archived: false,
+        }),
+      { wrapper: Wrapper }
+    );
+    expect(result.current?.loading).toBe(true);
+    await waitFor(() => expect(result.current).toBeUndefined());
   });
 });
 

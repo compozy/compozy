@@ -152,6 +152,48 @@ function AlwaysOnScopeSelectField({
   );
 }
 
+function AlwaysOnPromptField({
+  act,
+  isSchedule,
+  prompt,
+  onPromptChange,
+}: {
+  /** The scheduled run does the work itself, so it needs an instruction. */
+  act: boolean;
+  isSchedule: boolean;
+  prompt: string;
+  onPromptChange: (next: string) => void;
+}) {
+  const locale = useLocale();
+
+  return (
+    <Field>
+      <FieldLabel htmlFor="automation-always-on-prompt">
+        {act
+          ? m.automation_jobs_instruction({}, { locale })
+          : isSchedule
+            ? m.automation_what_to_look_for_optional({}, { locale })
+            : m.automation_what_to_look_for({}, { locale })}
+      </FieldLabel>
+      <Textarea
+        className="min-h-20"
+        data-testid="automation-always-on-prompt"
+        id="automation-always-on-prompt"
+        onChange={event => onPromptChange(event.target.value)}
+        required={act}
+        value={prompt}
+      />
+      <FieldDescription>
+        {act
+          ? m.automation_jobs_instruction_hint({}, { locale })
+          : isSchedule
+            ? m.automation_optional_focus_instructions_for_this_scheduled_check({}, { locale })
+            : m.automation_the_agent_reads_this_with_the_event_the({}, { locale })}
+      </FieldDescription>
+    </Field>
+  );
+}
+
 /**
  * Tell an always-on agent (S10): the event waits for the agent's next check, which reads it and
  * proposes what to do. Nothing runs on its own; unattended work stays with Ask an agent.
@@ -179,7 +221,6 @@ export function AlwaysOnTarget({
   );
   const isSchedule = draft.start === "schedule";
   const delivery = scheduleDeliveryMode(draft.delivery_mode);
-  const act = isSchedule && delivery === "act";
   return (
     <div className="flex flex-col gap-4" data-testid="automation-always-on-target">
       <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
@@ -220,30 +261,12 @@ export function AlwaysOnTarget({
         />
       ) : null}
       {isSchedule ? <AlwaysOnScheduleFields draft={draft} form={form} /> : null}
-      <Field>
-        <FieldLabel htmlFor="automation-always-on-prompt">
-          {act
-            ? m.automation_jobs_instruction({}, { locale })
-            : isSchedule
-              ? m.automation_what_to_look_for_optional({}, { locale })
-              : m.automation_what_to_look_for({}, { locale })}
-        </FieldLabel>
-        <Textarea
-          className="min-h-20"
-          data-testid="automation-always-on-prompt"
-          id="automation-always-on-prompt"
-          onChange={event => form.onPromptChange(event.target.value)}
-          required={act}
-          value={prompt}
-        />
-        <FieldDescription>
-          {act
-            ? m.automation_jobs_instruction_hint({}, { locale })
-            : isSchedule
-              ? m.automation_optional_focus_instructions_for_this_scheduled_check({}, { locale })
-              : m.automation_the_agent_reads_this_with_the_event_the({}, { locale })}
-        </FieldDescription>
-      </Field>
+      <AlwaysOnPromptField
+        act={isSchedule && delivery === "act"}
+        isSchedule={isSchedule}
+        onPromptChange={form.onPromptChange}
+        prompt={prompt}
+      />
     </div>
   );
 }

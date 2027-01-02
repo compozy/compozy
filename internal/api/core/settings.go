@@ -44,15 +44,21 @@ func (h *BaseHandlers) UpdateSettingsGeneral(c *gin.Context) {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
 	}
-	if req.General.NativeAppsEnabled != nil && (!localNativeCaller(c) || !projectOperator(c)) {
-		nativeAppFailure(c, nativeapps.Denied())
-		return
-	}
+	req.CanChangeNativeApps = localNativeCaller(c) && projectOperator(c)
 	// The deprecated session_timeout field is accepted until its removal in v0.10.0.
 	if req.General.SessionTimeout > 0 {
 		c.Header("Warning", settingsSessionTimeoutDeprecationWarning)
 	}
-	h.updateSettingsSection(c, req)
+	result, ok := h.applySettingsSection(c, req, func(c *gin.Context, err error) bool {
+		if !errors.Is(err, settingspkg.ErrNativeAppsForbidden) {
+			return false
+		}
+		nativeAppFailure(c, nativeapps.Denied())
+		return true
+	})
+	if ok {
+		c.JSON(http.StatusOK, SettingsApplyResponseFromResult(&result))
+	}
 }
 
 // GetSettingsRoles returns the background-role routing settings section.

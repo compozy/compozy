@@ -2,6 +2,7 @@ import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
 
+import { goalRefetchInterval } from "../lib/linked-goal";
 import {
   sessionScopedDetailOptions,
   sessionGoalOptions,
@@ -129,10 +130,18 @@ export function useSessionById(id: string, workspace: string) {
   );
 }
 
-export function useSessionGoal(workspaceId: string, sessionId: string, enabled = true) {
+export function useSessionGoal(
+  workspaceId: string,
+  sessionId: string,
+  enabled = true,
+  /** The reader that keeps the Goal of an always-on agent current. Other readers share the cache. */
+  alwaysOn = false
+) {
+  const computerId = useCurrentComputerId();
   return useQuery({
-    ...sessionGoalOptions(workspaceId, sessionId, useCurrentComputerId()),
+    ...sessionGoalOptions(workspaceId, sessionId, computerId),
     enabled: enabled && workspaceId !== "" && sessionId !== "",
+    refetchInterval: query => goalRefetchInterval(query.state.data?.goal, { alwaysOn, computerId }),
   });
 }
 

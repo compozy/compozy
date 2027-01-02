@@ -286,6 +286,11 @@ export interface AgentInstanceReportProposal extends Pick<
   auto_accept_status?: AutoAcceptStatus;
 }
 
+export type AgentDayCard = OperationResponse<"listAgentInstanceDayCards", 200>["day_cards"][number];
+type AgentDayCardRef = NonNullable<
+  OperationResponse<"listAgentInstanceReports", 200>["reports"][number]["day_card_ref"]
+>;
+
 export interface AgentInstanceReport {
   delivery_state?: string;
   request_id?: string;
@@ -328,6 +333,10 @@ export interface AgentInstanceReport {
   expired_by?: string;
   cause?: string;
   since?: string;
+  /** The first report of a day keeps the card as it was then. */
+  day_card?: AgentDayCard | null;
+  /** A later report of the same day points to that card. */
+  day_card_ref?: AgentDayCardRef | null;
 }
 
 export interface AgentInstanceReportsResponse {

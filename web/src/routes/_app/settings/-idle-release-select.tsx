@@ -1,14 +1,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
-import { NativeSelect, NativeSelectOption } from "@compozy/ui";
 import type { ComponentProps } from "react";
 
-import { parsePositiveDurationMilliseconds } from "@/systems/settings";
-
-function parseDurationSeconds(raw: string): number {
-  return (parsePositiveDurationMilliseconds(raw.trim()) ?? 0) / 1000;
-}
+import { SettingsDurationSelect } from "@/systems/settings";
 
 const IDLE_RELEASE_PRESETS = (
   locale: Locale
@@ -39,66 +34,17 @@ const IDLE_RELEASE_PRESETS = (
   },
 ];
 
-const CUSTOM_DURATION = "custom";
-
-/** Duration in plain words for a value that matches no preset ("90 minutes"). */
-function describeSeconds(seconds: number, locale: Locale): string {
-  const [amount, unit]: [number, string] =
-    seconds % 3600 === 0
-      ? [seconds / 3600, "hour"]
-      : seconds % 60 === 0
-        ? [seconds / 60, "minute"]
-        : [seconds, "second"];
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit,
-    unitDisplay: "long",
-    useGrouping: false,
-  }).format(amount);
-}
-
 /** Idle-agent release delay as presets; a value that matches none stays selectable as-is. */
-export function IdleReleaseSelect({
-  disabled,
-  onChange,
-  value,
-  ...association
-}: Pick<
-  ComponentProps<typeof NativeSelect>,
-  "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
-> & {
-  disabled: boolean;
-  onChange: (seconds: number) => void;
-  value: string;
-}) {
+export function IdleReleaseSelect(
+  props: Omit<ComponentProps<typeof SettingsDurationSelect>, "options">
+) {
   const locale = useLocale();
-  const presets = IDLE_RELEASE_PRESETS(locale);
-
-  const seconds = parseDurationSeconds(value);
-  const preset = presets.find(option => option.seconds === seconds);
   return (
-    <NativeSelect
-      {...association}
+    <SettingsDurationSelect
+      {...props}
       aria-label={m.web_routes_pause_idle_agents_after({}, { locale })}
       data-testid="settings-page-general-idle-release-input"
-      disabled={disabled}
-      onChange={event => {
-        const next = event.target.value;
-        if (next !== CUSTOM_DURATION) onChange(Number(next));
-      }}
-      size="sm"
-      value={preset ? String(preset.seconds) : CUSTOM_DURATION}
-    >
-      {presets.map(option => (
-        <NativeSelectOption key={option.seconds} value={String(option.seconds)}>
-          {option.label}
-        </NativeSelectOption>
-      ))}
-      {preset ? null : (
-        <NativeSelectOption value={CUSTOM_DURATION}>
-          {describeSeconds(seconds, locale)}
-        </NativeSelectOption>
-      )}
-    </NativeSelect>
+      options={IDLE_RELEASE_PRESETS(locale)}
+    />
   );
 }

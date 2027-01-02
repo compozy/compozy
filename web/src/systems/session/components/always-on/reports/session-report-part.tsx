@@ -28,24 +28,22 @@ import {
 import { unreadSources } from "@/systems/agent/companion-view";
 
 import { useReportSource } from "../../../hooks/use-report-source";
+import { goalReport } from "../../../lib/goal-report";
 import { reportClock } from "../../../lib/session-away";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
 import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
+import { DayReport } from "./day-report";
 import { DeliveryReport } from "./delivery-report";
+import { GoalReport } from "./goal-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
-import {
-  ContextBlockedReport,
-  ContextFullReport,
-  ContextRotatedNotice,
-  WakeLostReport,
-} from "./pause-reports";
+import { ContextFullReport, WakeLostReport } from "./pause-reports";
 import { ResumeAction, UnattendedPauseReport } from "./unattended-pause-report";
 import { ActivityReport, ProposalReport } from "./proposal-report";
 import { Notice, SettledAsk } from "./report-entry";
-import { RotatedMarker } from "./rotated-marker";
+import { RotationReport } from "./rotation-report";
 import { ScheduledBriefingCard } from "./scheduled-briefing-card";
 import { SkillReviewCard } from "./skill-review-card";
 
@@ -320,6 +318,30 @@ function InterruptedReport({
   );
 }
 
+/** An interruption is a wake that never arrived, or work that a restart stopped. */
+function InterruptedBody({
+  agent,
+  data,
+  instances,
+}: {
+  agent: ReportAgent;
+  data: SessionReportData;
+  instances: readonly AgentInstancePayload[];
+}) {
+  const locale = useLocale();
+
+  const { cause, detail } = reportPayload(data, locale);
+  return isLostWake(data.kind, cause) ? (
+    <WakeLostReport
+      agent={agent}
+      detail={detail === cause ? undefined : detail}
+      when={reportClock(data.created_at)}
+    />
+  ) : (
+    <InterruptedReport agent={agent} data={data} instances={instances} />
+  );
+}
+
 function ReportBody({
   agent,
   data,
@@ -337,6 +359,8 @@ function ReportBody({
 
   const alert = deliveryCheckAlert(data.payload);
   if (alert) return <DeliveryReport agent={agent} alert={alert} data={data} />;
+  const goal = goalReport(data.payload);
+  if (goal) return <GoalReport agent={agent} data={data} goal={goal} />;
   switch (data.kind) {
     case "proposal": {
       const { skillReviewId } = reportPayload(data, locale);
@@ -363,44 +387,10 @@ function ReportBody({
       return <FailureBody agent={agent} data={data} instance={instance} />;
     case "approval_expired":
       return <ExpiredApproval data={data} instances={instances} />;
-    case "interrupted": {
-      const { cause, detail } = reportPayload(data, locale);
-      return isLostWake(data.kind, cause) ? (
-        <WakeLostReport
-          agent={agent}
-          detail={detail === cause ? undefined : detail}
-          when={reportClock(data.created_at)}
-        />
-      ) : (
-        <InterruptedReport agent={agent} data={data} instances={instances} />
-      );
-    }
-    case "rotation_failed":
-      return (
-        <Notice
-          agent={agent}
-          body={m.session_background_i_tried_to_start_a_fresh_conversation_and({}, { locale })}
-          title={m.session_background_still_in_this_conversation({}, { locale })}
-          when={reportClock(data.created_at)}
-        />
-      );
-    case "rotated":
-      return (
-        <>
-          <ContextRotatedNotice agent={agent} when={reportClock(data.created_at)} />
-          <RotatedMarker predecessorId={reportPayload(data, locale).sessionId} />
-        </>
-      );
-    case "rotation_deferred":
-      return (
-        <ContextBlockedReport
-          agent={agent}
-          blockers={reportPayload(data, locale).blockers}
-          when={reportClock(data.created_at)}
-        />
-      );
+    case "interrupted":
+      return <InterruptedBody agent={agent} data={data} instances={instances} />;
     default:
-      return null;
+      return <RotationReport agent={agent} data={data} />;
   }
 }
 
@@ -427,13 +417,15 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
         />
       ) : null}
       {showBody ? (
-        <ReportBody
-          agent={agent}
-          data={data}
-          instance={instance}
-          instances={instances}
-          unsure={unsure}
-        />
+        <DayReport agent={agent} data={data} instance={instance}>
+          <ReportBody
+            agent={agent}
+            data={data}
+            instance={instance}
+            instances={instances}
+            unsure={unsure}
+          />
+        </DayReport>
       ) : null}
       {showUnsure ? (
         <p className="text-eyebrow text-subtle">

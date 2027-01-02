@@ -76,8 +76,8 @@ export function applyAgentInstanceUpdate(
 }
 
 /**
- * An instance changed: a pick, an auto pick or a finished check-in. Its reports and check-ins are
- * reread where something shows them, so a transcript report shows its live pick state. The answer
+ * An instance changed: a pick, an auto pick or a finished check-in. Its reports, check-ins and day
+ * cards are reread where something shows them, so a transcript report shows its live pick state. The answer
  * waits for the reports alone, because their rows offer the actions.
  */
 export function invalidateAgentInstanceReads(
@@ -87,6 +87,9 @@ export function invalidateAgentInstanceReads(
 ): Promise<void> {
   void queryClient.invalidateQueries({
     queryKey: agentKeys.forComputer(computerId).instanceCheckIns(id),
+  });
+  void queryClient.invalidateQueries({
+    queryKey: agentKeys.forComputer(computerId).dayCardReads(id),
   });
   void queryClient.invalidateQueries({ queryKey: caseKeys.quiet() });
   return queryClient.invalidateQueries({

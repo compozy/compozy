@@ -28,11 +28,13 @@ import {
   type CompanionProposalHandlers,
 } from "./always-on-companion-needs-you";
 import { CompanionPreviewCard } from "./always-on-companion-preview";
+import { CompanionTeamSection } from "./companion-team";
 import {
   CompanionActivitySection,
   CompanionMemoryToolsSection,
   CompanionSchedulesSection,
 } from "./always-on-companion-sections";
+import { CompanionTodaySection } from "./companion-today";
 import {
   companionPendingCount,
   companionStateBadge,
@@ -78,6 +80,7 @@ export interface AlwaysOnCompanionPanelViewProps extends Partial<
   onDismissPreview: () => void;
   onToggleJob?: (job: AutomationJob, enabled: boolean) => void;
   onOpenSettings?: () => void;
+  onOpenTeam?: () => void;
   proposalHandlers: CompanionProposalHandlers;
 }
 
@@ -249,6 +252,7 @@ export function AlwaysOnCompanionPanelView({
   onRetryReports,
   needs,
   uncertain,
+  today,
   followUps,
   activity,
   monthlyBudget,
@@ -279,6 +283,7 @@ export function AlwaysOnCompanionPanelView({
   onDismissPreview,
   onToggleJob,
   onOpenSettings,
+  onOpenTeam,
   proposalHandlers,
 }: AlwaysOnCompanionPanelViewProps) {
   const locale = useLocale();
@@ -327,6 +332,8 @@ export function AlwaysOnCompanionPanelView({
           readOnly={effectiveReadOnly}
         />
 
+        <CompanionTeamSection instance={instance} onOpenTeam={onOpenTeam} />
+
         <CompanionPreviewCard onDismiss={onDismissPreview} preview={preview} />
 
         <CompanionNeedsYouSection
@@ -345,6 +352,8 @@ export function AlwaysOnCompanionPanelView({
           skillReviews={skillReviews}
           unsatisfiedReads={unsatisfiedReads}
         />
+
+        {today ? <CompanionTodaySection today={today} /> : null}
 
         {followUps ? (
           <CompanionFollowUpsSection followUps={followUps} readOnly={effectiveReadOnly} />

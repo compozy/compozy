@@ -434,11 +434,12 @@ describe("useSessionCatalogStreams", () => {
   });
 
   // UT-040: a pick, an auto pick or a finished check-in rereads that instance's report state.
-  it("Should mark an updated instance's reports and check-ins stale, and only that instance's", () => {
+  it("Should mark an updated instance's reports, check-ins and day cards stale, and only that instance's", () => {
     const queryClient = new QueryClient();
     const own = [
       agentKeys.instanceProjectedReports("ainst-1"),
       agentKeys.instanceCheckIns("ainst-1"),
+      agentKeys.dayCards("ainst-1", "default", 14),
     ];
     const other = agentKeys.instanceProjectedReports("ainst-2");
     for (const key of [...own, other]) queryClient.setQueryData(key, []);

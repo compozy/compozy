@@ -3,6 +3,7 @@ import { useCompanionActivity } from "./use-companion-activity";
 import { useCompanionBudget } from "./use-companion-budget";
 import { useCompanionFollowUps } from "./use-companion-follow-ups";
 import { useCompanionNeeds } from "./use-companion-needs";
+import { useCompanionToday } from "./use-companion-today";
 import { useCompanionUncertain } from "./use-companion-uncertain";
 
 export function useCompanionSections(scope: CompanionScope) {
@@ -12,5 +13,6 @@ export function useCompanionSections(scope: CompanionScope) {
   const followUps = useCompanionFollowUps(scope);
   const activity = useCompanionActivity(scope);
   const monthlyBudget = useCompanionBudget(scope);
-  return { uncertain, needs, followUps, activity, monthlyBudget };
+  const today = useCompanionToday(scope);
+  return { uncertain, needs, followUps, activity, monthlyBudget, today };
 }

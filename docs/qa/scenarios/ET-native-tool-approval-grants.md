@@ -292,6 +292,7 @@ Use two agents in an isolated project, TextEdit, a disposable file and non-sensi
 12. Move the mouse before typing starts. Expect `operator_active`, zero characters, and `retryable: true`.
 13. Press a key during typing. Expect `retryable: false`, `effect_may_have_committed: true` and the sent character count.
 14. Wait three quiet seconds. Read the window again. Send only the rest and compare the complete document.
+    Select 10 seconds in **Settings → Desktop apps → Wait after you use the computer**. Repeat the step and confirm the longer wait.
 15. Check that synthetic input does not interrupt typing. Remove Control during typing and check that input stops.
 16. Disconnect the driver after dispatch. Check the stopped state and confirm that the agent never repeats the action.
 17. Inspect hooks, events, logs and telemetry for the sample text, window title and contents. None may appear.

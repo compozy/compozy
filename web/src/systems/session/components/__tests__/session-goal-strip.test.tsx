@@ -335,4 +335,82 @@ describe("SessionGoalStrip", () => {
     const body = screen.getByTestId("goal-strip-body");
     expect(body.textContent).toContain(objective);
   });
+
+  // Invariant [UT-041]: the main chat of an always-on agent names the state of a Goal that works in
+  // another session, says where it works, and opens its conversation. Owner: Goal strip.
+  describe("for a linked Goal", () => {
+    function linkedGoal(overrides: Partial<SessionGoalSnapshot> = {}): SessionGoalSnapshot {
+      return snapshot({
+        bound_session_id: "session_goal",
+        branch: "goal/transcript",
+        goal_session_id: "session_goal",
+        instance_id: "ainst-1",
+        link_state: "active",
+        origin_session_id: "session_goal",
+        ...overrides,
+      });
+    }
+
+    it.each([
+      [{ link_state: "reserved", run_id: "", run_status: "queued", status: "waiting" }, "Starting"],
+      [{}, "Working"],
+      [{ run_status: "needs-approval", status: "paused" }, "Needs approval"],
+      [{ run_status: "paused", status: "paused" }, "Paused"],
+      [{ live: false, run_status: "done", status: "complete" }, "Finished"],
+      [{ live: false, run_status: "failed", status: "blocked" }, "Failed"],
+    ] as const)("Should name the state of %o as %s", (state, label) => {
+      render(<SessionGoalStrip linked snapshot={linkedGoal(state)} />);
+      expect(screen.getByTestId("goal-control-state")).toHaveTextContent(label);
+    });
+
+    it("Should offer no conversation and no run while the Goal starts", () => {
+      render(
+        <SessionGoalStrip
+          linked
+          snapshot={linkedGoal({
+            link_state: "reserved",
+            run_id: "",
+            run_status: "queued",
+            status: "waiting",
+          })}
+        />
+      );
+      expect(screen.getByTestId("goal-place")).toHaveTextContent("Preparing a place");
+      expect(screen.queryByTestId("goal-open-conversation")).not.toBeInTheDocument();
+      expect(screen.getByTestId("goal-strip-facts")).toBeEmptyDOMElement();
+      fireEvent.click(screen.getByTestId("goal-strip-line"));
+      expect(screen.queryByRole("link", { name: "Open run" })).not.toBeInTheDocument();
+    });
+
+    it("Should open the conversation of the Goal and name its branch", () => {
+      render(<SessionGoalStrip linked snapshot={linkedGoal()} />);
+      expect(screen.getByTestId("goal-place")).toHaveTextContent("on branch goal/transcript");
+      expect(screen.getByRole("link", { name: "Open conversation" })).toHaveAttribute(
+        "data-params",
+        JSON.stringify({ id: "session_goal" })
+      );
+    });
+
+    it("Should say that the Goal uses the same folder in a project without Git", () => {
+      render(
+        <SessionGoalStrip linked snapshot={linkedGoal({ branch: "", shared_folder: true })} />
+      );
+      expect(screen.getByTestId("goal-place")).toHaveTextContent(
+        "in the same folder as this chat. This project has no Git repository."
+      );
+    });
+
+    it.each([
+      ["instance_paused", "The agent is paused."],
+      ["instance_budget_exhausted", "The agent reached its daily limit."],
+    ] as const)("Should give the reason %s of a paused Goal", (cause, reason) => {
+      render(
+        <SessionGoalStrip
+          linked
+          snapshot={linkedGoal({ cause, run_status: "paused", status: "paused" })}
+        />
+      );
+      expect(screen.getByTestId("session-goal-strip")).toHaveTextContent(reason);
+    });
+  });
 });

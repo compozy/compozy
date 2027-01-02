@@ -369,7 +369,7 @@ export function useSessionWindowController(input: {
     /** Dialogs and progress of an exit action started from the PR chip. */
     pullRequestExitSurface: pullRequest.exitSurface,
     promptRuntimeSnapshot,
-    activityGoal: goal.snapshot,
+    activityGoal: goal.ownSnapshot,
     ...remoteGuard,
   };
 }

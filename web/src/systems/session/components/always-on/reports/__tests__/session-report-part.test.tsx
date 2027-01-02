@@ -4,7 +4,7 @@
 import type { SessionReportData } from "@compozy/client-core";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,14 +12,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import type { AgentInstanceAway, AgentInstancePayload, AgentInstanceReport } from "@/systems/agent";
+import type {
+  AgentDayCard,
+  AgentInstanceAway,
+  AgentInstancePayload,
+  AgentInstanceReport,
+} from "@/systems/agent";
 import { agentKeys, invalidateAgentInstanceReads } from "@/systems/agent";
 import { AgentInstanceApiError } from "@/systems/agent/adapters/agent-instance-error";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture } from "@/systems/profiles/mocks";
 
+import { sessionKeys } from "../../../../lib/query-keys";
+import { reportClock } from "../../../../lib/session-away";
+import { sessionFindRequestStore } from "../../../../lib/session-find-request";
 import { newestUnattendedPauses } from "../../../../lib/session-report";
+import { SessionReportJumpContext } from "../../../../lib/session-report-jump";
+import { useSessionReportJump } from "../../../../hooks/use-session-report-jump";
+import { dayCardFixture, incompleteDayCardFixture } from "../../../../mocks/companion-day-card";
 import { SessionReportSendContext } from "../../../../lib/session-report-send";
 import { SessionReportPart } from "../session-report-part";
 
@@ -37,6 +48,7 @@ const reads = vi.hoisted(() => ({
   unsnooze: vi.fn(async () => ({ cleared: true }) as unknown),
   occurrence: vi.fn(async () => null as unknown),
   away: vi.fn(async () => null as AgentInstanceAway | null),
+  dayCards: vi.fn(async () => [] as AgentDayCard[] | null),
   resume: vi.fn(async () => undefined as unknown),
 }));
 
@@ -57,6 +69,10 @@ vi.mock("@/systems/agent/adapters/agent-instance-actions-api", async importOrigi
   dismissAgentInstanceProposal: reads.dismiss,
   snoozeAgentInstanceProposal: reads.snooze,
   unsnoozeAgentInstanceProposal: reads.unsnooze,
+}));
+
+vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
+  fetchAgentDayCards: reads.dayCards,
 }));
 
 const sourceCatalog = vi.hoisted(() => vi.fn());
@@ -160,7 +176,72 @@ function deliveryCheck(state: string): SessionReportData {
   };
 }
 
+// The payload that the daemon writes: each field is text, and `detail` joins them for old readers.
+function goalResult(fields: Record<string, string>): SessionReportData {
+  return {
+    ...PROPOSAL,
+    kind: "activity",
+    payload: {
+      reason: "goal_result",
+      goal_session_id: "sess-goal",
+      session_id: "sess-goal",
+      run_id: "run-1",
+      branch: "",
+      worktree_id: "",
+      failure: "",
+      objective: "Write the release notes",
+      outcome: "",
+      blocking_issues: "",
+      detail: "done\nWrite the release notes",
+      ...fields,
+    },
+  };
+}
+
 describe("SessionReportPart", () => {
+  // Invariant: the result of a linked Goal reads from its fields, one time, with its conversation.
+  it.each([
+    ["done", "The Goal is finished"],
+    ["failed", "The Goal failed"],
+    ["canceled", "The Goal was stopped"],
+    ["exhausted", "The Goal reached its step limit"],
+    ["stalled", "The Goal ended before it was complete"],
+  ])("Should tell the Goal result %s from its field, not from the text", async (status, title) => {
+    render(<SessionReportPart data={goalResult({ status })} />, { wrapper: harness(null) });
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("Write the release notes")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open conversation" })).toHaveAttribute(
+      "href",
+      "/session/sess-goal"
+    );
+  });
+
+  it("Should show the verdict, the open issues and the failure of a Goal as plain text", async () => {
+    render(
+      <SessionReportPart
+        data={goalResult({
+          status: "failed",
+          outcome: "rejected",
+          blocking_issues: "**API** is missing\nTests fail",
+          failure: "<b>The worker stopped</b>",
+        })}
+      />,
+      { wrapper: harness(null) }
+    );
+    expect(await screen.findByText("Last verdict: Rejected")).toBeInTheDocument();
+    expect(screen.getByText("**API** is missing")).toBeInTheDocument();
+    expect(screen.getByText("Tests fail")).toBeInTheDocument();
+    expect(screen.getByText("<b>The worker stopped</b>")).toBeInTheDocument();
+  });
+
+  it("Should offer no conversation for a Goal that never got its run", async () => {
+    render(<SessionReportPart data={goalResult({ status: "failed", run_id: "" })} />, {
+      wrapper: harness(null),
+    });
+    expect(await screen.findByText("The Goal failed")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open conversation" })).not.toBeInTheDocument();
+  });
+
   it("Should link a rotated conversation to its persisted predecessor", async () => {
     render(
       <SessionReportPart
@@ -1918,5 +1999,201 @@ describe("check-in picks and tool calls", () => {
     const list = await screen.findByRole("list", { name: "Tool calls" });
     expect(within(list).getByText("Failed")).toBeInTheDocument();
     expect(within(list).getByText("auth_expired")).toBeInTheDocument();
+  });
+});
+
+// UT-032: the first loaded report of a day shows the present card, and a later one is a line.
+describe("SessionReportPart day card [UT-032]", () => {
+  const ref = { day: dayCardFixture.day, anchor_report_id: dayCardFixture.anchor_report_id };
+  const run = (id: string, at: string, payload: Record<string, unknown>): SessionReportData => ({
+    report_id: id,
+    instance_id: "ainst-1",
+    kind: "activity",
+    created_at: at,
+    payload: {
+      reason: "scheduled_briefing",
+      summary: { title: "Inbox and calendar", body: `Text of ${id}` },
+      ...payload,
+    },
+  });
+  const OPENED = run("arpt-day-1", "2026-12-28T11:30:00Z", {
+    day_card: { ...dayCardFixture, revision: 1, sections: dayCardFixture.sections.slice(0, 1) },
+  });
+  const SAME = run("arpt-day-2", "2026-12-28T18:00:00Z", { day_card_ref: { ...ref, revision: 1 } });
+  const CHANGED = run("arpt-day-3", "2026-12-28T18:30:00Z", {
+    day_card_ref: { ...ref, revision: 2 },
+  });
+  const INCOMPLETE: SessionReportData = {
+    ...run("arpt-day-4", "2026-12-28T19:00:00Z", {
+      reason: "incomplete_read",
+      summary: undefined,
+      unsatisfied_reads: [
+        { read_id: "mcp__sentry__search_issues", reason: "tool_error", observed: true },
+      ],
+      day_card_ref: { ...ref, revision: 2 },
+    }),
+    kind: "failure",
+  };
+  const show = (reports: SessionReportData[], jump: ((id: string) => void) | null = null) => {
+    reads.messages = reports.map(data => ({
+      role: "assistant",
+      content: [{ type: "data", name: "compozy-report", data }],
+    }));
+    return render(
+      <SessionReportJumpContext value={jump}>
+        {reports.map(data => (
+          <SessionReportPart data={data} key={data.report_id} />
+        ))}
+      </SessionReportJumpContext>,
+      { wrapper: harness(vi.fn()) }
+    );
+  };
+
+  beforeEach(() => {
+    reads.instances.mockResolvedValue([INSTANCE]);
+    reads.reports.mockResolvedValue([]);
+    reads.projected.mockReset().mockResolvedValue([]);
+    reads.away.mockResolvedValue(null);
+    reads.dayCards.mockReset().mockResolvedValue([dayCardFixture]);
+  });
+
+  it("Should show one card with the present items, and a line that goes to it for each later run", async () => {
+    const user = userEvent.setup();
+    const jump = vi.fn();
+    show([OPENED, SAME, CHANGED], jump);
+
+    expect(
+      await screen.findByText("Lucas moved the roadmap call to 16:30 and asks you to confirm")
+    ).toBeVisible();
+    const cards = screen.getAllByRole("article");
+    expect(cards).toHaveLength(1);
+    const card = within(cards[0]!);
+    expect(cards[0]).toHaveAccessibleName("Monday, December 28");
+    expect(card.getByText("1 new")).toBeVisible();
+
+    const lines = screen.getAllByTestId("day-run-line");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent(
+      `Checked at ${reportClock(SAME.created_at)}. Nothing new on the card.`
+    );
+    expect(lines[1]).toHaveTextContent(`Card updated at ${reportClock(CHANGED.created_at)}.`);
+    await user.click(within(lines[1]!).getByRole("button", { name: "Go to the card" }));
+    expect(jump).toHaveBeenCalledExactlyOnceWith("arpt-day-1");
+
+    expect(card.queryByText("Text of arpt-day-3")).toBeNull();
+    await user.click(card.getByRole("button", { name: "Earlier versions · 3" }));
+    expect(card.getAllByText(/^Text of/).map(text => text.textContent)).toEqual([
+      "Text of arpt-day-3",
+      "Text of arpt-day-2",
+      "Text of arpt-day-1",
+    ]);
+  });
+
+  it("Should put the card on the first loaded report when the one that opened the day is not loaded", async () => {
+    show([SAME, CHANGED]);
+
+    const card = await screen.findByRole("article", { name: "Monday, December 28" });
+    expect(within(card).getByText("1 new")).toBeVisible();
+    expect(screen.getAllByTestId("day-run-line")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Go to the card" })).toBeNull();
+  });
+
+  it("Should read the kept days for a card older than the shared read", async () => {
+    reads.dayCards.mockImplementation(async (...args: unknown[]) =>
+      args[1] === 90 ? [dayCardFixture] : []
+    );
+    show([SAME]);
+
+    expect(await screen.findByRole("article", { name: "Monday, December 28" })).toBeVisible();
+  });
+
+  it("Should keep the items after a check that missed a source and name that source", async () => {
+    reads.dayCards.mockResolvedValue([incompleteDayCardFixture]);
+    show([OPENED, INCOMPLETE]);
+
+    const card = within(await screen.findByRole("article", { name: "Monday, December 28" }));
+    expect(
+      await card.findByText("The last check was incomplete. This is from the last complete check.")
+    ).toBeVisible();
+    expect(
+      card.getByText("Two support threads from Northwind have no answer since Friday")
+    ).toBeVisible();
+    expect(screen.getByTestId("day-run-line")).toHaveTextContent(
+      `At ${reportClock(INCOMPLETE.created_at)}, I could not read sentry. The card keeps its items.`
+    );
+  });
+
+  it("Should keep the choices of a proposal, with the card when it opens the day", async () => {
+    const proposal = (id: string, day: Record<string, unknown>): SessionReportData => ({
+      ...PROPOSAL,
+      report_id: id,
+      payload: {
+        proposals: [{ title: `Choice of ${id}`, body: "" }],
+        read_status: "incomplete_read",
+        ...day,
+      },
+    });
+    show([
+      proposal("arpt-day-1", { day_card: dayCardFixture }),
+      proposal("arpt-day-5", { day_card_ref: { ...ref, revision: 2 } }),
+    ]);
+
+    expect(await screen.findByTestId("day-card")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Choice of arpt-day-1/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Choice of arpt-day-5/ })).toBeVisible();
+    expect(screen.queryByTestId("day-run-line")).toBeNull();
+  });
+
+  it("Should keep the card of the report itself when the present one cannot be read", async () => {
+    reads.dayCards.mockRejectedValue(new Error("offline"));
+    show([OPENED]);
+
+    expect(
+      await screen.findByText("Review the checkout copy that Bruno sent on Thursday")
+    ).toBeVisible();
+    expect(screen.queryByText("Inbox and calendar")).toBeNull();
+  });
+
+  it("Should show a report from before the day card as its own card, without a day read", async () => {
+    show([run("arpt-old", "2026-12-20T11:30:00Z", {})]);
+
+    expect(await screen.findByTestId("scheduled-briefing-card")).toBeVisible();
+    expect(screen.queryByTestId("day-card")).toBeNull();
+    expect(reads.dayCards).not.toHaveBeenCalled();
+  });
+
+  it("Should find the loaded report in the transcript of its own computer", () => {
+    const client = new QueryClient();
+    const key = sessionKeys.forComputer("cmp_studio").transcript("ws-1", "sess-1");
+    client.setQueryData(key, {
+      pageParams: [],
+      pages: [
+        {
+          entries: [
+            {
+              start_sequence: 41,
+              message: { id: "m-1", parts: [{ type: "data-compozy-report", data: OPENED }] },
+            },
+          ],
+        },
+      ],
+    });
+    const { result } = renderHook(
+      () =>
+        useSessionReportJump({
+          workspaceId: "ws-1",
+          sessionId: "sess-1",
+          computerId: "cmp_studio",
+        }),
+      { wrapper: harness(null, client) }
+    );
+    const before = sessionFindRequestStore.getSnapshot().context.key;
+    act(() => result.current("arpt-unknown"));
+    expect(sessionFindRequestStore.getSnapshot().context.key).toBe(before);
+    act(() => result.current("arpt-day-1"));
+    expect(sessionFindRequestStore.getSnapshot().context.request).toMatchObject({
+      sequence: 41,
+      text: "",
+    });
   });
 });
