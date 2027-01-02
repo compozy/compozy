@@ -98,6 +98,9 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		if u.RequireHeld && (previous.ID != u.ID || previous.State != store.InterruptionHeld) {
+			return nil
+		}
 		if previous.ID != "" && previous.TurnID != u.TurnID {
 			return nil
 		}

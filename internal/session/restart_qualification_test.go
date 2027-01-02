@@ -955,7 +955,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			},
 		)
 	}
-	for _, action := range []string{"answer", "skip", "replace", "expire", "provider done", "answer before stop", "cancel before stop"} {
+	for _, action := range []string{"answer", "skip", "retry answer", "retry skip", "replace", "expire", "provider done", "answer before stop", "cancel before stop"} {
 		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
 			ctx := t.Context()
 			db := openManagerInputQueueStore(t)
@@ -1076,6 +1076,27 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 			want := restartContinueMessage
 			switch action {
+			case "retry answer", "retry skip":
+				change := store.PendingInteractionTransition{
+					InteractionID: row.QuestionID, At: h.manager.now(), ResolvedBy: "operator:control",
+					Status: store.PendingInteractionStatusCanceled, Resolution: restartQuestionSkipped,
+				}
+				if action == "retry answer" {
+					answer := toolspkg.ClarifyAnswer{Text: "BRL"}
+					change.Status, change.Resolution = store.PendingInteractionStatusResolved, "BRL"
+					change.Answer, change.AnswerText = storedClarifyAnswer(answer), clarifyAnswerText(&answer)
+					want = "You asked: Which currency?\nThe operator answered: BRL"
+				}
+				_, entry := leaseRestartInput(t, h.manager, row, &change)
+				if err := h.manager.inputQueue.MarkFailed(ctx, active.ID, entry.ID, "dispatch failed"); err != nil {
+					t.Fatal(err)
+				}
+				h.manager.releaseBootReservations()
+				failed, err := db.SessionInterruption(ctx, active.ID, row.ID)
+				if err != nil || failed == nil || failed.Reason != restartDispatchFailed {
+					t.Fatalf("failed receipt = %+v, %v", failed, err)
+				}
+				retryFailedRestart(t, h.manager, failed)
 			case "answer", "provider done":
 				want = raceRestartAnswers(t, h.manager, scope)
 			case "skip":
@@ -1129,7 +1150,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 			calls := managerPromptCalls(h)
 			if len(calls) != 2 || !strings.Contains(calls[1].Message, want) ||
-				(action != "answer" && action != "provider done" && strings.Contains(calls[1].Message, "The operator answered:")) {
+				(action != "answer" && action != "retry answer" && action != "provider done" && strings.Contains(calls[1].Message, "The operator answered:")) {
 				t.Fatalf("provider prompts = %+v", calls)
 			}
 			final, err := h.manager.interactionForResolution(
@@ -1140,6 +1161,8 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			)
 			expected := map[string]string{
 				"answer":        "resolved",
+				"retry answer":  "resolved",
+				"retry skip":    "canceled",
 				"provider done": "resolved",
 				"skip":          "canceled",
 				"expire":        "timed_out",

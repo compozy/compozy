@@ -123,6 +123,15 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Verify that the node pauses for review and the daemon reaches readiness.
 20. Restart while a queued prompt waits for quota. Verify that its provider starts only after quota becomes available.
 
+## A second crash during continuation
+
+1. Stop the daemon after it claims a continuation and before it records the input. Start the daemon again.
+2. Verify that the turn requires attention. Select Continue twice. Verify one new turn.
+3. Repeat with an answered question. Verify that the provider receives the saved answer once.
+4. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
+5. Verify one interruption in the new report. Only the second turn can continue automatically.
+6. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.
+
 ## First restart after an upgrade
 
 1. Interrupt a turn without a monitor. Stop the daemon and replace its interruption row with the migration 292 placeholder.

@@ -72,6 +72,9 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if !isDaemonShutdownStop(stop, meta.StopActor, meta.StopDetail) {
 		return nil
 	}
+	if err := m.reconcileRestartDispatch(ctx, &meta); err != nil {
+		return err
+	}
 	// A pause prevents dispatch, but the report must include a checkpoint that survived a crash.
 	checkpoint, pending, err := m.unsettledRestartCheckpoint(ctx, &meta)
 	if err != nil {
@@ -98,19 +101,26 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err := m.projectRestartEvent(ctx, &meta, restartInterruptedEvent, checkpoint); err != nil {
 		return err
 	}
+	m.reserveBootTurn(ctx, &meta, checkpoint)
+	return nil
+}
+
+func (m *Manager) reserveBootTurn(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+) {
 	// Child owners decide when to resume, but their parents still need the interruption record.
-	if !m.bootProcessesCheckpoint(&meta, checkpoint) ||
+	if !m.bootProcessesCheckpoint(meta, checkpoint) ||
 		!restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
-		return nil
+		return
 	}
 	// Leave manual admission available when recovery already requires operator input.
 	// A stopped parent can still reopen before its child enters the pool.
-	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
+	reason, err := m.restartSkipReason(ctx, meta, checkpoint)
 	if err != nil || reason == "" || reason == restartParentStoppedReason {
-		m.reserveRestartInput(id)
+		m.reserveRestartInput(meta.ID)
 	}
-	// This probe only reserves input. The resume pool owns qualification and retry.
-	return nil
 }
 
 func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.SessionMeta, reason string) error {

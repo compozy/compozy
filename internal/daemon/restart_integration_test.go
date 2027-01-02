@@ -4820,12 +4820,14 @@ func TestDaemonRestartQuestions(t *testing.T) {
 				WorkspaceID: info.WorkspaceID,
 				ProfileID:   info.ProfileID,
 			}
+			answerStarted := time.Now()
 			answer, err := next.clarify.Answer(
 				ctx,
 				scope,
 				rows[0].ProviderRequestID,
 				toolspkg.ClarifyAnswerRequest{Text: "BRL"},
 			)
+			t.Logf("Restart answer including provider startup took %s", time.Since(answerStarted))
 			if err != nil || answer.ResolvedAnswer != "BRL" {
 				t.Fatalf("answer = %+v, %v", answer, err)
 			}

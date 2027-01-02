@@ -244,7 +244,7 @@ func (m *Manager) restartRouteSkipReason(
 ) (string, error) {
 	spec, err := sessionStartSpecFromMeta(meta, workspace, cwd)
 	if err != nil {
-		return "", &restartFault{reason: "runtime_unavailable", cause: err}
+		return "", &restartFault{reason: restartRuntimeUnavailableReason, cause: err}
 	}
 	spec.startAction, spec.acpSessionID = sessionStartActionResume, derefString(meta.ACPSessionID)
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
@@ -252,7 +252,7 @@ func (m *Manager) restartRouteSkipReason(
 		if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
 			return refusal.Reason, nil
 		}
-		return "", &restartFault{reason: "runtime_unavailable", cause: err}
+		return "", &restartFault{reason: restartRuntimeUnavailableReason, cause: err}
 	}
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {

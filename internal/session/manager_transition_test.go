@@ -4698,6 +4698,17 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				AgentName:   target.Info().AgentName,
 				Operator:    true,
 			}
+			var release func()
+			if !cancel {
+				hold := manager.claimRestartInput(target.ID)
+				if hold == nil {
+					t.Fatal("could not hold questionnaire input")
+				}
+				release = sync.OnceFunc(
+					func() { manager.finishRestartInput(testutil.Context(t), target.ID, hold, false, false) },
+				)
+				t.Cleanup(release)
+			}
 			first, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
 			if err != nil {
 				t.Fatal(err)
@@ -4771,6 +4782,23 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 
 			if !cancel && (len(retry.Answers) != 20 || retry.Answers[0].Text != first.Answers[0].Text) {
 				t.Fatalf("retry changed winner: %#v", retry)
+			}
+			if !cancel {
+				release()
+				waitForCondition(
+					t,
+					"one answer on the idle session",
+					func() bool { return len(managerPromptCalls(h)) >= 1 },
+				)
+				if err := manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if calls := managerPromptCalls(
+					h,
+				); len(calls) != 1 ||
+					!strings.Contains(calls[0].Message, queued[0].Text) {
+					t.Fatalf("questionnaire deliveries = %d", len(calls))
+				}
 			}
 		})
 	}

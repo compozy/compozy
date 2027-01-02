@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 func (m *Manager) beginSessionResume(sessionID string) (*sessionResumeRun, bool, error) {
@@ -102,4 +104,21 @@ func (m *Manager) waitForSessionResumes(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (mode resumeMode) validateStop(meta *store.SessionMeta) error {
+	if mode == resumeUnboundAfterShutdown {
+		if err := requireUnboundShutdownResume(meta); err != nil {
+			return err
+		}
+	}
+	if mode == resumeForQuestion && !canResumeForQuestion(meta) {
+		return ErrSessionNotActive
+	}
+	if (mode == resumeWithoutDispatch || mode == resumeInterruptedTurn) &&
+		(State(meta.State) != StateStopped ||
+			!isDaemonShutdownStop(sessionMetaStopReason(meta), meta.StopActor, meta.StopDetail)) {
+		return ErrMonitorOwnerStopped
+	}
+	return requirePersistedProvider(meta)
 }

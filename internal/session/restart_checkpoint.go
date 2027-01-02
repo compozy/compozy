@@ -91,21 +91,9 @@ func (m *Manager) appendRestartEvent(
 	if eventType == restartInterruptedEvent && checkpoint.InterruptedAt.IsZero() {
 		checkpoint.InterruptedAt = m.now().UTC()
 	}
-	id := restartEventID(checkpoint.TurnID, eventType)
-	if eventType == restartAttemptEvent || eventType == restartAttemptFailedEvent {
-		var err error
-		id, err = m.newRepairEventID()
-		if err != nil {
-			return err
-		}
-	} else {
-		exists, err := m.restartEventExists(ctx, meta.ID, checkpoint.TurnID, eventType)
-		if err == nil && exists && eventType == restartInterruptedEvent {
-			return m.projectRestartEvent(ctx, meta, eventType, checkpoint)
-		}
-		if err != nil || exists {
-			return err
-		}
+	id, err := m.restartWriteID(ctx, meta, eventType, checkpoint)
+	if err != nil || id == "" {
+		return err
 	}
 	raw, err := json.Marshal(checkpoint)
 	if err != nil {
@@ -127,6 +115,10 @@ func (m *Manager) appendRestartEvent(
 	if err != nil {
 		// The commit succeeded. Publish it once even if recorder cleanup failed.
 		m.logger.WarnContext(ctx, "session: close restart event recorder", "session_id", meta.ID, "error", err)
+	}
+	if !inserted && eventType == restartSkippedEvent {
+		_, err := m.repairRestartRefusal(ctx, meta.ID, checkpoint.TurnID)
+		return err
 	}
 	if err := m.projectRestartEvent(ctx, meta, eventType, checkpoint); err != nil {
 		return err
@@ -474,4 +466,32 @@ func (m *Manager) deliverRestartNotice(ctx context.Context, notice OperatorNotif
 		return err
 	}
 	return m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notice)
+}
+
+func (m *Manager) restartWriteID(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	kind string,
+	cp store.SessionRestartCheckpoint,
+) (string, error) {
+	if kind == restartAttemptEvent || kind == restartAttemptFailedEvent {
+		return m.newRepairEventID()
+	}
+	if kind == restartSkippedEvent {
+		if found, err := m.repairRestartRefusal(ctx, meta.ID, cp.TurnID); found || err != nil {
+			return "", err
+		}
+	} else {
+		exists, err := m.restartEventExists(ctx, meta.ID, cp.TurnID, kind)
+		if err != nil {
+			return "", err
+		}
+		if exists {
+			if kind == restartInterruptedEvent {
+				return "", m.projectRestartEvent(ctx, meta, kind, cp)
+			}
+			return "", nil
+		}
+	}
+	return restartEventID(cp.TurnID, kind), nil
 }

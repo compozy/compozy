@@ -410,9 +410,9 @@ func (m *Manager) admitRestartContinuation(
 	if m.inputQueue == nil {
 		return SendPromptResult{}, errors.New("session: restart continuation requires a durable input queue")
 	}
-	identity := "interruption:" + claim.InterruptionID
+	identity := claim.restartMessageID()
 	opts := SyntheticPromptOpts{
-		Message: restartContinueMessage, TurnID: "turn-" + restartEventID(checkpoint.TurnID, "continue"),
+		Message: restartContinueMessage, TurnID: restartDispatchTurn(checkpoint.TurnID, claim.failedInputID),
 		Metadata: acp.PromptSyntheticMeta{Kind: restartContinuationKind, Reason: daemonRestartedReason,
 			WakeEventID: restartEventID(checkpoint.TurnID, restartInterruptedEvent)},
 	}

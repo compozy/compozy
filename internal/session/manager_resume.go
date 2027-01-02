@@ -250,20 +250,7 @@ func (m *Manager) resumeSession(
 	if err := checkPromptStopActor(ctx, State(meta.State), meta.StopActor, meta.PendingStopActor); err != nil {
 		return nil, err
 	}
-	if mode == resumeUnboundAfterShutdown {
-		if err := requireUnboundShutdownResume(&meta); err != nil {
-			return nil, err
-		}
-	}
-	if mode == resumeForQuestion && !canResumeForQuestion(&meta) {
-		return nil, ErrSessionNotActive
-	}
-	if (mode == resumeWithoutDispatch || mode == resumeInterruptedTurn) &&
-		(State(meta.State) != StateStopped ||
-			!isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail)) {
-		return nil, ErrMonitorOwnerStopped
-	}
-	if err := requirePersistedProvider(&meta); err != nil {
+	if err := mode.validateStop(&meta); err != nil {
 		return nil, err
 	}
 	if validationErrs := m.validateInfrastructure(ctx, &meta); len(validationErrs) > 0 {
