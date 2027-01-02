@@ -104,6 +104,7 @@ var alwaysOnHardeningAdditions = []struct {
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"day_card", "day_card_ref", "items",
 		"delivery_state",
 		"gap",
 		"next_action",

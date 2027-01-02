@@ -263,6 +263,7 @@ func agentInstanceDetailOperations() []OperationSpec {
 		{httpMethodPost, "/ensure-main", "ensureAgentInstanceMain", "Ensure the main session exists"},
 		{httpMethodDelete, "", "archiveAgentInstance", "Archive an agent instance and its main session"},
 		{httpMethodPost, "/unarchive", "unarchiveAgentInstance", "Restore an agent instance and its main session"},
+		{httpMethodGet, "/day-cards", "listAgentInstanceDayCards", "List daily briefings for an agent instance"},
 		{httpMethodGet, "/reports", "listAgentInstanceReports", "List durable instance reports"},
 		{httpMethodGet, agentInstanceAwaySuffix, "getAgentInstanceAway", "Read the operator's instance away digest"},
 		{httpMethodPost, agentInstanceAwaySuffix, "markAgentInstanceSeen", "Mark the instance seen by the local operator"},
@@ -278,6 +279,15 @@ func agentInstanceDetailOperations() []OperationSpec {
 		}
 		if verb.method == httpMethodDelete {
 			operation.Responses = []ResponseSpec{{Status: 204, Description: "Archived"}}
+		}
+		if verb.path == "/day-cards" {
+			operation.Parameters = append(
+				operation.Parameters,
+				intQueryParam("limit", "Number of day cards from 1 to 90. The default is 14."),
+			)
+			operation.Responses = []ResponseSpec{
+				{Status: 200, Description: "OK", Body: contract.AgentInstanceDayCardsResponse{}},
+			}
 		}
 		if verb.path == "/reports" {
 			operation.Parameters = append(

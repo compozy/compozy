@@ -121,7 +121,18 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 		}
 	}
 	if report.Kind == "activity" {
-		// Delivery checks also produce activity. Only check-in writes warrant a change notice.
+		var briefing struct {
+			Notify bool   `json:"day_card_notice"`
+			Title  string `json:"title"`
+			Detail string `json:"detail"`
+		}
+		if err := json.Unmarshal(report.Payload, &briefing); err != nil {
+			return "", "", err
+		}
+		if briefing.Notify {
+			return briefing.Title, briefing.Detail, nil
+		}
+		// Other activity reports only notify for writes.
 		if report.WritesDone == 0 && report.WritesMaybe == 0 {
 			return "", "", nil
 		}

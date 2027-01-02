@@ -1,4 +1,5 @@
 {
+    "Number of day cards from 1 to 90. The default is 14.": "Número de cartões diários de 1 a 90. O padrão é 14.",
     "Agent import plan ID": "ID do plano de importação do agente",
     "Invalid import selection": "Seleção de importação inválida",
     "Only a person can import agents": "Só uma pessoa pode importar agentes",

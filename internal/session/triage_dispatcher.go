@@ -325,13 +325,22 @@ func triagePrompt(
 	if len(targets) > 0 {
 		target = targets[0]
 	}
+	var present []agentinstance.DayCardItem
+	if target.Scheduled != nil {
+		present = target.Scheduled.PresentItems
+	}
 	data, err := json.Marshal(struct {
+		Present []agentinstance.DayCardItem `json:"present_items,omitempty"`
 		agentinstance.TriageDispositions
 		Items         []heartbeat.DigestItem       `json:"items"`
 		Reports       []agentinstance.Report       `json:"recent_reports"`
 		RequiredReads []heartbeat.RequiredReadSpec `json:"required_reads,omitempty"`
 	}{
-		Items: items, Reports: reports, TriageDispositions: dispositions, RequiredReads: target.RequiredReads,
+		Present:            present,
+		Items:              items,
+		Reports:            reports,
+		TriageDispositions: dispositions,
+		RequiredReads:      target.RequiredReads,
 	})
 	if err != nil {
 		return "", err
@@ -358,6 +367,9 @@ func triagePrompt(
 	}
 	if target.Scheduled != nil && target.Scheduled.DeliveryMode == heartbeat.CheckModeReportAlways {
 		output = `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
+			`You can add top-level items beside summary. Include at most 20 items. ` +
+			`Each item needs title (up to 200 characters) and state (pending, info or done). ` +
+			`Reuse key from present_items for the same item. Include resource_ref only from read_evidence. ` +
 			`Use "proposals" for actionable items. `
 		if evidence {
 			output += `Set "quiet" to true for an empty briefing. `
