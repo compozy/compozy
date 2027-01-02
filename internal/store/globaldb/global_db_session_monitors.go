@@ -137,7 +137,7 @@ func (g *SessionMonitorRepo) reportLostInstanceMonitor(
 	_, err = ReserveNotice(
 		ctx,
 		q,
-		&noticeRequest{id: "report:" + id, instance: instance, producer: "report", at: at, exempt: true},
+		&noticeRequest{id: "report:" + id, instance: instance, producer: noticeProducerReport, at: at, exempt: true},
 	)
 	return err
 }

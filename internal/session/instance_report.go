@@ -14,7 +14,10 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 )
 
-const genericFailureTitle = "Agent check failed"
+const (
+	genericFailureTitle   = "Agent check failed"
+	instanceReportFailure = "failure"
+)
 
 type InstanceReportEvent struct {
 	SuppressNotification bool           `json:"-"`
@@ -62,7 +65,7 @@ func (m *Manager) PublishInstanceReport(
 				Body:           body,
 				At:             report.CreatedAt,
 			}
-			if (report.Kind == "failure" || report.Kind == "rotation_failed") && title == genericFailureTitle {
+			if (report.Kind == instanceReportFailure || report.Kind == "rotation_failed") && title == genericFailureTitle {
 				notification.Kind = "warning"
 				notification.Action = "review_agent_failure"
 			}
@@ -106,24 +109,7 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 		report.Payload = report.NotificationPayload
 	}
 	if report.Kind == "proposal" {
-		var payload struct {
-			Proposals []jsontext.Value `json:"proposals"`
-			Picks     []struct {
-				Actor string `json:"actor"`
-			} `json:"picks"`
-		}
-		if err := json.Unmarshal(report.Payload, &payload); err != nil {
-			return "", "", err
-		}
-		if len(payload.Proposals) > 0 && len(payload.Proposals) == len(payload.Picks) {
-			all := true
-			for _, pick := range payload.Picks {
-				all = all && pick.Actor == "auto_accept"
-			}
-			if all {
-				return "Your agent acted on a check-in", "Review the check-in report.", nil
-			}
-		}
+		return proposalNotification(report.Payload)
 	}
 	if report.Kind == "activity" {
 		if report.WritesDone == 0 && report.WritesMaybe == 0 {
@@ -141,10 +127,7 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 			report.WritesMaybe,
 		), nil
 	}
-	if report.Kind == "proposal" {
-		return "New agent proposal", "Review the proposed work in the agent thread.", nil
-	}
-	if report.Kind != "failure" && report.Kind != "rotation_failed" {
+	if report.Kind != instanceReportFailure && report.Kind != "rotation_failed" {
 		return "", "", nil
 	}
 	var failure struct {
@@ -161,6 +144,28 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	default:
 		return genericFailureTitle, "Review the agent report.", nil
 	}
+}
+
+func proposalNotification(data jsontext.Value) (string, string, error) {
+	var payload struct {
+		Proposals []jsontext.Value `json:"proposals"`
+		Picks     []struct {
+			Actor string `json:"actor"`
+		} `json:"picks"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return "", "", err
+	}
+	if len(payload.Proposals) > 0 && len(payload.Proposals) == len(payload.Picks) {
+		all := true
+		for _, pick := range payload.Picks {
+			all = all && pick.Actor == "auto_accept"
+		}
+		if all {
+			return "Your agent acted on a check-in", "Review the check-in report.", nil
+		}
+	}
+	return "New agent proposal", "Review the proposed work in the agent thread.", nil
 }
 
 func briefingText(payload jsontext.Value) (string, string, error) {

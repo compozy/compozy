@@ -107,13 +107,13 @@ func (s *Service) Reset() {
 func (s *Service) stateLocked(a Scope) string {
 	switch {
 	case !s.config().Enabled:
-		return stateOff
+		return StateOff
 	case a.Remote:
 		return stateRemoteSession
 	case !s.supported():
 		return stateUnsupportedPlatform
 	case s.driver != nil:
-		return stateReady
+		return StateReady
 	case s.connected != nil && s.connected(a.ProfileID, ""):
 		return stateDesktopAppUpdateRequired
 	default:
@@ -131,7 +131,7 @@ func (s *Service) Status(ctx context.Context, a Scope) Status {
 		Refusals: s.refusals.Load(),
 	}
 	s.mu.Unlock()
-	if status.State == stateReady {
+	if status.State == StateReady {
 		s.readDriverStatus(ctx, d, a.Operator, &status)
 	}
 	if a.Operator && !a.Remote {
@@ -152,7 +152,7 @@ func (s *Service) readDriverStatus(ctx context.Context, d Driver, operator bool,
 	}
 	info := reply.Status
 	switch info.State {
-	case stateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired,
+	case StateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired,
 		stateUnsupportedPlatform, stateRemoteSession:
 		status.State = info.State
 	default:
@@ -209,7 +209,7 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 		return nil, err
 	}
 	if op != OpList {
-		if state := s.stateLocked(a); state != stateReady {
+		if state := s.stateLocked(a); state != StateReady {
 			return nil, Disabled(state)
 		}
 	}
@@ -223,7 +223,7 @@ func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in In
 
 func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	if !s.config().Enabled {
-		return Disabled(stateOff)
+		return Disabled(StateOff)
 	}
 	if !s.supported() {
 		return Disabled(stateUnsupportedPlatform)
