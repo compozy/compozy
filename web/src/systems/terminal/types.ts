@@ -11,6 +11,8 @@ type TerminalTicketRequest =
 export type TerminalCloseRequest = NonNullable<
   operations["deleteTerminal"]["requestBody"]
 >["content"]["application/json"];
+export type TerminalRestartableRequest =
+  operations["setTerminalRestartable"]["requestBody"]["content"]["application/json"];
 type TerminalSignalRequest =
   operations["signalTerminal"]["requestBody"]["content"]["application/json"];
 type TerminalJournalResponse =

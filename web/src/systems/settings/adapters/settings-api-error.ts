@@ -1,6 +1,11 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_forms";
-import { apiErrorMessage, defaultApiErrorMessage } from "@/lib/api-client";
+import {
+  apiErrorMessage,
+  apiRequestFailed,
+  defaultApiErrorMessage,
+  requireResponseData,
+} from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 
 type SettingsUpdateSkillsBadRequest = OperationResponse<"updateSettingsSkills", 400>;
@@ -45,6 +50,17 @@ export function settingsApiErrorFromResponse(
     code,
     currentRevision
   );
+}
+
+/** The body of a typed response, or the settings error that explains its failure. */
+export function unwrapSettingsResponse<T>(
+  result: { data?: T; error?: unknown; response: Response },
+  message: string
+): T {
+  if (apiRequestFailed(result.response, result.error)) {
+    throw settingsApiErrorFromResponse(message, result.response, result.error);
+  }
+  return requireResponseData(result.data, result.response, message);
 }
 
 /** A rejected fetch has no HTTP status; retain its cause and leave cancellation intact. */

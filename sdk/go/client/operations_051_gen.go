@@ -11,6 +11,55 @@ import (
 	"strings"
 )
 
+// StreamSession Stream raw session events or fenced transcript changes
+func (c *Client) StreamSession(ctx context.Context, params StreamSessionParams) (*Stream[StreamSessionFrame], error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/stream"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
+	headers := http.Header{}
+	if params.LastEventID != nil {
+		headers.Set("Last-Event-ID", *params.LastEventID)
+	}
+	if params.AfterSequence != nil {
+		query.Set("after_sequence", strconv.FormatInt(*params.AfterSequence, 10))
+	}
+	if params.Frames != nil {
+		query.Set("frames", *params.Frames)
+	}
+	if params.Epoch != nil {
+		query.Set("epoch", strconv.FormatInt(*params.Epoch, 10))
+	}
+	if params.Generation != nil {
+		query.Set("generation", strconv.FormatInt(*params.Generation, 10))
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.PartsPatch != nil {
+		query.Set("parts_patch", strconv.FormatBool(*params.PartsPatch))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
+	}
+	if params.ToolDetails != nil {
+		query.Set("tool_details", *params.ToolDetails)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[StreamSessionFrame](ctx, c, "GET", path, headers, nil, "streamSession")
+}
+
 // StreamSessionCatalogParams carries the path, query, and header parameters.
 type StreamSessionCatalogParams struct {
 	WorkspaceID      *string `url:"workspace_id"`
@@ -384,63 +433,4 @@ type SummarizeLoopExecutionsParams struct {
 	Tz            *string   `url:"tz"`
 	Profile       *string   `url:"profile"`
 	AllProfiles   *bool     `url:"all_profiles"`
-}
-
-// SummarizeLoopExecutions Count finished worker and Goal executions by day
-func (c *Client) SummarizeLoopExecutions(ctx context.Context, params SummarizeLoopExecutionsParams) (*Summary, error) {
-	path := "/api/loop-executions/summary"
-	query := url.Values{}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.WorkspaceID != nil {
-		for _, value := range *params.WorkspaceID {
-			query.Add("workspace_id", value)
-		}
-	}
-	if params.EndedSince != nil {
-		query.Set("ended_since", *params.EndedSince)
-	}
-	if params.GroupBy != nil {
-		query.Set("group_by", *params.GroupBy)
-	}
-	if params.Tz != nil {
-		query.Set("tz", *params.Tz)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Summary
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// TerminateProcessesParams carries the path, query, and header parameters.
-type TerminateProcessesParams struct {
-	Profile *string `url:"profile"`
-}
-
-// TerminateProcesses Terminate identity-verified processes with missing or retained session owners
-func (c *Client) TerminateProcesses(ctx context.Context, params TerminateProcessesParams, body TerminateProcessesRequest) (*TerminateSessionProcessesResponse, error) {
-	path := "/api/processes/terminate"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TerminateSessionProcessesResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

@@ -8,13 +8,14 @@ description: "Continue a turn that a daemon restart interrupted"
 Continue a turn that a daemon restart interrupted
 
 ```
-compozy session continue-interrupted <session-id> [flags]
+compozy session continue-interrupted [session-id] [flags]
 ```
 
 ### Options
 
 ```
-  -h, --help   help for continue-interrupted
+  -h, --help             help for continue-interrupted
+      --restart string   Continue interrupted turns in the newest restart report
 ```
 
 ### Options inherited from parent commands
@@ -40,5 +41,5 @@ The root `-o, --output` flag accepts these values. A renderer is supported only 
 Example:
 
 ```bash
-compozy session continue-interrupted <session-id> -o json
+compozy session continue-interrupted [session-id] -o json
 ```

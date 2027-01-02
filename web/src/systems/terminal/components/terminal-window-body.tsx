@@ -26,6 +26,7 @@ import type {
   TerminalInputRequest,
   TerminalResolvedInputRequest,
 } from "../types";
+import { TerminalNotConfirmedBar } from "./terminal-ended-bar";
 import { TerminalEndedPane } from "./terminal-ended-pane";
 import { TerminalExpiredState, TerminalNotFoundState } from "./terminal-empty-states";
 import {
@@ -320,6 +321,7 @@ function TerminalInteractiveWindowBody({
         selectionActions={terminalSelectionActions(actions, terminal.id)}
         terminal={terminal}
       />
+      <TerminalNotConfirmedBar terminal={terminal} />
     </>
   );
 }
@@ -376,6 +378,7 @@ function TerminalPipeWindowBody({
       ) : (
         <TerminalPipeFetchedOutput actions={actions} scope={scope} terminal={terminal} />
       )}
+      <TerminalNotConfirmedBar terminal={terminal} />
     </>
   );
 }

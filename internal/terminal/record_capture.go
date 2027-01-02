@@ -13,10 +13,17 @@ import (
 const savedTailBytes = 64 << 10
 
 func (m *Service) RecoverRecords(ctx context.Context) error {
+	return m.RecoverRecordsAt(ctx, time.Time{})
+}
+
+func (m *Service) RecoverRecordsAt(ctx context.Context, lost time.Time) error {
 	if m.records == nil {
 		return nil
 	}
-	if _, err := m.records.EndTerminalRuns(ctx, "", DaemonCrashed, m.now()); err != nil {
+	if lost.IsZero() {
+		lost = m.now()
+	}
+	if _, err := m.records.EndTerminalRuns(ctx, "", DaemonCrashed, lost); err != nil {
 		return fmt.Errorf("terminal: end interrupted runs: %w", err)
 	}
 	m.pruneRecords(ctx)

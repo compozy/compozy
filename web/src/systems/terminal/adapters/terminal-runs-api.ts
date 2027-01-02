@@ -1,7 +1,11 @@
 import { clientID, daemonFetch, type ComputerId } from "@/lib/api-client";
 
 import { terminalResponseSchema } from "../lib/terminal-contract-schema";
-import type { TerminalInfo, TerminalProfileScopeParams } from "../types";
+import type {
+  TerminalInfo,
+  TerminalProfileScopeParams,
+  TerminalRestartableRequest,
+} from "../types";
 import {
   parseTerminalResponse,
   readTerminalBody,
@@ -25,6 +29,24 @@ export async function runTerminalAgain(
     withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
     terminalResponseSchema,
     { method: "POST", body: JSON.stringify({ run }), signal }
+  );
+  return payload.terminal;
+}
+
+/** Sets whether CompozyOS starts the command again after a restart, for the run that the person saw. */
+export async function setTerminalRestartable(
+  workspaceId: string,
+  terminalId: string,
+  change: TerminalRestartableRequest,
+  scope: TerminalProfileScopeParams,
+  signal?: AbortSignal,
+  computerId?: ComputerId
+): Promise<TerminalInfo> {
+  const url = terminalResourceURL(workspaceId, terminalId, "", computerId);
+  const payload = await parseTerminalResponse(
+    withTerminalQuery(url, terminalScopeQuery({ profile: scope.profile })),
+    terminalResponseSchema,
+    { method: "PATCH", body: JSON.stringify(change), signal }
   );
   return payload.terminal;
 }

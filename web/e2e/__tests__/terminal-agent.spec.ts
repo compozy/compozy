@@ -4,6 +4,7 @@
 // Owning layer: hosted native tools + browser Terminal app. Canonical suite: this file.
 import { chmod, writeFile } from "node:fs/promises";
 import path from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -22,6 +23,7 @@ import {
   sessionWindow,
   windowPane,
 } from "../fixtures/os-navigation";
+import { restartRuntime } from "../fixtures/os-shell-wm";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
 import { profilesOperatorSelectors, sessionWindowSelectors } from "../fixtures/selectors";
 import { openTerminalJournal } from "../fixtures/terminal-window";
@@ -584,6 +586,82 @@ test("E2E-021: a password prompt is answered in the conversation and its termina
     await toggle.click();
     await expect(terminalWindow).toHaveCount(0);
     await expect(toggle).toBeVisible();
+  } finally {
+    await teardownHostedMcp(harness.connection, activeCall);
+  }
+});
+
+// Invariant: the operator decides what starts after a restart. A command that an agent marked ends
+// when the operator turned the mark off, and it runs again only after a click.
+test("E2E-005: a marked command that the operator turned off waits for Run again after a restart", async ({
+  appPage,
+  runtime,
+  browserArtifacts,
+}) => {
+  test.skip(process.platform === "win32", "This scenario needs a POSIX shell.");
+  test.setTimeout(120_000);
+  const harness = await startAgentHarness(appPage, runtime);
+  let activeCall: ReturnType<Client["callTool"]> | undefined;
+  try {
+    // Each run prints its own number, so the output of one run cannot pass for the other.
+    const script =
+      "n=$(($(cat .server-count 2>/dev/null || echo 0) + 1)); echo $n > .server-count; " +
+      'echo "server-run-$n"; exec cat';
+    activeCall = harness.client.callTool({
+      name: "compozy__terminal_exec",
+      arguments: {
+        command: "/bin/sh",
+        args: ["-c", script],
+        visible: true,
+        restartable: true,
+        yield_ms: 250,
+      },
+      _meta: { toolCallId: "e2e-terminal-marked-server" },
+    });
+    await approveOnce(harness, appPage);
+    const execution = readToolResult<TerminalToolResult>(await activeCall);
+    activeCall = undefined;
+    expect(execution).toMatchObject({ still_running: true });
+    const terminalId = execution.terminal_id;
+    const screen = async () =>
+      (await terminalScreen(runtime, harness.workspace.id, terminalId)).content;
+    await expect.poll(screen).toContain("server-run-1");
+    await stopHoldingTurn(harness, appPage);
+
+    const toggle = harness.sessionWin.getByRole("button", { name: /^Terminal, 1 open/ });
+    await toggle.click();
+    const terminalWindow = terminalWindowFor(appPage, terminalId);
+    await expect(terminalWindow.getByTestId(`terminal-pane-${terminalId}`)).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(terminalWindow.getByTestId("terminal-starts-again")).toHaveCount(1);
+
+    // One terminal: a click shows or hides it, so the list opens from the other button.
+    await toggle.click({ button: "right" });
+    const list = appPage.getByRole("dialog", { name: "Session terminals" });
+    await expect(list).toContainText("Starts again after a restart");
+    await list.getByRole("button", { name: /^Options for/ }).click();
+    const option = appPage.getByRole("menuitemcheckbox", { name: "Start again after a restart" });
+    await expect(option).toBeChecked();
+    await option.click();
+    await expect(option).not.toBeChecked();
+    await expect(list).toContainText("Ends at the next restart");
+    await expect(terminalWindow.getByTestId("terminal-starts-again")).toHaveCount(0);
+    await browserArtifacts.captureScreenshot("terminal-start-again-off", appPage);
+
+    await restartRuntime(appPage, runtime);
+
+    const ended = terminalWindowFor(appPage, terminalId).getByTestId(
+      `terminal-ended-${terminalId}`
+    );
+    await expect(ended.getByRole("log")).toContainText("server-run-1");
+    await expect(ended.getByTestId("terminal-ended-bar")).toContainText("Ended by a restart");
+    await browserArtifacts.captureScreenshot("terminal-did-not-start-alone", appPage);
+    await ended.getByRole("button", { name: "Run again", exact: true }).click();
+    // The ended view goes away when the new run exists. A read before that gets a 404.
+    await expect(ended).toHaveCount(0);
+    // The second run is the one of this click, so nothing started the command before it.
+    await expect.poll(screen).toContain("server-run-2");
   } finally {
     await teardownHostedMcp(harness.connection, activeCall);
   }

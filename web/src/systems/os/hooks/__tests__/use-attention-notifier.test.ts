@@ -27,6 +27,7 @@ import {
 import { showSystemNotification } from "../../lib/system-notification-channel";
 import {
   attentionJumpTargetFor,
+  attentionSettingsRouteFor,
   useAttentionNotifier,
   type UseAttentionNotifierOptions,
 } from "../use-attention-notifier";
@@ -126,6 +127,35 @@ describe("attentionJumpTargetFor", () => {
       workspaceId: "ws-alpha",
       reuseSessionWindow: true,
     });
+  });
+});
+
+describe("attentionSettingsRouteFor", () => {
+  const notification = {
+    profile_id: "00000000000000000000000000",
+    profile_name: "default",
+    notification_id: "onot-1",
+    session_id: "",
+    workspace_id: "",
+    title: "Restart report",
+    body: "Needs you: 1.",
+    at: "2027-01-01T15:04:00Z",
+  };
+
+  it("Should open the report from a restart notice, and nothing from another notice", () => {
+    const delivery = (action: string, resource: string) => ({
+      kind: "agent" as const,
+      key: "agent:onot-1",
+      notification: { ...notification, action, resource },
+      target: null,
+    });
+
+    expect(attentionSettingsRouteFor(delivery("restart_report", "rst-9f2c10"))).toEqual({
+      pathname: "/settings/general",
+      search: { restart: "rst-9f2c10", notice: "onot-1" },
+    });
+    expect(attentionSettingsRouteFor(delivery("restart_report", "weather"))).toBeNull();
+    expect(attentionSettingsRouteFor(needsYouDelivery("sess-beta"))).toBeNull();
   });
 });
 

@@ -227,6 +227,39 @@ An app-only update leaves the daemon running.
 The `--wait` flag follows the same ID across a replacement. It returns 0 for success and 1 for failure, cancellation or supersession.
 If the daemon lacks scheduling support, the command returns `when_idle_unsupported` without a restart.
 
+## Read a restart report
+
+List recent restarts. Then use the ID from the first column to inspect one report.
+
+```shell
+compozy daemon restarts --limit 20
+compozy daemon restarts rst-7d0e55 -o json
+```
+
+The history is empty after a new installation. After an upgrade, the first report includes any work that the upgrade interrupted.
+
+The daemon keeps 50 reports. Each page contains 20 entries by default. Use `--limit` to request 1 to 50 entries.
+For the next page, pass the same ID and `--cursor` with the value of `next_cursor`.
+Use `--profile` for one profile or `--all-profiles` to read across profiles.
+
+The newest report lists open interruptions from earlier restarts. It counts them separately in `earlier.needs_you`.
+A process that survived appears in the list only. It does not increase the count of continued turns.
+The native tool `compozy__daemon_restarts` applies the caller's scope before it counts or lists items.
+
+When new work needs attention, the daemon sends one notice per affected profile.
+It decides when recovery finishes or five minutes after the daemon becomes ready, whichever comes first.
+It updates an unread notice from the last 30 minutes without a second alert.
+Earlier interruptions alone do not cause a new notice.
+
+To continue open turns in one profile, use the newest restart ID.
+
+```shell
+compozy session continue-interrupted --restart rst-7d0e55
+```
+
+Check the result for each turn. A refusal leaves that turn open. A stale request cannot start a second turn.
+Answer open questions separately.
+
 ## Update after the daemon settles
 
 ```bash

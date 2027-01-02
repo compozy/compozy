@@ -62,11 +62,14 @@ func (g *SessionRepo) PutRestartItem(ctx context.Context, item store.DaemonResta
 		item.UpdatedAt = g.now()
 	}
 	return g.executeWriteQuery(ctx, "globaldb.PutRestartItem", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
+		if err := q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 			RestartID: item.RestartID, Kind: item.Kind, ItemID: item.ItemID,
 			SessionID: item.SessionID, WorkspaceID: item.WorkspaceID, ProfileID: item.ProfileID,
 			Outcome: item.Outcome, Reason: item.Reason, UpdatedAt: store.FormatTimestamp(item.UpdatedAt),
-		})
+		}); err != nil {
+			return err
+		}
+		return settleRestart(ctx, q, item.RestartID, g.now())
 	})
 }
 
@@ -81,20 +84,7 @@ func (g *SessionRepo) RestartCounts(ctx context.Context, id string) (store.Resta
 		return counts, fmt.Errorf("store: count restart items: %w", err)
 	}
 	for _, row := range rows {
-		switch row.Outcome {
-		case store.InterruptionContinued:
-			counts.Continued = row.Total
-		case "relaunched":
-			counts.Relaunched = row.Total
-		case "reopened":
-			counts.Reopened = row.Total
-		case "ended":
-			counts.Ended = row.Total
-		case store.InterruptionNeedsYou:
-			counts.NeedsYou = row.Total
-		case store.RestartItemPending:
-			counts.Pending = row.Total
-		}
+		counts.AddOutcome(row.Outcome, row.Total)
 	}
 	return counts, nil
 }
@@ -104,11 +94,7 @@ func (g *SessionRepo) SettleRestart(ctx context.Context, id string, at time.Time
 		return err
 	}
 	return g.executeWriteQuery(ctx, "globaldb.SettleRestart", func(ctx context.Context, q *sqlcgen.Queries) error {
-		_, err := q.SettleDaemonRestart(
-			ctx,
-			sqlcgen.SettleDaemonRestartParams{ID: id, SettledAt: store.FormatTimestamp(at)},
-		)
-		return err
+		return settleRestart(ctx, q, id, at)
 	})
 }
 
@@ -141,4 +127,28 @@ func (g *SessionRepo) TouchRestart(ctx context.Context, id string, at time.Time)
 			sqlcgen.TouchDaemonRestartParams{ID: id, LastSeenAt: store.FormatTimestamp(at)},
 		)
 	})
+}
+
+func settleRestart(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) error {
+	row, err := q.LatestRestartDecision(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil || row.ID != id || row.ReadyAt == "" {
+		return err
+	}
+	ready, err := store.ParseTimestamp(row.ReadyAt)
+	if err != nil {
+		return err
+	}
+	if row.SettledAt == "" {
+		changed, err := q.SettleDaemonRestart(
+			ctx,
+			sqlcgen.SettleDaemonRestartParams{ID: id, SettledAt: store.FormatTimestamp(at)},
+		)
+		if err != nil || changed == 0 && at.Before(ready.Add(5*time.Minute)) {
+			return err
+		}
+	}
+	return decideRestartNotices(ctx, q, id, at)
 }

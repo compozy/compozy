@@ -29,6 +29,7 @@ type TerminalExitPayload struct {
 
 type TerminalInfoPayload struct {
 	Run          int                         `json:"run,omitzero"`
+	Relaunch     *TerminalRelaunchInfo       `json:"relaunch,omitzero"`
 	Restartable  *bool                       `json:"restartable,omitzero"`
 	Ended        *TerminalEndedPayload       `json:"ended,omitzero"`
 	ID           TerminalID                  `json:"id"`
@@ -51,7 +52,8 @@ type TerminalInfoPayload struct {
 
 func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) TerminalInfoPayload {
 	payload := TerminalInfoPayload{
-		Run: max(1, info.Run), Restartable: new(info.Restartable), Ended: (*TerminalEndedPayload)(info.Ended),
+		Relaunch: (*TerminalRelaunchInfo)(info.Relaunch),
+		Run:      max(1, info.Run), Ended: (*TerminalEndedPayload)(info.Ended),
 		ID:          TerminalID(info.ID),
 		WorkspaceID: info.WS,
 		ProfileID:   info.ProfileID,
@@ -66,6 +68,9 @@ func TerminalInfoPayloadFromDomain(info terminalpkg.Info, profileName string) Te
 			Interactive: info.Capabilities.Interactive,
 		},
 		CreatedAt: info.CreatedAt,
+	}
+	if info.Restartable || info.RestartableSet {
+		payload.Restartable = new(info.Restartable)
 	}
 	if info.BoundRun != nil {
 		payload.BoundRun = &TerminalRunPayload{
@@ -88,4 +93,12 @@ func TerminalExitPayloadFromDomain(exit *terminalpkg.Exit) *TerminalExitPayload 
 		Cause:                      TerminalExitCause(exit.Cause), Code: exit.Code,
 		Signal: terminalSignalFromString(exit.Signal), At: exit.At,
 	}
+}
+
+type TerminalReadyCheck terminalpkg.ReadyCheck
+type TerminalRelaunchInfo terminalpkg.RelaunchInfo
+
+type TerminalRestartableRequest struct {
+	Run         int  `json:"run"`
+	Restartable bool `json:"restartable"`
 }

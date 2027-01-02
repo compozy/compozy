@@ -380,6 +380,19 @@ Supply the run number for write, signal, close, wait and terminal monitors. An o
 After `terminal_run_changed`, read the current terminal before you decide whether to act.
 Read the previous output with its run number while the new process runs.
 
+### Automatic starts
+
+In `compozy__terminal_exec`, set `restartable: true` only for safe servers or watchers.
+Never mark migrations, deployments, builds or tests.
+Optionally set `ready.port` or `ready.pattern`.
+Use `env` references. Never use inline secrets or stdin credentials.
+
+Check `relaunch.state`. Wait during `pending` or `starting`.
+For `unconfirmed`, inspect the process. Never start a copy.
+For `stopped`, read `relaunch.reason`. Never kill another process.
+Only operators can change a mark.
+No model turn or approval prompt follows.
+
 ## Journal And Recording
 
 Each detected command boundary in a CompozyOS-owned terminal appends one durable journal row with

@@ -17,10 +17,12 @@ import type {
   TerminalNewWorktree,
   TerminalOwnerSession,
 } from "../lib/terminal-window-actions";
+import { terminalRestartMark } from "../lib/terminal-relaunch";
 import type { TerminalInfo } from "../types";
 import { TerminalHeaderActions } from "./terminal-header-actions";
 import { TerminalActivityStatus, TerminalDirectoryMenu } from "./terminal-identity";
 import { TerminalOwnerChip } from "./terminal-owner-chip";
+import { TerminalStartsAgainMark } from "./terminal-starts-again-mark";
 
 export interface TerminalRecordingState {
   /** Elapsed capture time, already formatted as `m:ss`. */
@@ -197,10 +199,12 @@ function terminalHeadStatus({
   const showViewers = !isPipe && terminal.viewers > 1;
   const live = indicator?.kind === "exit" ? undefined : indicator;
   const hasChips = Boolean(recording) || isPipe || showViewers || Boolean(worktree);
-  if (!hasChips && !statusExtra && !live) return null;
+  const startsAgain = terminalRestartMark(terminal) === "on";
+  if (!hasChips && !statusExtra && !startsAgain && !live) return null;
   return (
     <>
       {statusExtra}
+      {startsAgain ? <TerminalStartsAgainMark terminal={terminal} /> : null}
       {hasChips ? (
         <TerminalHeaderStatus
           isPipe={isPipe}

@@ -5,6 +5,7 @@ import {
   Button,
   cn,
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -28,8 +29,9 @@ import {
   type SessionTerminal,
 } from "../lib/session-terminals";
 import { terminalIndicator } from "../lib/terminal-badge";
-import { terminalRunAgainLabel } from "../lib/terminal-ended";
+import { terminalEndedMark, terminalRunAgainLabel } from "../lib/terminal-ended";
 import { terminalListMoment } from "../lib/terminal-moment";
+import { terminalRestartMark, terminalStartsAgainNow } from "../lib/terminal-relaunch";
 import type { TerminalInfo } from "../types";
 
 const TIME_CLASS = "shrink-0 text-micro whitespace-nowrap text-subtle tabular-nums";
@@ -37,7 +39,7 @@ const TIME_CLASS = "shrink-0 text-micro whitespace-nowrap text-subtle tabular-nu
 function terminalMark(
   { terminal, state }: SessionTerminal,
   locale: Locale
-): { glyph: StateGlyphState; label: string } {
+): { glyph: StateGlyphState; label: string; line?: string } {
   switch (state) {
     case "input":
       return { glyph: "attention", label: m.terminal_activity_input({}, { locale }) };
@@ -46,6 +48,8 @@ function terminalMark(
     case "idle":
       return { glyph: "idle", label: m.terminal_state_idle({}, { locale }) };
     case "exited": {
+      const { ended, relaunch } = terminal;
+      if (ended) return terminalEndedMark({ ended, relaunch }, locale);
       const exit = terminalIndicator(terminal, undefined, false, false, locale);
       return {
         glyph: exit?.state ?? "idle",
@@ -160,6 +164,8 @@ export interface TerminalListRowProps extends Omit<ComponentProps<"li">, "childr
   onStop?: () => void;
   onRunAgain?: () => void;
   onRemove?: () => void;
+  /** Turns the automatic start of a marked command on or off. */
+  onRestartableChange?: (restartable: boolean) => void;
   stopping?: boolean;
   /** The command starts again, and the catalog does not show its new run yet. */
   starting?: boolean;
@@ -172,8 +178,16 @@ function terminalStatusLine(
   locale: Locale
 ): string {
   if (stopping) return m.terminal_stopping({}, { locale });
-  const { label } = terminalMark(row, locale);
-  if (row.state === "exited") return [label, detail].filter(Boolean).join(" · ");
+  const { label, line = label } = terminalMark(row, locale);
+  if (row.state === "exited") return [line, detail].filter(Boolean).join(" · ");
+  const mark = terminalRestartMark(row.terminal);
+  if (mark) {
+    const next =
+      mark === "on"
+        ? m.terminal_starts_again_after_restart({}, { locale })
+        : m.terminal_ends_at_next_restart({}, { locale });
+    return [next, detail].filter(Boolean).join(" · ");
+  }
   return detail ?? terminalFolder(row.terminal, title) ?? label;
 }
 
@@ -186,14 +200,16 @@ export function TerminalListRow({
   onStop,
   onRunAgain,
   onRemove,
+  onRestartableChange,
   stopping = false,
-  starting = false,
+  starting: requested = false,
   className,
   ...props
 }: TerminalListRowProps) {
   const locale = useLocale();
   const { terminal, state } = row;
   const title = sessionTerminalTitle(terminal, locale);
+  const starting = requested || terminalStartsAgainNow(terminal);
   const startingLabel = m.terminal_starting_again({}, { locale });
   const mark = starting
     ? { glyph: "running" as const, label: startingLabel }
@@ -234,6 +250,7 @@ export function TerminalListRow({
         busy={starting || stopping}
         onEnd={state === "exited" ? onRemove : onStop}
         onOpen={onOpen}
+        onRestartableChange={onRestartableChange}
         onRunAgain={onRunAgain}
         row={row}
         title={title}
@@ -249,6 +266,7 @@ function TerminalListRowMenu({
   busy,
   onOpen,
   onRunAgain,
+  onRestartableChange,
   onEnd,
 }: {
   row: SessionTerminal;
@@ -256,11 +274,13 @@ function TerminalListRowMenu({
   busy: boolean;
   onOpen: () => void;
   onRunAgain?: () => void;
+  onRestartableChange?: (restartable: boolean) => void;
   /** Stops a live terminal, or removes one that ended. */
   onEnd?: () => void;
 }) {
   const locale = useLocale();
-  if (!onEnd && !onRunAgain) return null;
+  const restartMark = onRestartableChange ? terminalRestartMark(terminal) : null;
+  if (!onEnd && !onRunAgain && !restartMark) return null;
   const ended = state === "exited";
   return (
     <DropdownMenu>
@@ -288,6 +308,14 @@ function TerminalListRowMenu({
             ? m.terminal_open_output({}, { locale })
             : m.terminal_open_terminal({}, { locale })}
         </DropdownMenuItem>
+        {restartMark ? (
+          <DropdownMenuCheckboxItem
+            checked={restartMark === "on"}
+            onCheckedChange={onRestartableChange}
+          >
+            {m.terminal_start_again_after_restart({}, { locale })}
+          </DropdownMenuCheckboxItem>
+        ) : null}
         {onEnd ? (
           <>
             <DropdownMenuSeparator />

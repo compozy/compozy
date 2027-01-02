@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_work";
+import * as terminalMessages from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import {
   useMutation,
@@ -21,6 +22,7 @@ import {
   terminalRun,
   terminalRunAgainRefusalNote,
   terminalScope,
+  useTerminalRestartable,
   useTerminalRunAgain,
   type SessionTerminal,
   type TerminalInfo,
@@ -187,10 +189,21 @@ export function useSessionTerminalControls({
     },
   });
 
+  const mark = useTerminalRestartable({
+    workspaceId,
+    computerId,
+    onRunChanged: () => toast.error(terminalMessages.terminal_mark_not_changed({}, { locale })),
+    onError: error => {
+      const fallback = terminalMessages.terminal_mark_change_failed({}, { locale });
+      toast.error(failureMessage(error, fallback, locale));
+    },
+  });
+
   return {
     create,
     remove,
     again,
+    mark,
     /**
      * Terminals that this client created for the session. The catalog can show one a moment later,
      * and a computer on an older release never names its session.

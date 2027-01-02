@@ -157,7 +157,7 @@ func updateInterruptionItem(
 	if row.QuestionID != "" {
 		kind = "question"
 	}
-	return q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
+	if err := q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,
 		Kind:        kind,
 		ItemID:      row.TurnID,
@@ -167,7 +167,14 @@ func updateInterruptionItem(
 		Outcome:     outcome,
 		Reason:      reason,
 		UpdatedAt:   now,
-	})
+	}); err != nil {
+		return err
+	}
+	at, err := store.ParseTimestamp(now)
+	if err != nil {
+		return err
+	}
+	return settleRestart(ctx, q, row.RestartID, at)
 }
 
 func claimInterruptionInput(

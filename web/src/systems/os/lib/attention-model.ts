@@ -163,6 +163,8 @@ export interface OsOperatorNoticeAttentionRow {
   sessionId: string;
   /** What the notice is about, if it is not its session. */
   resource?: string;
+  /** What the notice asks for, in the words of the daemon. */
+  action?: string;
   title: string;
   workspaceId: string;
   workspaceLabel: string;

@@ -11,6 +11,7 @@ import { MarketplaceSourceRowSkeletons } from "./marketplace-source-row";
 import { MCPServersTableSkeleton } from "./mcp-servers-table";
 import { ProviderCardGrid, ProviderCardSkeleton } from "./provider-card";
 import { ProvidersToolbarSkeleton } from "./providers-toolbar";
+import { RestartReportSkeleton } from "./restart-report-skeleton";
 import { RoleListSkeleton } from "./role-list-skeleton";
 import { SettingsAdvancedFoldSkeleton } from "./settings-advanced-fold";
 import { SettingsChoiceGroupSkeleton } from "./settings-choice-group";
@@ -82,6 +83,7 @@ function GeneralSkeleton() {
       />
       <SettingsGroupSkeleton rows={[{ id: "redact", description: 2 }]} />
       <SettingsGroupSkeleton action description={1} rows={[{ id: "version", control: "value" }]} />
+      <RestartReportSkeleton />
       <SettingsAdvancedFoldSkeleton />
     </SettingsPageSkeleton>
   );

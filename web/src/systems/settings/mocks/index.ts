@@ -66,6 +66,13 @@ export {
   scheduledRestartFixture,
   scheduledUpdateFixture,
 } from "./restart-fixtures";
+export {
+  earlierRestartsFixture,
+  restartReportFixture,
+  restartReportManyItemsFixture,
+  restartReportOpenItemsFixture,
+  restartReportSettledItemsFixture,
+} from "./restart-report-fixtures";
 export { restartHandlers, type RestartMockState } from "./restart-handlers";
 export {
   settingsWindowManagerDesktopIds,

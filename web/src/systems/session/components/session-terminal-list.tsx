@@ -34,6 +34,8 @@ export interface SessionTerminalListProps {
   onStop?: (row: SessionTerminal) => void;
   onRunAgain?: (row: SessionTerminal) => void;
   onRemove?: (row: SessionTerminal) => void;
+  /** Sets whether a marked command starts again after a restart. */
+  onRestartableChange?: (row: SessionTerminal, restartable: boolean) => void;
   onCreate?: () => void;
   /** Offered when two or more shells sit idle. */
   onCloseIdle?: () => void;
@@ -43,7 +45,7 @@ export interface SessionTerminalListProps {
 
 type RowActions = Pick<
   SessionTerminalListProps,
-  "stopping" | "onOpen" | "onStop" | "onRunAgain" | "onRemove"
+  "stopping" | "onOpen" | "onStop" | "onRunAgain" | "onRemove" | "onRestartableChange"
 >;
 
 function SessionTerminalRow({
@@ -53,6 +55,7 @@ function SessionTerminalRow({
   onStop,
   onRunAgain,
   onRemove,
+  onRestartableChange,
 }: RowActions & { item: SessionTerminalListRow }) {
   const { terminal } = row;
   const live = row.state !== "exited";
@@ -62,6 +65,9 @@ function SessionTerminalRow({
       detail={detail}
       onOpen={() => onOpen(terminal.id)}
       onRemove={onRemove && terminal.ended ? () => onRemove(row) : undefined}
+      onRestartableChange={
+        onRestartableChange ? restartable => onRestartableChange(row, restartable) : undefined
+      }
       onRunAgain={onRunAgain && terminal.ended?.can_run_again ? () => onRunAgain(row) : undefined}
       onStop={onStop && live ? () => onStop(row) : undefined}
       row={row}
@@ -152,6 +158,7 @@ export function SessionTerminalList({
   onStop,
   onRunAgain,
   onRemove,
+  onRestartableChange,
   onCreate,
   onCloseIdle,
   onHide,
@@ -188,6 +195,7 @@ export function SessionTerminalList({
         <SessionTerminalSections
           onOpen={onOpen}
           onRemove={onRemove}
+          onRestartableChange={onRestartableChange}
           onRunAgain={onRunAgain}
           onStop={onStop}
           rows={rows}

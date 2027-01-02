@@ -18,6 +18,8 @@ import {
   ANSWERED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   endedByRestart,
+  markedServer,
+  serverDidNotStart,
   JOURNAL_FIXTURES,
   exitedTerminal,
   MAKE_GATE_TERMINAL,
@@ -2132,6 +2134,106 @@ describe("TerminalWindowApp — ended by a restart", () => {
     expect(earlier).toHaveTextContent("output of the first run");
     expect(earlier).toHaveTextContent("Started again");
     expect(screen.queryByTestId("terminal-ended-bar")).toBeNull();
+  });
+
+  it.each([
+    [
+      { reason: "port_in_use", port: 5173, process: "node" },
+      ["Did not start again", "Port 5173 is in use by node."],
+    ],
+    [{ reason: "port_in_use", port: 5173 }, ["Did not start again", "Port 5173 is in use."]],
+    [
+      { reason: "previous_process_uncertain" },
+      ["Did not start again", "The process from before the restart may still run."],
+    ],
+    [
+      { reason: "approval_required" },
+      ["Needs your approval", "The permissions of this session changed."],
+    ],
+    [
+      { reason: "attempt_limit" },
+      ["Did not start again", "Exit code 1", "CompozyOS tried 3 times."],
+    ],
+    [{ reason: "operator_stop" }, ["Ended by a restart"]],
+    [{ reason: "a_reason_of_a_later_daemon" }, ["Did not start again"]],
+  ])("Should say why a marked command did not come back: %o", async (relaunch, texts) => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart(
+      relaunch,
+      {},
+      { exit: { cause: "exited", code: 1, signal: null, at: "2026-08-25T13:02:11Z" } }
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    for (const text of texts) expect(bar).toHaveTextContent(text);
+    // A code that this client does not know stays out of the text.
+    expect(bar).not.toHaveTextContent(relaunch.reason);
+    expect(within(bar).getByRole("button", { name: /Run again/ })).toBeEnabled();
+  });
+
+  it("Should wait without an action while CompozyOS starts the command", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart(
+      { state: "pending" },
+      { reason: "did_not_start", can_run_again: false, not_runnable_reason: "relaunch_active" }
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    expect(bar).toHaveTextContent("Starting again…");
+    expect(bar).not.toHaveTextContent("It can't run again");
+    expect(within(bar).queryByRole("button")).toBeNull();
+  });
+
+  it("Should keep Run again after a click that met an automatic start", async () => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("ok"));
+    const server = serverDidNotStart({ reason: "crash_loop" });
+    const fetchTerminal = vi
+      .spyOn(terminalAPI, "fetchTerminal")
+      .mockResolvedValue({ ...server, relaunch: { state: "pending" } });
+    vi.spyOn(terminalRunsAPI, "runTerminalAgain").mockRejectedValue(
+      new terminalAPI.TerminalApiError("starting", 409, "run_again_unavailable", {
+        reason: "relaunch_active",
+      })
+    );
+    renderWindow({ terminals: [server], requestedTerminalId: server.id });
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    await waitFor(() => expect(fetchTerminal).toHaveBeenCalledOnce());
+    const bar = await screen.findByTestId("terminal-ended-bar");
+    await waitFor(() =>
+      expect(within(bar).getByRole("button", { name: /Run again/ })).toBeEnabled()
+    );
+    expect(bar).not.toHaveTextContent("It can't run again");
+  });
+
+  it.each([
+    [{ state: "ready", port: 5173 }, null],
+    [{ state: "unconfirmed", port: 5173 }, "Port 5173 did not answer within 60 seconds."],
+    [{ state: "unconfirmed" }, "The expected output did not appear within 60 seconds."],
+  ])("Should show a command that came back over its earlier output: %o", async (relaunch, note) => {
+    vi.spyOn(terminalAPI, "readTerminal").mockResolvedValue(savedOutput("VITE ready in 412 ms"));
+    const socket = recordingSocketFactory();
+    const server = markedServer({ run: 2, relaunch });
+    renderWindow({
+      terminals: [server],
+      requestedTerminalId: server.id,
+      socketFactory: socket.factory,
+    });
+    await socket.deliver(TERMINAL_SERVER_OP.attached, attachedPayload());
+    const earlier = await screen.findByTestId("terminal-earlier-output");
+    expect(earlier).toHaveTextContent("VITE ready in 412 ms");
+    expect(earlier).toHaveTextContent("Started again after the restart");
+    expect(screen.getByTestId("terminal-starts-again")).toHaveTextContent(
+      "Starts again after a restart"
+    );
+    const bar = screen.queryByTestId("terminal-ended-bar");
+    if (note === null) {
+      expect(bar).toBeNull();
+      return;
+    }
+    expect(bar).toHaveTextContent("Running, not confirmed ready");
+    expect(bar).toHaveTextContent(note);
+    // The process stays, so the bar has nothing to start and nothing to close.
+    expect(within(bar!).queryByRole("button")).toBeNull();
   });
 
   // UT-018

@@ -393,6 +393,9 @@ func (m *Service) Shutdown(ctx context.Context) error {
 		m.mu.Unlock()
 		return m.waitForShutdown(ctx, done)
 	}
+	if m.cancelRelaunch != nil {
+		m.cancelRelaunch()
+	}
 	m.closing = true
 	if m.cancelCredentials != nil {
 		m.cancelCredentials()
@@ -427,6 +430,12 @@ func (m *Service) drain(ctx context.Context, reaperStop chan struct{}) {
 		close(reaperStop)
 		<-m.reaperDone
 		<-m.watcherDone
+	}
+	if m.relaunchDone != nil {
+		select {
+		case <-m.relaunchDone:
+		case <-ctx.Done():
+		}
 	}
 	closeErrors := []error{m.archiveTerminals(ctx, "shutdown", "daemon-shutdown", func(terminalKey) bool {
 		return true
@@ -472,7 +481,7 @@ func (m *Service) admit(ctx context.Context, _ string, actor Actor) error {
 		(actor.SenderKey == "" || actor.ID == "" || actor.SessionID != "" || actor.RunID != "" || actor.Generation != 0) {
 		return ErrRunIdentityIncomplete
 	}
-	if actor.Kind == ActorKindAgent && !validRunActor(actor) {
+	if actor.Kind == ActorKindAgent && !validRunActor(actor) && !actor.relaunch {
 		return fmt.Errorf("terminal agent run identity is incomplete: %w", ErrRunIdentityIncomplete)
 	}
 	if m.profiles != nil {

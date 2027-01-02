@@ -18,6 +18,8 @@ import (
 const defaultTerminalExecYield = 10 * time.Second
 
 type TerminalExecRequest struct {
+	Restartable bool                         `json:"restartable,omitzero"`
+	Ready       *terminalpkg.ReadyCheck      `json:"ready,omitzero"`
 	Credentials []contract.CredentialBinding `json:"credentials,omitempty"`
 	Worktree    string                       `json:"worktree,omitempty"`
 	Command     string                       `json:"command"`

@@ -33,6 +33,22 @@ func TestToolApprovalBridgeDeterministicErrors(t *testing.T) {
 
 	view := toolApprovalTestView()
 
+	t.Run("Should refuse a secret pattern before a permission prompt (UT-067)", func(t *testing.T) {
+		t.Parallel()
+		req := toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDTerminalExec,
+			Input: json.RawMessage(
+				`{"command":"server","restartable":true,"ready":{"pattern":"password=private-pattern-fixture"}}`,
+			),
+		}
+		_, err := terminalApprovalPromptPolicy(req, req.ToolID)
+		if failure, ok := errors.AsType[*toolspkg.ToolError](
+			err,
+		); !ok || failure.Code != toolspkg.ErrorCode(terminalpkg.ErrorCodeRestartableSecret) ||
+			strings.Contains(err.Error(), "private-pattern-fixture") {
+			t.Fatal("approval must reject a secret pattern without displaying it")
+		}
+	})
 	t.Run("Should preserve run identity across terminal approval calls", func(t *testing.T) {
 		t.Parallel()
 
@@ -1807,6 +1823,55 @@ func TestInstanceNativeApprovalBeyondDefaultTimeout(t *testing.T) {
 
 func TestTerminalApprovalPreservesRunRestrictions(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read the idle owner's policy without a new approval [UT-066]", func(t *testing.T) {
+		t.Parallel()
+		info := sessionpkg.Info{ID: "sess-a", ProfileID: "profile-a", WorkspaceID: "workspace-a", AgentName: "agent-a"}
+		sessions := &apitest.StubSessionManager{
+			StatusFn: func(context.Context, string) (*sessionpkg.Info, error) { return &info, nil },
+		}
+		deps := &daemonNativeToolsDeps{
+			Sessions:   sessions,
+			Workspaces: nativeTestWorkspaceService(t),
+			Terminals:  func() terminalpkg.Manager { return &terminalNativeManagerStub{} },
+		}
+		policy := nativeApproveAllPolicyInputs()
+		policy.SystemPermissionMode = toolspkg.PermissionModeApproveReads
+		requester := &recordingPermissionRequester{}
+		bridge := newToolApprovalBridge(
+			func() sessionPermissionRequester { return requester },
+			time.Second,
+			nil,
+			nil,
+			nil,
+		)
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+			t,
+			deps,
+			toolspkg.NewStaticPolicyInputResolver(policy),
+			nil,
+			toolspkg.WithApprovalBridge(bridge),
+		)
+		state := &bootState{sessions: sessions, toolRegistry: registry}
+		resolve := terminalRestartPolicy(state)
+		ref := terminalpkg.RunRef{WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID}
+		first, err := resolve(t.Context(), ref, info.ID)
+		if err != nil || first.Allowed || first.Policy == "" {
+			t.Fatalf("initial policy: %+v, %v", first, err)
+		}
+		same, err := resolve(t.Context(), ref, info.ID)
+		if err != nil || same != first {
+			t.Fatalf("unchanged policy: %+v, %v", same, err)
+		}
+		state.cfg.Permissions.Mode = "approve-reads"
+		changed, err := resolve(t.Context(), ref, info.ID)
+		if err != nil || changed.Policy == first.Policy || len(requester.requests) != 0 {
+			t.Fatalf("changed policy: %+v, %v, questions=%d", changed, err, len(requester.requests))
+		}
+		info.ArchivedAt = new(time.Now())
+		if _, err := resolve(t.Context(), ref, info.ID); !errors.Is(err, terminalpkg.ErrSessionScope) {
+			t.Fatalf("archived session: %v", err)
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		inspect     bool

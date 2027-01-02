@@ -722,8 +722,8 @@ describe("useOsAttention", () => {
     };
     notificationResponse = {
       snapshot: "snapshot",
-      total: 13,
-      needs_you: 11,
+      total: 16,
+      needs_you: 14,
       finished: 2,
       items: [
         { ...item, id: "needs", detail: "needs-attention", badge: "needs-attention" },
@@ -799,6 +799,33 @@ describe("useOsAttention", () => {
         },
         {
           ...item,
+          id: "report-pause",
+          kind: "operator-notice",
+          action: "restart_paused",
+          resource: "rst-7d0e55",
+          detail_source: "warning",
+          detail: "Needs you: 2. Ended: 1.",
+        },
+        {
+          ...item,
+          id: "report",
+          kind: "operator-notice",
+          action: "restart_report",
+          resource: "rst-9f2c10",
+          detail_source: "warning",
+          detail: "Needs you: 1. Continued: 2. Ended: 3.",
+        },
+        {
+          ...item,
+          id: "report-newer",
+          kind: "operator-notice",
+          action: "restart_report",
+          resource: "rst-9f2c11",
+          detail_source: "warning",
+          detail: "Text of a newer daemon",
+        },
+        {
+          ...item,
           id: "redacted",
           kind: "operator-notice",
           action: "restart_limit_reached",
@@ -844,6 +871,15 @@ describe("useOsAttention", () => {
       title: "Automatic continuation paused",
       reason: expect.stringContaining("CompozyOS exited unexpectedly"),
     });
+    expect(result.current.sections.needsYou[10]).toMatchObject({
+      reason: expect.stringMatching(/^2 need you, 1 ended\. CompozyOS exited unexpectedly/u),
+    });
+    expect(result.current.sections.needsYou[11]).toMatchObject({
+      title: "Last restart",
+      reason: "1 needs you, 2 continued, 3 ended.",
+      action: "restart_report",
+      resource: "rst-9f2c10",
+    });
     expect(result.current.sections.finished[0]).toMatchObject({ reason: "Done" });
     locale = "pt-BR";
     rerender();
@@ -864,6 +900,9 @@ describe("useOsAttention", () => {
         reason: "Consulte os logs da extensão e ative-a no Marketplace.",
       },
       { title: "Continuação automática pausada", reason: expect.stringContaining("três vezes") },
+      { title: "Continuação automática pausada", reason: expect.stringContaining("três vezes") },
+      { title: "Última reinicialização", reason: expect.stringMatching(/3 .+\.$/u) },
+      { title: "Última reinicialização", reason: "Text of a newer daemon" },
       { title: "Plan", reason: "Private notice" },
     ]);
     expect(result.current.sections.finished).toMatchObject([

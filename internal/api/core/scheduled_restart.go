@@ -33,6 +33,9 @@ type RestartScheduler interface {
 func RegisterScheduledRestartRoutes(api gin.IRouter, h *BaseHandlers) {
 	group := api.Group("/daemon")
 	group.GET("/restart-impact", h.GetRestartImpact)
+	group.GET("/restarts", h.handleRestartReport)
+	group.GET("/restarts/:id", h.handleRestartReport)
+	group.POST("/restarts/:id/continue", h.handleRestartReport)
 	group.POST("/scheduled-restarts", h.handleSchedule)
 	group.GET("/scheduled-restarts", h.handleSchedule)
 	group.GET("/scheduled-restarts/:id", h.handleSchedule)
