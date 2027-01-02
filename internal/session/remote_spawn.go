@@ -117,6 +117,10 @@ func (m *Manager) RemoteSpawnPolicy(ctx context.Context, parent *Info, row *stor
 		return nil, errSpawnRequiresLocal
 	}
 	policy := result.PermissionPolicy
+	if child.WorkspacePathsMode == store.PermissionInherit && result.hookOmitsPaths {
+		// The inherited folders belong to this computer. A hook that omits them sets no folder limit.
+		policy.WorkspacePaths = child.WorkspacePaths
+	}
 	changedNames := func(before, after []string) []string {
 		if slices.Equal(before, after) {
 			return nil

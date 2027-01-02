@@ -152,8 +152,9 @@ Se a escolha for remota, o hook da origem recebe a solicitação sem `worktree_i
 O destino executa o próprio hook com o ID do worktree de destino.
 Se a tarefa voltar para este computador, o hook da origem roda novamente com o `worktree_id` local.
 
-Se o hook da origem alterar `agent_name`, a escolha automática mantém a tarefa neste computador.
+Se o hook da origem alterar `agent_name` ou `child_permissions.workspace_paths`, a escolha automática mantém a tarefa neste computador.
 Se você especificar outro computador, a mesma alteração resulta em `capability_denied`.
+Para alterar apenas outras permissões, omita `workspace_paths`. A tarefa pode então usar outro computador.
 
 ### Subagente
 

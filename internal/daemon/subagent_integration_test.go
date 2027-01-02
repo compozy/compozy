@@ -2135,11 +2135,12 @@ func bindSpawnPlacement(
 
 func subagentPlacementHooks(t *testing.T) {
 	for _, tc := range []struct {
-		name                         string
+		name, folders                string
 		remote, named, replace, sent bool
 	}{
 		{name: "local winner", replace: true},
 		{name: "return to local", remote: true, sent: true},
+		{name: "folder limit", remote: true, folders: `,"workspace_paths":[]`},
 		{name: "remote grant", remote: true, named: true, sent: true},
 		{name: "automatic replacement", remote: true, replace: true},
 		{name: "named replacement", remote: true, named: true, replace: true},
@@ -2152,13 +2153,13 @@ printf '%s\n' "$payload" >> "$1"
 if [ "$2" = true ] || printf '%s' "$payload" | grep -q '"worktree_id"'; then
     printf '{"agent_name":"%s"}\n' "$3"
 else
-    printf '%s\n' '{"child_permissions":{"tools":[]}}'
+    printf '{"child_permissions":{"tools":[]%s}}\n' "$4"
 fi
 `)
 			d, manager, ws := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
 				cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
 					Name: "check-placement", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
-					Command: script, Args: []string{capture, fmt.Sprint(tc.replace), spawnReplacement},
+					Command: script, Args: []string{capture, fmt.Sprint(tc.replace), spawnReplacement, tc.folders},
 				})
 			}, "", func(d *Daemon) {
 				_, err := acpmock.Register(d.homePaths, acpmock.RegisterOptions{

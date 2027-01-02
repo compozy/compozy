@@ -191,8 +191,9 @@ If Auto selects another computer, the source hook receives the request without a
 The target runs its own hook with the target worktree ID.
 If the task returns to this computer, the source hook runs again with the local `worktree_id`.
 
-If the source hook changes `agent_name`, Auto keeps the task on this computer.
+If the source hook changes `agent_name` or `child_permissions.workspace_paths`, Auto keeps the task on this computer.
 If you specify another computer, the same change returns `capability_denied`.
+To change only other permissions, omit `workspace_paths`. The task can then use another computer.
 
 ### Subagent
 
