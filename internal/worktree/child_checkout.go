@@ -283,12 +283,19 @@ func (s *Service) undoChildUnderLock(
 	if head != current.CreatedHead {
 		return ErrUnpushedRequiresForce
 	}
+	targets, err := s.creationRollbackTargets(ctx, workspace.Root, commonDir, *current)
+	if err != nil {
+		return err
+	}
+	if targets.checkout == nil {
+		return errCheckoutReplaced
+	}
 	// Keep the ready record until Git accepts the removal. A refusal must never
 	// put a populated checkout on the interrupted-create rollback path.
 	if err := s.removeCreatedCheckout(ctx, workspace.Root, commonDir, current.Path, 0); err != nil {
 		return err
 	}
-	if err := s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, *current); err != nil {
+	if err := s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, targets.ref, current.CreatedHead); err != nil {
 		return err
 	}
 	changed, err := s.store.CompareAndSwapState(ctx, current.WorkspaceID, current.ID,

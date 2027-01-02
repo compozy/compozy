@@ -53,6 +53,7 @@ Also read the applicable references below before the operation. Paths are relati
 - To message a session or run a command elsewhere, read `references/agent-reach.md`.
 - For Remote Computers cloud readiness, verification keys, and sign-in policy, read references/computers.md. For phones and push notifications, read references/computers-phone.md.
 - Worktree creation/binding/exit/delivery/removal/recovery; isolated delegation and subagent Git/PR facts: references/worktrees.md.
+- Files that new worktrees share, and the `worktree checkout ready` log event: references/worktrees-shared-files.md.
 - Operator profile selection and lifecycle: references/profiles.md.
 - External apps, TypeScript/Go clients and app tokens: references/app-sdk.md.
 

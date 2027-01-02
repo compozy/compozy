@@ -104,21 +104,11 @@ Do not unlock or force removal.
 
 After restart, cancellation uses the same checks. Only successful cancellation of a clean checkout releases its ID.
 
-A child checkout with base `caller_head`, such as an `own` Swarm member, can share the disk blocks of
-unchanged files with the caller's checkout. This works on macOS with APFS, and on Linux with btrfs or
-XFS with reflink (not measured on Linux). Other systems, other bases and all other worktrees use plain
-Git. The content always equals the commit: uncommitted changes and untracked files of the caller are
-not shared. On macOS, a shared file keeps the modification time and extended attributes of the caller's
-file, and the `post-checkout` hook receives `GIT_DIR`, as after `git checkout` in a linked worktree.
-`du` counts the full size because it does not detect shared blocks.
-
-Each such creation logs `worktree child checkout ready` at INFO. `method` is `clone` (with
-`cloned_files` and `git_files`) or `git` (with `reason`): `disabled`, `unsupported_platform`,
-`unsupported_filesystem`, `donor_unavailable`, `sparse_checkout`, `object_format`, `line_endings`,
-`index_version`, `path_collision` (two paths differ only in case or Unicode form) or
-`clone_failed`. A reason is not a failure: Git completed the checkout. Turn sharing off with
-`worktrees.clone_child_checkouts = false` in the user or workspace scope. Creation does not read a
-value from a profile scope.
+By default, a new worktree can share the disk blocks of unchanged files with an existing checkout of the
+repository. Its paths, content and modes equal a plain Git checkout. Uncommitted changes and untracked files
+of the other checkout never come across. Each worktree keeps its files when the other checkout is removed. Read
+`references/worktrees-shared-files.md` for conditions, the `post-checkout` hook, the log event, its reasons and how to
+turn sharing off.
 
 ## Exit Plan And Actions
 
@@ -310,7 +300,7 @@ escape-like sequences and Unicode in configured directory names are preserved.
 `[worktrees]` controls new managed placement, per-run branch namespace, bootstrap copy/setup, and
 discovery freshness. Defaults are empty `root` (resolved under `$COMPOZY_HOME/worktrees`), `run/`,
 empty `copy_list`, `setup_command` and `teardown_command`, `10m` setup and teardown timeouts,
-`30s` discovery TTL and `clone_child_checkouts = true`. All apply live to
+`30s` discovery TTL and `clone_checkouts = true`. All apply live to
 later operations; existing paths and accepted decisions do not move. Read
 `references/configuration.md` in full before changing them. Loop and orchestration policies remain in
 `references/loops.md` and `references/tasks-and-orchestration.md`.
