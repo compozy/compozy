@@ -53,4 +53,6 @@ QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. 
 5. Repeat from a session without an always-on agent. Expect the usual delivery result.
 6. Try a direct call from a linked Goal. Expect rejection and no change to the count.
 7. Forward that notice from the parent. Check the stored owner of the target session for the new count.
-8. Restore the previous limit.
+8. Ask the agent to set and unset `agents.always_on.notices_per_day` with the native config tools.
+9. Confirm that each refusal names the key and directs the agent to the operator. Verify that the limit remains 1.
+10. Restore the previous limit as the operator.

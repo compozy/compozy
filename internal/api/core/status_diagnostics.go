@@ -41,6 +41,9 @@ func diagnosticItemsFromStatus(status *contract.StatusPayload, includeProviders 
 		logTailDiagnosticItem(status.LogTail),
 		loopExecutionDiagnosticItem(status.LoopExecutions),
 	}
+	if status.Automation.FailingPrechecks > 0 {
+		items = append(items, precheckDiagnosticItem(status.Automation.FailingPrechecks))
+	}
 	items = append(items, configLayerDiagnosticItems(status.Config.Diagnostics)...)
 	if includeProviders {
 		items = append(items, providerDiagnosticItems(status.Providers)...)
