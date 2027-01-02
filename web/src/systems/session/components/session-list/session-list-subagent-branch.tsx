@@ -8,8 +8,8 @@ import { Button, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
+import { useSubagentBranchRows } from "../../hooks/use-subagent-branch-rows";
 import { useSubagentBranchVerbs } from "../../hooks/use-subagent-branch-verbs";
-import { useSubagentTarget } from "../../hooks/use-subagent-target";
 import { canOpenSubagent, subagentSessionRowKey } from "../../lib/subagent-navigation";
 import { SUBAGENT_BRANCH_PAGE_SIZE } from "../../lib/subagent-query-options";
 import type { SessionListTarget } from "../../types";
@@ -62,7 +62,6 @@ export function SessionListSubagentBranch({
   const locale = useLocale();
 
   const drawer = use(SubagentDrawerContext);
-  const targetOf = useSubagentTarget(normalizeComputerId(computerId));
   const remote = isRemoteComputerId(computerId);
   const { computers } = useComputers({ enabled: remote, passive: true });
   const computer = computers.find(row => row.id === computerId);
@@ -77,13 +76,12 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived
   );
-  // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
-  const rows = shownRowKeys?.size
-    ? branch.rows.filter(subagent => {
-        const rowKey = subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId);
-        return rowKey === null || !shownRowKeys.has(rowKey);
-      })
-    : branch.rows;
+  const { rows, targetOf } = useSubagentBranchRows({
+    subagents: branch.rows,
+    workspaceId,
+    computerId,
+    shownRowKeys,
+  });
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch. Selection reaches only the rows the
   // branch shows; the complete roster still reconciles every row it holds.

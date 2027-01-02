@@ -2017,6 +2017,58 @@ describe("SessionList subagents", () => {
     );
   });
 
+  // Invariant: a session has one place in the list. The section of its own computer wins over the
+  // branch of its parent, and the branch lists it again when that row is not on screen.
+  it("Should list a subagent of another computer once while its own row is on screen", async () => {
+    const title = "Add the release checklist";
+    const parent = row("parent", summary(1, 2));
+    const child = row("remote-child", {
+      name: title,
+      computerId: "cmp_devbox",
+      lineage: { ...lineage("remote-child", "subagent"), parent_session_id: undefined },
+      started_by: {
+        kind: "computer",
+        computer_id: "cmp_laptop",
+        computer_name: "laptop",
+        session_id: parent.id,
+        title: "Ship the release",
+      },
+    });
+    const remote = {
+      ...wireSubagent(1, "running"),
+      child_session_id: "",
+      title,
+      computer: {
+        id: "cmp_devbox",
+        name: "devbox",
+        session_id: child.id,
+        workspace_id: "ws_devbox",
+        connection: "connected",
+        start: "confirmed",
+      },
+    };
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const { pathname } = new URL((input as Request).url);
+      return pathname.endsWith("/sessions/parent/subagents")
+        ? Response.json({ subagents: [remote, wireSubagent(2, "running")] })
+        : new Response("not found", { status: 404 });
+    });
+    const { update } = renderList({ sessions: [parent, child], subagentThreadIds: ["parent"] });
+
+    const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+    expect(await within(branch).findByText("Subagent 2")).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-remote-child")).toBeVisible();
+    expect(within(branch).queryByText(title)).not.toBeInTheDocument();
+
+    update([parent]);
+    expect(screen.queryByTestId("session-sidebar-session-remote-child")).not.toBeInTheDocument();
+    expect(await within(branch).findByText(title)).toBeInTheDocument();
+
+    update([parent, child]);
+    await waitFor(() => expect(within(branch).queryByText(title)).not.toBeInTheDocument());
+    expect(screen.getByTestId("session-sidebar-session-remote-child")).toBeVisible();
+  });
+
   it("reads no subagent cache for a folded branch across list re-renders", () => {
     const parent = row("parent", summary(1, 2));
     const { queryClient, update } = renderList({ sessions: [parent] });
