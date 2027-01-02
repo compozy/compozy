@@ -223,9 +223,11 @@ func TestLocalConstraint(t *testing.T) {
 		{isolation: "worktree", checkIn: true, reason: "not_permitted"},
 		{isolation: "worktree", folders: true, reason: "not_permitted"},
 		{isolation: "worktree", git: worktree.ErrMoveNoOrigin, reason: "local_checkout_state", cause: "no_origin"},
-		{isolation: "worktree", git: worktree.ErrMoveOperationInProgress, reason: "local_checkout_state", cause: "operation_in_progress"},
+		{isolation: "worktree", git: worktree.ErrMoveOperationInProgress,
+			reason: "local_checkout_state", cause: "operation_in_progress"},
 		{isolation: "worktree", git: worktree.ErrMoveLFSUnpushed, reason: "local_checkout_state", cause: "lfs_changes"},
-		{isolation: "worktree", git: worktree.ErrSubagentSubmodule, reason: "local_checkout_state", cause: "submodule_changes"},
+		{isolation: "worktree", git: worktree.ErrSubagentSubmodule,
+			reason: "local_checkout_state", cause: "submodule_changes"},
 		{isolation: "worktree", computer: "auto"},
 	} {
 		got, err := LocalConstraint(

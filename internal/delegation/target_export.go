@@ -210,7 +210,7 @@ func (t *Target) existingPart(path, kind string) (Answer, error) {
 	}
 	hash := sha256.New()
 	n, err := io.Copy(hash, file)
-	if err = errors.Join(err, file.Close()); err != nil {
+	if err := errors.Join(err, file.Close()); err != nil {
 		return Answer{}, err
 	}
 	return Answer{

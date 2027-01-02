@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json/v2"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -40,30 +42,47 @@ func (p *Peer) writeExport(
 		respond(w, http.StatusServiceUnavailable, &Answer{})
 		return
 	}
-	var file *os.File
+	var body io.Reader
 	if a.path != "" {
-		file, err = os.Open(a.path)
+		file, err := p.openExport(source, a.path)
 		if err != nil {
 			respond(w, http.StatusServiceUnavailable, &Answer{})
 			return
 		}
-		defer func() { _ = file.Close() }()
+		defer closePeerStream(ctx, file)
+		body = file
+	} else if a.body != "" {
+		body = strings.NewReader(a.body)
 	}
 	w.Header().Set(proofHeader, proof)
 	w.Header().Set(deviceHeader, string(device))
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	writeExportFrame(w, raw, a.Part, body)
+}
+
+func (p *Peer) openExport(source remoteproto.ComputerID, path string) (*os.File, error) {
+	root := filepath.Join(p.Target.Home, "delegations", string(source))
+	rel, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, os.ErrPermission
+	}
+	return os.OpenInRoot(root, rel)
+}
+
+// Abort the HTTP stream after a short write. A normal end would acknowledge an incomplete export.
+func writeExportFrame(w io.Writer, raw []byte, part *Part, body io.Reader) {
 	if err := binary.Write(w, binary.BigEndian, int64(len(raw))); err != nil {
-		return
+		panic(http.ErrAbortHandler)
 	}
-	if _, err := w.Write(raw); err != nil {
-		return
+	if _, err := io.Copy(w, bytes.NewReader(raw)); err != nil {
+		panic(http.ErrAbortHandler)
 	}
-	if a.body != "" {
-		_, _ = io.WriteString(w, a.body)
-	}
-	if file != nil {
-		_, _ = io.CopyN(w, file, a.Part.Size)
+	if body != nil {
+		if _, err := io.CopyN(w, body, part.Size); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	}
 }
 

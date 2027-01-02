@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -40,7 +41,18 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			slog.WarnContext(
+				ctx,
+				"Cannot remove temporary delegation files",
+				"delegation_id",
+				e.row.DelegationID,
+				"error",
+				err,
+			)
+		}
+	}()
 	if r.Result == nil {
 		if err := s.fetchFacts(ctx, e, &r, dir); err != nil {
 			if persist := s.recordContact(ctx, e, err); persist != nil {
@@ -231,7 +243,7 @@ func (s *Source) importFiles(ctx context.Context, e *sendEntry, r *receipt, dir 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = file.Close() }()
+	defer closePeerStream(ctx, file)
 	pack := r.Result.Output.Pack
 	pack.Path = filepath.Join(s.Home, "subagents", e.row.SubagentID, filesPart)
 	return s.publishPart(ctx, e, func() error {

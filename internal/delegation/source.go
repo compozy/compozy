@@ -25,6 +25,7 @@ const (
 	removed   = "removed"
 	offline   = "offline"
 	connected = "connected"
+	confirmed = "confirmed"
 )
 
 type Sender interface {

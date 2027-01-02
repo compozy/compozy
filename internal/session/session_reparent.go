@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -219,7 +220,7 @@ func (m *Manager) requireReparentActor(ctx context.Context, sessionID, parentID 
 		var alwaysOn bool
 		var err error
 		if remote := ActingRemoteCaller(ctx); remote != nil && id == actorID {
-			alwaysOn = remote.Ceiling.Approvals != "any"
+			alwaysOn = remote.Ceiling.Approvals != remoteproto.CallerApprovalsAny
 		} else {
 			alwaysOn, err = IsAlwaysOnLineage(ctx, id, m.Status)
 		}

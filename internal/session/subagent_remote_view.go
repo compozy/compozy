@@ -10,6 +10,11 @@ import (
 	"github.com/compozy/compozy/internal/uilocale"
 )
 
+const (
+	SubagentCancelRequested = "requested"
+	subagentCancelNone      = "none"
+)
+
 type SubagentLocation struct {
 	Placement *hooks.SubagentPlacementPayload
 	Computer  *hooks.SubagentComputerPayload
@@ -52,8 +57,8 @@ func SubagentLocationFor(row *store.SessionSubagent, locale uilocale.Locale) Sub
 	c := &f.SubagentComputerPayload
 	c.ID = f.ComputerID
 	c.Start = cmp.Or(c.Start, fileReturnPending)
-	c.Cancel = "none"
-	if f.Stop == "requested" && row.SettledAt == nil {
+	c.Cancel = subagentCancelNone
+	if f.Stop == SubagentCancelRequested && row.SettledAt == nil {
 		c.Cancel = f.Stop
 	}
 	if len(f.Skills)+len(f.Servers) > 0 {

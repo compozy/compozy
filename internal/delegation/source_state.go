@@ -142,7 +142,7 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 				f.Connection = removed
 			}
 			if status == store.SubagentStatusCanceled {
-				f.Stop = "confirmed"
+				f.Stop = confirmed
 			}
 			f.WaitingFor = ""
 		})(r)
@@ -196,7 +196,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 			r.StartedAt = &now
 		}
 		return facts(func(f *RemoteFacts) {
-			f.Start = "confirmed"
+			f.Start = confirmed
 			f.Connection = connected
 			f.LastContact = next.LastContactAt
 			f.SessionID = state.SessionID
@@ -213,7 +213,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 				}
 			}
 			if state.Status == store.SubagentStatusCanceled {
-				f.Stop = "confirmed"
+				f.Stop = confirmed
 			}
 		})(r)
 	})

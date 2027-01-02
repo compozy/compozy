@@ -25,7 +25,10 @@ func supportsPlacement(caps []string, kind string) bool {
 func (h *BaseHandlers) ProbeSubagent(
 	trees *worktree.Service,
 ) func(context.Context, *delegation.Grant, *delegation.Request, *computers.PlacementDecision, string) error {
-	return func(ctx context.Context, g *delegation.Grant, r *delegation.Request, d *computers.PlacementDecision, checkout string) error {
+	return func(
+		ctx context.Context, g *delegation.Grant, r *delegation.Request,
+		d *computers.PlacementDecision, checkout string,
+	) error {
 		if g.Skills.Mode == store.PermissionList && len(g.Skills.Names) > 0 {
 			r.ProjectSkills = h.committedSkills(ctx, trees, g, r, checkout)
 		}
@@ -97,7 +100,8 @@ func namedSubagentReady(c computers.PlacementCandidate) error {
 	message := fmt.Sprintf("%s cannot run this subagent: %s. Nothing was started.", c.Name, c.State)
 	if c.State == "setup_requires_full_access" {
 		message = fmt.Sprintf(
-			"%s runs a setup command for new worktrees of this project. Only a session with Full access can send a subagent there. Nothing was started.",
+			"%s runs a setup command for new worktrees of this project. "+
+				"Only a session with Full access can send a subagent there. Nothing was started.",
 			c.Name,
 		)
 	}

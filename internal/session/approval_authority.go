@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -41,7 +42,7 @@ func AuthorizeSessionApproval(
 	if err != nil {
 		return err
 	}
-	if bound == "none" {
+	if bound == remoteproto.CallerApprovalsNone {
 		return ErrApprovalOutsideLineage
 	}
 	alwaysOn, err := IsAlwaysOnLineage(ctx, actorID, lookup)
@@ -83,7 +84,7 @@ func authorizeRemoteApproval(caller *toolspkg.RemoteCaller, actorID string) erro
 		return ErrApprovalOutsideLineage
 	}
 	switch caller.Ceiling.Approvals {
-	case "once", "any":
+	case remoteproto.CallerApprovalsOnce, remoteproto.CallerApprovalsAny:
 		return nil
 	default:
 		return ErrApprovalOutsideLineage
@@ -107,7 +108,7 @@ func IsAlwaysOnLineage(
 			return false, ErrSessionNotFound
 		}
 		if current.Lineage.RemoteSubagentRoot(current.ID) &&
-			current.Lineage.PermissionPolicy.Thaw().DelegationApprovals != "any" {
+			current.Lineage.PermissionPolicy.Thaw().DelegationApprovals != remoteproto.CallerApprovalsAny {
 			return true, nil
 		}
 		if current.InstanceID != "" {
@@ -164,7 +165,7 @@ func AlwaysOnApprovalDecision(
 		if err := authorizeRemoteApproval(caller, actorID); err != nil {
 			return "", err
 		}
-		if caller.Ceiling.Approvals == "once" && once != "" {
+		if caller.Ceiling.Approvals == remoteproto.CallerApprovalsOnce && once != "" {
 			return once, nil
 		}
 		return decision, nil
@@ -232,12 +233,12 @@ func delegatedApprovalLimit(
 		}
 		if current.Lineage.RemoteSubagentRoot(current.ID) {
 			switch current.Lineage.PermissionPolicy.Thaw().DelegationApprovals {
-			case "any":
-				return "any", nil
-			case "once":
-				return "once", nil
+			case remoteproto.CallerApprovalsAny:
+				return remoteproto.CallerApprovalsAny, nil
+			case remoteproto.CallerApprovalsOnce:
+				return remoteproto.CallerApprovalsOnce, nil
 			default:
-				return "none", nil
+				return remoteproto.CallerApprovalsNone, nil
 			}
 		}
 		id = current.Lineage.ParentSessionID

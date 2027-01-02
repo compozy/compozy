@@ -143,11 +143,11 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPayload {
 	location := session.SubagentLocationFor(&row.SessionSubagent, locale)
 	if location.Tree != nil {
-		copy := *row
-		copy.Worktree = location.Tree
-		row = &copy
+		withTree := *row
+		withTree.Worktree = location.Tree
+		row = &withTree
 	}
-	runtimeSpeed, resultPreview, hint := row.RuntimeSpeed, row.ResultPreview, row.Hint
+	runtimeSpeed, resultPreview := row.RuntimeSpeed, row.ResultPreview
 	if row.Origin == store.SubagentOriginDelegated && row.RuntimeSpeed == "" {
 		runtimeSpeed = "normal"
 	}
@@ -156,29 +156,7 @@ func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPa
 		preview := []rune(line)
 		resultPreview = string(preview[:min(len(preview), 280)])
 	}
-	if row.ResultTruncated && row.Hint == "" {
-		hint = "Read the full answer with compozy__session_history on child_session_id."
-	}
-	if row.ResultTruncated && location.Computer != nil {
-		hint = location.ResultHint()
-	}
-	var hints []string
-	if hint != "" {
-		hints = append(hints, hint)
-	}
-	if fileHint := session.SubagentFileHint(&row.SessionSubagent); fileHint != "" && fileHint != hint {
-		hints = append(hints, fileHint)
-		if hint == "" {
-			hint = fileHint
-		}
-	}
-	if location.Dirty > 0 {
-		dirty := uncommittedHint(location.Dirty)
-		hints = append(hints, dirty)
-		if hint == "" {
-			hint = dirty
-		}
-	}
+	hint, hints := subagentHints(row, location)
 	var toolCallID *string
 	if row.ProviderToolCallID != "" {
 		toolCallID = new(row.ProviderToolCallID)
@@ -228,6 +206,34 @@ func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPa
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}
+}
+
+func subagentHints(row *session.Subagent, location session.SubagentLocation) (string, []string) {
+	hint := row.Hint
+	if row.ResultTruncated && row.Hint == "" {
+		hint = "Read the full answer with compozy__session_history on child_session_id."
+	}
+	if row.ResultTruncated && location.Computer != nil {
+		hint = location.ResultHint()
+	}
+	var hints []string
+	if hint != "" {
+		hints = append(hints, hint)
+	}
+	if fileHint := session.SubagentFileHint(&row.SessionSubagent); fileHint != "" && fileHint != hint {
+		hints = append(hints, fileHint)
+		if hint == "" {
+			hint = fileHint
+		}
+	}
+	if location.Dirty > 0 {
+		dirty := uncommittedHint(location.Dirty)
+		hints = append(hints, dirty)
+		if hint == "" {
+			hint = dirty
+		}
+	}
+	return hint, hints
 }
 
 // subagentChildActivity projects the cached child liveness. Deleting the child

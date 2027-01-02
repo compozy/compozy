@@ -92,13 +92,13 @@ func (l *peerLink) VerifyDelegation(
 	p, err := parsed.Verify(jwk, time.Now())
 	return remotehost.VerifiedCaller{Kind: remotehost.CallerComputer, ComputerID: p.SourceComputerID}, err
 }
-func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (*http.Response, error) {
+func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (resp *http.Response, err error) {
 	deadline, ok := req.Context().Deadline()
 	if !ok {
 		return nil, errors.New("missing peer deadline")
 	}
 	if req.Body != nil {
-		defer func() { _ = req.Body.Close() }()
+		defer func() { err = errors.Join(err, req.Body.Close()) }()
 	}
 	if l.offline {
 		return nil, computers.ErrOffline

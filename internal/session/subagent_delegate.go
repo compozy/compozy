@@ -165,16 +165,25 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.acceptRemote(ctx, &req, &row)
 	}
-	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
-	finish := start.finish
-	start.finish = func() { release(); finish() }
-	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
+	start, queued, err := s.scheduleReservedDelegation(ctx, &req, snap.Info, &row, &resolution, release)
 	unlock()
 	if err != nil {
 		defer start.finish()
 		return s.failDelegation(ctx, &row, "", err)
 	}
 	return s.acceptSubagentStart(ctx, req, &row, start, queued)
+}
+
+// Transfer the prior pin to the flight while the caller holds the parent lock.
+func (s *subagentService) scheduleReservedDelegation(
+	ctx context.Context, req *SubagentRequest, parent *Info, row *store.SessionSubagent,
+	resolution *subagentResolution, release func(),
+) (*subagentStart, bool, error) {
+	start := s.prepareDelegationStart(ctx, req, parent, row, resolution)
+	finish := start.finish
+	start.finish = func() { release(); finish() }
+	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
+	return start, queued, err
 }
 
 // Register the flight before publishing its reservation under the parent lock.

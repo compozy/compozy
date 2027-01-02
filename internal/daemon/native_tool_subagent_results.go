@@ -164,7 +164,7 @@ func subagentPayload(s *session.Subagent) map[string]any {
 }
 
 func subagentInvalidResult(message string) (toolspkg.ToolResult, error) {
-	return subagentErrorResult("invalid_request", message)
+	return subagentErrorResult(subagentInvalidRequestCode, message)
 }
 func subagentInputFailure(err error) (toolspkg.ToolResult, error) {
 	return subagentInvalidResult(err.Error())

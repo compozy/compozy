@@ -23,7 +23,7 @@ func (n *daemonNativeTools) placeSubagent(
 	case "", string(computers.LocalID):
 		return nil
 	case computers.AutoPlacement:
-		return &session.SubagentError{Code: "invalid_request", Message: "Select a computer by name or ID."}
+		return &session.SubagentError{Code: subagentInvalidRequestCode, Message: "Select a computer by name or ID."}
 	}
 	id := remoteproto.ComputerID(req.Computer)
 	parent, err := n.deps.Sessions.Status(ctx, req.Caller.SessionID)
@@ -88,7 +88,8 @@ func remoteSubagentError(err error) (string, string) {
 		if detail, ok := errors.AsType[*session.SubagentError](err); ok {
 			return detail.Code, detail.Message
 		}
-		return "prior_code_not_returned", "The prior subagent has no returned commits. Return its code first, or set base_ref."
+		return "prior_code_not_returned",
+			"The prior subagent has no returned commits. Return its code first, or set base_ref."
 	}
 	if detail, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 		return "code_too_large", delegation.CodeTooLargeMessage(detail)

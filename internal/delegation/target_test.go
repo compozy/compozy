@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -591,6 +592,34 @@ func TestTargetRetention(t *testing.T) {
 
 func TestTargetReturn(t *testing.T) {
 	t.Parallel()
+	t.Run("Should abort the stream when a snapshot ends before its signed size", func(t *testing.T) {
+		t.Parallel()
+		defer func() {
+			if got := recover(); got != http.ErrAbortHandler {
+				t.Fatalf("expected an HTTP abort, got %v", got)
+			}
+		}()
+		writeExportFrame(io.Discard, []byte("{}"), &Part{Size: 8}, bytes.NewBufferString("short"))
+	})
+	t.Run("Should refuse an export outside the source directory", func(t *testing.T) {
+		t.Parallel()
+		target, owner, _ := testTarget(t)
+		peer := &Peer{Target: target}
+		path := filepath.Join(target.Home, "delegations", "other", "snapshot")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		file, err := peer.openExport(owner.ComputerID, path)
+		if err == nil {
+			t.Fatalf("unexpected open: %v", file.Close())
+		}
+		if !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
 	target, caller, call := testTarget(t)
 	e := preparedEntry(t, target, caller, call)
 	ctx := t.Context()

@@ -2120,13 +2120,14 @@ func TestSubagentWorktreePayload(t *testing.T) {
 
 func TestRemoteSubagentPayload(t *testing.T) {
 	t.Parallel()
-	row := session.Subagent{SessionSubagent: store.SessionSubagent{
+	row := session.Subagent{
 		ResultTruncated: true,
 		Status:          store.SubagentStatusRunning,
-		RemoteJSON:      `{"computer_id":"B","name":"lab","session_id":"child","workspace_id":"project","connection":"connected","start":"confirmed","code_return":{"state":"pending"}}`,
-		PlacementJSON:   `{"reason":"local_full","occupied":3,"limit":3}`,
-		FilesJSON:       `{"missing_handoff":["qa/report"]}`,
-	}}
+		RemoteJSON: `{"computer_id":"B","name":"lab","session_id":"child","workspace_id":"project",` +
+			`"connection":"connected","start":"confirmed","code_return":{"state":"pending"}}`,
+		PlacementJSON: `{"reason":"local_full","occupied":3,"limit":3}`,
+		FilesJSON:     `{"missing_handoff":["qa/report"]}`,
+	}
 	p := contract.SubagentFromDomain(&row)
 	if p.ChildSessionID != nil || p.CodeReturn == nil || p.Computer == nil || p.Computer.WaitingFor != nil ||
 		p.Placement == nil ||

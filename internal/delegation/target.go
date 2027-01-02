@@ -166,6 +166,11 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
+	return t.handleExisting(ctx, e, op, c, body)
+}
+
+// The caller holds the lock for this computer and delegation.
+func (t *Target) handleExisting(ctx context.Context, e *entry, op string, c *Call, body io.Reader) (Answer, error) {
 	if op == exportOp || op == closeOp {
 		return t.returnOp(ctx, e, op, c)
 	}
