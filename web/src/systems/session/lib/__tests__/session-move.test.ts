@@ -128,7 +128,7 @@ function moveItem(session: SessionPayload, onMoveToComputer = vi.fn()) {
 function releasePreviewFixture(digest: string): SessionReleaseCheckoutPreview {
   return {
     worktree_id: "wt_fix_checkout",
-    path: "/home/pedro/code/storefront/.worktrees/fix-checkout",
+    path: "/home/dev/code/storefront/.worktrees/fix-checkout",
     bytes: 4_096,
     differing_files: [{ path: "README.md", change: "modified_after_move" }],
     differing_count: 1,
@@ -243,8 +243,8 @@ describe("UT-062: move dialog view model", () => {
     expect(model.primaryLabel).toBe("Add project and move");
     expect(model.notes).toContainEqual({
       kind: "clone",
-      originUrl: "github.com/pedro/storefront",
-      path: "/home/pedro/code/storefront",
+      originUrl: "github.com/acme/storefront",
+      path: "/home/dev/code/storefront",
     });
   });
 
@@ -278,7 +278,7 @@ describe("UT-062: move dialog view model", () => {
             code: "move_project_not_found",
             message: "devbox does not have this project yet.",
             can_add_project: true,
-            origin_url: "https://github.com/pedro/storefront.git",
+            origin_url: "https://github.com/acme/storefront.git",
           },
         },
         {
@@ -307,7 +307,7 @@ describe("UT-062: move dialog view model", () => {
 
     const devbox = rows.find(row => row.computerId === "cmp_devbox");
     expect(devbox?.refusal).toBeNull();
-    expect(devbox?.clone?.originUrl).toBe("https://github.com/pedro/storefront.git");
+    expect(devbox?.clone?.originUrl).toBe("https://github.com/acme/storefront.git");
     const studio = rows.find(row => row.computerId === "cmp_studio");
     expect(studio?.refusal).toBeNull();
     expect(studio?.releaseHold).toEqual({

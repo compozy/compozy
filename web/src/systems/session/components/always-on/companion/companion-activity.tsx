@@ -23,8 +23,9 @@ import type {
 const clock = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
-  hour: "numeric",
+  hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 });
 const states = {
   done: m.session_background_activity_done,

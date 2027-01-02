@@ -1,4 +1,6 @@
 import { agentFixtures } from "@/systems/agent/mocks";
+import { agentInstanceFixture } from "@/systems/agent/mocks/instance-fixtures";
+import { seedAgentInstanceMock } from "@/systems/agent/mocks/instance-handlers";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
@@ -9,6 +11,7 @@ import {
   storyWorkspaceIds,
   storyWorkspaceNames,
 } from "@/storybook/fintech-scenario";
+import { storybookMswParameters } from "@/storybook/msw";
 import type { AutomationEditorSection } from "@/systems/automation";
 import { AutomationEditorDialog } from "@/systems/automation/components/automation-editor-dialog";
 import { filterRuleRow } from "@/systems/automation/lib/automation-filter-rules";
@@ -160,24 +163,36 @@ export const CheckFirst: Story = {
 };
 
 function heartbeatHandlers(...args: Parameters<typeof heartbeatActionsFixture>) {
-  return {
-    msw: {
-      handlers: [
-        http.get("*/api/agents/:name/heartbeat", () =>
-          HttpResponse.json(heartbeatActionsFixture(...args))
-        ),
-      ],
-    },
-  };
+  return storybookMswParameters({
+    agent: [
+      http.get("/api/agents/:name/heartbeat", () =>
+        HttpResponse.json(heartbeatActionsFixture(...args))
+      ),
+    ],
+  });
+}
+
+const thenRunJob = { ...linkedActionJob, workspace_id: ACTIVE_WORKSPACE_ID };
+
+/** The always-on agent that the schedule asks, in the project of the editor. */
+function seedThenRunAgent() {
+  seedAgentInstanceMock([
+    agentInstanceFixture({
+      agent_name: linkedActionJob.agent_name,
+      workspace_id: ACTIVE_WORKSPACE_ID,
+      scope: storyWorkspaceNames.hq,
+    }),
+  ]);
 }
 
 /** US-011: a quiet check runs one action of HEARTBEAT.md. */
 export const ThenRun: Story = {
   args: {},
+  beforeEach: seedThenRunAgent,
   parameters: heartbeatHandlers(),
   render: () => (
     <AutomationEditorHarness
-      initialDraft={() => automationJobToFormDraft(linkedActionJob)}
+      initialDraft={() => automationJobToFormDraft(thenRunJob)}
       mode="edit"
     />
   ),
@@ -186,12 +201,11 @@ export const ThenRun: Story = {
 /** US-011 EC-2: an agent linked the action, so the schedule only reports until a person allows it. */
 export const ThenRunNeedsPermission: Story = {
   args: {},
+  beforeEach: seedThenRunAgent,
   parameters: heartbeatHandlers(),
   render: () => (
     <AutomationEditorHarness
-      initialDraft={() =>
-        automationJobToFormDraft({ ...linkedActionJob, action_linked_by: "agent" })
-      }
+      initialDraft={() => automationJobToFormDraft({ ...thenRunJob, action_linked_by: "agent" })}
       mode="edit"
     />
   ),
@@ -200,10 +214,11 @@ export const ThenRunNeedsPermission: Story = {
 /** US-011 EC-1: the action is not in HEARTBEAT.md anymore. */
 export const ThenRunMissing: Story = {
   args: {},
+  beforeEach: seedThenRunAgent,
   parameters: heartbeatHandlers("approved", []),
   render: () => (
     <AutomationEditorHarness
-      initialDraft={() => automationJobToFormDraft(linkedActionJob)}
+      initialDraft={() => automationJobToFormDraft(thenRunJob)}
       mode="edit"
     />
   ),

@@ -26,7 +26,7 @@ const DEV_SERVER_TREES = singleProcessTrees([
   sessionProcessFixture({
     command: "npm run dev",
     argv0: "npm",
-    cwd: "/Users/pedro/Code/storefront",
+    cwd: "/Users/dev/Code/storefront",
     ports: [5173],
   }),
 ]);
