@@ -21,6 +21,12 @@ UPDATE session_subagents SET progress = ?, updated_at = ? WHERE id = ? AND statu
 -- name: FinalizeSubagent :execrows
 UPDATE session_subagents SET file_return_json = sqlc.arg(file_return_json), status = sqlc.arg(status), work_state = sqlc.arg(work_state), result = sqlc.narg(result), error = sqlc.narg(error), result_truncated = sqlc.arg(result_truncated), child_activity = COALESCE(NULLIF(CAST(sqlc.arg(child_activity) AS TEXT), ''), child_activity), settled_at = sqlc.arg(now), updated_at = sqlc.arg(now) WHERE id = sqlc.arg(id) AND status IN ('queued','running','waiting');
 
+-- name: PublishLocalSubagentFiles :execrows
+UPDATE session_subagents SET file_return_json = sqlc.arg(file_return_json)
+WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id) AND created_at = sqlc.arg(created_at)
+ AND status = sqlc.arg(status) AND status IN ('completed','failed','canceled','interrupted')
+ AND remote_json = '' AND file_return_json = sqlc.arg(previous_return);
+
 -- name: UpdateSubagentChildActivity :execrows
 UPDATE session_subagents SET child_activity = sqlc.arg(child_activity), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id) AND origin = 'delegated' AND child_session_id IS NOT NULL

@@ -21,8 +21,10 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // IT-010: clone and register through the target peer before admitting the source move.
@@ -149,6 +151,7 @@ func TestDaemonAddComputerProject(t *testing.T) {
 		}
 		assertAddedProject(t, &lab, root, added.WorkspaceID)
 	})
+	t.Run("Should publish a proved checkout beside an empty move transaction [IT-014]", interruptedProjectMove)
 	t.Run("Should reuse the registered checkout after a lost response [IT-014]", lostProjectResponse)
 	t.Run("Should name each missing device permission [IT-014]", func(t *testing.T) {
 		t.Parallel()
@@ -256,6 +259,51 @@ func projectLabOptions(root string) moveLabOptions {
 		return editor.SetValue([]string{"session", "move", "clone_root"}, root)
 	}
 	return options
+}
+
+func interruptedProjectMove(t *testing.T) {
+	t.Parallel()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lab := newMoveDaemonLab(t, t.TempDir(), nil, projectLabOptions(root))
+	preferPlacementTarget(t, &lab)
+	key, err := worktree.NormalizeRepoKey(lab.origin.URL + fixtureMoveOriginPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(root, ".compozy-clone-interrupted")
+	if err := os.MkdirAll(filepath.Join(stage, ".compozy-move-empty"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(stage, "origin")
+	runMoveGit(t, root, "clone", lab.origin.URL+fixtureMoveOriginPath, path)
+	runMoveGit(t, path, "switch", "--detach")
+	for _, dir := range []string{stage, filepath.Join(path, ".git")} {
+		if err := os.WriteFile(filepath.Join(dir, "compozy-clone-id"), []byte("interrupted"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := openAccountFixtureDB(t, lab.target.home)
+	defer func() {
+		if err := db.Close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	row := store.ProjectClone{CloneID: "interrupted", RepositoryKey: key, StagingPath: stage}
+	if err := db.StartProjectClone(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+	row.FinalPath = filepath.Join(root, "origin")
+	if err := db.CompleteProjectClone(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+	lab.origin.Close()
+	result := lab.source.uds(t, http.MethodPost, computerAPI(lab.targetID)+"/projects",
+		contract.AddComputerProjectRequest{WorkspaceID: lab.sourceWorkspace})
+	result.expect(t, http.StatusOK, `"created":false`)
+	assertAddedProject(t, &lab, root, authJSON[contract.AddComputerProjectResponse](t, result).WorkspaceID)
 }
 
 func lostProjectResponse(t *testing.T) {

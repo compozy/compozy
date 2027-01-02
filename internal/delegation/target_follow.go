@@ -8,6 +8,8 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (t *Target) follow(ctx context.Context, source string, cursors map[string]int64) (Answer, error) {
@@ -174,19 +176,43 @@ func (t *Target) stopCreatedChild(ctx context.Context, e *entry) (Answer, error)
 }
 
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
-	if e.progress.MessageID != "" && t.Trees != nil &&
-		(e.progress.Child || e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
-		if err := t.dropPins(ctx, e); err != nil {
-			return err
-		}
+	var err error
+	if e.progress.MessageID != "" && t.Trees != nil && !e.progress.PinsReleased &&
+		(e.progress.PinRoot != "" || e.progress.Child || e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
+		err = t.dropPins(ctx, e)
 	}
-	return os.RemoveAll(t.directory(e))
+	return errors.Join(err, os.RemoveAll(t.directory(e)))
 }
 
 func (t *Target) dropPins(ctx context.Context, e *entry) error {
-	ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
-	if err != nil {
-		return err
+	root := e.progress.PinRoot
+	if root == "" {
+		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+		if errors.Is(err, workspace.ErrWorkspaceNotFound) || errors.Is(err, workspace.ErrWorkspaceRootMissing) ||
+			errors.Is(err, os.ErrNotExist) {
+			e.progress.PinsReleased = true
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		root = ws.Root
 	}
-	return t.Trees.DropSubagentPins(ctx, ws.Root, e.progress.MessageID)
+	if want := e.progress.PinRepository; want != "" {
+		actual, err := t.Trees.PinRepositoryIdentity(ctx, root)
+		switch {
+		case errors.Is(err, os.ErrNotExist),
+			errors.Is(err, worktree.ErrWorkspaceNotGitBacked),
+			err == nil && actual != want:
+			e.progress.PinsReleased = true
+			return nil
+		case err != nil:
+			return errMissing
+		}
+	}
+	if err := dropProjectPins(ctx, t.Trees, root, e.progress.MessageID); err != nil {
+		return errMissing
+	}
+	e.progress.PinsReleased = true
+	return nil
 }

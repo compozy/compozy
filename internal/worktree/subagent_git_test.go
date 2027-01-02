@@ -49,7 +49,11 @@ func TestSubagentGit(t *testing.T) {
 		checkMoveEqual(t, plan.NeedsBundle, true)
 		checkMoveEqual(t, plan.KnownCommits, []string{base})
 		checkMoveEqual(t, f.git(f.target, "for-each-ref", "--format=%(objectname)", delegationRefPrefix), base)
+		if err := s.PinSubagentCommit(ctx, f.source, "input-1", head); err != nil {
+			t.Fatal(err)
+		}
 		opts := SubagentBundleOptions{
+			OwnerID:        "input-1",
 			Head:           head,
 			KnownCommits:   plan.KnownCommits,
 			BundlePath:     filepath.Join(f.root, "start.bundle"),
@@ -72,7 +76,8 @@ func TestSubagentGit(t *testing.T) {
 		f.expectFile(f.source, "a.txt", "staged and unstaged\n")
 		f.expectFile(f.source, "b.txt", "unstaged\n")
 		f.expectFile(f.source, "new folder/one", "one")
-		checkMoveEqual(t, f.git(f.source, "for-each-ref", "refs/compozy/"), "")
+		pin := delegationRefPrefix + "input-1/" + head
+		checkMoveEqual(t, f.git(f.source, "for-each-ref", "--format=%(refname)", "refs/compozy/"), pin)
 		checkMoveEqual(t, f.git(f.source, "rev-parse", "HEAD"), head)
 		header, err := readMoveBundleHeader(bundle.Path)
 		if err != nil {
@@ -80,6 +85,7 @@ func TestSubagentGit(t *testing.T) {
 		}
 		checkMoveEqual(t, header.prerequisites, []string{base})
 		checkMoveEqual(t, header.refCount, 1)
+		checkMoveEqual(t, header.refs[pin], head)
 		bytes, err := os.ReadFile(bundle.Path)
 		if err != nil {
 			t.Fatal(err)
@@ -90,6 +96,11 @@ func TestSubagentGit(t *testing.T) {
 			t.Fatalf("expected publication to preserve the first bundle, got %v", err)
 		}
 		f.expectFile(f.root, "start.bundle", string(bytes))
+		// After an interrupted transfer, the journal can release every bundle ref by owner.
+		if err := s.DropSubagentPins(ctx, f.source, opts.OwnerID); err != nil {
+			t.Fatal(err)
+		}
+		checkMoveEqual(t, f.git(f.source, "for-each-ref", "refs/compozy/"), "")
 		if err := s.ImportSubagentStart(ctx, f.ws, "attempt-1", head, bundle, opts.MaxBundleBytes); err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +178,10 @@ func TestSubagentGit(t *testing.T) {
 			t.Fatal(err)
 		}
 		bundle, err := s.CaptureSubagentBundle(ctx, f.target, SubagentBundleOptions{
-			Head: facts.Head, KnownCommits: []string{facts.Base}, BundlePath: filepath.Join(f.root, "return.bundle"),
+			OwnerID:      "result-1",
+			Head:         facts.Head,
+			KnownCommits: []string{facts.Base},
+			BundlePath:   filepath.Join(f.root, "return.bundle"),
 		})
 		if err != nil {
 			t.Fatal(err)

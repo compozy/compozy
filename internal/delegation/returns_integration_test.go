@@ -275,12 +275,47 @@ func peerReturns(t *testing.T) {
 		!after.SettledAt.Equal(*r.SettledAt) {
 		t.Fatalf("retry: %+v %v", ret, err)
 	}
+	recoverReturnStages(t, s, call.ID)
 	data, err := os.ReadFile(filepath.Join(ret.Path, "qa/report"))
 	if err != nil || string(data) != "original" {
 		t.Fatalf("frozen files: %q %v", data, err)
 	}
 	if err := restarted.RetryReturn(ctx, "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
 		t.Fatalf("second retry: %v", err)
+	}
+}
+
+func recoverReturnStages(t *testing.T, s *delegation.Source, id string) {
+	t.Helper()
+	ctx := t.Context()
+	row, err := s.DB.SourceDelegation(ctx, id)
+	if err != nil || row.Phase != "closed" {
+		t.Fatalf("closed delegation: %s %v", row.Phase, err)
+	}
+	for _, phase := range []string{"returning", "closed"} {
+		next := row
+		next.Phase = phase
+		if err := s.DB.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(s.Home, "delegation-returns", id)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "files"), []byte("private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Recover(ctx, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("return stage after %s: %v", phase, err)
+		}
+		current, err := s.DB.SourceDelegation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row = current
 	}
 }
 
@@ -325,6 +360,43 @@ func (l *peerLink) returnState(t *testing.T) (store.SessionSubagent, delegation.
 		t.Fatalf("missing return: %+v, %v", f, err)
 	}
 	return row, f
+}
+
+func peerInterruptedReport(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	l.prepareTree(t)
+	if err := os.WriteFile(filepath.Join(l.childPath, "qa", "second"), []byte("two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(l.target.Home, "delegations", "source", "first", "output")
+	targetStage := interruptedPackStage(t, dir, "collected", "qa/report")
+	s := l.settledChild(t, c)
+	stage := interruptedPackStage(t, filepath.Join(s.Home, "subagents", "sub"), "files", "qa/report")
+	if err := os.MkdirAll(filepath.Join(s.Home, "delegation-returns", "first"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Recover(t.Context(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{targetStage, stage} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("interrupted return: %v", err)
+		}
+	}
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if files == nil || files.State != "returned" || files.FilesTotal != 2 {
+		t.Fatalf("return: %+v", files)
+	}
+	for name, want := range map[string]string{"report": "original", "second": "two"} {
+		if data, err := os.ReadFile(filepath.Join(files.Path, "qa", name)); err != nil || string(data) != want {
+			t.Fatalf("file %s: %q %v", name, data, err)
+		}
+	}
 }
 
 func peerInterruptedReturn(t *testing.T) {

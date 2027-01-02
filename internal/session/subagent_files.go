@@ -223,28 +223,32 @@ func SubagentFileReturn(row *store.SessionSubagent) *hooks.SubagentFileReturnPay
 		}
 		return nil
 	}
-	var result hooks.SubagentFileReturnPayload
+	var result localFileReturn
 	if err := json.Unmarshal([]byte(row.FileReturnJSON), &result); err != nil {
 		return &hooks.SubagentFileReturnPayload{State: fileReturnFailed}
 	}
 	if row.RemoteJSON == "" && result.State == fileReturnPending && store.IsSubagentStatusTerminal(row.Status) {
 		result.State = fileReturnEmpty
 	}
-	return &result
+	if row.RemoteJSON == "" && result.State == fileReturnFailed && len(result.Retained) == 0 {
+		result.ExpiresAt = nil
+	}
+	return &result.SubagentFileReturnPayload
 }
 
-func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSubagent) string {
+func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSubagent, settledAt time.Time) string {
 	if row.FileReturnJSON == "" {
 		return ""
 	}
-	result := hooks.SubagentFileReturnPayload{State: fileReturnEmpty}
+	var result localFileReturn
+	result.State = fileReturnEmpty
 	pack, err := readFilePack(row)
 	service := s.files.service()
 	if err == nil && s.files.owns(row.ID, pack) && service != nil && row.WorktreeState().Path != "" {
 		in := worktree.CollectInput{
 			Input:        *pack,
 			WorktreePath: row.WorktreeState().Path,
-			Destination:  filepath.Join(s.files.root, row.ID, returnedFilesDir),
+			Destination:  filepath.Join(s.files.root, row.ID, retainedFilesDir),
 		}
 		var out worktree.FilePack
 		var skipped []worktree.SkippedFile
@@ -253,26 +257,22 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 			result.Skipped = append(result.Skipped, hooks.SubagentSkippedFilePayload(skip))
 		}
 		if err == nil && len(out.Files) > 0 {
-			result.State = fileReturnReturned
-			result.Path = out.Path
-			result.FilesTotal = len(out.Files)
-			for _, entry := range out.Files {
-				result.Bytes += entry.Size
-				if len(result.Files) < 20 {
-					result.Files = append(result.Files, entry.Path)
-				}
+			err = s.files.publishLocal(ctx, row.ID, &out, &result)
+			if err != nil {
+				result.Retained = out.Files
+				result.ExpiresAt = new(settledAt.Add(14 * 24 * time.Hour))
 			}
 		}
 	} else if err == nil {
 		err = errors.New("session: the worktree is unavailable")
 	}
 	if err != nil {
-		if detail, ok := errors.AsType[*worktree.FileError](err); ok && detail.Code == "files_too_large" {
+		detail, ok := errors.AsType[*worktree.FileError](err)
+		if ok && result.ExpiresAt == nil && detail.Code == "files_too_large" {
 			result.State = fileReturnTooLarge
 			result.Path = row.WorktreeState().Path
 		} else {
 			result.State = fileReturnFailed
-			result.ExpiresAt = new(s.now().UTC().Add(14 * 24 * time.Hour))
 			s.logger.ErrorContext(
 				ctx,
 				"subagent.files.failed",
@@ -363,5 +363,8 @@ func (s *subagentService) sweepSubagentPack(ctx context.Context, id string) {
 		s.logError(ctx, "subagent_file_owner", err)
 	case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:
 		s.removeFiles(ctx, id, false)
+		if row.RemoteJSON == "" && store.IsSubagentStatusTerminal(row.Status) {
+			s.retainLocalFiles(ctx, &row)
+		}
 	}
 }

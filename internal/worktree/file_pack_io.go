@@ -142,31 +142,76 @@ func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, retur
 		return err
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }()
-	out, err := parent.CreateDirectory(base, 0700)
-	if errors.Is(err, os.ErrExist) && returning {
-		// A crash can leave the output before the terminal database write.
-		// Reuse only identical files, without replacing a previous result.
-		existing, openErr := parent.OpenDirectory(base)
-		if openErr != nil {
-			return openErr
+	name, stage, err := parent.CreateTemporaryDirectory(packStagePrefix(base), 0700)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, stage.Close(), parent.RemoveAll(name)) }()
+	// Keep MoveTo's private transaction inside the stage, even after a crash.
+	out, err := stage.CreateDirectory("data", 0700)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(writePackContents(ctx, out, pack, contents), out.Close()); err != nil {
+		return err
+	}
+	candidate, err := stage.OpenDirectoryForMove("data")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, candidate.Close()) }()
+	result, err := candidate.MoveTo(parent, base, false)
+	if !result.Collision() {
+		return errors.Join(err, result.PostCommitErr)
+	}
+	if !returning {
+		return errors.Join(os.ErrExist, err)
+	}
+	if err != nil && !errors.Is(err, fileutil.ErrTargetExists) {
+		return err
+	}
+	existing, err := parent.OpenDirectory(base)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, existing.Close()) }()
+	for _, entry := range pack.Files {
+		if err := verifyInstalledFile(existing, entry, nil); err != nil {
+			return err
 		}
-		defer func() { err = errors.Join(err, existing.Close()) }()
-		for _, entry := range pack.Files {
-			if err := verifyInstalledFile(existing, entry, nil); err != nil {
-				return err
-			}
-		}
+	}
+	return nil
+}
+
+func packStagePrefix(base string) string { return ".compozy-pack-" + base + "-" }
+
+// DiscardPackStages runs under the owner's lock before transfers resume.
+func DiscardPackStages(dir, base string) (err error) {
+	parent, err := fileutil.OpenDirectoryForMutation(dir)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	defer func() {
-		err = errors.Join(err, out.Close())
-		if err != nil {
-			err = errors.Join(err, parent.RemoveAll(base))
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	names, err := parent.ReadDir()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		suffix, ok := strings.CutPrefix(name, packStagePrefix(base))
+		if !ok || len(suffix) != 32 || strings.Trim(suffix, "0123456789abcdef") != "" {
+			continue
 		}
-	}()
+		if err := parent.RemoveAll(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writePackContents(ctx context.Context, out *fileutil.Directory, pack *FilePack, contents [][]byte) error {
 	for i, entry := range pack.Files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -182,7 +227,7 @@ func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, retur
 			return err
 		}
 	}
-	return errors.Join(out.Sync(), parent.Sync())
+	return out.Sync()
 }
 
 // InstallFiles validates all bytes before publishing any file. On failure,
