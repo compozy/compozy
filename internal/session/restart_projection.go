@@ -136,6 +136,10 @@ func (m *Manager) checkUpgradeInterruption(
 	}
 	u := m.interruptionUpdate(&meta, store.SessionRestartCheckpoint{})
 	u.UncheckedID = row.ID
+	// A concurrent status read cannot classify the stop during provider startup.
+	if State(meta.State) == StateStarting {
+		return nil
+	}
 	if State(meta.State) != StateStopped || !isDaemonShutdownStop(u.StopReason, meta.StopActor, meta.StopDetail) {
 		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}

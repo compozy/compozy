@@ -206,16 +206,24 @@ func restartAnswerResult(row store.PendingInteraction, outcome string) toolspkg.
 
 // An expired question or a full queue can prevent admission after the provider starts.
 // Keep the original stop available for Continue or another answer. Never stop a newer turn.
-func (m *Manager) stopUnclaimedQuestion(ctx context.Context, claim InterruptionClaim, cause error) error {
+func (m *Manager) stopUnclaimedRestart(
+	ctx context.Context,
+	active *Session,
+	claim InterruptionClaim,
+	cause error,
+) error {
 	stopCtx, cancel := detachedPromptStopContext(ctx, m)
 	defer cancel()
 	guard := &stopGuard{idleOnly: true, check: func(ctx context.Context, info *Info) error {
-		row, err := m.interruptions().SessionInterruption(ctx, info.ID, "")
+		if current, ok := m.Get(info.ID); !ok || current != active {
+			return errStopDeclined
+		}
+		row, err := m.interruptions().SessionInterruption(ctx, info.ID, claim.InterruptionID)
 		if err != nil {
 			return err
 		}
-		if row == nil || row.ID != claim.InterruptionID ||
-			(row.State != store.InterruptionAsking && row.Reason != store.RestartQuestionExpired) {
+		if row != nil && (row.State == store.InterruptionClaimed || row.State == store.InterruptionContinued ||
+			row.Reason == restartSupersededReason) {
 			return errStopDeclined
 		}
 		return nil
@@ -224,7 +232,7 @@ func (m *Manager) stopUnclaimedQuestion(ctx context.Context, claim InterruptionC
 		stopCtx,
 		claim.SessionID,
 		CauseShutdown,
-		"Question admission deferred.",
+		"Restart admission deferred.",
 		guard,
 		nil,
 	)

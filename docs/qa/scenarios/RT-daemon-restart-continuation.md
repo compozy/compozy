@@ -104,7 +104,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 
 18. Make a provider or MCP start fail once. Confirm that readiness and another session proceed.
     Check `session.restart_attempt_failed` for a cause code without credentials. Restore the dependency.
-    Verify one continuation after readiness. Repeat with a persistent failure and two allowed attempts.
+    During the retry, verify one pending report item and the waiting badge.
+    Verify one continuation after readiness. Repeat with a human message during the delay. Only that message runs.
+    Repeat with a persistent failure and two allowed attempts. Verify that the report needs attention and Continue is available.
     Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
     Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
     Restore storage. Expect one refusal, one warning and no extra automatic start.
@@ -120,6 +122,13 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 19. Interrupt a Loop action. Make its workspace unavailable during boot.
     Verify that the node pauses for review and the daemon reaches readiness.
 20. Restart while a queued prompt waits for quota. Verify that its provider starts only after quota becomes available.
+
+## First restart after an upgrade
+
+1. Interrupt a turn without a monitor. Stop the daemon and replace its interruption row with the migration 292 placeholder.
+2. Start the daemon. Read the session status during admission. Verify that the turn has an interruption ID.
+3. Check for one provider start, one continuation and one continued item in the restart report.
+4. Repeat with a personal stop, an open question and an expired interruption. Verify that each blocks automatic continuation.
 
 ## System interruption and explicit stop
 

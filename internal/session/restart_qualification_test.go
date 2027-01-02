@@ -1286,7 +1286,7 @@ func interruptedRestartWithBudget(
 	h := newHarness(t, append(opts,
 		WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
-		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(inputs),
+		WithSessionCatalog(db), WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(inputs),
 	)...)
 	workspace := h.resolver.byRef[h.workspaceID]
 	workspace.Config.Session.Restart = cfg
@@ -1508,6 +1508,40 @@ func TestRestartContinuationRuntime(t *testing.T) {
 }
 
 // The session manager retries temporary failures after readiness. Only a final refusal needs attention.
+func assertProviderRecovery(t *testing.T, manager *Manager, db *globaldb.GlobalDB, id, restartID, want string) {
+	t.Helper()
+	ctx := t.Context()
+	counts, err := db.RestartCounts(ctx, restartID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := manager.Status(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.SessionInterruption(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch want {
+	case store.InterruptionHeld:
+		if row == nil || row.State != want || counts.Pending != 1 || info.Restart == nil ||
+			info.Restart.CanContinue || info.Restart.State != RestartStateContinuing || BadgeForInfo(info) != BadgeWaiting {
+			t.Fatalf("retry = %+v, status = %+v, report = %+v", row, info.Restart, counts)
+		}
+	case store.InterruptionNeedsYou:
+		if row == nil || row.State != want || row.Reason != "attempt_limit" || counts.NeedsYou != 1 ||
+			info.Restart == nil || !info.Restart.CanContinue || info.Restart.State != RestartStateInterrupted ||
+			BadgeForInfo(info) != BadgeNeedsAttention {
+			t.Fatalf("refusal = %+v, status = %+v, report = %+v", row, info.Restart, counts)
+		}
+	case store.InterruptionContinued:
+		if row != nil || counts.Continued != 1 || info.Restart != nil || info.State != StateActive {
+			t.Fatalf("continued = %+v, status = %+v, report = %+v", row, info.Restart, counts)
+		}
+	}
+}
+
 func TestRestartContinuationRetry(t *testing.T) {
 	t.Parallel()
 	restart := func(h *harness, target *Session) restartJobs {
@@ -1515,6 +1549,56 @@ func TestRestartContinuationRetry(t *testing.T) {
 			_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, attempt)
 			return err
 		}}}
+	}
+	for _, action := range []string{"Continue", "a human message"} {
+		t.Run("Should let "+action+" replace a pending provider retry once", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, target := interruptedRestartSession(t)
+			jobs := restart(h, target)
+			m := h.manager
+			h.driver.mu.Lock()
+			h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+				return nil, errors.New("handshake failed")
+			}
+			h.driver.mu.Unlock()
+			if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+				t.Fatalf("pending retry = %d, %v", len(jobs), err)
+			}
+			h.driver.mu.Lock()
+			h.driver.startHook = nil
+			h.driver.mu.Unlock()
+			row, err := m.checkedInterruption(ctx, target.ID, false)
+			if err != nil || row == nil || row.State != store.InterruptionHeld {
+				t.Fatalf("held = %+v, %v", row, err)
+			}
+			want := "The daemon restarted"
+			if action == "Continue" {
+				_, err = m.ClaimInterruption(
+					ctx,
+					InterruptionClaim{SessionID: target.ID, InterruptionID: row.ID, Actor: restartOperator},
+				)
+			} else {
+				want = "Use the new instructions."
+				_, err = m.SendPrompt(
+					ctx,
+					target.ID,
+					SendPromptOpts{Message: want, Mode: BusyInputModeQueue, Caller: PromptCaller{Kind: "human"}},
+				)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+				t.Fatalf("remaining retry = %d, %v", len(jobs), err)
+			}
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if calls := managerPromptCalls(h); len(calls) != 2 || !strings.Contains(calls[1].Message, want) {
+				t.Fatalf("provider calls = %+v", calls)
+			}
+		})
 	}
 	t.Run("Should preserve the first attempt across move journal read failures", func(t *testing.T) {
 		t.Parallel()
@@ -1624,7 +1708,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 					manual, err = m.SendPrompt(
 						ctx,
 						target.ID,
-						SendPromptOpts{Message: "manual work", Caller: PromptCaller{Kind: "human"}},
+						// This queued input has no operator authority to replace the interruption.
+						SendPromptOpts{Message: "manual work"},
 					)
 					if err != nil || manual.Status != store.SessionPromptResultStatusQueued {
 						t.Fatalf("manual input = %+v, error = %v", manual, err)
@@ -2051,7 +2136,16 @@ func TestRestartContinuationRetry(t *testing.T) {
 			h.resolver.resolveErr = tc.workspaceErr
 			h.resolver.mu.Unlock()
 			const secret = "secret-provider-token"
+			const restartID = "rst-provider"
+			db := h.manager.inputQueueStore.(*globaldb.GlobalDB)
 			if tc.workspaceErr == nil {
+				h.manager.SetRestartLedger(restartID, time.Time{})
+				if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: "crash"}); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.AttachRestartInterruptions(ctx, restartID, ""); err != nil {
+					t.Fatal(err)
+				}
 				h.driver.mu.Lock()
 				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
 					return nil, errors.New(secret)
@@ -2077,6 +2171,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 			}
 			if tc.workspaceErr == nil {
 				events(restartAttemptFailedEvent, 1)
+				assertProviderRecovery(t, h.manager, db, target.ID, restartID, store.InterruptionHeld)
 			}
 			permanent := tc.workspaceErr != nil && tc.final != ""
 			if !permanent {
@@ -2103,6 +2198,13 @@ func TestRestartContinuationRetry(t *testing.T) {
 			afterReady(ctx)
 			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
 				t.Fatal(err)
+			}
+			if tc.workspaceErr == nil {
+				want := store.InterruptionContinued
+				if tc.final != "" {
+					want = store.InterruptionNeedsYou
+				}
+				assertProviderRecovery(t, h.manager, db, target.ID, restartID, want)
 			}
 			if tc.final == "" {
 				events(restartAttemptEvent, 2)

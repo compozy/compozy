@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/telemetry"
@@ -197,6 +198,9 @@ func restartReasonText(reason string) string {
 }
 
 func publicRestartReason(reason string) string {
+	if strings.HasPrefix(reason, restartAttemptLimitReason+"_") {
+		return "attempt_limit"
+	}
 	switch reason {
 	case restartUserStopReason:
 		return store.RestartOperatorStop

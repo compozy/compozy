@@ -66,6 +66,7 @@ type restartLabSession struct {
 	Failure                      *store.SessionFailure
 	Partial, Finished            bool
 	Continuations                int
+	Starts                       int
 	ShutdownWakes                int
 	FollowUps                    int
 	MonitorActive                bool
@@ -370,6 +371,7 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 type restartClaimGate struct {
 	*globaldb.GlobalDB
 	ready   string
+	before  func(context.Context, string) error
 	replace func(context.Context, string) error
 }
 
@@ -393,6 +395,14 @@ func (g *restartClaimGate) EnqueueAdmittedSessionInput(
 	req store.SessionPromptAdmissionRequest,
 	input store.SessionInputQueueInsert,
 ) (store.SessionPromptAdmission, store.SessionInputQueueEntry, int, bool, error) {
+	if g.before != nil {
+		if req.Interruption != nil && req.SessionID == "sess-restart-lab-1" {
+			if err := g.before(ctx, req.SessionID); err != nil {
+				return store.SessionPromptAdmission{}, store.SessionInputQueueEntry{}, 0, false, err
+			}
+		}
+		return g.GlobalDB.EnqueueAdmittedSessionInput(ctx, req, input)
+	}
 	admission, entry, position, created, err := g.GlobalDB.EnqueueAdmittedSessionInput(ctx, req, input)
 	if err == nil && created && req.Interruption != nil && req.SessionID == "sess-restart-lab-1" {
 		if g.replace != nil {
@@ -455,6 +465,54 @@ func TestDaemonRestartClaimRecovery(t *testing.T) {
 		stopRestartLabDaemon(t, next)
 		if len(report) != 5 || !report[1].Finished || report[1].Continuations != 1 {
 			t.Fatalf("recovered continuation = %+v", report)
+		}
+	})
+	t.Run("Should continue one upgraded turn during a concurrent status read (IT-005)", func(t *testing.T) {
+		root := t.TempDir()
+		restartLabFixture(t, root)
+		first, original := startRestartLabDaemon(t, root, driver, "restart", "first")
+		stopRestartLabDaemon(t, first)
+		const id = "sess-restart-lab-1"
+		paths, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var turn string
+		err = db.DB().
+			QueryRowContext(t.Context(), "SELECT turn_id FROM session_interruptions WHERE session_id = ? AND state = 'held'", id).
+			Scan(&turn)
+		if err == nil {
+			_, err = db.DB().ExecContext(t.Context(), `UPDATE session_interruptions SET
+ id = 'upgrade-' || session_id, turn_id = '', restart_id = '', state = 'unchecked', reason = ''
+ WHERE session_id = ? AND turn_id = ?`, id, turn)
+		}
+		if err := errors.Join(err, db.Close(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		next, report := startRestartLabDaemon(t, root, driver, "stop", "upgrade-auto")
+		stopRestartLabDaemon(t, next)
+		if len(report) != len(original) || !report[1].Finished || report[1].Continuations != 1 ||
+			report[1].Starts != 1 {
+			t.Fatalf("upgraded session = %+v", report)
+		}
+		db, err = globaldb.OpenGlobalDB(t.Context(), paths.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		var continued int
+		err = db.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM daemon_restart_items
+ WHERE kind = 'turn' AND session_id = ? AND item_id = ? AND outcome = 'continued'`, id, turn).Scan(&continued)
+		if err != nil || continued != 1 {
+			t.Fatalf("continued report items = %d, %v", continued, err)
 		}
 	})
 	t.Run("Should check the wait and the new message before the upgrade batch (IT-005)", func(t *testing.T) {
@@ -899,7 +957,10 @@ func bootRestartLabWithPolicy(
 		}
 	}
 	var releaseUpgrade chan struct{}
-	if phase := os.Getenv("COMPOZY_RESTART_PHASE"); phase == "claim" || phase == "replace" || phase == "upgrade" {
+	if phase := os.Getenv(
+		"COMPOZY_RESTART_PHASE",
+	); phase == "claim" || phase == "replace" || phase == "upgrade" ||
+		phase == "upgrade-auto" {
 		if phase == "upgrade" {
 			releaseUpgrade = make(chan struct{})
 			defer close(releaseUpgrade)
@@ -915,6 +976,25 @@ func bootRestartLabWithPolicy(
 				return factory(ctx, deps)
 			}
 			claim := &restartClaimGate{GlobalDB: db, ready: filepath.Join(root, "claim.json")}
+			if phase == "upgrade-auto" {
+				deps.SessionInputQueue = claim
+				manager, err := factory(ctx, deps)
+				if err != nil {
+					return nil, err
+				}
+				claim.before = func(ctx context.Context, id string) error {
+					info, err := manager.Status(ctx, id)
+					if err != nil {
+						return err
+					}
+					if info.Restart == nil || info.Restart.TurnID == "" ||
+						info.Restart.State != session.RestartStateContinuing {
+						return fmt.Errorf("upgrade lost the turn during admission: %+v", info.Restart)
+					}
+					return nil
+				}
+				return manager, nil
+			}
 			if phase == "replace" {
 				claim.replace = func(ctx context.Context, id string) error {
 					_, err := d.sessions.SendPrompt(ctx, id, session.SendPromptOpts{
@@ -936,7 +1016,14 @@ func bootRestartLabWithPolicy(
 			return factory(ctx, deps)
 		}
 	}
-	if err := d.boot(t.Context()); err != nil {
+	bootCtx, cancelBoot := context.WithCancel(t.Context())
+	t.Cleanup(cancelBoot)
+	deadline := time.AfterFunc(time.Minute, cancelBoot)
+	started := time.Now()
+	err = d.boot(bootCtx)
+	deadline.Stop()
+	t.Logf("Restart lab boot took %s", time.Since(started))
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -1194,6 +1281,9 @@ func awaitRestartLabReport(t *testing.T, d *Daemon, phase string) []restartLabSe
 				item.MonitorActive = item.MonitorActive || watch.Status == monitorpkg.StatusActive
 			}
 			for _, row := range rows {
+				if phase == "upgrade-auto" && index == 1 && row.Type == events.SessionRestartAttempt {
+					item.Starts++
+				}
 				if row.Type == events.SessionRestartResumed {
 					item.Continuations++
 				}
@@ -4499,9 +4589,9 @@ func TestDaemonRestartQuestions(t *testing.T) {
 			} else {
 				stopRestartLabDaemon(t, first)
 			}
+			next := bootRestartLabDaemon(t, root, driver, nil)
 			ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 			defer cancel()
-			next := bootRestartLabDaemon(t, root, driver, nil)
 			db := next.registry.(*globaldb.GlobalDB)
 			info, err := next.sessions.Status(ctx, id)
 			if err != nil || info.State != session.StateStopped ||

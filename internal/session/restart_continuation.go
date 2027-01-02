@@ -70,7 +70,6 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			attempted.Add(1)
 			resumed, err := m.bootResumeAttempt(ctx, id, waiting[id], attempt)
 			if err != nil && ctx.Err() == nil {
-				blocked.markUnrecovered(id)
 				m.warnRestartFailure(ctx, id, err)
 			} else if err == nil && !resumed {
 				idle.Add(1)

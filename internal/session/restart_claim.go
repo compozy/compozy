@@ -253,10 +253,22 @@ func (m *Manager) startRestartClaim(
 	claim InterruptionClaim,
 ) (bool, error) {
 	id := meta.ID
+	row, err := m.checkedInterruption(ctx, id, false)
+	if err != nil {
+		return false, err
+	}
+	if row == nil || row.ID != claim.InterruptionID || row.TurnID != checkpoint.TurnID ||
+		row.State == store.InterruptionClaimed || (claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
+		(row.State == store.InterruptionAsking) != (claim.Question != nil) {
+		return false, store.ErrStaleInterruption
+	}
 	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
 		return false, err
 	}
 	active, err := m.resume(ctx, id, resumeInterruptedTurn)
+	if errors.Is(err, store.ErrStaleInterruption) {
+		return false, err
+	}
 	if err != nil {
 		return false, m.recordRestartStartFailure(ctx, meta, checkpoint, err)
 	}
@@ -269,10 +281,13 @@ func (m *Manager) startRestartClaim(
 	}
 	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
 	if err != nil {
-		if claim.Question != nil && !m.daemonShuttingDown() {
-			return false, m.stopUnclaimedQuestion(ctx, claim, err)
+		if m.daemonShuttingDown() {
+			return false, err
 		}
-		if m.daemonShuttingDown() || errors.Is(err, store.ErrStaleInterruption) {
+		if claim.Question != nil || errors.Is(err, store.ErrStaleInterruption) {
+			return false, m.stopUnclaimedRestart(ctx, active, claim, err)
+		}
+		if errors.Is(err, ErrDaemonShuttingDown) {
 			return false, err
 		}
 		if errors.Is(err, ErrPromptInProgress) {

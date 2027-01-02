@@ -286,6 +286,13 @@ func (m *Manager) resumeInterruptedAttempt(
 func (m *Manager) runClaimedRestart(
 	ctx, bootCtx context.Context, id, expectedTurn string, attempt *restartAttempt, err error,
 ) (bool, error) {
+	if attempt != nil && attempt.releaseInput != nil {
+		// A human admission closes the interrupted turn in the queue transaction.
+		// Open the session for that input only. Never retry the replaced continuation.
+		if replaced, err := m.resumeRestartReplacement(ctx, id); replaced || err != nil {
+			return replaced && err == nil, err
+		}
+	}
 	if attempt != nil && attempt.failure != nil {
 		return false, m.reconcileRestartFailure(bootCtx, id, attempt)
 	}
@@ -298,6 +305,28 @@ func (m *Manager) runClaimedRestart(
 	}
 	attempt.failure = newRestartFailure(err, false)
 	return false, m.reconcileRestartFailure(bootCtx, id, attempt)
+}
+
+func (m *Manager) resumeRestartReplacement(ctx context.Context, id string) (bool, error) {
+	repo := m.interruptions()
+	if repo == nil || m.inputQueue == nil {
+		return false, nil
+	}
+	turn, err := repo.SupersededTurn(ctx, id)
+	if err != nil || turn == "" {
+		return false, err
+	}
+	meta, err := m.readMetaWithContext(ctx, id)
+	if err != nil || meta.RestartBoundary == nil || meta.RestartBoundary.TurnID != turn ||
+		State(meta.State) != StateStopped || sessionMetaStopReason(&meta) != store.StopShutdown {
+		return false, err
+	}
+	_, ready, err := m.inputQueue.PeekNext(ctx, id)
+	if err != nil || !ready {
+		return false, err
+	}
+	_, err = m.resume(ctx, id, resumeWithoutDispatch)
+	return true, err
 }
 
 func (m *Manager) finishRestartInput(ctx context.Context, id string, claim *restartInputHold, resumed, refused bool) {

@@ -122,7 +122,7 @@ func (m *Manager) restartOutcomeRecorded(ctx context.Context, sessionID, turnID 
 		}
 		if row != nil {
 			// Only Continue can recover an expired question. Preserve its original reason across boots.
-			if row.Reason == store.RestartQuestionExpired {
+			if row.Reason == store.RestartQuestionExpired || row.Reason == "continuation_failed" {
 				return true, nil
 			}
 			switch row.State {

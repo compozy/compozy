@@ -103,6 +103,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		}
 	}
 	if session, ok := m.Get(target); ok && session.Info().State == StateActive {
+		if mode == resumeInterruptedTurn {
+			return nil, store.ErrStaleInterruption
+		}
 		session, err = m.reconcilePromptRewind(ctx, session)
 		if err != nil {
 			return nil, err
@@ -114,6 +117,9 @@ func (m *Manager) resume(ctx context.Context, id string, mode resumeMode) (resum
 		return nil, err
 	}
 	if !owner {
+		if mode == resumeInterruptedTurn {
+			return nil, store.ErrStaleInterruption
+		}
 		return waitForSessionResume(ctx, run)
 	}
 
@@ -227,6 +233,9 @@ func (m *Manager) resumeSession(
 	ctx context.Context, target string, mode resumeMode, prepared *resumeRecorder,
 ) (*Session, error) {
 	if session, ok := m.Get(target); ok {
+		if mode == resumeInterruptedTurn {
+			return nil, store.ErrStaleInterruption
+		}
 		return m.waitForResumedSession(ctx, target, session)
 	}
 	defer m.trackSessionStartAdmission()()

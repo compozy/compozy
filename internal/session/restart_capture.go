@@ -85,6 +85,10 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil || !pending || checkpoint.Reason == restartUserStopReason {
 		return err
 	}
+	// Resolve only a candidate with a durable turn. The upgrade batch handles idle sessions.
+	if _, err := m.checkedInterruption(ctx, id, false); err != nil {
+		return err
+	}
 	// Repair a crash between the durable checkpoint and the catalog update before qualification.
 	if err := m.projectRestartEvent(ctx, &meta, restartInterruptedEvent, checkpoint); err != nil {
 		return err

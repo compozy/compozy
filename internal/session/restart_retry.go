@@ -144,6 +144,7 @@ func restartCanRetry(err error, attempt int) bool {
 		return attempt < retry.limit
 	}
 	if err == nil || errors.Is(err, ErrRestartContinuationSkipped) || errors.Is(err, ErrMonitorOwnerStopped) ||
+		errors.Is(err, store.ErrStaleInterruption) ||
 		errors.Is(err, ErrSessionNotFound) || errors.Is(err, ErrDaemonShuttingDown) {
 		return false
 	}
@@ -181,7 +182,7 @@ func (m *Manager) bootResumeAttempt(
 	}
 	if resumed && err != nil {
 		// Admission succeeded. A missing receipt must never repeat delivery or settle an active child.
-		m.logger.ErrorContext(ctx, "session: cannot record restart admission", "session_id", id, "error", err)
+		m.warnRestartFailure(ctx, id, err)
 		return true, &restartRetry{cause: err}
 	}
 	if idle && restartCanRetry(err, 0) && ctx.Err() == nil && !m.daemonShuttingDown() {
