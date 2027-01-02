@@ -1,6 +1,6 @@
 # SC-010 desktop input and package proof
 
-The desktop app starts the driver only when desktop app access is enabled on macOS or Windows. Do not release app control on a system without both input results.
+The desktop app starts the driver only when desktop app access is enabled on macOS, Windows or Linux with X11. Do not release app control on a system without both input results.
 The Mac also needs a valid notarization ticket and a release that accepts both Apple teams.
 
 ## Physical input
@@ -12,7 +12,7 @@ Stop input automation. Disconnect remote control software. Do not type private d
 | ------- | ------------------------------------------------------------------------------------------------------------------- |
 | macOS   | Xcode Command Line Tools. Permit Input Monitoring for the terminal. Restart the terminal after a permission change. |
 | Windows | An interactive desktop, LLVM Clang on PATH, Visual Studio C++ Build Tools and the Windows SDK.                      |
-| Linux   | An Xorg session with XI2 2.1 and XTEST. On Ubuntu, install build-essential, libxi-dev and libxtst-dev.              |
+| Linux   | An Xorg session with XI2 2.1 and XTEST. On Ubuntu, install build-essential, libxi-dev, libxres-dev and libxtst-dev. |
 
 Run this command from the repository root.
 
@@ -55,6 +55,9 @@ Windows checks a real window, process creation time and token integrity before t
 The test rejects a different window and a simulated lower integrity limit.
 It does not exercise a UAC prompt, screen lock or Remote Desktop. SC-008 covers those cases.
 Windows uses SendInput and low-level hooks. Linux uses XTEST and XI2 under Xvfb.
+The X11 test checks the owner of a window with a false PID property.
+It checks the process start time and rejects another window and a simulated polkit prompt.
+Xvfb does not verify a local login, a screen lock or a real security prompt.
 The hosted Macs pass native Quartz events directly to the callback. This does not verify the global event tap.
 On a dedicated Mac with Input Monitoring and Accessibility permission, also run the live command below.
 Use the same command on an interactive Windows desktop or Xorg if a runner lacks an interactive session.

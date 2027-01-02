@@ -51,6 +51,12 @@ try {
   for (const name of [...files, "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
     await cp(join(root, name), join(output, name), { recursive: true });
   }
+  if (process.platform === "linux") {
+    // The detector links the XRes client library statically.
+    await cp("/usr/share/doc/libxres-dev/copyright", join(output, "LICENSE-XRes"), {
+      dereference: true,
+    });
+  }
   const executable = driverPath(output);
   if (process.platform !== "win32") await chmod(executable, 0o755);
   if (process.platform === "darwin") {

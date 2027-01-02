@@ -416,8 +416,8 @@ describe("DesktopDriver", () => {
   });
 });
 
-describe("Executable targets", () => {
-  const path = "C:\\Program Files\\Editor\\Editor.exe";
+describe.each(["win32", "linux"] as const)("Executable targets on %s", platform => {
+  const path = platform === "win32" ? "C:\\Program Files\\Editor\\Editor.exe" : "/usr/bin/editor";
   const id = executableID(path);
   const app: App = { app_id: id, display_name: "Editor", access: "control" };
   beforeEach(() => {
@@ -426,45 +426,53 @@ describe("Executable targets", () => {
     service.manifests.length = 0;
   });
 
-  it.each(["ready", "remote_session", "stale_target", "native_app_not_allowed"])(
-    "checks Windows again at dispatch with guard result %s",
-    async state => {
-      const { driver, writes } = fixture("win32");
-      const targets = ExecutableTargets.prototype;
-      vi.spyOn(targets, "installed").mockResolvedValue([{ app_id: id, display_name: "Editor" }]);
-      vi.spyOn(targets, "path").mockReturnValue(path);
-      vi.spyOn(targets, "identity").mockResolvedValue(identity);
-      const guard = vi.spyOn(targets, "guard").mockImplementation(async () => {
-        if (state !== "ready") throw new Error(state);
-      });
-      const command: Command = { ...request, app_id: id, grants: [app] };
-      expect(await driver.status(() => true)).toEqual({
-        state: "ready",
-        apps: [{ app_id: id, display_name: "Editor" }],
-      });
-      const { snapshot } = await driver.execute(command, vi.fn());
-      if (!snapshot) throw new Error("missing_snapshot");
-      const result = await driver.execute(
-        {
-          ...command,
-          op: "act",
-          action: "type_text",
-          text: "x",
-          element_id: "0",
-          snapshot_id: snapshot.snapshot_id,
-        },
-        vi.fn()
-      );
-      expect(guard).toHaveBeenCalledOnce();
-      expect(writes).toHaveLength(state === "ready" ? 1 : 0);
-      if (state === "ready") expect(result.effect).toBe("confirmed");
-      else expect(result.error).toMatchObject({ code: state, effect_may_have_committed: false });
-      const manifest = JSON.parse(service.manifests.at(-1) ?? "");
-      expect(manifest.resources.apps).toEqual([
-        { executable: path, windows: "all", launch: true },
-        { executable: "\\\\?\\" + path, windows: "all", launch: false },
-      ]);
-      expect(service.call.mock.calls.some(([name]) => name === "check_permissions")).toBe(false);
-    }
-  );
+  it.each([
+    "ready",
+    "remote_session",
+    "stale_target",
+    "native_app_not_allowed",
+    "unsupported_platform",
+  ])("checks the desktop again at dispatch with guard result %s", async state => {
+    const { driver, writes } = fixture(platform);
+    const targets = ExecutableTargets.prototype;
+    vi.spyOn(targets, "installed").mockResolvedValue([{ app_id: id, display_name: "Editor" }]);
+    vi.spyOn(targets, "path").mockReturnValue(path);
+    vi.spyOn(targets, "identity").mockResolvedValue(identity);
+    const guard = vi.spyOn(targets, "guard").mockImplementation(async () => {
+      if (state !== "ready") throw new Error(state);
+    });
+    const command: Command = { ...request, app_id: id, grants: [app] };
+    expect(await driver.status(() => true)).toEqual({
+      state: "ready",
+      apps: [{ app_id: id, display_name: "Editor" }],
+    });
+    const { snapshot } = await driver.execute(command, vi.fn());
+    if (!snapshot) throw new Error("missing_snapshot");
+    const result = await driver.execute(
+      {
+        ...command,
+        op: "act",
+        action: "type_text",
+        text: "x",
+        element_id: "0",
+        snapshot_id: snapshot.snapshot_id,
+      },
+      vi.fn()
+    );
+    expect(guard).toHaveBeenCalledOnce();
+    expect(writes).toHaveLength(state === "ready" ? 1 : 0);
+    if (state === "ready") expect(result.effect).toBe("confirmed");
+    else expect(result.error).toMatchObject({ code: state, effect_may_have_committed: false });
+    const manifest = JSON.parse(service.manifests.at(-1) ?? "");
+    expect(manifest.resources.apps).toEqual([
+      { executable: path, windows: "all", launch: true },
+      ...(platform === "win32"
+        ? [{ executable: "\\\\?\\" + path, windows: "all", launch: false }]
+        : []),
+    ]);
+    expect(new ExecutableTargets("resources", platform).launch(id)).toEqual(
+      platform === "win32" ? { path } : { launch_path: path }
+    );
+    expect(service.call.mock.calls.some(([name]) => name === "check_permissions")).toBe(false);
+  });
 });

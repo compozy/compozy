@@ -253,7 +253,7 @@ describe("The desktop apps page shows the real state", () => {
       name: "Linux without a supported session",
       shell: { nativeApps: { openPermission } },
       change: { platform: "linux", state: "unsupported_platform", permissions: [], apps: [] },
-      text: "Agents need a local X11 session with a desktop such as Xfce. Wayland and GNOME do not work.",
+      text: "Agents need a local X11 session with a desktop such as Xfce. Wayland, GNOME, and Cinnamon do not work.",
     },
     {
       name: "a remote session on Windows",
