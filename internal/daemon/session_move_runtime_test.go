@@ -232,6 +232,10 @@ func testProjectMoveCheckout(t *testing.T, subdir string) {
 	if subdir != "" {
 		write("sibling.txt", "outside the registered project")
 	}
+	// CompozyOS writes this file in each registered project. It must not block the move.
+	if _, err := workspace.EnsureIdentity(ctx, project); err != nil {
+		t.Fatal(err)
+	}
 	check("")
 	write(file, "local")
 	check("uncommitted_work")
