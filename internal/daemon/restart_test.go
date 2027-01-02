@@ -3249,6 +3249,57 @@ func TestRestartReportNotices(t *testing.T) {
 			t.Fatalf("history=%+v err=%v", history, err)
 		}
 	})
+	t.Run("Should report a crashed terminal only on the boot that recovered it (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openReportStore(t, testHomePaths(t))
+		bootB := time.Now().UTC()
+		bootC := bootB.Add(time.Hour)
+		start := func(id terminal.ID, instance string, at time.Time) {
+			t.Helper()
+			record := terminal.Record{
+				ID: id, WorkspaceID: "ws", ProfileID: store.DefaultProfileID, Run: 1,
+				Mode: terminal.ModePipe, OwnerKind: "operator", InstanceID: instance,
+				StartedAt: at, SeqLimit: terminal.SequenceBlock,
+			}
+			if err := db.ReserveTerminalRun(ctx, record); err != nil {
+				t.Fatal(err)
+			}
+			ok, err := db.AdvanceTerminalRun(ctx, record.RunRef, terminal.Launching, terminal.Live,
+				terminal.RunChange{PID: 42, ProcessStartedAt: at})
+			if err != nil || !ok {
+				t.Fatalf("activate %s = %t, error = %v", id, ok, err)
+			}
+		}
+		start("term-crashed", "a", bootB.Add(-time.Minute))
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: "rst-b", Kind: "crash"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.CaptureRestartResources(ctx, "rst-b", bootB.Add(-time.Hour), bootB, false); err != nil {
+			t.Fatal(err)
+		}
+		// Recovery records the end after boot B starts when the time of the crash is unknown.
+		if _, err := db.EndTerminalRuns(ctx, "", terminal.DaemonCrashed, bootB.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		settleReport(t, db, "rst-b", bootB.Add(2*time.Second))
+		start("term-clean", "b", bootB.Add(time.Minute))
+		if _, err := db.EndTerminalRuns(ctx, "b", terminal.SystemStopped, bootC.Add(-time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		openReport(t, db, "rst-c")
+		if err := db.CaptureRestartResources(ctx, "rst-c", bootB, bootC, false); err != nil {
+			t.Fatal(err)
+		}
+		settleReport(t, db, "rst-c", bootC)
+		for id, want := range map[string]string{"rst-b": "term-crashed", "rst-c": "term-clean"} {
+			data, err := db.ReadRestartReport(ctx, id, nil)
+			if err != nil || len(data.Entries) != 1 || data.Entries[0].ItemID != want ||
+				data.Entries[0].Outcome != "ended" {
+				t.Fatalf("report %s = %+v, error = %v, want only %s", id, data.Entries, err, want)
+			}
+		}
+	})
 	t.Run("Should wait for a retry that survived a second boot (UT-050)", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
