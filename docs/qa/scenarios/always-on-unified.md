@@ -47,6 +47,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
    - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
    - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Upgrade with a queued automatic pick. Expect execution only if current approval covers the exact stored prompt.
+   - Approve different instructions before the upgrade. Expect cancellation and one failure report.
    - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
    - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
    - Inspect the tool audit and the evidence for each required read.
@@ -303,7 +305,10 @@ The weekly limit is one false new item per agent. Do not average across agents.
 5. Select **Return to normal pace**. Repeat with a pick. Each action ends both waits.
 6. In Always-on settings, set the daily notice limit to 1. Check both languages and save without a restart.
 7. Send a report and a direct notice concurrently. Expect one alert and one quiet item in the day card.
+   Repeat a direct reservation with the same ID. Expect the same decision, count, card and push queue.
+   Hold a proposal before the first briefing. Verify that the briefing contains the first snapshot.
 8. Compare the counts for two agents. Confirm that a new local day starts a separate count.
+   Repeat in another profile. Expect the local count and no phone alert.
 9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
 
 ## Read the day in the companion panel (always-on-parity S26)
