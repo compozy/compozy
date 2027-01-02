@@ -723,6 +723,149 @@ func TestGlobalDBNativeSubagentRunIdentityMigration(t *testing.T) {
 	})
 }
 
+func TestGlobalDBComputerDistributionMigration(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should preserve all v0.8.23 computer and session data through the complete upgrade [IT-011]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			released := globalMigrationPrefixThrough(t, "00292_schema.sql")
+			prior, err := openGlobalMigrationPrefixDatabase(t, path, released)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := prior.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			seedComputerDistributionUpgrade(t, prior)
+			if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+				t.Fatal(err)
+			}
+			// Keep the released column list so later additions cannot hide a change to any original value.
+			before := make(map[string]string)
+			for _, table := range []string{
+				"computers", "computer_routes", "workspaces", "sessions", "session_subagents",
+				"session_prompt_admissions", "session_prompt_reply_watches",
+			} {
+				var columns string
+				if err := prior.QueryRowContext(ctx,
+					`SELECT group_concat('"' || name || '"', ', ') FROM pragma_table_info(?)`, table,
+				).Scan(&columns); err != nil {
+					t.Fatal(err)
+				}
+				query := "SELECT " + columns + " FROM " + table + " ORDER BY id"
+				before[query] = memoryRetirementRows(t, prior, query)
+			}
+			if err := prior.Close(); err != nil {
+				t.Fatal(err)
+			}
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := upgraded.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			ctx = globalMigrationTestContext(t)
+			status, err := store.Status(ctx, upgraded.db, MigrationStream())
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertCompleteMigrationStream(t, status, MigrationStream())
+			assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+			for query, want := range before {
+				if got := memoryRetirementRows(t, upgraded.db, query); got != want {
+					t.Errorf("upgrade changed rows for %s: got %s, want %s", query, got, want)
+				}
+			}
+			for _, query := range []string{
+				`SELECT count(*) FROM sessions WHERE placement_json IS NOT ''`,
+				`SELECT count(*) FROM session_subagents WHERE files_json IS NOT '' OR file_return_json IS NOT ''
+				OR placement_json IS NOT '' OR remote_json IS NOT ''`,
+				`SELECT count(*) FROM session_prompt_reply_watches WHERE interactions_json IS NOT '[]'`,
+				`SELECT count(*) FROM session_subagent_remotes`,
+				`SELECT count(*) FROM remote_delegations`,
+				`SELECT count(*) FROM project_clones`,
+			} {
+				if got := countRows(ctx, t, upgraded.db, query); got != 0 {
+					t.Errorf("%s returned %d, want zero", query, got)
+				}
+			}
+		},
+	)
+}
+
+func seedComputerDistributionUpgrade(t *testing.T, db *sql.DB) {
+	t.Helper()
+	const stamp = "2026-12-30T12:00:00Z"
+	for _, weight := range []int{0, 25, 50, 100} {
+		id := fmt.Sprintf("cmp_%d", weight)
+		insertPrefixRow(t, db, "computers", map[string]any{
+			"id": id, "account_id": "account", "name": "Computer " + id, "weight": weight,
+			"tls_root_sha256": fmt.Sprintf("%064x", weight+1), "version": "0.8.23", "added_at": stamp,
+		})
+		insertPrefixRow(t, db, "computer_routes", map[string]any{
+			"id": "route-" + id, "computer_id": id, "kind": "direct", "position": 0,
+			"address": fmt.Sprintf("192.0.2.%d:443", weight+1),
+		})
+	}
+	ws := registerPrefixWorkspace(t, db, "distribution", filepath.Join(t.TempDir(), "project"))
+	for id, state := range map[string]string{"parent": "active", "worker": "active", "reviewer": "stopped"} {
+		insertPrefixRow(t, db, "sessions", map[string]any{
+			"id": id, "workspace_id": ws, "profile_id": store.DefaultProfileID, "agent_name": id,
+			"state": state, "created_at": stamp, "updated_at": stamp,
+		})
+	}
+	for _, status := range []string{"queued", "running", "completed"} {
+		row := map[string]any{
+			"id": "sub-" + status, "workspace_id": ws, "parent_session_id": "parent", "parent_turn_id": "turn",
+			"origin": "delegated", "idempotency_key": "key-" + status, "request_fingerprint": "digest-" + status,
+			"title": "Review", "task_chars": 6, "depth": 1, "status": status, "work_state": "working",
+			"wake_policy": "settled_only", "created_at": stamp, "updated_at": stamp,
+		}
+		switch status {
+		case "queued":
+			row["pending_task"] = "Review"
+		case "running":
+			row["child_session_id"], row["started_at"], row["progress"] = "worker", stamp, "Reading"
+		case "completed":
+			row["child_session_id"], row["started_at"], row["settled_at"] = "reviewer", stamp, stamp
+			row["work_state"], row["result"] = "result_available", "Reviewed"
+		}
+		insertPrefixRow(t, db, "session_subagents", row)
+	}
+	for _, role := range []string{"local", "remote"} {
+		sender := "parent"
+		if role == "remote" {
+			sender = "cmp:cmp_50/parent"
+		}
+		insertPrefixRow(t, db, "session_prompt_admissions", map[string]any{
+			"id": "adm-" + role, "workspace_id": ws, "session_id": "worker", "message_id": role,
+			"idempotency_key": "prompt-" + role, "operation": "prompt", "fingerprint_version": "session-prompt/v5",
+			"request_fingerprint": "prompt-digest-" + role, "state": "completed", "origin_sender_key": sender,
+			"turn_id": "turn-" + role, "event_id": "event-" + role, "created_at": stamp, "updated_at": stamp,
+		})
+		watch := map[string]any{
+			"id": store.ReplyWatchID("worker", role), "workspace_id": ws, "sender_session_id": "parent",
+			"sender_key": sender, "target_workspace_id": ws, "target_session_id": "worker", "message_id": role,
+			"admission_id": "adm-" + role, "turn_id": "turn-" + role, "hop": 1, "role": role,
+			"state": "armed", "created_at": stamp,
+		}
+		if role == "local" {
+			watch["state"], watch["outcome"], watch["reply_text"], watch["fired_at"] = "fired", "completed", "OK", stamp
+		} else {
+			watch["request_id"], watch["last_revision"] = "remote-request", 1
+		}
+		insertPrefixRow(t, db, "session_prompt_reply_watches", watch)
+	}
+}
+
 func TestGlobalDBProjectCloneMigration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve sessions and subagents before the first project clone (IT-024)", func(t *testing.T) {
