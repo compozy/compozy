@@ -1,4 +1,5 @@
 import * as m from "@compozy/i18n/messages/agent_moves";
+import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -53,12 +54,14 @@ export interface AgentMoveStateInput {
   superseded: boolean;
 }
 
+const WORKS_HERE: Pick<AgentMoveState, "row" | "notice"> = { row: null, notice: null };
+
 function rowOf(
   instance: AgentInstancePayload,
   move: AgentMove | null,
-  locale: Parameters<typeof agentMoveRow>[2]
+  agent: string,
+  locale: Locale
 ): AgentMoveRowView | null {
-  const agent = instance.label || instance.agent_name;
   if (move) return agentMoveRow(move, agent, locale);
   if (instance.moved_to_computer_id) {
     return agentMovedAwayRow(agent, instance.moved_to_computer_name ?? "", locale);
@@ -66,39 +69,59 @@ function rowOf(
   return agentHeldRow(instance, locale);
 }
 
-/** Where the agent of a session is, from the daemon. Every window of the session reads the same. */
-export function useAgentMoveState({
-  session,
-  instance,
-  listKnown,
-  computerId,
-  superseded,
-}: AgentMoveStateInput): AgentMoveState {
-  const locale = useLocale();
-  const instanceId = session.instance_id ?? "";
-  const archived = !superseded && instance === null && listKnown && instanceId !== "";
-  const detail = useQuery(agentInstanceOptions(instanceId, computerId, archived));
-  const gone =
-    archived && detail.data ? { ...detail.data, profile_name: session.profile_name } : null;
-  const known = instance ?? gone;
-  const held = known !== null && !superseded && agentInstanceMoving(known);
-  // A move that fails gives the agent back at once. This window keeps the record that it followed,
-  // so it can say why.
+/** The words for an agent that a move holds. A failed move gives the agent back, so it has none. */
+function heldCopy(
+  instance: AgentInstancePayload,
+  move: AgentMove | null,
+  locale: Locale
+): Pick<AgentMoveState, "row" | "notice"> {
+  const agent = instance.label || instance.agent_name;
+  const row = rowOf(instance, move, agent, locale);
+  return row ? { row, notice: agentMoveNotice(row, agent, locale) } : WORKS_HERE;
+}
+
+/** The list of live agents does not have the agent of this session, so it is archived here. */
+function archivedHere({ instance, listKnown, superseded }: AgentMoveStateInput): boolean {
+  return !superseded && instance === null && listKnown;
+}
+
+/** The agent of the session: the live one, or the archived one by its ID. */
+function useSessionAgent(input: AgentMoveStateInput): AgentInstancePayload | null {
+  const { session, instance, computerId } = input;
+  const archived = archivedHere(input);
+  const { data } = useQuery(agentInstanceOptions(session.instance_id ?? "", computerId, archived));
+  if (instance) return instance;
+  return archived && data ? { ...data, profile_name: session.profile_name } : null;
+}
+
+function heldAgent(
+  agent: AgentInstancePayload | null,
+  superseded: boolean
+): AgentInstancePayload | null {
+  return agent && !superseded && agentInstanceMoving(agent) ? agent : null;
+}
+
+/**
+ * The record of the move that holds the agent. A move that fails gives the agent back at once.
+ * This window keeps the record that it followed, so it can say why.
+ */
+function useFollowedMove(current: string, computerId: ComputerId) {
   const [followed, setFollowed] = useState("");
-  const current = held ? (known.move_id ?? "") : "";
   if (current !== "" && current !== followed) setFollowed(current);
-  const record = useQuery(agentMoveOptions(current || followed, computerId));
-  const move = record.data ?? null;
-  const row = held && !record.isLoading ? rowOf(known, move, locale) : null;
-  const agent = known ? known.label || known.agent_name : "";
-  useAgentMoveEnd(move, computerId, known?.id ?? "");
-  return {
-    instance: known,
-    held,
-    move,
-    row,
-    notice: row ? agentMoveNotice(row, agent, locale) : null,
-  };
+  const { data, isLoading } = useQuery(agentMoveOptions(current || followed, computerId));
+  return { move: data ?? null, loading: isLoading };
+}
+
+/** Where the agent of a session is, from the daemon. Every window of the session reads the same. */
+export function useAgentMoveState(input: AgentMoveStateInput): AgentMoveState {
+  const { computerId, superseded } = input;
+  const locale = useLocale();
+  const instance = useSessionAgent(input);
+  const holder = heldAgent(instance, superseded);
+  const { move, loading } = useFollowedMove(holder?.move_id ?? "", computerId);
+  useAgentMoveEnd(move, computerId, instance?.id ?? "");
+  const copy = holder && !loading ? heldCopy(holder, move, locale) : WORKS_HERE;
+  return { instance, held: holder !== null, move, ...copy };
 }
 
 /** The end of a move rereads the agent. A failure with no open dialog also says so. */
@@ -109,7 +132,7 @@ function useAgentMoveEnd(move: AgentMove | null, computerId: ComputerId, instanc
   const [running, setRunning] = useState("");
   const moveId = move?.move_id ?? "";
   if (moveId !== "" && !settled && running !== moveId) setRunning(moveId);
-  const ended = settled && running !== "" && running === moveId;
+  const ended = settled && running === moveId;
   const onEnd = useEffectEvent(() => {
     void invalidateAgentMove(queryClient, computerId);
     const shown = agentMoveDialogStore.getSnapshot().context.target?.instanceId === instanceId;

@@ -98,6 +98,32 @@ export function agentMoveStep(move: Pick<AgentMove, "phase">): number {
   return STEP_OF_PHASE[move.phase] ?? 0;
 }
 
+/** The places where the steps of the dialog still go on. */
+const RUNNING_PLACES: ReadonlySet<AgentMovePlace> = new Set(["moving", "confirmed", "no-answer"]);
+
+/** The last step that a dialog saw: the present step of a move that runs, or else the one before. */
+export function agentMoveLastStep(
+  move: AgentMove | undefined,
+  before: number | null
+): number | null {
+  return move && RUNNING_PLACES.has(agentMovePlace(move)) ? agentMoveStep(move) : before;
+}
+
+interface AgentMoveSubject {
+  /** The move that the dialog shows, or null when it offers a plan. */
+  current: AgentMove | null;
+  /** A failed move from before, which the plan mentions. */
+  earlier: AgentMove | null;
+}
+
+/** What the last move of an agent is for a dialog. A move that it does not follow is history. */
+export function agentMoveSubject(move: AgentMove | undefined, followed: boolean): AgentMoveSubject {
+  if (!move) return { current: null, earlier: null };
+  const place = agentMovePlace(move);
+  if (followed && place !== "here") return { current: move, earlier: null };
+  return { current: null, earlier: place === "failed" ? move : null };
+}
+
 /** The archived agent of this session works on another computer, so nobody can restore it here. */
 export function sessionAgentMovedAway(session: {
   instance_summary?: { moved_to_computer_id?: string } | null;
