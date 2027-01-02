@@ -43,6 +43,9 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		func() bool { return n.deps.AgentInstances != nil && n.deps.AgentInstances() != nil },
 	)
 	bindings := make(map[toolspkg.ToolID]nativeToolBinding)
+	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstanceMovePropose, toolspkg.ToolIDAgentInstanceMoveStatus} {
+		bindings[id] = nativeToolBinding{call: n.nativeAgentMove, availability: available}
+	}
 	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDOperationList, toolspkg.ToolIDOperationResolve} {
 		bindings[id] = nativeToolBinding{call: n.operationCall, availability: available}
 	}

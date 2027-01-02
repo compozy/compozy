@@ -34,6 +34,8 @@ const (
 	ToolIDAgentInstanceProposalPick     ToolID = "compozy__agent_instance_proposal_pick"
 	ToolIDAgentInstanceProposalSnooze   ToolID = "compozy__agent_instance_proposal_snooze"
 	ToolIDAgentInstanceProposalUnsnooze ToolID = "compozy__agent_instance_proposal_unsnooze"
+	ToolIDAgentInstanceMovePropose      ToolID = "compozy__agent_instance_move_propose"
+	ToolIDAgentInstanceMoveStatus       ToolID = "compozy__agent_instance_move_status"
 	ToolIDAgentInstanceDayCards         ToolID = "compozy__agent_instance_day_cards"
 	ToolIDAgentInstanceGoals            ToolID = "compozy__agent_instance_goals"
 	ToolIDAgentInstanceReports          ToolID = "compozy__agent_instance_reports"

@@ -23,6 +23,9 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 		contract.CapabilitySessionRows,
 		contract.CapabilityToolDetails,
 	}
+	if h.AgentInstances != nil && h.AgentInstances.Moves != nil {
+		capabilities = append(capabilities, remoteproto.AgentInstanceMoveProtocol)
+	}
 	if h.MoveCoordinator != nil {
 		capabilities = append(
 			capabilities,

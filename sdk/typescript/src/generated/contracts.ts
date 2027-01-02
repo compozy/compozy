@@ -215,7 +215,8 @@ export type HookEvent =
   | "loop.execution.completed"
   | "loop.execution.failed"
   | "agent.instance.follow_up.changed"
-  | "agent.instance.content.held";
+  | "agent.instance.content.held"
+  | "agent_instance.moved";
 
 export interface AgentCrashedPayload {
   event: HookEvent;
@@ -8170,6 +8171,7 @@ export interface HookPayloadByEvent {
   "loop.execution.failed": LoopExecutionTerminalPayload;
   "agent.instance.follow_up.changed": AgentInstancePayload;
   "agent.instance.content.held": AgentInstancePayload;
+  "agent_instance.moved": AgentInstancePayload;
 }
 
 export interface HookPatchByEvent {
@@ -8289,6 +8291,7 @@ export interface HookPatchByEvent {
   "loop.execution.failed": LoopObservationPatch;
   "agent.instance.follow_up.changed": AgentInstanceObservationPatch;
   "agent.instance.content.held": AgentInstanceObservationPatch;
+  "agent_instance.moved": AgentInstanceObservationPatch;
 }
 
 export interface HostAPIMethodMap {

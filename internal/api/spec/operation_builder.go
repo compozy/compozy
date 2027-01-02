@@ -80,12 +80,16 @@ func buildRequestBody(schemas openapi3.Schemas, spec OperationSpec) (*openapi3.R
 		body.Required = !spec.RequestBodyOptional
 		return &openapi3.RequestBodyRef{Value: body}, nil
 	}
-	if spec.RequestContentType == requestMultipartStream {
+	if spec.RequestContentType == requestMultipartStream || spec.RequestContentType == "application/octet-stream" {
+		description := "Ordered multipart stream containing the manifest and its payload parts"
+		if spec.RequestContentType != requestMultipartStream {
+			description = "Binary agent data for the signed preparation"
+		}
 		body := openapi3.NewRequestBody().
-			WithContent(openapi3.Content{requestMultipartStream: &openapi3.MediaType{
+			WithContent(openapi3.Content{spec.RequestContentType: &openapi3.MediaType{
 				Schema: &openapi3.SchemaRef{Value: openapi3.NewStringSchema().WithFormat(schemaFormatBinary)},
 			}}).
-			WithDescription("Ordered multipart stream containing the manifest and its payload parts")
+			WithDescription(description)
 		body.Required = !spec.RequestBodyOptional
 		return &openapi3.RequestBodyRef{Value: body}, nil
 	}
