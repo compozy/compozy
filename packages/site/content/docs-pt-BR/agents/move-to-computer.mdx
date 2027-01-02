@@ -15,12 +15,12 @@ Para um agente de projeto, adicione antes o mesmo projeto no destino. As duas c�
 2. Selecione o destino. Neste exemplo, o agente é `assistant` e o destino é `studio`.
 3. Revise os quatro grupos antes de confirmar.
 
-| Grupo                | O que verificar                                                                                                                                                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Vai junto**        | O agente mantém a memória, os agendamentos, as pendências, os relatórios e a próxima verificação. O uso diário e mensal continua contando para os limites.                                                             |
-| **Conectar de novo** | Identifique os logins e itens do cofre necessários no destino. O plano mostra apenas os nomes.                                                                                                                         |
-| **Fica aqui**        | A conversa anterior, as aprovações, as permissões de apps, os gatilhos de webhook e os agendamentos de arquivos ou pacotes ficam na origem. Após a transferência, esses gatilhos e agendamentos não são executados lá. |
-| **Terminar antes**   | Abra cada pendência. Resolva as aprovações, conclua o trabalho em andamento e faça commit e push das alterações.                                                                                                       |
+| Grupo                | O que verificar                                                                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Vai junto**        | O agente mantém a memória, os agendamentos, os gatilhos, as pendências, os relatórios e a próxima verificação. O uso diário e mensal continua contando para os limites.                                                                          |
+| **Conectar de novo** | Identifique os logins e itens do cofre necessários no destino. O plano mostra apenas os nomes.                                                                                                                                                   |
+| **Fica aqui**        | A conversa anterior, as aprovações, as permissões de apps, os endereços de webhook e os segredos deles ficam na origem. Os agendamentos e gatilhos de arquivos ou pacotes também ficam. Após a transferência, nada é executado para o agente lá. |
+| **Terminar antes**   | Abra cada pendência. Resolva as aprovações, conclua o trabalho em andamento e faça commit e push das alterações.                                                                                                                                 |
 
 Se dois agentes de mesmo nome tiverem instruções diferentes, compare os arquivos indicados no plano.
 Iguale as definições ou renomeie o agente no destino. Selecione **Verificar de novo**.
@@ -34,10 +34,12 @@ Ela não copia servidores MCP, hooks, permissões, variáveis de ambiente nem um
 2. Você pode fechar a janela. Selecione **Ver a transferência** para acompanhar o progresso.
 3. Selecione **Abrir lá** após a transferência. A conversa anterior continua disponível para leitura na origem.
 4. Entre nas contas e salve os segredos necessários no destino.
-5. Crie de novo os gatilhos de webhook no destino. Informe os novos endereços aos serviços que enviam eventos.
+5. Para cada gatilho de webhook, salve o **Segredo de assinatura** no destino. Informe o novo endereço ao serviço que envia os eventos.
 
 Um agente ou agendamento pausado continua pausado. Se uma verificação vencer durante a transferência, ela ocorrerá uma vez quando o agente puder trabalhar.
 O destino inicia uma nova sessão principal para um agente ativo.
+
+O destino recusa todas as entregas de webhook até você salvar o segredo. Se o agente voltar a um computador anterior, o endereço e o segredo do webhook de lá voltam a funcionar.
 
 ## Use a CLI
 
@@ -64,6 +66,8 @@ compozy agent instance move-to-computer cancel im_01JH2
 Um cancelamento ou uma falha antes da confirmação restaura o estado anterior na origem, inclusive as pausas.
 Após a confirmação, só o destino pode iniciar o agente. Se ele não responder, selecione **Tentar de novo**.
 Quando `can_retry` for verdadeiro, repita o comando de início com o ID da instância e o mesmo destino.
+
+Para encontrar uma transferência que passou do prazo, execute `compozy doctor --only runtime.agent_moves`. Reconecte os dois computadores e confira o estado da transferência.
 
 ## Recupere uma cópia se perder um computador
 
