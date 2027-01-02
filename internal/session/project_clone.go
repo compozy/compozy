@@ -258,12 +258,19 @@ func (s *MoveService) renameProjectClone(ctx context.Context, root *fileutil.Dir
 	if err != nil {
 		return err
 	}
-	if len(names) != 2 {
-		return errCloneProof
+	var base string
+	for _, name := range names {
+		// A crash can leave an empty transaction beside the proved checkout.
+		if name == cloneMarker || emptyCloneTransaction(stage, name) {
+			continue
+		}
+		if base != "" {
+			return fileutil.ErrDirectoryMoveRecoveryRequired
+		}
+		base = name
 	}
-	base := names[0]
-	if base == cloneMarker {
-		base = names[1]
+	if base == "" {
+		return errCloneProof
 	}
 	path := filepath.Join(row.StagingPath, base)
 	if strings.HasPrefix(base, cloneMovePrefix) && base != filepath.Base(row.FinalPath) {
