@@ -262,7 +262,9 @@ func (c *Coordinator) targetOperation(ctx context.Context, j *Journal, m *Messag
 				return Reply{}, refuse("move_committed")
 			}
 		}
-		return receipt(j), c.remove(ctx, j, Canceled)
+		if err := c.remove(ctx, j, Canceled); err != nil {
+			return Reply{}, err
+		}
 	case "decide", Activate, Complete:
 		if j.Phase == Superseded {
 			return Reply{}, refuse(Lost)
@@ -299,7 +301,7 @@ func (c *Coordinator) remove(ctx context.Context, j *Journal, phase string) erro
 
 func (c *Coordinator) activate(ctx context.Context, j *Journal, d remoteproto.AgentMoveDecision) error {
 	if d.Generation < d.OwnerGeneration || d.State == remoteproto.AgentMoveReleased {
-		return c.remove(ctx, j, Superseded)
+		return c.discardClaim(ctx, j, d.OwnerGeneration)
 	}
 	if !decided(d) {
 		return refuse(InProgress)
@@ -310,7 +312,11 @@ func (c *Coordinator) activate(ctx context.Context, j *Journal, d remoteproto.Ag
 	}
 	claim, err := c.Cloud.Change(ctx, Activate, remoteproto.AgentMoveRequest{AgentMoveRef: j.ref()})
 	if Code(err) == Lost {
-		return c.remove(ctx, j, Superseded)
+		current, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+		if err != nil {
+			return err
+		}
+		return c.discardClaim(ctx, j, current.OwnerGeneration)
 	}
 	if err != nil {
 		return err
@@ -323,4 +329,24 @@ func (c *Coordinator) activate(ctx context.Context, j *Journal, d remoteproto.Ag
 		return err
 	}
 	return c.save(ctx, j, Completed)
+}
+
+// The activation transaction can commit just before a crash. In that case the
+// local copy is live, and removing an arriving import would leave it running.
+func (c *Coordinator) discardClaim(ctx context.Context, j *Journal, owner int64) error {
+	if j.Phase == Activate {
+		current, err := c.Store.OwnedMove(ctx, j.InstanceID)
+		if err != nil && !errors.Is(err, ErrMissing) {
+			return err
+		}
+		if err == nil && current.MoveID == j.MoveID {
+			j.Generation = owner
+			return c.supersede(ctx, j)
+		}
+	}
+	j.Code = Lost
+	if err := c.remove(ctx, j, Superseded); err != nil {
+		return err
+	}
+	return refuse(Lost)
 }

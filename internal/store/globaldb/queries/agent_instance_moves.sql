@@ -30,5 +30,5 @@ SELECT id FROM agent_instances WHERE archived_at IS NULL AND owner_generation > 
 -- name: OwnedInstanceMove :one
 SELECT m.* FROM agent_instance_moves m JOIN agent_instances i ON m.instance_id = i.id
 WHERE i.id = ? AND i.owner_generation = m.generation AND i.archived_at IS NULL
- AND i.pause_reason NOT IN ('moving','arriving') AND m.phase = 'completed'
+ AND i.pause_reason NOT IN ('moving','arriving') AND m.phase IN ('completed','activate','restoring')
 ORDER BY m.updated_at DESC, m.move_id DESC LIMIT 1;

@@ -136,7 +136,7 @@ func (c *Coordinator) reconcileTarget(ctx context.Context, j *Journal) {
 		return
 	}
 	if d.State == remoteproto.AgentMoveReleased || d.Generation < d.OwnerGeneration {
-		_ = c.remove(ctx, j, Superseded)
+		_ = c.discardClaim(ctx, j, d.OwnerGeneration)
 	} else if decided(d) {
 		_ = c.activate(ctx, j, d)
 	}
@@ -145,7 +145,7 @@ func (c *Coordinator) reconcileTarget(ctx context.Context, j *Journal) {
 // Recover compares the generation at boot and on reconnection. A prepared
 // target can recover from Cloud without a connection to its source.
 func (c *Coordinator) Recover(ctx context.Context) error {
-	if err := c.compareAll(ctx); err != nil {
+	if err := c.CompareGenerations(ctx); err != nil {
 		return err
 	}
 	return c.resume(ctx)
@@ -162,7 +162,8 @@ func (c *Coordinator) resume(ctx context.Context) error {
 	return nil
 }
 
-func (c *Coordinator) compareAll(ctx context.Context) error {
+// CompareGenerations fences old copies without starting work during daemon boot.
+func (c *Coordinator) CompareGenerations(ctx context.Context) error {
 	ids, err := c.Store.OwnedMoves(ctx)
 	if err != nil {
 		return err
@@ -293,17 +294,18 @@ func (c *Coordinator) Restore(ctx context.Context, id string) (*Journal, error) 
 		return nil, refuse(Lost)
 	}
 	if j.Restored && j.Phase == Completed {
-		d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+		// Replaying a restore in Cloud returns the linked owner on a later move.
+		d, err := c.requestRestore(ctx, j)
 		if err != nil {
 			return nil, err
 		}
-		if d.OwnerGeneration == j.Generation {
-			return j, nil
+		if d.Generation != j.Generation || d.OwnerGeneration != j.Generation {
+			return nil, refuse(Lost)
 		}
-		return nil, refuse(Lost)
+		return j, nil
 	}
 	if j.Phase != Restoring {
-		if !j.restoreCandidate() || c.Local().ID != j.Local().ComputerID {
+		if !j.restoreCandidate() {
 			return nil, refuse(Lost)
 		}
 		j.RestoreFrom = j.Phase
@@ -314,10 +316,14 @@ func (c *Coordinator) Restore(ctx context.Context, id string) (*Journal, error) 
 	return c.restore(ctx, j)
 }
 
-func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error) {
-	d, err := c.Cloud.Change(ctx, remoteproto.AgentMoveRestore, remoteproto.AgentMoveRequest{
+func (c *Coordinator) requestRestore(ctx context.Context, j *Journal) (remoteproto.AgentMoveDecision, error) {
+	return c.Cloud.Change(ctx, remoteproto.AgentMoveRestore, remoteproto.AgentMoveRequest{
 		AgentMoveRef: j.ref(), SourceComputerID: remoteproto.ComputerID(j.Source.ComputerID), Proof: j.Preparation,
 	})
+}
+
+func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error) {
+	d, err := c.requestRestore(ctx, j)
 	if err != nil {
 		if Code(err) == Lost || Code(err) == InProgress || Code(err) == Invalid {
 			if failure, ok := errors.AsType[*Refusal](err); ok && failure.ComputerID != "" {
@@ -332,7 +338,12 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 	if d.Generation != d.OwnerGeneration || d.State != remoteproto.AgentMoveActive {
 		return nil, refuse(Invalid)
 	}
-	j.Generation = d.Generation
+	if j.Generation != d.Generation {
+		j.Generation = d.Generation
+		if err := c.save(ctx, j, Restoring); err != nil {
+			return nil, err
+		}
+	}
 	t := j.Transfer
 	t.Target = j.Local()
 	if err := c.State.Activate(ctx, &t, j.Snapshot); err != nil {
