@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/instancemove"
@@ -142,7 +143,7 @@ func instanceMoveAction(deps commandDeps, action, short string) *cobra.Command {
 					return cliErrorf("This copy cannot be restored here.")
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, "Restore %q here from the copy made at %s? [y/N] "),
-					result.AgentName, humanRFC3339(result.CopyAt))
+					result.AgentName, moveLocalTime(result.CopyAt))
 				if err := readMoveConfirmation(cmd, cmd.InOrStdin(), commandLabel(cmd, "move canceled")); err != nil {
 					return err
 				}
@@ -184,7 +185,7 @@ func instanceMoveText(m *contract.AgentInstanceMoveResponse) string {
 		fmt.Fprintf(&out, humanLabel("Current computer  %s\n"), owner)
 	}
 	if m.CopyAt != "" {
-		fmt.Fprintf(&out, humanLabel("Local copy  %s\n"), humanRFC3339(m.CopyAt))
+		fmt.Fprintf(&out, humanLabel("Local copy  %s\n"), moveLocalTime(m.CopyAt))
 	}
 	writeMoveItems(&out, humanLabel("Moves"), m.Moves)
 	if m.Usage != nil {
@@ -219,7 +220,9 @@ func writeMoveItems(out *strings.Builder, title string, items []instancemove.Ite
 			fmt.Fprint(out, "  ", humanNumber(it.Count))
 		}
 		detail := it.Detail
-		if it.Code == "definition_conflict" {
+		if it.Code == "checks" {
+			detail = moveLocalTime(detail)
+		} else if it.Code == "definition_conflict" || detail == "check_on_target" {
 			detail = humanLabel(strings.ReplaceAll(detail, "_", " "))
 		}
 		for _, v := range []string{it.Name, detail, it.SessionID, it.ResourceID} {
@@ -243,4 +246,11 @@ func writeMoveUsage(out *strings.Builder, label string, usage instancemove.Perio
 		usd += humanLabel(" (some usage unpriced)")
 	}
 	fmt.Fprintf(out, humanLabel("%s  %s tokens  %s\n"), label, tokens, usd)
+}
+
+func moveLocalTime(value string) string {
+	if at, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return humanTimestamp(at.Local())
+	}
+	return value
 }

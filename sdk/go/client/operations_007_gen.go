@@ -9,6 +9,58 @@ import (
 	"strings"
 )
 
+// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
+type BrowserProfileClearPreviewForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileClearPreviewForProfile Preview a browser profile clear
+func (c *Client) BrowserProfileClearPreviewForProfile(ctx context.Context, params BrowserProfileClearPreviewForProfileParams) (*ProfileClearResult, error) {
+	path := "/api/browser-profiles/{id}/clear-preview"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ProfileClearResult
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileCreateForProfileParams carries the path, query, and header parameters.
+type BrowserProfileCreateForProfileParams struct {
+	Profile *string `url:"profile"`
+}
+
+// BrowserProfileCreateForProfile Browser profile create
+func (c *Client) BrowserProfileCreateForProfile(ctx context.Context, params BrowserProfileCreateForProfileParams, body CreateProfileRequest) (*BrowserProfileSummary, error) {
+	path := "/api/browser-profiles"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out BrowserProfileSummary
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserProfileDeleteForProfileParams carries the path, query, and header parameters.
+type BrowserProfileDeleteForProfileParams struct {
+	ID      string  `url:"id"`
+	Profile *string `url:"profile"`
+}
+
 // BrowserProfileDeleteForProfile Browser profile delete
 func (c *Client) BrowserProfileDeleteForProfile(ctx context.Context, params BrowserProfileDeleteForProfileParams) (*BrowserClearedProfile, error) {
 	path := "/api/browser-profiles/{id}"
@@ -388,58 +440,5 @@ type BrowserStylePreviewParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	TabID       string  `url:"tab_id"`
 	Sid         string  `url:"sid"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserStylePreview Browser style preview
-func (c *Client) BrowserStylePreview(ctx context.Context, params BrowserStylePreviewParams, body MediaPreview) (*BrowserOK, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/annotations/{sid}/style-preview"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	path = strings.ReplaceAll(path, "{sid}", url.PathEscape(params.Sid))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserOK
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserTrustCertificateParams carries the path, query, and header parameters.
-type BrowserTrustCertificateParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserTrustCertificate Trust the current browser certificate
-func (c *Client) BrowserTrustCertificate(ctx context.Context, params BrowserTrustCertificateParams, body TrustCertificateRequest) (*TrustedCertificate, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/certificate-trust"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TrustedCertificate
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserUpdateParams carries the path, query, and header parameters.
-type BrowserUpdateParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
 	Profile     *string `url:"profile"`
 }

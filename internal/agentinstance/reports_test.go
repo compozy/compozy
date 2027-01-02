@@ -202,10 +202,11 @@ func TestProposalPace(t *testing.T) {
 	const kind = "stale-session"
 	row := func(i int, outcome string) ProposalOutcome {
 		return ProposalOutcome{
-			ProposalRef: ProposalRef{ReportID: "report", ProposalIndex: i},
-			Kind:        kind,
-			Outcome:     outcome,
-			At:          now.Add(time.Duration(i) * time.Minute),
+			ReportID:      "report",
+			ProposalIndex: i,
+			Kind:          kind,
+			Outcome:       outcome,
+			At:            now.Add(time.Duration(i) * time.Minute),
 		}
 	}
 	t.Run("Should cap unanswered waits and retain the later independent deadline", func(t *testing.T) {

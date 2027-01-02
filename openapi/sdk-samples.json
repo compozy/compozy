@@ -2,8 +2,8 @@
     "version": 1,
     "operations": {
         "abortPeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.abortPeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.AbortPeerAgentInstanceMove(ctx, client.AbortPeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.abortPeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.AbortPeerAgentInstanceMove(ctx, client.AbortPeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -44,8 +44,8 @@
             "app_access": "allowed"
         },
         "activatePeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.activatePeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ActivatePeerAgentInstanceMove(ctx, client.ActivatePeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.activatePeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ActivatePeerAgentInstanceMove(ctx, client.ActivatePeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -121,8 +121,8 @@
             "app_access": "denied"
         },
         "admitPeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.admitPeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.AdmitPeerAgentInstanceMove(ctx, client.AdmitPeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.admitPeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.AdmitPeerAgentInstanceMove(ctx, client.AdmitPeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -1108,8 +1108,8 @@
             "app_access": "denied"
         },
         "completePeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.completePeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.CompletePeerAgentInstanceMove(ctx, client.CompletePeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.completePeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.CompletePeerAgentInstanceMove(ctx, client.CompletePeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -1311,8 +1311,8 @@
             "app_access": "denied"
         },
         "decidePeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.decidePeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.DecidePeerAgentInstanceMove(ctx, client.DecidePeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.decidePeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.DecidePeerAgentInstanceMove(ctx, client.DecidePeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -2893,8 +2893,8 @@
             "app_access": "denied"
         },
         "inspectPeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.inspectPeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.InspectPeerAgentInstanceMove(ctx, client.InspectPeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.inspectPeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.InspectPeerAgentInstanceMove(ctx, client.InspectPeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -4188,8 +4188,8 @@
             "app_access": "denied"
         },
         "payloadPeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.payloadPeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.PayloadPeerAgentInstanceMove(ctx, client.PayloadPeerAgentInstanceMoveParams{ID: \"id\"}, binaryResponse{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.payloadPeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: new Blob([new Uint8Array([1, 2])]) });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.PayloadPeerAgentInstanceMove(ctx, client.PayloadPeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, []uint8{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"
@@ -4251,8 +4251,8 @@
             "app_access": "denied"
         },
         "preparePeerAgentInstanceMove": {
-            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.preparePeerAgentInstanceMove({ path: { \"id\": \"id\" }, body: { /* request fields */ } });",
-            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.PreparePeerAgentInstanceMove(ctx, client.PreparePeerAgentInstanceMoveParams{ID: \"id\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.preparePeerAgentInstanceMove({ path: { \"id\": \"id\" }, headers: { \"X-Compozy-Agent-Move-Protocol\": \"agent_instance_move/1\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.PreparePeerAgentInstanceMove(ctx, client.PreparePeerAgentInstanceMoveParams{ID: \"id\", XCompozyAgentMoveProtocol: \"agent_instance_move/1\"}, client.AgentInstanceMoveMessage{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "agents",
             "app_access": "denied"

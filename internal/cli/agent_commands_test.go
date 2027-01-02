@@ -3253,7 +3253,9 @@ func TestAgentInstanceMoveCommands(t *testing.T) {
 	// Each command must preserve the selected scope, request method, and exit code.
 	const start = "/api/agent-instances/ainst-test/computer-move"
 	const status = "/api/agent-instance-moves/im_1"
+	next := time.Date(2027, 1, 3, 1, 15, 0, 0, time.UTC)
 	const preview = `{"phase":"preflight","eligible":false,"agent_name":"triage","target":{"computer_name":"studio"},` +
+		`"moves":[{"code":"checks","detail":"2027-01-03T01:15:00Z"}],` +
 		`"usage":{"day":{"usd":"3.10","usd_limit":"10"}},"missing":[{"code":"vault","name":"TOKEN"}],` +
 		`"blockers":[{"code":"approval","resource_id":"approve-1"}]}`
 	for _, tc := range []struct {
@@ -3262,7 +3264,8 @@ func TestAgentInstanceMoveCommands(t *testing.T) {
 		want                           []string
 	}{
 		{"Should show a blocked preview without starting", "triage --global --to studio --dry-run",
-			"POST", start + "/preflight", preview, 2, []string{"studio", "$3.10 / $10", "TOKEN", "approve-1"}},
+			"POST", start + "/preflight", preview, 2,
+			[]string{"studio", "$3.10 / $10", "TOKEN", "approve-1", humanTimestamp(next.Local())}},
 		{"Should start a confirmed move", "triage --global --to studio --yes -o json",
 			"POST", start, `{"move_id":"im_1","phase":"freeze"}`, 0, []string{"im_1", "freeze"}},
 		{"Should report failure after acceptance", "status im_1 -o json",

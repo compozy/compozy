@@ -9,6 +9,39 @@ import (
 	"strings"
 )
 
+// ArchiveSession Archive a stopped session, or stop and archive a live session with stop=true
+func (c *Client) ArchiveSession(ctx context.Context, params ArchiveSessionParams) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/archive"
+	query := url.Values{}
+	if params.Processes != nil {
+		query.Set("processes", *params.Processes)
+	}
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	if params.Stop != nil {
+		query.Set("stop", strconv.FormatBool(*params.Stop))
+	}
+	if params.WithChildren != nil {
+		query.Set("with_children", strconv.FormatBool(*params.WithChildren))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ArchiveStoppedSessionsParams carries the path, query, and header parameters.
+type ArchiveStoppedSessionsParams struct {
+	Profile *string `url:"profile"`
+}
+
 // ArchiveStoppedSessions Archive every stopped thread of one workspace or all workspaces that is not running, waiting on the operator, holding queued input, pinned, in Later, or an always-on agent's main session; dry_run reports the same result without archiving
 func (c *Client) ArchiveStoppedSessions(ctx context.Context, params ArchiveStoppedSessionsParams, body SessionArchiveStoppedRequest) (*SessionArchiveStoppedResponse, error) {
 	path := "/api/sessions/archive-stopped"
@@ -409,32 +442,4 @@ type BrowserCatalogStreamParams struct {
 	WorkspaceID   *string `url:"workspace_id"`
 	AllWorkspaces *bool   `url:"all_workspaces"`
 	Profile       *string `url:"profile"`
-}
-
-// BrowserCatalogStream Stream browser catalog changes
-func (c *Client) BrowserCatalogStream(ctx context.Context, params BrowserCatalogStreamParams) (*Stream[BrowserCatalogPayload], error) {
-	path := "/api/browsers/catalog-stream"
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.AllWorkspaces != nil {
-		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return newStream[BrowserCatalogPayload](ctx, c, "GET", path, nil, nil, "browserCatalogStream")
-}
-
-// BrowserCloseParams carries the path, query, and header parameters.
-type BrowserCloseParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Life        *int    `url:"life"`
-	WindowClose *bool   `url:"window_close"`
-	Profile     *string `url:"profile"`
 }

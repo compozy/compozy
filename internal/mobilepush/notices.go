@@ -111,7 +111,7 @@ func (p *noticeSweep) dispatch(ctx context.Context, rows []store.NoticePush) err
 	overdue := make(map[string]bool)
 	for i := range pending {
 		r := &pending[i]
-		if r.Kind != "summary" && p.now.Sub(r.CreatedAt) >= reminderRetryWindow {
+		if r.Kind != store.NoticePushSummary && p.now.Sub(r.CreatedAt) >= reminderRetryWindow {
 			overdue[r.SessionID] = true
 		}
 	}
@@ -119,7 +119,7 @@ func (p *noticeSweep) dispatch(ctx context.Context, rows []store.NoticePush) err
 		r := &pending[i]
 		key := noticeGroup{session: r.SessionID, collapse: r.CollapseID, claim: r.EventID}
 		switch {
-		case r.Kind == "summary":
+		case r.Kind == store.NoticePushSummary:
 			key.claim = r.ID
 		case overdue[r.SessionID]:
 			key = noticeGroup{session: r.SessionID, summary: true}
@@ -137,7 +137,7 @@ func (p *noticeSweep) dispatch(ctx context.Context, rows []store.NoticePush) err
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if overdue[batch[0].SessionID] && batch[0].Kind != "summary" {
+		if overdue[batch[0].SessionID] && batch[0].Kind != store.NoticePushSummary {
 			if err := p.summarize(ctx, batch); err != nil {
 				failures = append(failures, err)
 			}
@@ -192,7 +192,7 @@ func (p *noticeSweep) summarize(ctx context.Context, rows []store.NoticePush) er
 	}
 	first := &rows[0]
 	summary := store.NoticePush{
-		ID: "summary:" + id, Kind: "summary", ProfileID: first.ProfileID, InstanceID: first.InstanceID,
+		ID: "summary:" + id, Kind: store.NoticePushSummary, ProfileID: first.ProfileID, InstanceID: first.InstanceID,
 		SessionID: first.SessionID, WorkspaceID: first.WorkspaceID, CollapseID: first.SessionID,
 		CreatedAt: p.now, Recipients: counts, Urgent: first.Urgent,
 	}

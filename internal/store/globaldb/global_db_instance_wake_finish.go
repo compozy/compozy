@@ -214,7 +214,7 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 	if err != nil {
 		return err
 	}
-	n := noticeRequest{id: "report:" + reportID, instance: req.InstanceID, producer: "report", at: req.Now,
+	n := noticeRequest{id: "report:" + reportID, instance: req.InstanceID, producer: noticeProducerReport, at: req.Now,
 		day: req.Day, zone: req.TimeZone, limit: req.NoticesPerDay, card: card, requested: changed || req.HasWrites}
 	return reserveReport(ctx, q, &n, report.Kind, report.SourceKey, report.Payload)
 }

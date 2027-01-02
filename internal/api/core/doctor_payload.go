@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/doctor"
 	observepkg "github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -50,20 +51,8 @@ func (h *BaseHandlers) doctorPayload(
 	if err := h.registerExtensionDoctorProbe(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
-	if h.RuntimeMemory != nil {
-		if err := registry.Register(&doctor.RuntimeMemoryProbe{Source: h.RuntimeMemory}); err != nil {
-			return contract.DoctorPayload{}, err
-		}
-	}
-	if h.HostLoad != nil {
-		if err := registry.Register(&doctor.HostLoadProbe{Source: h.HostLoad}); err != nil {
-			return contract.DoctorPayload{}, err
-		}
-	}
-	if source, ok := h.Sessions.(doctor.SubprocessHealthSnapshotSource); ok {
-		if err := registry.Register(&doctor.SubprocessHealthProbe{Source: source}); err != nil {
-			return contract.DoctorPayload{}, err
-		}
+	if err := h.registerHostDoctorProbes(registry); err != nil {
+		return contract.DoctorPayload{}, err
 	}
 	if err := h.registerSessionRecordDoctorProbes(registry); err != nil {
 		return contract.DoctorPayload{}, err
@@ -97,6 +86,23 @@ func (h *BaseHandlers) doctorPayload(
 		Summary:       doctor.Summary(items),
 		Items:         items,
 	}, nil
+}
+
+func (h *BaseHandlers) registerHostDoctorProbes(registry *doctor.Registry) error {
+	if h.RuntimeMemory != nil {
+		if err := registry.Register(&doctor.RuntimeMemoryProbe{Source: h.RuntimeMemory}); err != nil {
+			return err
+		}
+	}
+	if h.HostLoad != nil {
+		if err := registry.Register(&doctor.HostLoadProbe{Source: h.HostLoad}); err != nil {
+			return err
+		}
+	}
+	if source, ok := h.Sessions.(doctor.SubprocessHealthSnapshotSource); ok {
+		return registry.Register(&doctor.SubprocessHealthProbe{Source: source})
+	}
+	return nil
 }
 
 func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
@@ -149,7 +155,7 @@ func (h *BaseHandlers) registerProviderDoctorProbes(registry *doctor.Registry,
 					severity = contract.SeverityWarn
 					message += ". " + v.Error.Action
 				}
-				if v.State == "off" {
+				if v.State == providerproxy.StateOff {
 					message += ". Run compozy provider proxy connect."
 				}
 				items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{

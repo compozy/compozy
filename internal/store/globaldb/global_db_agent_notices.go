@@ -70,6 +70,8 @@ func (r *InstanceRepo) Notice(ctx context.Context, id, noticeID string) (agentin
 		Decision: row.Decision, Counted: row.Counted != 0, At: time.UnixMicro(row.At).UTC()}, nil
 }
 
+const noticeProducerReport = "report"
+
 type noticeRequest struct {
 	id, instance, day, zone, producer string
 	at                                time.Time
@@ -176,7 +178,7 @@ func insertReportWithNotice(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	if err != nil {
 		return err
 	}
-	n.id, n.instance, n.producer, n.at = "report:"+row.ID, row.InstanceID, "report", at
+	n.id, n.instance, n.producer, n.at = "report:"+row.ID, row.InstanceID, noticeProducerReport, at
 	return reserveReport(ctx, q, n, row.Kind, row.SourceKey, []byte(row.Payload))
 }
 
@@ -288,7 +290,7 @@ func addQuietNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) e
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if card.AnchorReportID == "" && n.producer == "report" {
+	if card.AnchorReportID == "" && n.producer == noticeProducerReport {
 		card.AnchorReportID = strings.TrimPrefix(n.id, "report:")
 	}
 	section := agentinstance.DayCardSection{JobID: "_notices"}

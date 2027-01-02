@@ -10,6 +10,57 @@ import (
 	"strings"
 )
 
+// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
+func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
+	path := "/api/browser/logins/operations/{operation_id}"
+	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportOperation
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
+type BrowserLoginImportRemoveParams struct {
+	Outstanding *bool   `url:"outstanding"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
+func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
+	path := "/api/browser/logins"
+	query := url.Values{}
+	if params.Outstanding != nil {
+		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoginImportRemoval
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserLoginImportSitesParams carries the path, query, and header parameters.
+type BrowserLoginImportSitesParams struct {
+	Source        *string `url:"source"`
+	SourceProfile string  `url:"source_profile"`
+	Profile       *string `url:"profile"`
+}
+
 // BrowserLoginImportSites List the sites with logins in a Chrome or Dia profile
 func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
 	path := "/api/browser/logins/sites"
@@ -391,56 +442,4 @@ func (c *Client) BrowserProfileClearForProfile(ctx context.Context, params Brows
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserProfileClearPreviewForProfileParams carries the path, query, and header parameters.
-type BrowserProfileClearPreviewForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileClearPreviewForProfile Preview a browser profile clear
-func (c *Client) BrowserProfileClearPreviewForProfile(ctx context.Context, params BrowserProfileClearPreviewForProfileParams) (*ProfileClearResult, error) {
-	path := "/api/browser-profiles/{id}/clear-preview"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ProfileClearResult
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileCreateForProfileParams carries the path, query, and header parameters.
-type BrowserProfileCreateForProfileParams struct {
-	Profile *string `url:"profile"`
-}
-
-// BrowserProfileCreateForProfile Browser profile create
-func (c *Client) BrowserProfileCreateForProfile(ctx context.Context, params BrowserProfileCreateForProfileParams, body CreateProfileRequest) (*BrowserProfileSummary, error) {
-	path := "/api/browser-profiles"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out BrowserProfileSummary
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserProfileDeleteForProfileParams carries the path, query, and header parameters.
-type BrowserProfileDeleteForProfileParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
 }

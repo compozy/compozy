@@ -47,6 +47,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootToolRegistry", run: func() error { return d.bootToolRegistry(ctx, state, cleanup) }},
 		{name: "bootCmdPalette", run: func() error { return d.bootCmdPalette(ctx, state, cleanup) }},
 		{name: "bootLoopEffectRelay", run: func() error { return d.bootLoopEffectRelay(ctx, state, cleanup) }},
+		{name: "bootInstanceMoves", run: func() error { return d.bootInstanceMoves(ctx, state, cleanup) }},
 		{name: "bootAutomation", run: func() error { return d.bootAutomation(ctx, state, cleanup) }},
 		{name: "bootResourceReconcile", run: func() error { return d.bootResourceReconcile(ctx, state, cleanup) }},
 		{name: "bootExtensions", run: func() error { return d.bootExtensions(ctx, state, cleanup) }},
@@ -142,6 +143,7 @@ func (d *Daemon) servingBootSteps(
 			})
 		}},
 		{name: "recoverBootMonitors", run: func() error { return recoverBootMonitors(ctx, state) }},
+		{name: "recoverBootInstanceMoves", run: func() error { return recoverBootInstanceMoves(ctx, state) }},
 		{name: "recoverBootSessionMoves", run: func() error { return recoverBootSessionMoves(ctx, state, cleanup) }},
 		{name: "startMobilePush", run: func() error { return startMobilePush(ctx, state, cleanup) }},
 		{name: "recoverBootReplyWatches", run: func() error { return recoverBootReplyWatches(ctx, state) }},

@@ -1,4 +1,5 @@
 {
+    "Agent move protocol version": "Versão do protocolo de transferência do agente",
     "Agent move ID": "ID da transferência do agente",
     "Binary agent data for the signed preparation": "Dados binários do agente para a preparação assinada",
     "Notice receipt recorded": "Leitura do aviso registrada",

@@ -9,6 +9,69 @@ import (
 	"strings"
 )
 
+// BrowserJournalExport Browser journal export
+func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournalExportParams) (*[]byte, error) {
+	path := "/api/workspaces/{workspace_id}/browser-journal/export"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Kind != nil {
+		query.Set("kind", *params.Kind)
+	}
+	if params.TabID != nil {
+		query.Set("tab_id", *params.TabID)
+	}
+	if params.SessionID != nil {
+		query.Set("session_id", *params.SessionID)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.Since != nil {
+		query.Set("since", *params.Since)
+	}
+	if params.Until != nil {
+		query.Set("until", *params.Until)
+	}
+	if params.ActorKind != nil {
+		query.Set("actor_kind", *params.ActorKind)
+	}
+	if params.Outcome != nil {
+		query.Set("outcome", *params.Outcome)
+	}
+	if params.Cursor != nil {
+		query.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		query.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	query.Set("format", params.Format)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/zip"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserJournalFacetsParams carries the path, query, and header parameters.
+type BrowserJournalFacetsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Kind        *string `url:"kind"`
+	TabID       *string `url:"tab_id"`
+	SessionID   *string `url:"session_id"`
+	Q           *string `url:"q"`
+	Since       *string `url:"since"`
+	Until       *string `url:"until"`
+	ActorKind   *string `url:"actor_kind"`
+	Outcome     *string `url:"outcome"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserJournalFacets List journal facets
 func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournalFacetsParams) (*JournalFacets, error) {
 	path := "/api/workspaces/{workspace_id}/browser-journal/facets"
@@ -383,55 +446,4 @@ func (c *Client) BrowserLoginGet(ctx context.Context, params BrowserLoginGetPara
 type BrowserLoginImportOperationParams struct {
 	OperationID string  `url:"operation_id"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginImportOperation Read the result of an import. The daemon keeps results until it stops.
-func (c *Client) BrowserLoginImportOperation(ctx context.Context, params BrowserLoginImportOperationParams) (*LoginImportOperation, error) {
-	path := "/api/browser/logins/operations/{operation_id}"
-	path = strings.ReplaceAll(path, "{operation_id}", url.PathEscape(params.OperationID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportOperation
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportRemoveParams carries the path, query, and header parameters.
-type BrowserLoginImportRemoveParams struct {
-	Outstanding *bool   `url:"outstanding"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
-func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
-	path := "/api/browser/logins"
-	query := url.Values{}
-	if params.Outstanding != nil {
-		query.Set("outstanding", strconv.FormatBool(*params.Outstanding))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out LoginImportRemoval
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserLoginImportSitesParams carries the path, query, and header parameters.
-type BrowserLoginImportSitesParams struct {
-	Source        *string `url:"source"`
-	SourceProfile string  `url:"source_profile"`
-	Profile       *string `url:"profile"`
 }

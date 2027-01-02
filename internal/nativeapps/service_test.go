@@ -233,7 +233,7 @@ func TestDesktopInput(t *testing.T) {
 				if cmd.Op == OpOpen {
 					return Result{Effect: "confirmed"}, nil
 				}
-				return Result{Status: &Status{State: stateReady}}, nil
+				return Result{Status: &Status{State: StateReady}}, nil
 			})
 			var wakes atomic.Int32
 			svc.SetActivityObserver(func(id string) {
@@ -312,7 +312,7 @@ func TestDesktopStop(t *testing.T) {
 		finish := make(chan struct{})
 		svc, active, in := inputFixture(t, func(_ context.Context, cmd Command) (Result, error) {
 			if cmd.Op == OpStatus {
-				return Result{Status: &Status{State: stateReady}}, nil
+				return Result{Status: &Status{State: StateReady}}, nil
 			}
 			<-finish
 			return Result{Error: interrupted(32, true)}, nil
@@ -460,7 +460,7 @@ func TestExecutableGrants(t *testing.T) {
 				nil,
 			)
 			t.Cleanup(svc.Attach(testDriver{exchange: func(context.Context, Command) (Result, error) {
-				return Result{Status: &Status{State: stateReady, Apps: []App{{AppID: id, DisplayName: "Editor"}},
+				return Result{Status: &Status{State: StateReady, Apps: []App{{AppID: id, DisplayName: "Editor"}},
 					Permissions: []Permission{{Name: "accessibility"}}}}, nil
 			}}))
 			actor := Scope{ProfileID: "profile", Operator: true}

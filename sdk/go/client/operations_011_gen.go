@@ -10,6 +10,63 @@ import (
 	"strings"
 )
 
+// CreateAutomationTriggerParams carries the path, query, and header parameters.
+type CreateAutomationTriggerParams struct {
+	Profile *string `url:"profile"`
+}
+
+// CreateAutomationTrigger Create an automation trigger
+func (c *Client) CreateAutomationTrigger(ctx context.Context, params CreateAutomationTriggerParams, body CreateTriggerRequest) (*TriggerResponse, error) {
+	path := "/api/automation/triggers"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out TriggerResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateCredentialChallenge Start device registration
+func (c *Client) CreateCredentialChallenge(ctx context.Context, body CredentialChallengeRequest) (*CredentialChallengeResponse, error) {
+	path := "/api/credentials/approvers/challenges"
+	var out CredentialChallengeResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateCredentialRequestParams carries the path, query, and header parameters.
+type CreateCredentialRequestParams struct {
+	WorkspaceID string `url:"workspace_id"`
+	ID          string `url:"id"`
+}
+
+// CreateCredentialRequest Request access for a session
+func (c *Client) CreateCredentialRequest(ctx context.Context, params CreateCredentialRequestParams, body CreateCredentialRequest) (*CreateCredentialResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out CreateCredentialResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CreateFilePreviewParams carries the path, query, and header parameters.
+type CreateFilePreviewParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+	AllProfiles *bool   `url:"all_profiles"`
+}
+
 // CreateFilePreview Create or renew the isolated preview of a project HTML file
 func (c *Client) CreateFilePreview(ctx context.Context, params CreateFilePreviewParams, body FilePreviewRequest) (*FilePreviewResponse, error) {
 	path := "/api/workspaces/{workspace_id}/files/previews"
@@ -310,15 +367,18 @@ func (c *Client) DecideAccountApproval(ctx context.Context, params DecideAccount
 
 // DecidePeerAgentInstanceMoveParams carries the path, query, and header parameters.
 type DecidePeerAgentInstanceMoveParams struct {
-	ID string `url:"id"`
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
 }
 
 // DecidePeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
 func (c *Client) DecidePeerAgentInstanceMove(ctx context.Context, params DecidePeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
 	path := "/api/agent-instance-moves/peer/{id}/decide"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
 	var out AgentInstanceMoveReply
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -382,66 +442,4 @@ func (c *Client) DeleteAgent(ctx context.Context, params DeleteAgentParams) (*De
 type DeleteAgentHeartbeatParams struct {
 	Name    string  `url:"name"`
 	Profile *string `url:"profile"`
-}
-
-// DeleteAgentHeartbeat Delete HEARTBEAT.md through managed authoring
-func (c *Client) DeleteAgentHeartbeat(ctx context.Context, params DeleteAgentHeartbeatParams, body HeartbeatDeleteByPathRequest) (*HeartbeatMutationResponse, error) {
-	path := "/api/agents/{name}/heartbeat"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out HeartbeatMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAgentSoulParams carries the path, query, and header parameters.
-type DeleteAgentSoulParams struct {
-	Name    string  `url:"name"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAgentSoul Delete SOUL.md through managed authoring
-func (c *Client) DeleteAgentSoul(ctx context.Context, params DeleteAgentSoulParams, body AgentSoulDeleteByPathRequest) (*AgentSoulMutationResponse, error) {
-	path := "/api/agents/{name}/soul"
-	path = strings.ReplaceAll(path, "{name}", url.PathEscape(params.Name))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentSoulMutationResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// DeleteAutomationJobParams carries the path, query, and header parameters.
-type DeleteAutomationJobParams struct {
-	ID      string  `url:"id"`
-	Profile *string `url:"profile"`
-}
-
-// DeleteAutomationJob Delete one automation job
-func (c *Client) DeleteAutomationJob(ctx context.Context, params DeleteAutomationJobParams) error {
-	path := "/api/automation/jobs/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
 }

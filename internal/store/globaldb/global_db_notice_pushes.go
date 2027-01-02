@@ -96,7 +96,7 @@ func (g *SessionRepo) NoticeCandidates(ctx context.Context) ([]store.NoticePush,
 		if r.ClaimedAt != 0 {
 			row.ClaimedAt = time.UnixMicro(r.ClaimedAt)
 		}
-		if r.Kind == "summary" {
+		if r.Kind == store.NoticePushSummary {
 			if err := json.Unmarshal([]byte(r.RecipientsJson), &row.Recipients); err != nil {
 				return nil, err
 			}

@@ -158,7 +158,7 @@ export function checkInsModelFixture(
       remove: async () => undefined,
     },
     controls: {
-      data: { kinds: [] },
+      data: { kinds: [], notices_per_day: 6, notices_today: 0 },
       failed: false,
       retry: fn(() => undefined),
       releasing: false,

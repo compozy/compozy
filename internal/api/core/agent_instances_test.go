@@ -4067,12 +4067,11 @@ func TestAgentInstanceMoveAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		const path = "/api/agent-instance-moves/im_access"
-		request := func(method, url string, agent bool, want int) {
+		request := func(method, url, header string, want int) {
 			t.Helper()
 			req := httptest.NewRequestWithContext(ctx, method, url, nil)
-			if agent {
-				req.Header.Set(agentidentity.HeaderSessionID, "sess-peer")
-				req.Header.Set(agentidentity.HeaderAgent, "peer")
+			if header != "" {
+				req.Header.Set(header, "sess-peer")
 			}
 			resp := httptest.NewRecorder()
 			f.Engine.ServeHTTP(resp, req)
@@ -4083,14 +4082,19 @@ func TestAgentInstanceMoveAccess(t *testing.T) {
 				t.Fatalf("%s %s returned HTTP %d", method, url, resp.Code)
 			}
 		}
-		request(http.MethodGet, path, false, http.StatusOK)
-		for _, url := range []string{path + "/restore-here", path + "/cancel", "/api/agent-instances/" + a.ID + "/computer-move"} {
-			request(http.MethodPost, url, true, http.StatusForbidden)
+		request(http.MethodGet, path, "", http.StatusOK)
+		start := "/api/agent-instances/" + a.ID + "/computer-move"
+		for _, url := range []string{path + "/restore-here", path + "/cancel", start} {
+			for _, header := range []string{
+				agentidentity.HeaderShellSession, agentidentity.HeaderSessionID, agentidentity.HeaderAgent,
+			} {
+				request(http.MethodPost, url, header, http.StatusForbidden)
+			}
 		}
 		j.Source.WorkspaceID = "another-project"
 		if err := repo.SaveMove(ctx, j); err != nil {
 			t.Fatal(err)
 		}
-		request(http.MethodGet, path, false, http.StatusNotFound)
+		request(http.MethodGet, path, "", http.StatusNotFound)
 	})
 }
