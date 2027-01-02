@@ -884,9 +884,10 @@ func TestSubagentStartAdmission(t *testing.T) {
 		})
 	})
 
+	const interruptedCapture = "interrupted settlement"
 	const captureFile = "capture failure"
 	const captureDirectory = "capture directory collision"
-	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", captureFile, captureDirectory} {
+	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", captureFile, captureDirectory, interruptedCapture} {
 		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053 UT-036", func(t *testing.T) {
 			t.Parallel()
 			s, runtime, _ := newService(t, 1)
@@ -1009,6 +1010,23 @@ func TestSubagentStartAdmission(t *testing.T) {
 				}
 				conflict := filepath.Join(folder, retainedFilesDir)
 				switch action {
+				case interruptedCapture:
+					// Discard the first settlement write after capture, before files can publish.
+					blocked := filepath.Join(folder, returnedFilesDir)
+					if err := os.WriteFile(blocked, []byte("busy"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(dest, []byte("earlier"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					_ = s.collectFiles(t.Context(), &running.SessionSubagent, s.now())
+					assertMoveRecoveryFile(t, filepath.Join(conflict, "pkg", "report"), "earlier")
+					if err := os.Remove(blocked); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(dest, []byte("after"), 0600); err != nil {
+						t.Fatal(err)
+					}
 				case captureDirectory:
 					// Even a directory with matching output bytes belongs to the original writer.
 					if err := os.MkdirAll(filepath.Join(conflict, "pkg"), 0700); err != nil {
@@ -1091,6 +1109,9 @@ func TestSubagentStartAdmission(t *testing.T) {
 						t.Fatal(files)
 					}
 					assertMoveRecoveryFile(t, filepath.Join(folder, "files", "pkg", "report"), "after")
+					if _, err := os.Stat(conflict); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("capture after settlement: %v", err)
+					}
 					if err = s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
 						t.Fatal(err)
 					}

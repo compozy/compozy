@@ -3,7 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -246,8 +246,12 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 	pack, err := readFilePack(row)
 	service := s.files.service()
 	if err == nil && s.files.owns(row.ID, pack) && service != nil && row.WorktreeState().Path != "" {
+		// An earlier attempt can have published the capture before the settlement write failed.
+		owner := sha256.Sum256([]byte(row.ID + "\x00" + store.FormatTimestamp(row.CreatedAt)))
+		marker := ".compozy-capture-" + hex.EncodeToString(owner[:])
+		s.removeLocalCapture(ctx, row.ID, marker)
 		in := worktree.CollectInput{
-			CaptureMarker: ".compozy-capture-" + rand.Text(),
+			CaptureMarker: marker,
 			Input:         *pack,
 			WorktreePath:  row.WorktreeState().Path,
 			Destination:   filepath.Join(s.files.root, row.ID, retainedFilesDir),
