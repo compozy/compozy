@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -59,6 +60,26 @@ func TestSessionMoveWriters(t *testing.T) {
 // IT-018. Admission compares names through metadata. The message and journal exclude credentials.
 func TestInstanceMoveAccess(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse an escaped secret before the move encodes a skill file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		skills := filepath.Join(dir, "skills")
+		if err := os.Mkdir(skills, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		const body = `{"note":"private\u0026skill-data"}`
+		if err := os.WriteFile(filepath.Join(skills, "input.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d := moveDefinition{files: map[string][]byte{}}
+		if err := d.readFiles(dir, 1024); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(redact.RegisterDynamicSecret("private&skill-data"))
+		if err := d.readFiles(dir, 1024); instancemove.Code(err) != instancemove.Blocked {
+			t.Fatalf("skill file with a secret = %v", err)
+		}
+	})
 	t.Run("Should check the main project checkout once and repeat the check after freeze", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
