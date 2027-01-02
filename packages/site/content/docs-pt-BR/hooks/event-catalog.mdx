@@ -147,6 +147,14 @@ O patch `SpawnCreatePatch` pode recusar a criação ou restringir a solicitaçã
 
 O evento `spawn.pre_create` também ocorre antes de cada delegação a um [subagente](/docs/sessions/subagents). Esses payloads incluem `spawn_role: "subagent"` e um objeto `subagent` com `title`, `role` e `task_chars` (o tamanho da tarefa, nunca o texto), além dos campos somente leitura `isolation` e `worktree_id`. Um patch que altere o vínculo de isolamento ou de worktree é recusado com `capability_denied`. Valem as mesmas regras de recusa e restrição. Como subagentes não têm TTL, definir um TTL para esse papel em um patch resulta em `capability_denied`.
 
+Se a escolha automática selecionar este computador, o hook recebe o `worktree_id` local na criação do subagente isolado.
+Se a escolha for remota, o hook da origem recebe a solicitação sem `worktree_id`.
+O destino executa o próprio hook com o ID do worktree de destino.
+Se a tarefa voltar para este computador, o hook da origem roda novamente com o `worktree_id` local.
+
+Se o hook da origem alterar `agent_name`, a escolha automática mantém a tarefa neste computador.
+Se você especificar outro computador, a mesma alteração resulta em `capability_denied`.
+
 ### Subagente
 
 | Evento             | Síncrono | Payload                  | Patch                      | Quando dispara                                                              |
@@ -475,7 +483,7 @@ Referências relacionadas
 
 Essa família permite apenas observação. O payload inclui `workspace_id`, `subagent_id`, `parent_session_id`, `child_session_id` que pode ser nulo, `origin`, `status`, `runtime.provider`, `runtime.model` e `duration_ms`, além dos metadados comuns do evento.
 
-A delegação também usa `spawn.pre_create` com `spawn_role: "subagent"` e um objeto tipado `subagent` que contém `title`, `role`, `task_chars` e os campos somente leitura `isolation` e `worktree_id`. A delegação falha com `capability_denied` se o hook recusar a operação ou alterar os vínculos de isolamento ou worktree ou o TTL desse papel.
+A delegação também usa `spawn.pre_create` com `spawn_role: "subagent"` e um objeto tipado `subagent` que contém `title`, `role`, `task_chars` e os campos somente leitura `isolation` e `worktree_id`. Uma recusa na origem ou uma alteração no isolamento, no worktree ou no TTL resulta em `capability_denied`. Uma recusa no destino resulta em `spawn_hook_denied`.
 
 ## Eventos do gerenciador de janelas
 

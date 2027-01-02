@@ -186,6 +186,14 @@ A patch that rebinds isolation or the worktree is rejected with `capability_deni
 that sets a TTL for the subagent role is rejected with `capability_denied`, because subagents have no
 TTL.
 
+If Auto selects this computer, the hook receives the local `worktree_id` before the isolated subagent starts.
+If Auto selects another computer, the source hook receives the request without a `worktree_id`.
+The target runs its own hook with the target worktree ID.
+If the task returns to this computer, the source hook runs again with the local `worktree_id`.
+
+If the source hook changes `agent_name`, Auto keeps the task on this computer.
+If you specify another computer, the same change returns `capability_denied`.
+
 ### Subagent
 
 | Event              | Sync | Payload                  | Patch                      | Fires when                                                                |
@@ -554,8 +562,8 @@ This family is observe-only. The payload includes `workspace_id`, `subagent_id`,
 
 Delegation also uses `spawn.pre_create` with `spawn_role: "subagent"` and a typed
 `subagent` object containing `title`, `role`, `task_chars`, and read-only `isolation` and
-`worktree_id`. Denying that hook, rebinding isolation/worktree, or rewriting a TTL for this role
-rejects delegation with `capability_denied`.
+`worktree_id`. A denial on the source or a change to isolation, worktree, or TTL returns `capability_denied`.
+A denial on the target returns `spawn_hook_denied`.
 
 ## Window Manager Events
 

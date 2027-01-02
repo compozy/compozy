@@ -181,7 +181,6 @@ func (s *subagentService) prepareDelegationStart(
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
 	opts := subagentSpawnOptions(row, resolution.target, resolution.mode, resolution.policy)
 	opts.resolvedParentAuthority = resolution.authority
-	opts.remoteSpawnChecked = resolution.remoteSpawnChecked
 	return &subagentStart{req: *req, parent: parent, row: *row, opts: opts, finish: finish}
 }
 

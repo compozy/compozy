@@ -62,7 +62,6 @@ func (s *subagentService) checkRemoteSpawn(
 	if decision.err != nil {
 		return decision.err
 	}
-	r.remoteSpawnChecked = true
 	if n := decision.narrowing; n != nil {
 		req.Narrowing = mergeNarrowing(req.Narrowing, n)
 		_, policy, authority, err := s.delegationPermissions(ctx, parent, *req, SubagentPermissionLimit{Mode: r.limit})
@@ -70,6 +69,9 @@ func (s *subagentService) checkRemoteSpawn(
 			return err
 		}
 		r.policy, r.authority = policy, authority
+		if n.WorkspacePaths != nil {
+			return errSpawnRequiresLocal
+		}
 	}
 	return nil
 }
@@ -95,6 +97,8 @@ func mergeNarrowing(requested, hook *SubagentPermissionNarrowing) *SubagentPermi
 	return &limits
 }
 
+var errSpawnRequiresLocal = errors.New("session: a spawn hook requires a local subagent")
+
 // RemoteSpawnPolicy runs the same policy on each computer. Only changed categories become explicit lists.
 func (m *Manager) RemoteSpawnPolicy(ctx context.Context, parent *Info, row *store.SessionSubagent, worktreeID string,
 	ceiling, child store.SessionPermissionPolicy) (*SubagentPermissionNarrowing, error) {
@@ -110,7 +114,7 @@ func (m *Manager) RemoteSpawnPolicy(ctx context.Context, parent *Info, row *stor
 		return nil, err
 	}
 	if result.AgentName != opts.AgentName {
-		return nil, ErrSubagentCapabilityDenied
+		return nil, errSpawnRequiresLocal
 	}
 	policy := result.PermissionPolicy
 	changedNames := func(before, after []string) []string {

@@ -183,9 +183,16 @@ func (s *Source) planChoice(
 	if d.Chosen.ComputerID == computers.LocalID {
 		return session.DelegationPlan{BaseRef: fixed.Wire.Head}, place(row, fixed, d)
 	}
-	return session.DelegationPlan{Reserve: func(ctx context.Context) (store.SessionSubagent, bool, error) {
-		return s.reserve(ctx, row, fixed, g, id)
-	}}, nil
+	return session.DelegationPlan{
+		BaseRef: fixed.Wire.Head,
+		Reserve: func(ctx context.Context, limits *session.SubagentPermissionNarrowing) (store.SessionSubagent, bool, error) {
+			// The source hook can reduce the grant after selection and before the journal owns it.
+			if err := g.restrict(&session.SubagentRequest{Narrowing: limits}); err != nil {
+				return store.SessionSubagent{}, false, err
+			}
+			return s.reserve(ctx, row, fixed, g, id)
+		},
+	}, nil
 }
 
 func (s *Source) admissionGrant(
