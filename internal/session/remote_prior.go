@@ -84,9 +84,9 @@ type priorOwner struct {
 	Workspace, Profile, Parent, ID string
 }
 
-// A remote admission pins its own snapshot before releasing the same parent lock.
+// The prior must stay pinned while placement releases the parent lock.
 func (s *subagentService) pinPrior(ctx context.Context, req *SubagentRequest, profile, id string) (func(), error) {
-	if !req.remotePrior || req.Remote != nil {
+	if !req.remotePrior {
 		return func() {}, nil
 	}
 	service := s.files.service()
@@ -157,7 +157,7 @@ func (s *subagentService) sweepPrior(ctx context.Context, key string) error {
 	if owner.Workspace == "" || owner.Parent == "" || owner.ID == "" {
 		return ErrSubagentInvalidRequest
 	}
-	unlock, err := s.lockContext(ctx, owner.Parent)
+	_, unlock, err := s.lockAdmission(ctx, owner.Parent, owner.ID)
 	if err != nil {
 		return err
 	}

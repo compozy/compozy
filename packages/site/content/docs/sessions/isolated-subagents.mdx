@@ -82,6 +82,11 @@ to deliver:
 
 ## Send a spec and receive a report
 
+With [automatic distribution](/docs/sessions/subagents#choose-a-computer-automatically), the next example can run on another computer.
+Set `computer` to `local` to keep the files here.
+Before start, a refusal or transfer failure can send the original commit and files to another eligible computer.
+After a start request, only that computer can run the task. Read status if the answer is missing.
+
 If the starting commit ignores `.compozy/tasks/`, the parent can send this request.
 
 ```json

@@ -15564,6 +15564,7 @@ func TestNativeSubagentBindings(t *testing.T) {
 				},
 			},
 		}
+		checkDistributionCapabilities(t, n)
 		for _, tc := range []struct {
 			id          toolspkg.ToolID
 			input, want string
@@ -22854,6 +22855,51 @@ func TestNativeRemoteMonitorAdmission(t *testing.T) {
 }
 
 func TestNativePlacementReach(t *testing.T) {
+	t.Run("Should apply live switches to each new delegation and keep shared work here (IT-010)", func(t *testing.T) {
+		t.Parallel()
+		settings := &distributionSettings{settings: compozyconfig.DefaultComputersConfig()}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Computers: func() core.ComputersService { return settings },
+			Sessions: &apitest.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return &session.Info{ID: "parent"}, nil },
+			},
+		}}
+		scope := toolspkg.Scope{SessionID: "parent", ProfileID: store.DefaultProfileID}
+		for _, tc := range []struct {
+			balance, distribute       bool
+			computer, isolation, want string
+		}{
+			{false, true, "", "worktree", "here"},
+			{false, true, "auto", "worktree", "disabled"},
+			{true, false, "", "worktree", "here"},
+			{true, false, "auto", "worktree", "choose"},
+			{true, true, "", "worktree", "choose"},
+			{true, true, "", "shared", "shared_checkout"},
+			{true, true, "local", "worktree", "here"},
+			{true, false, "", "worktree", "here"},
+		} {
+			settings.settings.LoadBalancing = tc.balance
+			settings.settings.DistributeSubagents = tc.distribute
+			req := session.SubagentRequest{Computer: tc.computer, Isolation: tc.isolation}
+			err := n.placeSubagent(t.Context(), scope, &req)
+			failure, denied := errors.AsType[*session.SubagentError](err)
+			got := "here"
+			switch {
+			case denied && failure.Code == "no_eligible_computer":
+				got = "disabled"
+			case err != nil:
+				t.Fatal(err)
+			case req.Remote != nil && req.Remote.Local.Reason != "":
+				got = req.Remote.Local.Reason
+			case req.Remote != nil:
+				got = "choose"
+			}
+			if got != tc.want {
+				t.Fatalf("switches %+v: %s", tc, got)
+			}
+		}
+	})
+
 	t.Parallel()
 	t.Run("Should skip denied computers before a probe without a reach request [UT-017]", func(t *testing.T) {
 		t.Parallel()
@@ -22924,5 +22970,47 @@ func TestNativeSubagentInheritedServers(t *testing.T) {
 	sessions.policy.AncestorMCPCeiling = new([]string{})
 	if err := n.validateSubagentPermissions(t.Context(), req); err == nil {
 		t.Fatal("UT-052: empty ancestor ceiling permitted a server")
+	}
+}
+
+type distributionSettings struct {
+	core.ComputersService
+	settings compozyconfig.ComputersConfig
+}
+
+func (s *distributionSettings) LocalSettings() compozyconfig.ComputersConfig { return s.settings }
+
+func checkDistributionCapabilities(t *testing.T, n *daemonNativeTools) {
+	t.Helper()
+	previous := n.deps.Computers
+	defer func() { n.deps.Computers = previous }()
+	for _, tc := range []struct{ balance, distribute, want bool }{
+		{false, false, false}, {true, false, false}, {false, true, false}, {true, true, true},
+	} {
+		settings := compozyconfig.DefaultComputersConfig()
+		settings.LoadBalancing, settings.DistributeSubagents = tc.balance, tc.distribute
+		n.deps.Computers = func() core.ComputersService { return &distributionSettings{settings: settings} }
+		result, err := n.subagentCapabilities(
+			t.Context(),
+			toolspkg.Scope{SessionID: "parent", WorkspaceID: "ws"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSubagentCapabilities,
+				TurnID: "turn",
+				Input:  json.RawMessage(`{}`),
+			},
+		)
+		var payload struct {
+			Distribution struct {
+				Enabled   bool                       `json:"enabled"`
+				Isolation string                     `json:"requires_isolation"`
+				Computers []session.SubagentCapacity `json:"computers"`
+			} `json:"distribution"`
+		}
+		if err != nil || json.Unmarshal(result.Structured, &payload) != nil ||
+			payload.Distribution.Enabled != tc.want ||
+			payload.Distribution.Isolation != session.SubagentIsolationWorktree ||
+			payload.Distribution.Computers == nil {
+			t.Fatalf("UT-030: switches %+v: %s, %v", tc, result.Structured, err)
+		}
 	}
 }

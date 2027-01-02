@@ -406,6 +406,11 @@ events and cleanup obligations without a tight retry loop.
 
 ## Agent Limit
 
+`computers.distribute_subagents` defaults to `false`. It applies to the next delegation without a restart.
+It has no effect while `computers.load_balancing` is `false`. Changes do not move active work.
+Read `local.distribute_subagents` with `compozy__computer_list`.
+To change this setting, use `compozy__config_set` with the key `computers.distribute_subagents`.
+
 With `computers.load_balancing` on, Auto uses this computer first at equal preference while a slot is free.
 Use `compozy computer placement --workspace <name|id>` to see the occupied slots, effective limits and reasons.
 The automatic limit changes the choice for new sessions. A named computer uses normal admission.

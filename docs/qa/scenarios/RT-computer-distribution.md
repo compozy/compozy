@@ -50,3 +50,19 @@ overlaps: RT-computers-operator
 30. Delegate on A with `return_files`. Expect a Files group and no Computer row.
 31. Group the session list by None. In Together, expect the remote subagent one time, below its parent. In Separate, expect "Subagent of {title} on {computer}" under B.
 32. Open the fleet map. Expect the remote subagent below its parent and one time in the counts. Repeat steps 26 to 31 in Portuguese, in light and dark.
+
+33. Start with both switches off on A. Expect no distribution switch and `distribution.enabled = false` in `compozy__subagent_capabilities`.
+34. Enable load balancing. Mark B as Normal. With only load balancing on, request one worktree with `computer: "auto"`.
+35. Enable **Use other computers for subagents**. Confirm the next capabilities response lists B and its free slots without a restart.
+36. Set both limits to three on A and two on B. Keep the parent active on A. Use equal preferences.
+37. Delegate six worktrees without `computer`. Hold each child in its first turn. Compare the result, row and status.
+38. Expect two on A with `local_available`, two on B with `local_full` and two queued on A with `all_full`.
+39. Cancel both queued requests. Free one slot on each computer. Submit two worktrees simultaneously. Expect one per computer. Replay each key and confirm unchanged counts.
+40. Repeat step 12 without a computer name while A is full. Edit the input after submission. Expect the original bytes on B.
+41. Confirm one returned commit, report and result. Verify that the checkout on A did not change.
+42. Request shared work and a worktree with `computer: "local"`. Expect both on A. Check the reasons `shared_checkout` and `named`.
+43. Repeat with a check-in, a folder limit, an extra folder and a remote parent. Expect no remote probe.
+44. Repeat during a merge or rebase, without origin, with Git LFS changes and with a changed submodule. Expect local work.
+45. Below Full access, deny access to B. Then grant access but configure a setup command on B. Expect no prompt or remote start.
+46. Disconnect B during transfer. Confirm a single queued row, unchanged inputs and cancellation on B after reconnection.
+47. Disable distribution during a remote run. The run continues. A new worktree stays here without placement. Disable load balancing and repeat.

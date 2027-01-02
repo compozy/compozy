@@ -390,6 +390,24 @@ Settlement fields, including `pull_request_status`, are omitted while the child 
 A settled `unknown` PR status means the forge lookup was unavailable or failed; it does not mean
 that no PR exists.
 
+## Choose a computer automatically
+
+In **Settings → Computers**, select **Enable load balancing**, then **Use other computers for subagents**.
+Both switches start off. The next delegation uses the new settings. Active subagents stay where they started.
+See [computer settings](/docs/configuration/config-toml#computers).
+
+Read `distribution` in `compozy__subagent_capabilities` for the current setting and free slots.
+For independent work, set `isolation` to `worktree` and omit `computer`.
+At equal preference, CompozyOS uses this computer while it has room.
+When all eligible computers are full, the task waits in the local queue if this computer qualifies.
+Read `placement.reason` in the result or status. A remote result includes `computer`.
+
+Use `computer: "auto"` for one automatic choice when only load balancing is on.
+If a linked computer already has the name `auto`, that name selects it until v0.10.0. Use its ID.
+Shared work, check-ins and sessions with extra folders or folder limits stay here.
+A merge, rebase, missing origin, changed submodule or Git LFS change also keeps work here.
+Automatic selection never requests new access. A remote setup command requires Full access.
+
 ## Run a subagent on another computer
 
 Pass a linked computer name or ID to `compozy__subagent_delegate`. Set `computer` to `local` to select this computer.

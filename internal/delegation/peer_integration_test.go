@@ -224,6 +224,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
+	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)
+
 	t.Run("Should return a frozen tree and retry only a lost file export (IT-006, IT-009, IT-013)", peerReturns)
 	t.Run("Should store offline stops before and after child creation (IT-008)", peerStops)
 	t.Run("Should preserve the files and answer when the private ref is occupied (IT-009)", peerBlockedImport)
@@ -336,29 +339,7 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 	t.Helper()
 	now := time.Now().UTC()
 	ctx := t.Context()
-	if err := l.db.InsertWorkspace(
-		ctx,
-		workspace.Workspace{ID: "project", Name: "project", RootDir: t.TempDir(), CreatedAt: now, UpdatedAt: now},
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.db.RegisterSession(
-		ctx,
-		&store.SessionInfo{
-			ID:            "parent",
-			WorkspaceID:   "project",
-			ProfileID:     store.DefaultProfileID,
-			AgentName:     "coder",
-			Provider:      "claude",
-			RuntimeStatus: store.SessionRuntimeUnbound,
-			SessionType:   "user",
-			State:         "stopped",
-			CreatedAt:     now,
-			UpdatedAt:     now,
-		},
-	); err != nil {
-		t.Fatal(err)
-	}
+	l.registerParent(t, t.TempDir())
 	row := store.SessionSubagent{
 		ID:                 "sub",
 		WorkspaceID:        "project",
@@ -409,7 +390,17 @@ type peerWorkspace struct {
 }
 
 func (w peerWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
-	return worktree.Workspace{ID: "project", Root: w.root}, nil
+	return worktree.Workspace{
+		ID:        "project",
+		Name:      "project",
+		Root:      w.root,
+		Worktrees: config.DefaultWorktreesConfig(),
+	}, nil
+}
+
+func (w peerWorkspace) ListWorktreeWorkspaces(ctx context.Context) ([]worktree.Workspace, error) {
+	ws, err := w.ResolveWorktreeWorkspace(ctx, "project", store.DefaultProfileID)
+	return []worktree.Workspace{ws}, err
 }
 
 // The origin takes longer than a normal peer request. Its failure only requires a bundle.
@@ -595,4 +586,33 @@ func (l *peerLink) VerifyExport(
 		return remotehost.ErrCallerInvalid
 	}
 	return nil
+}
+
+func (l *peerLink) registerParent(t *testing.T, root string) {
+	t.Helper()
+	now := time.Now().UTC()
+	ctx := t.Context()
+	if err := l.db.InsertWorkspace(
+		ctx,
+		workspace.Workspace{ID: "project", Name: "project", RootDir: root, CreatedAt: now, UpdatedAt: now},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.db.RegisterSession(
+		ctx,
+		&store.SessionInfo{
+			ID:            "parent",
+			WorkspaceID:   "project",
+			ProfileID:     store.DefaultProfileID,
+			AgentName:     "coder",
+			Provider:      "claude",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			SessionType:   "user",
+			State:         "stopped",
+			CreatedAt:     now,
+			UpdatedAt:     now,
+		},
+	); err != nil {
+		t.Fatal(err)
+	}
 }

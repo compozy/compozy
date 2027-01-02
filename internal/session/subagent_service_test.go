@@ -581,6 +581,38 @@ func TestSubagentStartAdmission(t *testing.T) {
 		return s, runtime, parent
 	}
 
+	t.Run("Should queue automatic work once when all slots are full (IT-010)", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, runtime, parent := newService(t, 1)
+			s.worktrees = &subagentWorktreeStub{worktree: SubagentWorktree{ID: "isolated"}}
+			req := subagentTestRequest()
+			req.Isolation = SubagentIsolationWorktree
+			req.Place = func(_ context.Context, r *SubagentRequest) error {
+				r.Remote = &RemoteTarget{Local: store.ComputerPlacement{Reason: "all_full"}}
+				return nil
+			}
+			row := requireSubagent(t, s, req)
+			again := requireSubagent(t, s, req)
+			synctest.Wait()
+			if row.Status != store.SubagentStatusQueued || again.ID != row.ID || len(s.starts.pending) != 1 ||
+				row.PlacementJSON == "" || len(runtime.spawned) != 0 {
+				t.Fatalf("expected one queued row, got %+v and %+v", row, again)
+			}
+			parent.setCurrentTurnID("")
+			time.Sleep(agentLimitPollInterval)
+			synctest.Wait()
+			if len(runtime.spawned) != 1 || len(runtime.admitted) != 1 || len(s.starts.pending) != 0 {
+				t.Fatalf(
+					"starts %d, prompts %d, queued %d",
+					len(runtime.spawned),
+					len(runtime.admitted),
+					len(s.starts.pending),
+				)
+			}
+		})
+	})
+
 	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure"} {
 		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053", func(t *testing.T) {
 			t.Parallel()
@@ -1222,6 +1254,39 @@ func TestSubagentStartAdmission(t *testing.T) {
 
 // Invariant: one semantic request owns one child, failure cleanup, and one terminal event; owner: service.
 func TestSubagentDelegate(t *testing.T) {
+	t.Run("Should release the parent during placement and select once for concurrent replays", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			svc, _, _ := newSubagentTestService(t)
+			req := subagentTestRequest()
+			resume := make(chan struct{})
+			calls := 0
+			req.Place = func(_ context.Context, r *SubagentRequest) error {
+				calls++
+				<-resume
+				r.Remote = &RemoteTarget{Local: store.ComputerPlacement{Reason: "shared_checkout"}}
+				return nil
+			}
+			type result struct {
+				row Subagent
+				err error
+			}
+			replies := make(chan result, 2)
+			for range 2 {
+				go func() { row, err := svc.Delegate(t.Context(), req); replies <- result{row, err} }()
+			}
+			synctest.Wait()
+			unlock := svc.lock(req.Caller.SessionID)
+			unlock()
+			close(resume)
+			first, second := <-replies, <-replies
+			if first.err != nil || second.err != nil || calls != 1 || first.row.ID != second.row.ID ||
+				first.row.PlacementJSON == "" || second.row.PlacementJSON != first.row.PlacementJSON {
+				t.Fatalf("selection count %d, results %+v and %+v", calls, first, second)
+			}
+		})
+	})
+
 	t.Run("Should return held from wait mode without waiting for a paused child", func(t *testing.T) {
 		t.Parallel()
 		service, _, runtime := newSubagentTestService(t)
@@ -8148,7 +8213,7 @@ func TestSubagentIsolatedWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Isolation = "worktree"
-		row, _, err := s.reserveDelegation(t.Context(), req, SubagentTarget{}, 0, "fingerprint")
+		row, _, err := s.store.ReserveSubagent(t.Context(), s.delegationRow(req, SubagentTarget{}, 0, "fingerprint"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -8264,7 +8329,10 @@ func TestSubagentIsolationRecoveryMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.Isolation = "worktree"
-			row, _, err := s.reserveDelegation(t.Context(), req, SubagentTarget{}, 0, "fingerprint")
+			row, _, err := s.store.ReserveSubagent(
+				t.Context(),
+				s.delegationRow(req, SubagentTarget{}, 0, "fingerprint"),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -8924,6 +8992,7 @@ func (journalOwnedSubagents) SourceDelegations(context.Context) ([]store.SourceD
 		{SubagentID: "remote", Attached: 1, Phase: "running"},
 		{SubagentID: "uncertain", Attached: 1, Phase: "starting"},
 		{SubagentID: "orphan", Attached: 0, Phase: "admitting"},
+		{SubagentID: "fallback", Attached: 0, Phase: "admitting"},
 	}, nil
 }
 func (journalOwnedSubagents) TargetDelegations(context.Context) ([]store.TargetDelegation, error) {
@@ -8937,6 +9006,15 @@ func TestRemoteJournalRecovery(t *testing.T) {
 	t.Parallel()
 	s, db, _ := newSubagentTestService(t)
 	s.store = journalOwnedSubagents{db}
+	s.worktrees = &subagentWorktreeStub{}
+	local := orphanedDelegationRow()
+	local.ID = "fallback"
+	local.Isolation = SubagentIsolationWorktree
+	local.Status = store.SubagentStatusQueued
+	local.CreatedAt = s.now().Add(-time.Minute)
+	local.StartedAt = nil
+	local.PlacementJSON = `{"reason":"all_full"}`
+	db.rows[local.ID] = local
 	for _, id := range []string{"remote", "uncertain", "orphan"} {
 		row := orphanedDelegationRow()
 		row.ID = id
@@ -8949,6 +9027,10 @@ func TestRemoteJournalRecovery(t *testing.T) {
 	}
 	if err := s.Recover(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	if got := db.rows[local.ID]; got.Status != store.SubagentStatusFailed || got.SettledAt == nil ||
+		got.RemoteJSON != "" {
+		t.Fatalf("UT-050: detached wait did not settle locally: %+v", got)
 	}
 	if db.rows["remote"].Status != store.SubagentStatusRunning ||
 		db.rows["uncertain"].Status != store.SubagentStatusQueued ||

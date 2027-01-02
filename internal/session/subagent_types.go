@@ -92,10 +92,11 @@ type SubagentHandoff struct {
 
 // SubagentRequest is one delegation request.
 type SubagentRequest struct {
-	Remote       *RemoteTarget `json:"-"`
-	Computer     string        `json:",omitzero"`
-	Files        []string      `json:",omitzero"`
-	ReturnFiles  []string      `json:",omitzero"`
+	Place        func(context.Context, *SubagentRequest) error `json:"-"`
+	Remote       *RemoteTarget                                 `json:"-"`
+	Computer     string                                        `json:",omitzero"`
+	Files        []string                                      `json:",omitzero"`
+	ReturnFiles  []string                                      `json:",omitzero"`
 	fileManifest string
 	remotePrior  bool
 
@@ -172,15 +173,22 @@ type SubagentPermissionLimit struct {
 	ChildOwnsLevel bool
 }
 
+type SubagentCapacity struct {
+	Name      string `json:"name"`
+	FreeSlots int    `json:"free_slots"`
+}
+
 // SubagentCapabilities answers compozy__subagent_capabilities.
 type SubagentCapabilities struct {
-	ParentSessionID string
-	Inherited       SubagentTarget
-	PermissionMode  compozyconfig.PermissionMode
-	Depth           int
-	Live            int
-	Agents          []SubagentAgentOption
-	Providers       []SubagentProviderOption
+	DistributionEnabled bool
+	Computers           []SubagentCapacity
+	ParentSessionID     string
+	Inherited           SubagentTarget
+	PermissionMode      compozyconfig.PermissionMode
+	Depth               int
+	Live                int
+	Agents              []SubagentAgentOption
+	Providers           []SubagentProviderOption
 }
 
 // Subagent is a store row plus call-scoped presentation fields.

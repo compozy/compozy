@@ -17,6 +17,7 @@ type StartupPromptContext struct {
 	Permissions              compozyconfig.PermissionMode
 	EffectiveWorkspaceAccess string
 	LocalComputerName        string
+	DistributeSubagents      bool
 
 	StartedBy          store.SessionStartedBy `json:"-"`
 	InstanceID         string

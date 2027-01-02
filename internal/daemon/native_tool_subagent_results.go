@@ -71,12 +71,17 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 	}
 	return map[string]any{
 		parentSessionIDPayloadKey: c.ParentSessionID,
-		"inherited":               subagentRuntimePayload(c.Inherited),
-		"permission_mode":         c.PermissionMode,
-		"depth":                   c.Depth,
-		"live_subagents":          c.Live,
-		"agents":                  agents,
-		"providers":               providers,
+		"distribution": map[string]any{
+			"enabled":            c.DistributionEnabled,
+			"requires_isolation": session.SubagentIsolationWorktree,
+			"computers":          c.Computers,
+		},
+		"inherited":       subagentRuntimePayload(c.Inherited),
+		"permission_mode": c.PermissionMode,
+		"depth":           c.Depth,
+		"live_subagents":  c.Live,
+		"agents":          agents,
+		"providers":       providers,
 	}
 }
 

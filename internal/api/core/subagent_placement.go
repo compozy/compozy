@@ -24,16 +24,25 @@ func supportsPlacement(caps []string, kind string) bool {
 // A named choice bypasses automatic weights and capacity limits. The target still enforces its hard limit.
 func (h *BaseHandlers) ProbeSubagent(
 	trees *worktree.Service,
-) func(context.Context, *delegation.Grant, *delegation.Request, *computers.PlacementDecision, string) error {
+) delegation.Probe {
 	return func(
 		ctx context.Context, g *delegation.Grant, r *delegation.Request,
-		d *computers.PlacementDecision, checkout string,
+		d *computers.PlacementDecision, checkout string, reach func(string) bool,
 	) error {
 		if g.Skills.Mode == store.PermissionList && len(g.Skills.Names) > 0 {
 			r.ProjectSkills = h.committedSkills(ctx, trees, g, r, checkout)
 		}
 		service := h.SubagentPlacementService(g.Level == config.PermissionModeApproveAll)
 		p := subagentProbeRequest(g, r)
+		if r.Choice == delegation.Automatic {
+			p.ProjectComputerID = computers.LocalID
+			p.Reach = func(id remoteproto.ComputerID) bool {
+				return id == computers.LocalID || reach != nil && reach(string(id))
+			}
+			choice, err := service.Preview(ctx, p)
+			*d = choice
+			return err
+		}
 		probe, cancel := context.WithTimeout(ctx, computers.PlacementTimeout)
 		defer cancel()
 		candidates, err := service.Candidates(probe, p)

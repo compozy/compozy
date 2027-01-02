@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -9,15 +10,26 @@ import (
 )
 
 type RemoteDelegator interface {
-	Begin(context.Context, *store.SessionSubagent, *RemoteTarget) (store.SessionSubagent, bool, error)
+	Plan(context.Context, *store.SessionSubagent, *RemoteTarget) (DelegationPlan, error)
 	Dispatch(context.Context, string) error
 	Cancel(context.Context, string, string) error
 	Owns(context.Context, string) (bool, error)
 }
 
+// A remote plan reserves the row and the journal together. A local plan hands its slot to the start queue.
+type DelegationPlan struct {
+	Reserve func(context.Context) (store.SessionSubagent, bool, error)
+	BaseRef string
+	Slot    SlotGrant
+	Limit   int
+	Release func() error
+}
+
 // RemoteTarget is private launch state. Only the operator's choice enters the fingerprint.
 type RemoteTarget struct {
 	DecisionJSON    string
+	Reach           func(string) bool
+	Local           store.ComputerPlacement
 	Profile, Branch string
 	ProjectSkills   []string
 	Named           bool
@@ -110,6 +122,9 @@ func (s *subagentService) ScheduleLocal(
 	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
 	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
 	if err != nil {
+		if slot, ok := ctx.Value(subagentSlotKey{}).(subagentReservation); ok && start.reservation.grant.ID == "" {
+			err = errors.Join(err, s.starts.manager.ReleaseSlot(slot.grant.Owner, slot.grant.ID))
+		}
 		start.finish()
 		s.launch(func() {
 			_, failure := s.failDelegation(s.ctx, &row, "", err)
@@ -207,4 +222,114 @@ func (s *subagentService) ReleaseRemoteInput(
 		}
 	}
 	return true, nil
+}
+
+const delegationLockPrefix = "delegation:"
+
+// Keep only the request lock during a probe. Other children and stops can still take the parent lock.
+func (s *subagentService) lockAdmission(ctx context.Context, parent, id string) (*subagentParentLock, func(), error) {
+	done, err := s.lockContext(ctx, delegationLockPrefix+id)
+	if err != nil {
+		return nil, nil, err
+	}
+	lock, release := s.retainParentLock(parent)
+	if err := lock.mu.LockContext(ctx); err != nil {
+		release()
+		done()
+		return nil, nil, err
+	}
+	return lock, func() { lock.mu.Unlock(); release(); done() }, nil
+}
+
+func (s *subagentService) reserveWithFiles(
+	ctx context.Context, req *SubagentRequest, snap subagentSnapshot, resolution *subagentResolution,
+	fingerprint string, parent *subagentParentLock,
+) (store.SessionSubagent, bool, error) {
+	depth, err := s.depth(ctx, req.Caller.SessionID)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	id := subagentID(req.Caller.SessionID, req.IdempotencyKey)
+	if err := s.prepareFiles(ctx, req, snap, resolution.authority, id); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	row := s.delegationRow(*req, resolution.target, depth, fingerprint)
+	saved, created, err := s.reservePlacement(ctx, req, row, resolution, parent)
+	if err != nil && req.fileManifest != "" {
+		s.removeFiles(ctx, id, true)
+	}
+	if (err != nil || !created) && resolution.plan.Release != nil {
+		err = errors.Join(err, resolution.plan.Release())
+	}
+	return saved, created, err
+}
+
+func (s *subagentService) reservePlacement(ctx context.Context, req *SubagentRequest, row *store.SessionSubagent,
+	resolution *subagentResolution, parent *subagentParentLock) (store.SessionSubagent, bool, error) {
+	if req.Place == nil && req.Remote == nil {
+		return s.store.ReserveSubagent(ctx, row)
+	}
+	parent.mu.Unlock()
+	plan, err := s.planDelegation(ctx, req, row, resolution)
+	parent.mu.Lock()
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	resolution.plan = plan
+	if _, err := s.caller(ctx, req.Caller); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if plan.Reserve != nil {
+		return plan.Reserve(ctx)
+	}
+	if plan.BaseRef != "" {
+		req.BaseRef = plan.BaseRef
+	}
+	return s.store.ReserveSubagent(ctx, row)
+}
+
+func (s *subagentService) planDelegation(ctx context.Context, req *SubagentRequest, row *store.SessionSubagent,
+	resolution *subagentResolution) (DelegationPlan, error) {
+	if place := req.Place; place != nil {
+		req.Place = nil
+		if err := place(ctx, req); err != nil {
+			return DelegationPlan{}, err
+		}
+	}
+	if req.Remote == nil {
+		return DelegationPlan{}, nil
+	}
+	to := *req.Remote
+	req.Remote = nil
+	if to.Local.Reason != "" {
+		raw, err := json.Marshal(to.Local)
+		row.PlacementJSON = string(raw)
+		return DelegationPlan{}, err
+	}
+	if s.remote == nil {
+		return DelegationPlan{}, ErrSubagentTargetUnavailable
+	}
+	to.Request = *req
+	to.Request.PermissionMode = cmp.Or(resolution.mode, resolution.limit)
+	to.Request.Target = resolution.target
+	to.Prompt = s.firstPrompt(ctx, row, req.Task)
+	return s.remote.Plan(ctx, row, &to)
+}
+
+// Transfer the prior pin to the flight while the caller holds the parent lock.
+func (s *subagentService) scheduleReservedDelegation(
+	ctx context.Context, req *SubagentRequest, parent *Info, row *store.SessionSubagent,
+	resolution *subagentResolution, release func(),
+) (*subagentStart, bool, error) {
+	if plan := resolution.plan; plan.Slot.ID != "" {
+		ctx = WithSubagentSlot(ctx, plan.Slot, plan.Limit)
+	}
+	start := s.prepareDelegationStart(ctx, req, parent, row, resolution)
+	finish := start.finish
+	start.finish = func() { release(); finish() }
+	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
+	if err != nil && resolution.plan.Release != nil && start.reservation.grant.ID == "" {
+		err = errors.Join(err, resolution.plan.Release())
+	}
+	return start, queued, err
 }

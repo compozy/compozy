@@ -36,8 +36,10 @@ type ParentReader interface {
 	EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error)
 	RemoteChildDepth(context.Context, *session.Info) (int, error)
 }
+type Probe func(context.Context, *Grant, *Request, *computers.PlacementDecision, string, func(string) bool) error
+
 type Source struct {
-	Probe       func(context.Context, *Grant, *Request, *computers.PlacementDecision, string) error
+	Probe       Probe
 	DB          Journals
 	Client      Sender
 	Roster      session.RemoteRoster
@@ -100,41 +102,85 @@ func NewRemoteTarget(
 	return &session.RemoteTarget{DecisionJSON: raw, Profile: profile, Branch: branch, Named: named}, nil
 }
 
-func (s *Source) Begin(
-	ctx context.Context,
-	row *store.SessionSubagent,
-	to *session.RemoteTarget,
-) (store.SessionSubagent, bool, error) {
+func (s *Source) Plan(
+	ctx context.Context, row *store.SessionSubagent, to *session.RemoteTarget,
+) (session.DelegationPlan, error) {
 	var d computers.PlacementDecision
 	if err := decode(to.DecisionJSON, &d); err != nil {
-		return store.SessionSubagent{}, false, err
+		return session.DelegationPlan{}, err
 	}
 	id := string(d.Chosen.ComputerID)
-	if id == "" || d.Chosen.ComputerID == computers.LocalID {
-		return store.SessionSubagent{}, false, errInvalid
+	if to.Named && id == "" || d.Chosen.ComputerID == computers.LocalID {
+		return session.DelegationPlan{}, errInvalid
 	}
 	g, parent, err := s.admissionGrant(ctx, row, &to.Request, id, d.Chosen.Name)
-	if errors.Is(err, errDenied) {
-		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, notPermitted)
-	}
 	if err != nil {
-		return store.SessionSubagent{}, false, err
+		return constrainedPlan(row, to, d.Chosen.Name, err)
 	}
 	delegationID := "del-" + rand.Text()
 	fixed, err := s.snapshot(ctx, row, parent, to, d, delegationID)
 	if err != nil {
-		return store.SessionSubagent{}, false, err
+		return constrainedPlan(row, to, d.Chosen.Name, err)
 	}
-	if to.Named && s.Probe == nil {
-		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, string(computers.NoAnswer))
+	if s.Probe == nil {
+		return session.DelegationPlan{}, NotReady(d.Chosen.Name, string(computers.NoAnswer))
 	}
-	if to.Named {
-		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.ProjectRoot); err != nil {
-			return store.SessionSubagent{}, false, err
+	if err := s.Probe(ctx, &g, &fixed.Wire, &fixed.Choice, fixed.ProjectRoot, to.Reach); err != nil {
+		return session.DelegationPlan{}, err
+	}
+	return s.planChoice(row, &fixed, &g, delegationID)
+}
+
+var errLocalOnly = errors.New("delegation: the parent or project requires local execution")
+
+func constrainedPlan(
+	row *store.SessionSubagent,
+	to *session.RemoteTarget,
+	name string,
+	cause error,
+) (session.DelegationPlan, error) {
+	p, err := LocalConstraint(&to.Request, name, false, false, errors.Is(cause, errLocalOnly), cause)
+	if err != nil {
+		return session.DelegationPlan{}, err
+	}
+	row.PlacementJSON, err = encode(&p)
+	return session.DelegationPlan{}, err
+}
+
+func (s *Source) planChoice(
+	row *store.SessionSubagent,
+	fixed *sourceRequest,
+	g *Grant,
+	id string,
+) (session.DelegationPlan, error) {
+	d := &fixed.Choice
+	if d.Chosen.ComputerID == computers.LocalID && d.Chosen.State == computers.Available {
+		slot, err := s.Slots.ReserveSlot(
+			session.SlotRequest{Owner: string(computers.LocalID), RequestID: id},
+			d.Chosen.Limit,
+		)
+		if err == nil {
+			plan := session.DelegationPlan{Slot: slot, Limit: d.Chosen.Limit, BaseRef: fixed.Wire.Head,
+				Release: func() error { return s.Slots.ReleaseSlot(slot.Owner, slot.ID) }}
+			if err := place(row, fixed, d); err != nil {
+				return session.DelegationPlan{}, errors.Join(err, plan.Release())
+			}
+			return plan, nil
 		}
-		fixed.Choice = d
+		if !errors.Is(err, session.ErrAutomaticLimit) {
+			return session.DelegationPlan{}, err
+		}
+		*d, err = computers.RetryPlacement(*d, computers.AutomaticLimitReached)
+		if err != nil {
+			return session.DelegationPlan{}, err
+		}
 	}
-	return s.reserve(ctx, row, &fixed, &g, delegationID)
+	if d.Chosen.ComputerID == computers.LocalID {
+		return session.DelegationPlan{BaseRef: fixed.Wire.Head}, place(row, fixed, d)
+	}
+	return session.DelegationPlan{Reserve: func(ctx context.Context) (store.SessionSubagent, bool, error) {
+		return s.reserve(ctx, row, fixed, g, id)
+	}}, nil
 }
 
 func (s *Source) admissionGrant(
@@ -148,17 +194,20 @@ func (s *Source) admissionGrant(
 		return Grant{}, nil, err
 	}
 	if constraint.Reason != "" {
-		return Grant{}, nil, errDenied
+		return Grant{}, nil, errLocalOnly
 	}
-	g, parent, err := s.currentGrant(ctx, row.ParentSessionID, id)
+	g, parent, err := s.parentGrant(ctx, row.ParentSessionID, id)
+	if errors.Is(err, errDenied) && id != "" {
+		return Grant{}, nil, NotReady(name, notPermitted)
+	}
 	if err != nil {
 		return Grant{}, nil, err
 	}
 	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
-		return Grant{}, nil, errDenied
+		return Grant{}, nil, NotReady(name, notPermitted)
 	}
 	if err := g.restrict(req); err != nil {
-		return Grant{}, nil, err
+		return Grant{}, nil, NotReady(name, notPermitted)
 	}
 	return g, parent, nil
 }
@@ -219,7 +268,7 @@ func (s *Source) snapshot(
 		return sourceRequest{}, err
 	}
 	if len(ws.AdditionalDirs) > 0 {
-		return sourceRequest{}, NotReady(d.Chosen.Name, notPermitted)
+		return sourceRequest{}, errLocalOnly
 	}
 	var pack worktree.FilePack
 	if err := decode(row.FilesJSON, &pack); err != nil {
@@ -238,24 +287,16 @@ func (s *Source) snapshot(
 	}
 	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
 	if err != nil {
-		if p, reason := LocalConstraint(
-			&to.Request,
-			d.Chosen.Name,
-			false,
-			false,
-			false,
-			err,
-		); p.Cause != "" &&
-			reason != nil {
-			return sourceRequest{}, reason
-		}
 		return sourceRequest{}, err
 	}
 	key, err := s.Trees.RepositoryKey(ctx, input.CheckoutRoot)
 	if err != nil {
 		return sourceRequest{}, err
 	}
-	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
+	if key == "" {
+		return sourceRequest{}, worktree.ErrMoveNoOrigin
+	}
+	if pack.Commit != "" && pack.Commit != git.Head {
 		return sourceRequest{}, NotReady(d.Chosen.Name, "local_checkout_state")
 	}
 	fixed := sourceRequest{CreatedAt: timestamp(row.CreatedAt),
@@ -290,6 +331,18 @@ func (s *Source) snapshot(
 }
 
 func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *session.Info, error) {
+	if id == "" {
+		return Grant{}, nil, errDenied
+	}
+	g, p, err := s.parentGrant(ctx, parent, id)
+	if errors.Is(err, errLocalOnly) {
+		return Grant{}, nil, errDenied
+	}
+	return g, p, err
+}
+
+// Only automatic planning can read the parent grant before a computer is selected.
+func (s *Source) parentGrant(ctx context.Context, parent, id string) (Grant, *session.Info, error) {
 	p, err := s.Parents.StoredStatus(ctx, parent)
 	if err != nil {
 		return Grant{}, nil, err
@@ -300,7 +353,10 @@ func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *s
 	if p.Lineage.RemoteSubagentRoot(p.ID) {
 		return Grant{}, nil, &Refusal{Code: "computer_not_transitive"}
 	}
-	if p.Type == session.SessionTypeTriage || s.Reach == nil || !s.Reach(ctx, p, id) {
+	if p.Type == session.SessionTypeTriage {
+		return Grant{}, nil, errLocalOnly
+	}
+	if s.Reach == nil || id != "" && !s.Reach(ctx, p, id) {
 		return Grant{}, nil, errDenied
 	}
 	policy, err := s.Parents.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, p), parent)
@@ -308,7 +364,7 @@ func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *s
 		return Grant{}, nil, err
 	}
 	if policy.ConfinedToPaths() {
-		return Grant{}, nil, errDenied
+		return Grant{}, nil, errLocalOnly
 	}
 	depth, err := s.Parents.RemoteChildDepth(ctx, p)
 	if err != nil {
