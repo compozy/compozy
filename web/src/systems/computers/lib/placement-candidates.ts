@@ -19,8 +19,8 @@ export interface PlacementCandidateView {
   addProject?: AddProjectState;
 }
 
-/** The text of a candidate state. A later daemon can send a state that this app does not know. */
-function candidateStateText(state: string, locale: Locale): string {
+/** The text of a candidate state, or `null` for a state of a later daemon. */
+export function knownCandidateStateText(state: string, locale: Locale): string | null {
   switch (state) {
     case "automatic_limit_reached":
       return m.computers_candidate_full({}, { locale });
@@ -61,13 +61,14 @@ function candidateStateText(state: string, locale: Locale): string {
     case "no_answer":
       return m.computers_candidate_no_answer({}, { locale });
     default:
-      return m.computers_candidate_unavailable({}, { locale });
+      return null;
   }
 }
 
 function candidateDetail(state: string, agents: AgentSlots | null, locale: Locale): string {
   if (state === "selected" || state === "available") return agentSlotsText(agents, locale);
-  const text = candidateStateText(state, locale);
+  const text =
+    knownCandidateStateText(state, locale) ?? m.computers_candidate_unavailable({}, { locale });
   return state === "automatic_limit_reached" && agents
     ? `${text} · ${agentSlotsText(agents, locale)}`
     : text;

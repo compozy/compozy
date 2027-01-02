@@ -7,6 +7,7 @@ import { ArrowUpRight, ChevronLeft, Square } from "@compozy/ui/icons";
 import { Button, PopoverTitle, StateGlyph } from "@compozy/ui";
 
 import { useSubagentDisplay } from "../../hooks/use-subagent-display";
+import { subagentErrorText } from "../../lib/subagent-error-text";
 import { SubagentCodeReturn } from "./subagent-code-return";
 import { SubagentElapsed } from "./subagent-elapsed";
 import { SubagentFileReturn } from "./subagent-file-return";
@@ -70,11 +71,11 @@ function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boole
   );
 }
 
-function DetailFallback({ subagent }: { subagent: SubagentView }) {
-  if (subagent.error) {
+function DetailFallback({ subagent, error }: { subagent: SubagentView; error: string }) {
+  if (error) {
     return (
       <p className="text-small-body text-pretty text-destructive" role="alert">
-        {subagent.error}
+        {error}
       </p>
     );
   }
@@ -107,6 +108,7 @@ export function SubagentDetail({
 }: SubagentDetailProps) {
   const locale = useLocale();
 
+  const error = subagentErrorText(subagent, locale);
   const stoppable = isSubagentStoppable(subagent) && onStop !== undefined;
   const { pending, stop } = useSubagentStop(
     stoppable ? () => onStop(subagent) : undefined,
@@ -174,15 +176,15 @@ export function SubagentDetail({
           <SubagentCodeReturn onRetry={onRetryReturn} subagent={subagent} />
           <SubagentFileReturn onRetry={onRetryReturn} subagent={subagent} />
         </div>
-        {children && subagent.error ? (
+        {children && error ? (
           // The row's own error stays visible whatever the transcript is doing.
           <p className="px-4 text-small-body text-pretty text-destructive" role="alert">
-            {subagent.error}
+            {error}
           </p>
         ) : null}
         {children ?? (
           <div className="px-4 pb-2">
-            <DetailFallback subagent={subagent} />
+            <DetailFallback error={error} subagent={subagent} />
           </div>
         )}
       </div>

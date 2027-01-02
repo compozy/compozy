@@ -127,7 +127,8 @@ function SubagentCardMain({
   settled: boolean;
   notice?: string;
 }) {
-  const lines = subagentCardLines(subagent);
+  const locale = useLocale();
+  const lines = subagentCardLines(subagent, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
     <>

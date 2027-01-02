@@ -109,7 +109,7 @@ export function SubagentHoverContent({
   const runtime = subagentRuntimeLabel(subagent);
   const failed = subagent.status === "failed";
   const display = useSubagentDisplay(subagent, { stale });
-  const preview = subagentHoverPreview(subagent);
+  const preview = subagentHoverPreview(subagent, locale);
   const worktree = subagentWorktree(subagent);
   // The isolated worktree's own name replaces a generic location Worktree row.
   const facts: HoverFact[] = [
