@@ -146,6 +146,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			&accepted,
 		); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
 			accepted.Job.Schedule.Expr != "0 9 * * 3" || accepted.Suggestion.Payload.Schedule == nil || accepted.Suggestion.Payload.Schedule.Expr != accepted.Job.Schedule.Expr ||
+			accepted.Job.JobAuthorPayload == nil ||
 			accepted.Job.AuthoredBy != "operator" ||
 			accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
 			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
