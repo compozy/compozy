@@ -621,7 +621,7 @@ describe("Deliveries of an agent [UT-037]", () => {
   const server = setupServer(...deliveryHandlers);
 
   beforeAll(() => {
-    server.listen({ onUnhandledRequest: "error" });
+    server.listen({ onUnhandledFrame: "error" });
     server.events.on("request:start", ({ request }) => reads.push(new URL(request.url)));
   });
   afterEach(() => {

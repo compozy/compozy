@@ -317,6 +317,7 @@ Check that only the other entry remains. End that session. Check that the list i
 
 This part needs the signed desktop app and the daemon of the same build on one Mac. It also needs TextEdit, a second
 computer or browser, two profiles, and two agents that can run a session. Walk it in `en` and `pt-BR`, in dark and light.
+Steps 16 to 18 need the same build on a Windows computer and on a Linux computer.
 
 1. Open **Settings → Desktop apps** before you enable it. Check that the switch is off and that each fixed refusal has a reason and no control.
 2. Enable the switch. Withhold one macOS permission. Check that only its row says **Missing**.
@@ -333,6 +334,9 @@ computer or browser, two profiles, and two agents that can run a session. Walk i
 13. Open the page in a desktop app without `native_apps.open_permission`. Check that it asks for an update.
 14. Stop the driver process. Check the message. Start one more action and check that the page recovers.
 15. Repeat steps 1 to 5 at 390 px in `pt-BR`. Check that no text is cut and that no control is off the screen.
+16. Repeat steps 1, 4, 5, 7 and 12 in the desktop app on Windows. Check that no permission step and no settings link shows, and that each app has a readable name.
+17. Open the page on Windows through Remote Desktop. Check that it names the remote session. Sign in at the computer. Check that the notice disappears within five seconds.
+18. On Linux, open the page in a Wayland session and in GNOME. Check that it asks for a local X11 session with a desktop such as Xfce.
 
 ## SC-008 — Desktop app access on Windows (untested)
 

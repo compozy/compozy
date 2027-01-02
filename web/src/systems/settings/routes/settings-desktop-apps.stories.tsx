@@ -78,6 +78,20 @@ export const DriverStopped: Story = enabledWith({
   apps: [],
 });
 
+export const RemoteSession: Story = enabledWith({
+  platform: "windows",
+  state: "remote_session",
+  permissions: undefined,
+  apps: [],
+});
+
+export const LinuxSessionUnsupported: Story = enabledWith({
+  platform: "linux",
+  state: "unsupported_platform",
+  permissions: undefined,
+  apps: [],
+});
+
 export const InUse: Story = enabledWith({ active: nativeAppActivityFixture });
 
 export const Waiting: Story = enabledWith({

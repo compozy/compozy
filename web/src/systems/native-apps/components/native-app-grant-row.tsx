@@ -6,6 +6,7 @@ import { X } from "@compozy/ui/icons";
 import { SettingRow } from "@/systems/settings";
 
 import { useNativeAppGrant } from "../hooks/use-native-app-grant";
+import { nativeAppName } from "../lib/app-name";
 import { grantAccess } from "../lib/holders";
 import { refusalReason } from "../lib/refusals";
 import type { NativeAppActivity, NativeAppGrant, NativeAppHolder } from "../types";
@@ -51,7 +52,7 @@ export function NativeAppGrantRow({
 }: NativeAppGrantRowProps) {
   const locale = useLocale();
   const change = useNativeAppGrant(profile, holder, grant.app_id);
-  const name = grant.display_name || grant.app_id;
+  const name = nativeAppName(grant);
   return (
     <SettingRow
       className="flex-nowrap py-2 pe-2.5"
