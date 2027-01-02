@@ -3,11 +3,13 @@ import { useState } from "react";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { profilesListOptions } from "@/systems/profiles";
-import { continueInterruptedSession } from "@/systems/session/adapters/session-restart-api";
-import { invalidateSessionMutationQueries } from "@/systems/session/lib/session-query-invalidation";
-import { TerminalApiError } from "@/systems/terminal/adapters/terminal-api-http";
-import { runTerminalAgain } from "@/systems/terminal/adapters/terminal-runs-api";
-import { terminalRunAgainRefusal } from "@/systems/terminal/lib/terminal-run-again-refusal";
+import { continueInterruptedSession, invalidateSessionMutationQueries } from "@/systems/session";
+import {
+  runTerminalAgain,
+  TerminalApiError,
+  terminalRunAgainRefusal,
+} from "@/systems/terminal/parts";
+import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
 import { continueDaemonRestart } from "../adapters/restart-report-api";
 import { settingsKeys } from "../lib/query-keys";
@@ -65,7 +67,7 @@ export function useRestartReportActions() {
             ? [
                 invalidateSessionMutationQueries(
                   queryClient,
-                  item.workspace_id ?? "",
+                  workspaceSelectorOf(item),
                   item.session_id,
                   LOCAL_COMPUTER_ID
                 ),
@@ -97,11 +99,17 @@ export function useRestartReportActions() {
   };
 }
 
+/** An item of User scope has no workspace. Its routes and its cache use the selector. */
+function workspaceSelectorOf(item: RestartReportItem): string {
+  return item.workspace_id || USER_SCOPE_SELECTOR;
+}
+
 async function continueOne(
   item: RestartReportItem,
   profile: string | undefined
 ): Promise<RestartItemProgress | null> {
-  if (!item.session_id || !item.interruption_id) return null;
+  if (!item.session_id || !item.interruption_id || profile === undefined)
+    return { status: "no_reply" };
   const result = await continueInterruptedSession(
     item.session_id,
     item.interruption_id,
@@ -150,9 +158,9 @@ async function runAgain(
   item: RestartReportItem,
   profile: string | undefined
 ): Promise<RestartItemProgress | null> {
-  if (!item.workspace_id || item.run === undefined || profile === undefined) return null;
+  if (item.run === undefined || profile === undefined) return { status: "no_reply" };
   try {
-    await runTerminalAgain(item.workspace_id, item.id, item.run, { profile });
+    await runTerminalAgain(workspaceSelectorOf(item), item.id, item.run, { profile });
     return { status: "accepted" };
   } catch (error) {
     // Another client started it first, so the command runs.
