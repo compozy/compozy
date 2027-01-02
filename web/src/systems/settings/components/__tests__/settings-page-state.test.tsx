@@ -156,7 +156,8 @@ describe("The desktop apps page shows the real state", () => {
       createMswFetch(() => handlers)
     );
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      // The status and the grants own their retries, so only the wait between two tries goes away.
+      defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } },
     });
     const router = createRouter({
       routeTree: createRootRoute({ component: NativeAppsSettings }),
@@ -365,9 +366,9 @@ describe("The desktop apps page shows the real state", () => {
     statusCode = 500;
     grants = { default: [] };
     renderPage();
-    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 8_000 });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     statusCode = 200;
     fireEvent.click(retry);
     expect(await screen.findByText("No agent can use an app yet")).toBeInTheDocument();
-  }, 12_000);
+  });
 });
