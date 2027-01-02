@@ -127,10 +127,15 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 
 1. Stop the daemon after it claims a continuation and before it records the input. Start the daemon again.
 2. Verify that the turn requires attention. Select Continue twice. Verify one new turn.
-3. Repeat with an answered question. Verify that the provider receives the saved answer once.
-4. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
-5. Verify one interruption in the new report. Only the second turn can continue automatically.
-6. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.
+3. Repeat after the answer appears in the transcript. Verify one answer in the transcript and one delivery to the provider.
+4. Stop after the new turn boundary is saved and before the input event. Repeat during the first manual retry.
+   Repeat with one or two retries that fail before they save a new boundary.
+5. Select Continue. Verify one delivery. A different turn boundary or a later input must prevent this retry.
+6. Let the provider finish with a blocking question. Answer after restart. Stop before the answer input event.
+7. Repeat with Skip, before and after the boundary write. Verify one delivery after Continue and no premature completion.
+8. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
+9. Verify one interruption in the new report. Only the second turn can continue automatically.
+10. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.
 
 ## First restart after an upgrade
 

@@ -956,8 +956,24 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			},
 		)
 	}
-	for _, action := range []string{"answer", "skip", "retry answer", "retry skip", "replace", "expire", "provider done", "answer before stop", "cancel before stop"} {
-		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
+	for _, tc := range []struct {
+		action         string
+		done, boundary bool
+	}{
+		{action: "answer"}, {action: "skip"}, {action: "replace"}, {action: "expire"},
+		{action: "provider done"}, {action: "answer before stop"}, {action: "cancel before stop"},
+		{action: "retry answer"}, {action: "retry skip"},
+		{action: "retry answer", done: true}, {action: "retry skip", done: true},
+		{action: "retry answer", done: true, boundary: true}, {action: "retry skip", done: true, boundary: true},
+	} {
+		action, name := tc.action, tc.action
+		if tc.done {
+			name += " after provider completion"
+		}
+		if tc.boundary {
+			name += " with only a dispatch boundary"
+		}
+		t.Run("Should settle a question once on "+name+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
 			ctx := t.Context()
 			db := openManagerInputQueueStore(t)
 			h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db),
@@ -968,7 +984,8 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
 			h.driver.promptHook = restartPromptUntilProcessExit(t)
 			var provider chan acp.AgentEvent
-			if action == "provider done" || action == "answer before stop" || action == "cancel before stop" {
+			providerDone := tc.done || action == "provider done"
+			if providerDone || action == "answer before stop" || action == "cancel before stop" {
 				provider = make(chan acp.AgentEvent, 1)
 				h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) {
 					return provider, nil
@@ -1026,7 +1043,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			}
 			if provider != nil {
 				pending, err := h.manager.HasPendingRestart(ctx, active.ID)
-				if err != nil || pending != (action == "provider done") {
+				if err != nil || pending != providerDone {
 					t.Fatalf("pending after done = %t, %v", pending, err)
 				}
 				if !pending {
@@ -1088,16 +1105,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 					change.Answer, change.AnswerText = storedClarifyAnswer(answer), clarifyAnswerText(&answer)
 					want = "You asked: Which currency?\nThe operator answered: BRL"
 				}
-				_, entry := leaseRestartInput(t, h.manager, row, &change)
-				if err := h.manager.inputQueue.MarkFailed(ctx, active.ID, entry.ID, "dispatch failed"); err != nil {
-					t.Fatal(err)
-				}
-				h.manager.releaseBootReservations()
-				failed, err := db.SessionInterruption(ctx, active.ID, row.ID)
-				if err != nil || failed == nil || failed.Reason != restartDispatchFailed {
-					t.Fatalf("failed receipt = %+v, %v", failed, err)
-				}
-				retryFailedRestart(t, h.manager, failed)
+				retryRestartQuestion(t, h.manager, row, &change, tc.done, tc.boundary)
 			case "answer", "provider done":
 				want = raceRestartAnswers(t, h.manager, scope)
 			case "skip":
@@ -1177,13 +1185,68 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			if err != nil || len(info.PendingInteractions) != 0 || info.PendingClarifyCount != 0 {
 				t.Fatalf("question still visible = %+v, %v", info, err)
 			}
-			events, err := h.manager.Events(ctx, active.ID, store.EventQuery{
-				Type: EventTypeClarify, TurnID: "clarify:refund", Forward: true,
-			})
-			if err != nil || len(events) != 2 || events[1].ID != "refund-"+final.Status {
-				t.Fatalf("question transcript = %+v, %v", events, err)
-			}
+			requireRestartQuestionTranscript(t, h.manager, active.ID, final.Status)
 		})
+	}
+}
+
+func requireRestartQuestionTranscript(t *testing.T, m *Manager, sessionID, status string) {
+	t.Helper()
+	events, err := m.Events(t.Context(), sessionID, store.EventQuery{
+		Type: EventTypeClarify, TurnID: "clarify:refund", Forward: true,
+	})
+	if err != nil || len(events) != 2 || events[1].ID != "refund-"+status {
+		t.Fatalf("question transcript = %+v, %v", events, err)
+	}
+}
+
+func retryRestartQuestion(
+	t *testing.T, m *Manager, row *store.SessionInterruption, change *store.PendingInteractionTransition,
+	crash, boundary bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	active, entry := leaseRestartInput(t, m, row, change)
+	if boundary {
+		if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var failed *store.SessionInterruption
+	if crash {
+		failed = captureFailedRestartInput(t, m, row, entry.ID)
+		if started, err := m.ResumeInterruptedSession(ctx, row.SessionID); err != nil || started {
+			t.Fatalf("automatic answer retry = %t, %v", started, err)
+		}
+	} else {
+		// The normal answer path publishes the committed resolution before dispatch fails.
+		winner, err := m.interactionForResolution(
+			ctx,
+			row.SessionID,
+			store.PendingInteractionKindClarify,
+			row.QuestionID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.applyPendingInteractionCommit(row.SessionID, &winner)
+		if err := m.publishOrphanClarification(ctx, winner); err != nil {
+			t.Fatal(err)
+		}
+		requireRestartQuestionTranscript(t, m, row.SessionID, change.Status)
+		if err := m.inputQueue.MarkFailed(ctx, row.SessionID, entry.ID, "dispatch failed"); err != nil {
+			t.Fatal(err)
+		}
+		m.releaseBootReservations()
+		failed, err = m.interruptions().SessionInterruption(ctx, row.SessionID, row.ID)
+		if err != nil || failed == nil || failed.Reason != restartDispatchFailed {
+			t.Fatalf("failed receipt = %+v, %v", failed, err)
+		}
+	}
+	retryFailedRestart(t, m, failed)
+	skipped, err := m.restartEventExists(ctx, row.SessionID, row.TurnID, restartSkippedEvent)
+	if err != nil || skipped {
+		t.Fatalf("skipped answered turn = %t, %v", skipped, err)
 	}
 }
 
@@ -1196,7 +1259,7 @@ func finishRestartQuestionTurn(
 	action string,
 ) {
 	t.Helper()
-	if action != "provider done" {
+	if action == "answer before stop" || action == "cancel before stop" {
 		event := toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusResolved, Request: request,
 			Answer: &toolspkg.ClarifyAnswer{Text: "BRL"}, At: h.manager.now().UTC()}
 		if action == "cancel before stop" {

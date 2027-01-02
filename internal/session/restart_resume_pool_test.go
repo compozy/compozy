@@ -410,14 +410,19 @@ func TestRestartResumePool(t *testing.T) {
 // The session manager owns qualification. SQLite arbitrates the queue entry and the receipt.
 func TestRestartClaimCompetition(t *testing.T) {
 	t.Parallel()
-	for _, proof := range []bool{false, true} {
-		name := "Should require one explicit retry after a crash without a continuation input"
-		if proof {
-			name = "Should settle the first receipt before capturing the second interruption"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []restartDispatchCrash{
+		{name: "Should require one explicit retry after a crash without a continuation input"},
+		{name: "Should retry after saving only the continuation boundary", boundary: true},
+		{name: "Should retry after two crashes between the boundary and the input", boundary: true, retryBoundaries: []bool{true}},
+		{name: "Should retry after a second crash before the boundary write", boundary: true, retryBoundaries: []bool{false}},
+		{name: "Should retry after two more crashes before either boundary write", boundary: true, retryBoundaries: []bool{false, false}},
+		{name: "Should refuse a boundary from another turn", foreign: true},
+		{name: "Should refuse a failed dispatch after later input", boundary: true, later: true},
+		{name: "Should settle the first receipt before capturing the second interruption", boundary: true, proof: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			testRestartDispatchCrash(t, proof)
+			testRestartDispatchCrash(t, tc)
 		})
 	}
 	for _, claimed := range []bool{false, true} {
@@ -529,9 +534,15 @@ func TestRestartClaimCompetition(t *testing.T) {
 	}
 }
 
+type restartDispatchCrash struct {
+	name                            string
+	boundary, proof, foreign, later bool
+	retryBoundaries                 []bool
+}
+
 // Pause between the queue lease and the sent receipt. A real synthetic event
 // distinguishes a new turn from a lease that never reached prompt recording.
-func testRestartDispatchCrash(t *testing.T, proof bool) {
+func testRestartDispatchCrash(t *testing.T, tc restartDispatchCrash) {
 	t.Helper()
 	ctx := t.Context()
 	h, target := interruptedRestartSession(t)
@@ -553,10 +564,23 @@ func testRestartDispatchCrash(t *testing.T, proof bool) {
 		t.Fatalf("first interruption = %+v, %v", row, err)
 	}
 	active, entry := leaseRestartInput(t, m, row, nil)
-	if proof {
-		if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
+	if tc.boundary || tc.foreign {
+		turn := entry.TurnID
+		if tc.foreign {
+			turn = "turn-unrelated"
+		}
+		if err := m.recordRestartBoundary(active, promptRequest{turnID: turn}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if tc.later {
+		if err := m.recordEvent(ctx, active, acp.AgentEvent{
+			TurnID: "turn-later", Type: acp.EventTypeUserMessage, Text: "new work", Timestamp: m.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if tc.proof {
 		synthetic, err := syntheticPromptMeta(entry.SyntheticPrompt)
 		if err != nil {
 			t.Fatal(err)
@@ -586,7 +610,7 @@ func testRestartDispatchCrash(t *testing.T, proof bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if proof {
+	if tc.proof {
 		next, err := db.SessionInterruption(ctx, target.ID, "")
 		if err != nil || old.State != store.InterruptionContinued || counts.Continued != 1 ||
 			next == nil || next.TurnID != entry.TurnID || next.RestartID != "rst-second" || next.State != store.InterruptionHeld {
@@ -602,6 +626,20 @@ func testRestartDispatchCrash(t *testing.T, proof bool) {
 		if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || started {
 			t.Fatalf("automatic retry = %t, %v", started, err)
 		}
+		if tc.foreign || tc.later {
+			_, err := m.ClaimInterruption(ctx, InterruptionClaim{
+				SessionID: target.ID, Actor: restartOperator, InterruptionID: old.ID,
+			})
+			refusal, ok := errors.AsType[*InterruptionError](err)
+			if !ok || refusal.Code != ContinueRefusedCode || refusal.Reason != restartBindingUnknownReason ||
+				len(managerPromptCalls(h)) != 1 {
+				t.Fatalf("unrelated work: claim = %v, calls = %d", err, len(managerPromptCalls(h)))
+			}
+			return
+		}
+		for _, saveBoundary := range tc.retryBoundaries {
+			old = crashRestartRetry(t, m, old, saveBoundary)
+		}
 		retryFailedRestart(t, m, old)
 	}
 	waitForCondition(
@@ -612,17 +650,53 @@ func testRestartDispatchCrash(t *testing.T, proof bool) {
 	if err := m.WaitForPromptDrains(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if calls := managerPromptCalls(h); len(calls) != 2 {
-		t.Fatalf("provider prompts = %d", len(calls))
+	if calls := managerPromptCalls(h); len(calls) != 2 || !strings.Contains(calls[1].Message, restartContinueMessage) {
+		t.Fatalf("provider prompts = %+v", calls)
 	}
 	id := row.ID
-	if proof {
+	if tc.proof {
 		id = interruptionID(target.ID, entry.TurnID)
 	}
 	final, err := db.SessionInterruption(ctx, target.ID, id)
 	if err != nil || final == nil || final.State != store.InterruptionContinued || final.InputID == entry.ID {
 		t.Fatalf("last dispatch = %+v, %v", final, err)
 	}
+}
+
+func crashRestartRetry(
+	t *testing.T, m *Manager, row *store.SessionInterruption, saveBoundary bool,
+) *store.SessionInterruption {
+	t.Helper()
+	active, entry := leaseRestartInput(t, m, row, nil)
+	if entry.ID == row.InputID || entry.TurnID != restartDispatchTurn(row.TurnID, row.InputID) {
+		t.Fatalf("reused failed dispatch: %+v", entry)
+	}
+	if saveBoundary {
+		if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return captureFailedRestartInput(t, m, row, entry.ID)
+}
+
+func captureFailedRestartInput(
+	t *testing.T, m *Manager, row *store.SessionInterruption, inputID string,
+) *store.SessionInterruption {
+	t.Helper()
+	ctx := t.Context()
+	stopCtx := WithDaemonStopActor(ctx)
+	if err := m.StopWithCause(stopCtx, row.SessionID, CauseShutdown, daemonRestartStopDetail); err != nil {
+		t.Fatal(err)
+	}
+	m.releaseBootReservations()
+	if err := m.captureStoppedSession(ctx, row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := m.interruptions().SessionInterruption(ctx, row.SessionID, row.ID)
+	if err != nil || failed == nil || failed.InputID != inputID || failed.Reason != restartDispatchFailed {
+		t.Fatalf("failed receipt = %+v, %v", failed, err)
+	}
+	return failed
 }
 
 func leaseRestartInput(
@@ -644,6 +718,29 @@ func leaseRestartInput(
 		SessionID:      row.SessionID,
 		InterruptionID: row.ID,
 		Question:       question,
+	}
+	if question != nil && question.Status == store.PendingInteractionStatusResolved {
+		stored, err := m.interactionForResolution(
+			ctx,
+			row.SessionID,
+			store.PendingInteractionKindClarify,
+			row.QuestionID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim.Message = restartAnswerMessage(storedClarifyQuestion(stored), question.Resolution)
+	}
+	if row.Reason == restartDispatchFailed {
+		meta := active.Meta()
+		original, eligible, err := m.interruptedCheckpoint(ctx, &meta, row)
+		if err != nil || !eligible || original.Reason == restartBindingUnknownReason {
+			t.Fatalf("retry checkpoint = %+v, eligible = %t, %v", original, eligible, err)
+		}
+		cp = original
+		if err := m.prepareRestartRetry(ctx, row, &claim); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := m.admitRestartContinuation(ctx, active, cp, claim); err != nil {
 		t.Fatal(err)

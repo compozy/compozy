@@ -179,7 +179,7 @@ func (m *Manager) checkUpgradeInterruption(
 	if State(meta.State) != StateStopped || !isDaemonShutdownStop(u.StopReason, meta.StopActor, meta.StopDetail) {
 		return m.releaseUnchecked(ctx, repo, &meta, u)
 	}
-	cp, found, err := m.interruptedCheckpoint(ctx, &meta, "")
+	cp, found, err := m.interruptedCheckpoint(ctx, &meta, nil)
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func (m *Manager) restoreUpgradeRefusal(ctx context.Context, id string, cp *stor
 func (m *Manager) interruptedCheckpoint(
 	ctx context.Context,
 	meta *store.SessionMeta,
-	turn string,
+	row *store.SessionInterruption,
 ) (store.SessionRestartCheckpoint, bool, error) {
 	rows, err := m.Events(
 		ctx,
@@ -273,7 +273,7 @@ func (m *Manager) interruptedCheckpoint(
 		return store.SessionRestartCheckpoint{}, false, err
 	}
 	cp, err := decodeRestartCheckpoint(rows[0])
-	if err != nil || turn != "" && cp.TurnID != turn {
+	if err != nil || row != nil && cp.TurnID != row.TurnID {
 		return cp, false, err
 	}
 	resumed, err := m.restartEventExists(ctx, meta.ID, cp.TurnID, restartResumedEvent)
@@ -284,7 +284,11 @@ func (m *Manager) interruptedCheckpoint(
 	if err != nil || canceled {
 		return cp, false, err
 	}
-	cp, _, err = m.qualifyPendingRestart(ctx, meta, cp)
+	retry, err := m.unrecordedRestartDispatch(ctx, meta, row, rows[0].Sequence)
+	if err != nil {
+		return cp, false, err
+	}
+	cp, _, err = m.qualifyPendingRestart(ctx, meta, cp, retry)
 	return cp, cp.Reason != restartTurnCompletedReason && cp.Reason != restartSupersededReason, err
 }
 

@@ -57,13 +57,14 @@ func (m *Manager) unsettledRestartCheckpoint(
 	if err != nil || quotaOwned {
 		return checkpoint, false, err
 	}
-	return m.qualifyPendingRestart(ctx, meta, checkpoint)
+	return m.qualifyPendingRestart(ctx, meta, checkpoint, nil)
 }
 
 func (m *Manager) qualifyPendingRestart(
 	ctx context.Context,
 	meta *store.SessionMeta,
 	checkpoint store.SessionRestartCheckpoint,
+	retry *store.SessionInterruption,
 ) (store.SessionRestartCheckpoint, bool, error) {
 	boundary, found, err := m.latestRestartBoundary(ctx, meta)
 	if err != nil {
@@ -74,10 +75,10 @@ func (m *Manager) qualifyPendingRestart(
 		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 			"A newer turn started before restart recovery.")
 	}
-	if !found {
+	if !found && retry == nil {
 		checkpoint.Reason = restartBindingUnknownReason
 	}
-	completed, err := m.restartCompletedWithoutQuestion(ctx, meta.ID, checkpoint)
+	completed, err := m.restartCompletedWithoutQuestion(ctx, meta.ID, checkpoint, retry)
 	if err != nil {
 		return checkpoint, false, err
 	}
@@ -90,7 +91,7 @@ func (m *Manager) qualifyPendingRestart(
 }
 
 func (m *Manager) restartCompletedWithoutQuestion(
-	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint,
+	ctx context.Context, id string, checkpoint store.SessionRestartCheckpoint, retry *store.SessionInterruption,
 ) (bool, error) {
 	terminal, err := m.Events(ctx, id, store.EventQuery{
 		TurnID: checkpoint.TurnID, Type: acp.EventTypeDone, Limit: 1,
@@ -106,6 +107,16 @@ func (m *Manager) restartCompletedWithoutQuestion(
 		return true, nil
 	}
 	// A provider can finish after a tool disconnect. The open question still owns its turn.
+	// The admission transaction resolves the question before the provider receives the answer.
+	if retry != nil && retry.QuestionID != "" {
+		question, err := m.interactionForResolution(ctx, id, store.PendingInteractionKindClarify, retry.QuestionID)
+		if err != nil {
+			return false, err
+		}
+		if savedRestartResolution(retry, &question) {
+			return false, nil
+		}
+	}
 	pending, err := m.PendingInteractions(ctx, id, nil)
 	if err != nil {
 		return false, err
