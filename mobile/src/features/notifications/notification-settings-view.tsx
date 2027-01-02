@@ -4,6 +4,7 @@ import BellOff from "lucide-react-native/icons/bell-off";
 import BellRing from "lucide-react-native/icons/bell-ring";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Hand from "lucide-react-native/icons/hand";
+import MessageSquareText from "lucide-react-native/icons/message-square-text";
 import type { ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 
@@ -99,6 +100,19 @@ export function NotificationSettingsView(props: NotificationSettingsViewProps) {
               value={prefs.finished}
               disabled={disabled}
               onChange={next => onKindChange("finished", next)}
+            />
+          }
+        />
+        <SettingsRow
+          icon={MessageSquareText}
+          label={m.mobile_notifications_notices({}, { locale })}
+          detail={m.mobile_notifications_notices_detail({}, { locale })}
+          trailing={
+            <SettingsSwitch
+              label={m.mobile_notifications_notices({}, { locale })}
+              value={prefs.notices}
+              disabled={disabled}
+              onChange={next => onKindChange("notices", next)}
             />
           }
           last
