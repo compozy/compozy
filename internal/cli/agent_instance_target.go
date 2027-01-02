@@ -29,8 +29,18 @@ func requiresInstanceScopeCheck(cmd *cobra.Command) bool {
 		return false
 	}
 	switch cmd.Name() {
-	case agentInstanceUnarchiveAction, proposalPick, proposalDismiss, proposalSnooze, proposalUnsnooze,
-		proposalKindsCommand, "operations", "decisions", "goals", "always-ask", suspiciousContentCommand:
+	case instanceMoveCommand,
+		agentInstanceUnarchiveAction,
+		proposalPick,
+		proposalDismiss,
+		proposalSnooze,
+		proposalUnsnooze,
+		proposalKindsCommand,
+		"operations",
+		"decisions",
+		"goals",
+		"always-ask",
+		suspiciousContentCommand:
 		return true
 	}
 	if parent := cmd.Parent(); parent != nil {

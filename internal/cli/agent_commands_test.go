@@ -3247,3 +3247,75 @@ func TestAgentImportCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentInstanceMoveCommands(t *testing.T) {
+	t.Parallel()
+	// Each command must preserve the selected scope, request method, and exit code.
+	const start = "/api/agent-instances/ainst-test/computer-move"
+	const status = "/api/agent-instance-moves/im_1"
+	const preview = `{"phase":"preflight","eligible":false,"agent_name":"triage","target":{"computer_name":"studio"},` +
+		`"usage":{"day":{"usd":"3.10","usd_limit":"10"}},"missing":[{"code":"vault","name":"TOKEN"}],` +
+		`"blockers":[{"code":"approval","resource_id":"approve-1"}]}`
+	for _, tc := range []struct {
+		name, args, method, path, body string
+		code                           int
+		want                           []string
+	}{
+		{"Should show a blocked preview without starting", "triage --global --to studio --dry-run",
+			"POST", start + "/preflight", preview, 2, []string{"studio", "$3.10 / $10", "TOKEN", "approve-1"}},
+		{"Should start a confirmed move", "triage --global --to studio --yes -o json",
+			"POST", start, `{"move_id":"im_1","phase":"freeze"}`, 0, []string{"im_1", "freeze"}},
+		{"Should report failure after acceptance", "status im_1 -o json",
+			"GET", status, `{"phase":"failed","error_code":"move_superseded"}`, 1, []string{"move_superseded"}},
+		{"Should report cancellation", "cancel im_1 -o json",
+			"POST", status + "/cancel", `{"phase":"canceled"}`, 3, []string{"canceled"}},
+		{"Should restore the local copy with explicit confirmation", "restore-here im_1 --yes -o json",
+			"POST", status + "/restore-here", `{"phase":"restoring"}`, 0, []string{"restoring"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			client := &daemonClient{target: LocalClientTarget("/tmp/compozy.sock"),
+				httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+					res := httptest.NewRecorder()
+					res.Header().Set("Content-Type", "application/json")
+					switch req.URL.Path {
+					case "/api/agent-instances":
+						if req.URL.Query().Get("workspace") != "@user" {
+							t.Errorf("scope = %s", req.URL)
+						}
+						res.Body.WriteString(`{"instances":[{"id":"ainst-test","agent_name":"triage"}]}`)
+					case contract.ComputersPath:
+						res.Body.WriteString(`{"computers":[{"id":"pc-1","name":"studio"}]}`)
+					case tc.path:
+						calls++
+						if req.Method != tc.method {
+							t.Errorf("method = %s", req.Method)
+						}
+						if strings.HasPrefix(tc.path, start) {
+							var body contract.AgentInstanceMoveRequest
+							if err := json.NewDecoder(req.Body).
+								Decode(&body); err != nil ||
+								body.TargetComputerID != "pc-1" {
+								t.Errorf("destination = %+v, error = %v", body, err)
+							}
+						}
+						res.Body.WriteString(tc.body)
+					default:
+						t.Errorf("unexpected request %s", req.URL)
+					}
+					return res.Result(), nil
+				})}}
+			args := strings.Fields("agent instance move-to-computer " + tc.args)
+			out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), args...)
+			if calls != 1 || cliExitCodeForError(err) != tc.code {
+				t.Fatalf("calls = %d, error = %v, output = %s", calls, err, out)
+			}
+			for _, part := range tc.want {
+				if !strings.Contains(out, part) {
+					t.Errorf("missing %q in %s", part, out)
+				}
+			}
+		})
+	}
+}

@@ -23,10 +23,13 @@ var completionCommandOptOut = map[string]struct{}{
 	"browser upload":         {}, // keep file completion for upload paths
 	"browser wait":           {},
 
-	"session move-to-computer cancel":  {}, // move ID
-	"session move-to-computer confirm": {}, // move ID
-	"session move-to-computer dismiss": {}, // move request ID
-	"session move-to-computer status":  {}, // move ID
+	"agent instance move-to-computer cancel":       {},
+	"agent instance move-to-computer status":       {},
+	"agent instance move-to-computer restore-here": {},
+	"session move-to-computer cancel":              {}, // move ID
+	"session move-to-computer confirm":             {}, // move ID
+	"session move-to-computer dismiss":             {}, // move request ID
+	"session move-to-computer status":              {}, // move ID
 	// New values / user-authored strings
 	"agent create":               {}, // new agent name
 	"agent draft":                {}, // natural-language goal
