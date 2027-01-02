@@ -119,6 +119,9 @@ func (s *Source) Plan(
 	}
 	delegationID := "del-" + rand.Text()
 	fixed, err := s.snapshot(ctx, row, parent, to, d, delegationID)
+	if ctx.Err() != nil {
+		return session.DelegationPlan{}, ctx.Err()
+	}
 	if err != nil {
 		return constrainedPlan(row, to, d.Chosen.Name, err)
 	}
@@ -196,14 +199,15 @@ func (s *Source) admissionGrant(
 	if constraint.Reason != "" {
 		return Grant{}, nil, errLocalOnly
 	}
-	g, parent, err := s.parentGrant(ctx, row.ParentSessionID, id)
+	g, parent, err := s.parentGrant(ctx, row.ParentSessionID)
 	if errors.Is(err, errDenied) && id != "" {
 		return Grant{}, nil, NotReady(name, notPermitted)
 	}
 	if err != nil {
 		return Grant{}, nil, err
 	}
-	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
+	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID ||
+		id != "" && !s.Reach(ctx, parent, id) {
 		return Grant{}, nil, NotReady(name, notPermitted)
 	}
 	if err := g.restrict(req); err != nil {
@@ -285,16 +289,18 @@ func (s *Source) snapshot(
 	if err != nil {
 		return sourceRequest{}, err
 	}
+	// Workspace, pack and base resolution above are required locally too.
+	// The extra history and status checks below apply only to export.
 	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
 	if err != nil {
-		return sourceRequest{}, err
+		if errors.Is(err, worktree.ErrRefInvalid) {
+			return sourceRequest{}, err
+		}
+		return sourceRequest{}, errors.Join(errCheckoutLocal, err)
 	}
 	key, err := s.Trees.RepositoryKey(ctx, input.CheckoutRoot)
-	if err != nil {
+	if err := originConstraint(key, err); err != nil {
 		return sourceRequest{}, err
-	}
-	if key == "" {
-		return sourceRequest{}, worktree.ErrMoveNoOrigin
 	}
 	if pack.Commit != "" && pack.Commit != git.Head {
 		return sourceRequest{}, NotReady(d.Chosen.Name, "local_checkout_state")
@@ -330,19 +336,7 @@ func (s *Source) snapshot(
 	return fixed, nil
 }
 
-func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *session.Info, error) {
-	if id == "" {
-		return Grant{}, nil, errDenied
-	}
-	g, p, err := s.parentGrant(ctx, parent, id)
-	if errors.Is(err, errLocalOnly) {
-		return Grant{}, nil, errDenied
-	}
-	return g, p, err
-}
-
-// Only automatic planning can read the parent grant before a computer is selected.
-func (s *Source) parentGrant(ctx context.Context, parent, id string) (Grant, *session.Info, error) {
+func (s *Source) parentGrant(ctx context.Context, parent string) (Grant, *session.Info, error) {
 	p, err := s.Parents.StoredStatus(ctx, parent)
 	if err != nil {
 		return Grant{}, nil, err
@@ -356,7 +350,7 @@ func (s *Source) parentGrant(ctx context.Context, parent, id string) (Grant, *se
 	if p.Type == session.SessionTypeTriage {
 		return Grant{}, nil, errLocalOnly
 	}
-	if s.Reach == nil || id != "" && !s.Reach(ctx, p, id) {
+	if s.Reach == nil {
 		return Grant{}, nil, errDenied
 	}
 	policy, err := s.Parents.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, p), parent)

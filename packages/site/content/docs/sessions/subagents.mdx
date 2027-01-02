@@ -405,7 +405,8 @@ Read `placement.reason` in the result or status. A remote result includes `compu
 Use `computer: "auto"` for one automatic choice when only load balancing is on.
 If a linked computer already has the name `auto`, that name selects it until v0.10.0. Use its ID.
 Shared work, check-ins and sessions with extra folders or folder limits stay here.
-A merge, rebase, missing origin, changed submodule or Git LFS change also keeps work here.
+Work stays here if another computer cannot use the repository's `origin` or if `origin` is missing.
+A merge, rebase, changed submodule or Git LFS change also keeps work here.
 Automatic selection never requests new access. A remote setup command requires Full access.
 
 ## Run a subagent on another computer

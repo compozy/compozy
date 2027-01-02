@@ -53,7 +53,7 @@ overlaps: RT-computers-operator
 
 33. Start with both switches off on A. Expect no distribution switch and `distribution.enabled = false` in `compozy__subagent_capabilities`.
 34. Enable load balancing. Mark B as Normal. With only load balancing on, request one worktree with `computer: "auto"`.
-35. Enable **Use other computers for subagents**. Confirm the next capabilities response lists B and its free slots without a restart.
+35. Enable **Use other computers for subagents**. Confirm the next capabilities response lists B and its free slots without a restart. Reload Settings and confirm the switch stays on.
 36. Set both limits to three on A and two on B. Keep the parent active on A. Use equal preferences.
 37. Delegate six worktrees without `computer`. Hold each child in its first turn. Compare the result, row and status.
 38. Expect two on A with `local_available`, two on B with `local_full` and two queued on A with `all_full`.

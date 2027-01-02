@@ -110,6 +110,8 @@ func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Sou
 }
 
 func TestSourceDispatch(t *testing.T) {
+	t.Run("Should retry locally with reduced access when reach changes before start (UT-050)", retryReach)
+	t.Run("Should fail a named choice or invalid parent without another choice (UT-022)", rejectInvalidAuthority)
 	t.Run("Should retain the original bytes after a failed transfer (UT-050)", retryTransfer)
 	t.Run("Should try every candidate before a local queue or failure (UT-050)", retryAutomatic)
 	t.Run("Should keep one local row and only retry cancellation after a restart (UT-050)", retryLocal)
@@ -246,6 +248,18 @@ func TestSourceGrant(t *testing.T) {
 
 func TestLocalConstraint(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep unusable origins local only for automatic choices (UT-016)", unusableOrigins)
+	t.Run("Should propagate unrelated failures and context cancellation", func(t *testing.T) {
+		t.Parallel()
+		req := session.SubagentRequest{Computer: "auto", Isolation: session.SubagentIsolationWorktree}
+		for _, cause := range []error{store.ErrDelegationConflict, worktree.ErrRefInvalid,
+			originConstraint("", context.Canceled), errors.Join(errCheckoutLocal, context.DeadlineExceeded)} {
+			p, err := LocalConstraint(&req, "", false, false, false, cause)
+			if !errors.Is(err, cause) || p.Reason != "" {
+				t.Fatalf("unexpected fallback for %v: %+v %v", cause, p, err)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		computer, isolation      string
 		remote, checkIn, folders bool
@@ -265,6 +279,7 @@ func TestLocalConstraint(t *testing.T) {
 		{isolation: "worktree", git: worktree.ErrMoveLFSUnpushed, reason: "local_checkout_state", cause: "lfs_changes"},
 		{isolation: "worktree", git: worktree.ErrSubagentSubmodule,
 			reason: "local_checkout_state", cause: "submodule_changes"},
+		{isolation: "worktree", git: errors.Join(errCheckoutLocal, worktree.ErrStatusUnreadable), reason: "local_resource"},
 		{isolation: "worktree", computer: "auto"},
 	} {
 		got, err := LocalConstraint(
@@ -278,6 +293,32 @@ func TestLocalConstraint(t *testing.T) {
 		if got.Reason != tc.reason || got.Cause != tc.cause || (err != nil) != (tc.code != "") ||
 			err != nil && err.Error() != tc.code {
 			t.Fatalf("UT-016: %+v: %+v %v", tc, got, err)
+		}
+	}
+}
+
+func unusableOrigins(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []error{
+		&worktree.ErrMoveOriginTransportUnsupported{Scheme: "file"},
+		&worktree.ErrMoveOriginTransportUnsupported{Scheme: "http"},
+		originConstraint(worktree.NormalizeRepoKey("https://example.org/repo.git")),
+		originConstraint("", nil),
+	} {
+		for _, computer := range []string{"", "auto", "target"} {
+			req := session.SubagentRequest{Computer: computer, Isolation: session.SubagentIsolationWorktree}
+			p, err := LocalConstraint(&req, "lab", false, false, false, cause)
+			if p.Reason != "local_checkout_state" || p.Cause != "no_origin" {
+				t.Fatalf("origin %v, computer %q: %+v", cause, computer, p)
+			}
+			if computer == "target" {
+				refusal, ok := errors.AsType[*Refusal](err)
+				if !ok || refusal.Code != notReady || refusal.State != p.Cause {
+					t.Fatalf("named computer: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -417,7 +458,7 @@ func TestSourceRecovery(t *testing.T) {
 		s.Parents = parent
 		s.Reach = func(context.Context, *session.Info, string) bool { return true }
 		ctx := t.Context()
-		grant, _, err := s.currentGrant(ctx, "parent", "target")
+		grant, _, err := s.parentGrant(ctx, "parent")
 		if err != nil || grant.Title != parent.info.Name {
 			t.Fatalf("parent title: %q, %v", grant.Title, err)
 		}
@@ -464,6 +505,7 @@ func TestSourceRecovery(t *testing.T) {
 	t.Run("Should abort a payload and deliver the stored cancel (UT-020, UT-046)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, sending)
+		allowTestParent(s)
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		row, err := db.AttachedDelegation(ctx, "sub")
@@ -548,7 +590,7 @@ func TestFollowMembership(t *testing.T) {
 	}
 }
 
-func retrySource(t *testing.T, ids ...string) (*Source, *globaldb.GlobalDB) {
+func retrySource(t *testing.T, choice string, ids ...string) (*Source, *globaldb.GlobalDB, *grantParent) {
 	t.Helper()
 	var candidates []computers.PlacementCandidate
 	for i, id := range ids {
@@ -575,17 +617,23 @@ func retrySource(t *testing.T, ids ...string) (*Source, *globaldb.GlobalDB) {
 		t,
 		admitting,
 		&sourceRequest{Choice: d, PackPath: in, Local: session.SubagentCaller{SessionID: "parent"},
-			Wire: Request{Choice: Automatic, Head: "head", Pack: pack}},
+			Wire: Request{Choice: choice, Head: "head", Pack: pack}},
 	)
-	s.Parents = &grantParent{session.Info{ID: "parent", WorkspaceID: "source-project", ProfileID: "default",
+	return s, db, allowTestParent(s)
+}
+
+func allowTestParent(s *Source) *grantParent {
+	parent := &grantParent{session.Info{ID: "parent", WorkspaceID: "source-project", ProfileID: "default",
 		AgentName: "coder", State: session.StateActive, EffectivePermissions: "approve-all"}}
+	s.Parents = parent
 	s.Reach = func(context.Context, *session.Info, string) bool { return true }
-	return s, db
+	return parent
 }
 
 type localQueue struct {
 	session.RemoteRoster
 	calls int
+	mode  config.PermissionMode
 }
 
 func (q *localQueue) ScheduleLocal(
@@ -598,6 +646,7 @@ func (q *localQueue) ScheduleLocal(
 		return errInvalid
 	}
 	q.calls++
+	q.mode = req.PermissionMode
 	return detach()
 }
 func (*localQueue) RemoteChanged(context.Context, *store.SessionSubagent) {}
@@ -615,7 +664,7 @@ func retryAutomatic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			s, db := retrySource(t, tc.ids...)
+			s, db, _ := retrySource(t, Automatic, tc.ids...)
 			q := &localQueue{}
 			s.Roster = q
 			s.Slots = limitedSourceSlots{}
@@ -697,9 +746,91 @@ func (limitedSourceSlots) ReserveSlot(session.SlotRequest, int) (session.SlotGra
 	return session.SlotGrant{}, session.ErrAutomaticLimit
 }
 
+func retryReach(t *testing.T) {
+	t.Parallel()
+	s, db, parent := retrySource(t, Automatic, "target", "local")
+	q := &localQueue{}
+	s.Roster = q
+	s.Slots = limitedSourceSlots{}
+	reachable := true
+	s.Reach = func(context.Context, *session.Info, string) bool { return reachable }
+	var calls []string
+	s.Client = sendFunc(func(_ context.Context, id, op string, c *Call, _ string) (Answer, error) {
+		if id != "target" {
+			t.Fatal(id)
+		}
+		calls = append(calls, op)
+		switch op {
+		case admit:
+		case prepare:
+			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+		case payload:
+			parent.info.EffectivePermissions = string(config.PermissionModeApproveReads)
+			reachable = false
+		case cancelOp:
+			return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+		default:
+			t.Fatal(op)
+		}
+		return Answer{State: &State{ID: c.ID}}, nil
+	})
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := db.GetSubagentByID(t.Context(), "sub")
+	if err != nil || row.Status != store.SubagentStatusQueued || row.RemoteJSON != "" ||
+		q.calls != 1 || q.mode != config.PermissionModeApproveReads ||
+		!slices.Equal(calls, []string{admit, prepare, payload, cancelOp}) {
+		t.Fatalf("calls %v, queue %+v, row %+v, error %v", calls, q, row, err)
+	}
+	j, err := db.SourceDelegation(t.Context(), "first")
+	if err != nil || j.Phase != closed || j.Attached != 0 || j.StartSentAt != "" {
+		t.Fatal(j, err)
+	}
+}
+
+func rejectInvalidAuthority(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{Named, "stopped", "invalid grant"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			choice := Automatic
+			if scenario == Named {
+				choice = Named
+			}
+			s, db, parent := retrySource(t, choice, "target", "local")
+			switch scenario {
+			case "stopped":
+				parent.info.State = session.StateStopped
+			case "invalid grant":
+				parent.info.WorkspaceID = "another-project"
+			}
+			s.Reach = func(context.Context, *session.Info, string) bool { return false }
+			q := &localQueue{}
+			s.Roster = q
+			s.Slots = limitedSourceSlots{}
+			s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+				if op != cancelOp {
+					t.Fatal(op)
+				}
+				return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+			})
+			if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				t.Fatal(err)
+			}
+			row, err := db.GetSubagentByID(t.Context(), "sub")
+			if err != nil || row.Status != store.SubagentStatusFailed || row.Error == nil ||
+				*row.Error != notPermitted ||
+				q.calls != 0 {
+				t.Fatal(row, err)
+			}
+		})
+	}
+}
+
 func retryLocal(t *testing.T) {
 	t.Parallel()
-	s, db := retrySource(t, "target", "local")
+	s, db, _ := retrySource(t, Automatic, "target", "local")
 	q := &localQueue{}
 	s.Roster = q
 	s.Slots = limitedSourceSlots{}
@@ -756,7 +887,7 @@ func retryLocal(t *testing.T) {
 
 func retryTransfer(t *testing.T) {
 	t.Parallel()
-	s, db := retrySource(t, "target", "b")
+	s, db, _ := retrySource(t, Automatic, "target", "b")
 	var sent []string
 	canceled := false
 	s.Client = sendFunc(func(ctx context.Context, id, op string, c *Call, path string) (Answer, error) {

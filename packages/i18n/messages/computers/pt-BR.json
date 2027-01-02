@@ -697,7 +697,7 @@
     "computers_placement_operation_in_progress": "Este checkout tem um merge ou rebase em andamento.",
     "computers_placement_lfs_changes": "Este checkout tem alterações do Git LFS.",
     "computers_placement_submodule_changes": "Este checkout tem alterações em submódulos.",
-    "computers_placement_no_origin": "Este checkout não tem origin.",
+    "computers_placement_no_origin": "Este repositório não tem um remote origin que outro computador possa usar.",
     "computers_placement_execution_disabled": "A execução de agentes neste computador está desativada.",
     "computers_placement_all_full": "Todos os computadores atingiram o limite automático.",
     "computers_placement_no_other_computer": "Nenhum outro computador pode executar isto agora.",
