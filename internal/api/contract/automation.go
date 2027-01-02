@@ -48,13 +48,18 @@ type AutomationHealthPayload struct {
 	ScheduledJobs    []AutomationSchedulerStatePayload `json:"scheduled_jobs,omitempty"`
 }
 
+// JobAuthorPayload keeps the optional author fields at the top level of a job response.
+type JobAuthorPayload struct {
+	ActionLinkedBy string `json:"action_linked_by,omitempty"`
+	AuthoredBy     string `json:"authored_by,omitempty"`
+	AuthorLevel    string `json:"author_level,omitempty"`
+}
+
 // JobPayload is the shared automation job response payload.
 type JobPayload struct {
-	Precheck            *automationpkg.Precheck          `json:"precheck,omitempty"`
-	Warning             string                           `json:"warning,omitempty"`
-	ActionLinkedBy      string                           `json:"action_linked_by,omitempty"`
-	AuthoredBy          string                           `json:"authored_by,omitempty"`
-	AuthorLevel         string                           `json:"author_level,omitempty"`
+	Precheck *automationpkg.Precheck `json:"precheck,omitempty"`
+	Warning  string                  `json:"warning,omitempty"`
+	*JobAuthorPayload
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
 	ActionID            string                           `json:"action_id,omitempty"`

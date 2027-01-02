@@ -3155,6 +3155,12 @@
             },
             "type": "array"
           },
+          "notices_per_day": {
+            "type": "integer"
+          },
+          "notices_today": {
+            "type": "integer"
+          },
           "routine_model": {
             "oneOf": [
               {
@@ -3170,7 +3176,9 @@
           }
         },
         "required": [
-          "kinds"
+          "kinds",
+          "notices_per_day",
+          "notices_today"
         ],
         "type": "object"
       },
@@ -16011,6 +16019,9 @@
           "job_id": {
             "type": "string"
           },
+          "quiet": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           }
@@ -16020,6 +16031,7 @@
           "incomplete",
           "items",
           "job_id",
+          "quiet",
           "title"
         ],
         "type": "object"
@@ -37943,6 +37955,12 @@
             "nullable": true,
             "type": "string"
           },
+          "hold_reason": {
+            "type": "string"
+          },
+          "ignored": {
+            "type": "integer"
+          },
           "kind": {
             "type": "string"
           },
@@ -37963,6 +37981,7 @@
           }
         },
         "required": [
+          "ignored",
           "kind",
           "pick_rate",
           "picked",
@@ -52456,6 +52475,9 @@
             "format": "double",
             "type": "number"
           },
+          "notices_per_day": {
+            "type": "integer"
+          },
           "push_enabled": {
             "type": "boolean"
           },
@@ -52508,6 +52530,7 @@
           "memory_tidy",
           "monthly_token_limit",
           "monthly_usd_limit",
+          "notices_per_day",
           "push_enabled",
           "quiet_hours",
           "reminder_delays",
@@ -52583,6 +52606,10 @@
             "format": "double",
             "nullable": true,
             "type": "number"
+          },
+          "notices_per_day": {
+            "nullable": true,
+            "type": "integer"
           },
           "quiet_hours": {
             "nullable": true,
@@ -106493,7 +106520,7 @@
         },
         "summary": "Act on the latest window snapshot",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106523,7 +106550,7 @@
         },
         "summary": "Connect the local desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-auth": {
@@ -106562,7 +106589,7 @@
         },
         "summary": "Connect the local desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-auth": {
@@ -106655,7 +106682,7 @@
         },
         "summary": "Remove one desktop app permission",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106751,7 +106778,7 @@
         },
         "summary": "List desktop app permissions",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106842,7 +106869,7 @@
         },
         "summary": "Permit a desktop app for one agent",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106953,7 +106980,7 @@
         },
         "summary": "Open a permitted desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107064,7 +107091,7 @@
         },
         "summary": "Read a permitted window",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107162,7 +107189,7 @@
         },
         "summary": "Read desktop app availability",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107244,7 +107271,7 @@
         },
         "summary": "Stop desktop input and clear the queue",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107351,7 +107378,7 @@
         },
         "summary": "List windows of a permitted app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [

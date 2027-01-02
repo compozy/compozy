@@ -137,7 +137,8 @@ func confirmDeliveryLinks(
 		return 0, "", nil
 	}
 	number := int64(*f.PRNumber)
-	if !matchesLinkedOrigin(*entry, number) && !(entry.Key.OriginOnly && f.PRURL == "") {
+	originWithoutURL := entry.Key.OriginOnly && f.PRURL == ""
+	if !matchesLinkedOrigin(*entry, number) && !originWithoutURL {
 		return 0, "", nil
 	}
 	title := strings.TrimSpace(fmt.Sprintf("#%d %s", number, redact.String(f.Title)))
@@ -162,8 +163,10 @@ func updateDeliveryLinks(
 	if entry.Key.OriginOnly && entry.Facts != nil && entry.Facts.CanonicalOrigin != "" {
 		origin = entry.Facts.CanonicalOrigin
 	}
+	// Delivery IDs use the lowercase origin. Reject any other change to the repository key.
+	deliveryOrigin := strings.ToLower(origin)
 	normalized, err := worktree.NormalizeRepoKey("https://" + origin)
-	if err != nil || normalized != strings.ToLower(origin) {
+	if err != nil || normalized != deliveryOrigin {
 		if len(links) > 0 {
 			slog.WarnContext(ctx, "Cannot identify the pull request origin", "workspace_id", key.WorkspaceID)
 		}
@@ -174,7 +177,7 @@ func updateDeliveryLinks(
 		RepoKey:     key.RepoKey,
 		Branch:      key.Branch,
 	}
-	confirmed, title, err := confirmDeliveryLinks(ctx, q, key, normalized, entry)
+	confirmed, title, err := confirmDeliveryLinks(ctx, q, key, deliveryOrigin, entry)
 	if err != nil {
 		return err
 	}
@@ -182,7 +185,7 @@ func updateDeliveryLinks(
 		n := link.PrNumber.Int64
 		base.SessionID = link.SessionID
 		base.PrNumber = n
-		base.DeliveryID = deliveryPRKey(normalized, n)
+		base.DeliveryID = deliveryPRKey(deliveryOrigin, n)
 		if link.Unlinked != 0 {
 			base.PrNumber = 0
 		}

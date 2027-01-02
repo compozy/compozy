@@ -198,12 +198,13 @@ func (m *Manager) restartRuntimeSkipReason(
 func (m *Manager) restartLimitReason(
 	ctx context.Context, meta *store.SessionMeta, cfg compozyconfig.SessionRestartConfig,
 ) (string, error) {
+	limit := int(cfg.MaxAttempts)
 	attempts, err := m.Events(ctx, meta.ID, store.EventQuery{Type: restartAttemptEvent,
-		Since: m.now().Add(-cfg.Window), Limit: cfg.MaxAttempts})
+		Since: m.now().Add(-cfg.Window), Limit: limit})
 	if err != nil {
 		return "", fmt.Errorf("session: read restart attempts: %w", err)
 	}
-	if len(attempts) >= cfg.MaxAttempts {
+	if len(attempts) >= limit {
 		return restartAttemptLimitReason, nil
 	}
 	return "", nil

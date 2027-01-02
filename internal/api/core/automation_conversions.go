@@ -60,9 +60,6 @@ func JobPayloadFromJob(
 		ActionID:            job.ActionID,
 		DeliveryMode:        job.DeliveryMode,
 		Warning:             job.Warning,
-		ActionLinkedBy:      job.ActionLinkedBy,
-		AuthoredBy:          job.AuthoredBy,
-		AuthorLevel:         job.AuthorLevel,
 		RequiredReads:       job.RequiredReads,
 		RespectQuietWindow:  job.RespectQuietWindow,
 		LastReadStatus:      job.LastReadStatus,
@@ -84,6 +81,13 @@ func JobPayloadFromJob(
 		UpdatedAt:           job.UpdatedAt,
 		NextRun:             nextRun,
 		Scheduler:           schedulerState,
+	}
+	if job.ActionLinkedBy != "" || job.AuthoredBy != "" || job.AuthorLevel != "" {
+		payload.JobAuthorPayload = &contract.JobAuthorPayload{
+			ActionLinkedBy: job.ActionLinkedBy,
+			AuthoredBy:     job.AuthoredBy,
+			AuthorLevel:    job.AuthorLevel,
+		}
 	}
 	if job.TargetKind == automationpkg.TargetKindAgentInstance {
 		payload.DeliveryMode = job.EffectiveDeliveryMode()

@@ -139,6 +139,9 @@ func (t *credentialTx) Insert(r credential.Request) error {
 	); err != nil {
 		return err
 	}
+	if err := reserveInteractionNotice(t.ctx, t.q, r.SessionID, "credential:"+r.RequestID, r.CreatedAt); err != nil {
+		return err
+	}
 	return t.attention(r.SessionID, 1)
 }
 func (t *credentialTx) settle(id string, d credential.Decision) (credential.Request, error) {

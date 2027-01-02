@@ -28,6 +28,7 @@ type DayCardSection struct {
 	JobID      string        `json:"job_id"`
 	Title      string        `json:"title"`
 	Body       string        `json:"body"`
+	Quiet      bool          `json:"quiet"`
 	Incomplete bool          `json:"incomplete"`
 	Items      []DayCardItem `json:"items"`
 }

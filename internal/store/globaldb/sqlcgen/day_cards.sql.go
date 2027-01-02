@@ -154,7 +154,7 @@ INSERT INTO agent_instance_day_cards
 (instance_id, day, time_zone, anchor_report_id, revision, sections_json, checked_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(instance_id, day) DO UPDATE SET
-revision = excluded.revision, sections_json = excluded.sections_json,
+anchor_report_id = excluded.anchor_report_id, revision = excluded.revision, sections_json = excluded.sections_json,
 checked_at = excluded.checked_at, updated_at = excluded.updated_at
 `
 

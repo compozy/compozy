@@ -7,6 +7,8 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+const unknownValue = "unknown"
+
 // Meta returns the current metadata snapshot for persistence.
 func (s *Session) Meta() store.SessionMeta {
 	if s == nil {
@@ -69,22 +71,7 @@ func (s *Session) metaLocked() store.SessionMeta {
 		reason, detail := classifyStopReason(s.stopCause, nil, s.stopDetail)
 		meta.StopReason, meta.StopDetail = stopReasonPointer(reason), detail
 	}
-	if s.process != nil {
-		caps := s.process.CapsSnapshot()
-		meta.SpeedResolution = s.speedResolutionForCapsLocked(caps)
-		meta.PermissionModeDegraded = caps.PermissionModeDegraded
-	} else {
-		meta.SpeedResolution = speedpkg.CloneResolution(s.SpeedResolution)
-		meta.PermissionModeDegraded = s.ACPCaps.PermissionModeDegraded
-	}
-	meta.SetPendingResumeReplay(s.pendingResumeReplay)
-	meta.SetRuntimeFailure(s.RuntimeFailure)
-	meta.SetRuntimeSelection(store.NewSessionRuntimeSelectionState(
-		storeSessionRuntimeSelection(s.SelectedRuntime),
-		s.RuntimeSelectionRevision,
-	))
-	meta.SetACPOptions(storeOptionSelectionsFromACP(s.ACPOptions))
-	meta.SetRuntimeRecovery(s.RuntimeRecovery)
+	s.setRuntimeMetaLocked(&meta)
 	meta.EffectiveWorkspaceAccess = s.EffectiveWorkspaceAccess
 	meta.EffectiveSessionApproval = s.EffectiveSessionApproval
 	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
@@ -102,6 +89,25 @@ func (s *Session) metaLocked() store.SessionMeta {
 		meta.CreationDigest = identity.CreationDigest
 	}
 	return meta
+}
+
+func (s *Session) setRuntimeMetaLocked(meta *store.SessionMeta) {
+	if s.process != nil {
+		caps := s.process.CapsSnapshot()
+		meta.SpeedResolution = s.speedResolutionForCapsLocked(caps)
+		meta.PermissionModeDegraded = caps.PermissionModeDegraded
+	} else {
+		meta.SpeedResolution = speedpkg.CloneResolution(s.SpeedResolution)
+		meta.PermissionModeDegraded = s.ACPCaps.PermissionModeDegraded
+	}
+	meta.SetPendingResumeReplay(s.pendingResumeReplay)
+	meta.SetRuntimeFailure(s.RuntimeFailure)
+	meta.SetRuntimeSelection(store.NewSessionRuntimeSelectionState(
+		storeSessionRuntimeSelection(s.SelectedRuntime),
+		s.RuntimeSelectionRevision,
+	))
+	meta.SetACPOptions(storeOptionSelectionsFromACP(s.ACPOptions))
+	meta.SetRuntimeRecovery(s.RuntimeRecovery)
 }
 
 func (s *Session) meta() store.SessionMeta {

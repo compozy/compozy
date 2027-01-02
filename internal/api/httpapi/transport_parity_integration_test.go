@@ -146,6 +146,7 @@ func TestRoutineSuggestionTransportParity(t *testing.T) {
 			&accepted,
 		); err != nil || response.StatusCode != 200 || len(accepted.Suggestion.Evidence) != 2 || accepted.Job.Schedule == nil ||
 			accepted.Job.Schedule.Expr != "0 9 * * 3" || accepted.Suggestion.Payload.Schedule == nil || accepted.Suggestion.Payload.Schedule.Expr != accepted.Job.Schedule.Expr ||
+			accepted.Job.JobAuthorPayload == nil ||
 			accepted.Job.AuthoredBy != "operator" ||
 			accepted.Suggestion.Status != automationpkg.SuggestionStatusAccepted {
 			t.Fatalf("%s %d %s, %v", transport, response.StatusCode, raw, err)
@@ -2309,7 +2310,8 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 					t.Fatalf("impression: %s, want visit %s, error %v", raw, visit, err)
 				}
 			}
-			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`)
+			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`,
+				`"ignored":0`, `"notices_today":`, `"notices_per_day":6`)
 			raw := p.call(transport, "POST", path+"/"+transport+"/release", "", nil, 200)
 			var response compozycontract.AgentInstanceProposalKindsResponse
 			if err := json.Unmarshal(

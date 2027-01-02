@@ -76,10 +76,15 @@ Abra **Precisa de você** no painel da sessão principal. Cada grupo mostra até
 4. Confira o fato e a fonte de cada proposta antes de escolher a ação.
 5. Examine os itens suspeitos e as habilidades que aguardam revisão.
 
-Uma proposta só conta como vista quando aparece na tela. Depois de duas dispensas consecutivas, o agente pausa aquele tipo por 24 horas.
-Cada nova dispensa dobra o prazo até o limite de sete dias. A pausa não afeta aprovações, falhas de login nem acompanhamentos com prazo.
-Escolher uma proposta desse tipo encerra a pausa. Para encerrar a pausa manualmente, selecione **Mostrar de novo**.
-O painel agrupa as propostas que ainda valem.
+A proposta conta como vista quando aparece na tela. Se você não responder em 24 horas, ela conta como ignorada.
+O agente espera 12, 24, 48 e depois 72 horas para mostrar novas propostas desse tipo.
+Duas dispensas consecutivas iniciam uma espera de 24 horas. Cada nova dispensa dobra a espera até sete dias.
+Se as duas esperas coincidirem, vale a que termina depois.
+Escolha uma proposta do mesmo tipo ou selecione **Voltar ao ritmo normal** para encerrar a espera.
+
+Por padrão, cada agente envia até seis avisos por dia local. Relatórios e avisos diretos usam o mesmo limite.
+O cartão do dia mostra os avisos excedentes sem interromper você. Nesse caso, `compozy__notify` retorna `held-daily`.
+Perguntas, aprovações, falhas de acesso, prazos de acompanhamento, relatórios de falha e revisões de habilidades não esperam nem consomem o limite.
 
 Consulte os tipos antes de usar o comando de liberação. Substitua `source/calendar` pelo tipo que a lista mostra.
 

@@ -124,13 +124,13 @@ func (s *Session) completeRuntimeTransition(
 	selection RuntimeSelection,
 	strategy RuntimeTransitionStrategy,
 	now time.Time,
-) *AgentProcess {
+) {
 	if s == nil {
-		return nil
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.completeRuntimeTransitionLocked(proc, selection, strategy, now)
+	s.completeRuntimeTransitionLocked(proc, selection, strategy, now)
 }
 
 func (s *Session) completeRecoveryTransition(

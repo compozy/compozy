@@ -19,6 +19,7 @@ type AlwaysOnConfig struct {
 	DeliveryCheck         bool                `toml:"delivery_check"`
 	RoutineSuggestions    bool                `toml:"routine_suggestions"`
 	MemoryTidy            bool                `toml:"memory_tidy"`
+	NoticesPerDay         int                 `toml:"notices_per_day"`
 	AutoAcceptPerDay      int                 `toml:"auto_accept_per_day"`
 	CheckInTools          string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   int                 `toml:"check_in_max_tool_calls"`
@@ -42,6 +43,7 @@ type AlwaysOnOverlay struct {
 	DeliveryCheck         *bool                `toml:"delivery_check"`
 	RoutineSuggestions    *bool                `toml:"routine_suggestions"`
 	MemoryTidy            *bool                `toml:"memory_tidy"`
+	NoticesPerDay         *int                 `toml:"notices_per_day"`
 	AutoAcceptPerDay      *int                 `toml:"auto_accept_per_day"`
 	CheckInTools          *string              `toml:"check_in_tools"`
 	CheckInMaxToolCalls   *int                 `toml:"check_in_max_tool_calls"`
@@ -74,21 +76,13 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.MemoryTidy != nil {
 		dst.MemoryTidy = *o.MemoryTidy
 	}
+	if o.NoticesPerDay != nil {
+		dst.NoticesPerDay = *o.NoticesPerDay
+	}
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
 	}
-	if o.CheckInTools != nil {
-		dst.CheckInTools = *o.CheckInTools
-	}
-	if o.CheckInMaxToolCalls != nil {
-		dst.CheckInMaxToolCalls = *o.CheckInMaxToolCalls
-	}
-	if o.CheckInMaxWriteCalls != nil {
-		dst.CheckInMaxWriteCalls = *o.CheckInMaxWriteCalls
-	}
-	if o.CheckInAuditRetention != nil {
-		dst.CheckInAuditRetention = *o.CheckInAuditRetention
-	}
+	o.applyCheckIn(dst)
 
 	if o.UnattendedTurnLimit != nil {
 		dst.UnattendedTurnLimit = *o.UnattendedTurnLimit
@@ -122,12 +116,28 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	}
 }
 
+func (o AlwaysOnOverlay) applyCheckIn(dst *AlwaysOnConfig) {
+	if o.CheckInTools != nil {
+		dst.CheckInTools = *o.CheckInTools
+	}
+	if o.CheckInMaxToolCalls != nil {
+		dst.CheckInMaxToolCalls = *o.CheckInMaxToolCalls
+	}
+	if o.CheckInMaxWriteCalls != nil {
+		dst.CheckInMaxWriteCalls = *o.CheckInMaxWriteCalls
+	}
+	if o.CheckInAuditRetention != nil {
+		dst.CheckInAuditRetention = *o.CheckInAuditRetention
+	}
+}
+
 func DefaultAlwaysOnConfig() AlwaysOnConfig {
 	return AlwaysOnConfig{
 		Swarm:                 AlwaysOnSwarmConfig{Enabled: true, MaxLiveMembers: 4},
 		DeliveryCheck:         true,
 		RoutineSuggestions:    true,
 		MemoryTidy:            true,
+		NoticesPerDay:         6,
 		AutoAcceptPerDay:      20,
 		CheckInTools:          checkInToolsEnabled,
 		CheckInMaxToolCalls:   25,

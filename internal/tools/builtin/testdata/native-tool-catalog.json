@@ -3362,7 +3362,7 @@
     "destructive": false,
     "open_world": false,
     "input_schema_digest": "022b965d2214c6579acadadd20ac58f512944c42b8c44ae63d3156ca6c008842",
-    "output_schema_digest": "b321efbe4f39c93602230756b8b39fa407312d6644e9f0503b7e96e7e57396e4",
+    "output_schema_digest": "6efdfdbc79b52aa84fd3b2f6fb37bf6a9de23514e47125644fb02a2e92027ed4",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },

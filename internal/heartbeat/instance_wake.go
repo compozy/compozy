@@ -40,6 +40,8 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	NoticesPerDay       int
+	HasWrites           bool
 	Day, TimeZone       string
 	Schedule            *agentinstance.PickSchedule
 	ObservedReadFailure bool

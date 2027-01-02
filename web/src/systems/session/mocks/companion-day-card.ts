@@ -17,6 +17,7 @@ export const dayCardFixture: AgentDayCard = {
       title: "Morning brief",
       body: "One purchase order and one text need you.",
       incomplete: false,
+      quiet: false,
       items: [
         {
           key: "order-1182",
@@ -38,6 +39,7 @@ export const dayCardFixture: AgentDayCard = {
       title: "Inbox and calendar",
       body: "Lucas moved one call.",
       incomplete: false,
+      quiet: false,
       items: [
         {
           key: "roadmap-call",
@@ -67,7 +69,9 @@ export const incompleteDayCardFixture: AgentDayCard = {
 export const unreadDayCardFixture: AgentDayCard = {
   ...dayCardFixture,
   revision: 0,
-  sections: [{ job_id: "job-inbox", title: "", body: "", incomplete: true, items: [] }],
+  sections: [
+    { job_id: "job-inbox", title: "", body: "", incomplete: true, quiet: false, items: [] },
+  ],
 };
 
 /** Each schedule ran and found nothing. */
@@ -80,6 +84,7 @@ export const quietDayCardFixture: AgentDayCard = {
       title: "Scheduled briefing",
       body: "No items matched for this briefing.",
       incomplete: false,
+      quiet: true,
       items: [],
     },
   ],

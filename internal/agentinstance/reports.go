@@ -29,10 +29,11 @@ const (
 )
 
 type Report struct {
-	PicksTracked bool `json:"-"`
-	ToolCalls    CheckInToolSummary
-	ID           string
-	InstanceID   string
+	NoticeDecision string `json:"-"`
+	PicksTracked   bool   `json:"-"`
+	ToolCalls      CheckInToolSummary
+	ID             string
+	InstanceID     string
 	ReportInput
 	State             string
 	PromptAdmissionID string

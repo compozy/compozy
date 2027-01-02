@@ -15,10 +15,13 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-const eventSummaryContentPayloadKey = "payload"
+const (
+	eventSummaryContentPayloadKey = "payload"
+	eventDetailKey                = "detail"
+)
 
 var eventSummaryRedactFields = redact.NewJSONFieldSet([]string{
-	"body", "command", "content", "description", "detail", watchEventsContentErrorKey,
+	"body", "command", "content", "description", eventDetailKey, watchEventsContentErrorKey,
 	"message", "output", eventSummaryContentPayloadKey, loopRunEventPayloadKeyReason, "result", "stderr", "stdout",
 	loopRunEventPayloadKeySummary, loopRunEventPayloadKeyText, loopRunEventPayloadKeyTitle,
 })

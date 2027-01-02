@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/notifications"
 	redactpkg "github.com/compozy/compozy/internal/redact"
@@ -27,6 +28,7 @@ var ErrInvalidNotification = errors.New("session: invalid operator notification"
 type NotifyOutcome string
 
 const (
+	NotifyOutcomeHeldDaily      NotifyOutcome = "held-daily"
 	NotifyOutcomeDelivered      NotifyOutcome = "delivered"
 	NotifyOutcomeNoClient       NotifyOutcome = "no-client"
 	NotifyOutcomeMutedWorkspace NotifyOutcome = "muted-workspace"
@@ -219,6 +221,41 @@ func (m *Manager) publishOperatorNotification(
 		return result, nil
 	}
 
+	// Only explicit notify calls have a caller. System notices follow their own durable events.
+	if req.RateLimitSessionID != "" {
+		held, err := m.reserveDirectNotice(ctx, notification)
+		if err != nil {
+			m.releaseNotificationRateSlot(rateLimitSessionID, notification.At)
+			return NotifyResult{}, err
+		}
+		if held {
+			result := NotifyResult{Outcome: NotifyOutcomeHeldDaily}
+			m.logNotificationOutcome(ctx, notification, result, 0)
+			return result, nil
+		}
+	}
+	return m.deliverOperatorNotice(ctx, notification, rateLimitSessionID, rateLimit)
+}
+
+func (m *Manager) reserveDirectNotice(ctx context.Context, notification OperatorNotification) (bool, error) {
+	repo, ok := m.promptAdmissionStore.(interface {
+		ReserveDirectNotice(context.Context, OperatorNotification) (string, string, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	id, decision, err := repo.ReserveDirectNotice(ctx, notification)
+	if err != nil {
+		return false, err
+	}
+	if id != "" {
+		m.PublishInstanceCatalogChanged(notification.ProfileID, notification.WorkspaceID, id)
+	}
+	return decision == agentinstance.NoticeHeldDaily, nil
+}
+
+func (m *Manager) deliverOperatorNotice(ctx context.Context, notification OperatorNotification,
+	rateLimitSessionID string, rateLimit bool) (NotifyResult, error) {
 	delivered := m.publishSessionCatalogEventCount(CatalogEvent{
 		Name:                 CatalogEventNameOperatorNotification,
 		ProfileID:            notification.ProfileID,

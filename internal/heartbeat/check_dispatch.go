@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/store"
@@ -232,6 +233,13 @@ func (s *CheckService) admitCheck(
 	occurrence, err := store.NewID(source)
 	if err != nil {
 		return CheckResult{}, err
+	}
+	if request.Day == "" {
+		loc, err := target.Policy.Preferences.DayLocation()
+		if err != nil {
+			return CheckResult{}, err
+		}
+		request.Day, request.TimeZone = request.Now.In(loc).Format(time.DateOnly), loc.String()
 	}
 	request.OccurrenceID = occurrence
 	request.ExpiresAt = request.Now.Add(s.config.Retention)

@@ -81,11 +81,11 @@ func advanceInstanceUnattended(
 	if err != nil {
 		return nil, err
 	}
-	err = q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+	err = insertReportWithNotice(ctx, q, sqlcgen.InsertAgentInstanceReportParams{
 		ID: reportID, InstanceID: id, SourceKey: "unattended:" + key, Kind: instanceReportKindFailure,
 		Payload:   `{"reason":"unattended","detail":"Agent paused after reaching its unattended turn limit."}`,
 		CreatedAt: stamp,
-	})
+	}, &noticeRequest{})
 	if err != nil {
 		return nil, err
 	}

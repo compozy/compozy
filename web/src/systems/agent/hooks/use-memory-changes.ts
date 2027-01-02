@@ -40,7 +40,7 @@ export function useMemoryChanges(name: string, { workspace, profile }: AgentMemo
     failed: changes.isError,
     retry: () => void changes.refetch(),
     undoing: undo.isPending ? undo.variables : null,
-    undo: (id: string, onSettled: () => void) => undo.mutate(id, { onSettled }),
+    undo: (id: string) => undo.mutate(id),
   };
 }
 

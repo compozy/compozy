@@ -18,6 +18,7 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 	}
 	var envelope Briefing
 	if text == triageQuietReply {
+		envelope.Quiet = true
 		envelope.Items = []BriefingItem{}
 		envelope.Summary = &briefingSummary{Title: "Scheduled briefing", Body: "No items matched for this briefing."}
 	} else {

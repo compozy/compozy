@@ -107,7 +107,7 @@ type TriggerResult struct {
 // TriggerRegistration stores one runtime trigger definition plus write-only webhook auth material.
 type TriggerRegistration struct {
 	Trigger        Trigger `json:"trigger"`
-	compiledFilter triggerFilter
+	compiledFilter *triggerFilter
 }
 
 // Validate ensures the runtime registration is internally consistent.

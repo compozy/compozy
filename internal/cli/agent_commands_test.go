@@ -1679,8 +1679,8 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"held content", []string{"suspicious-content", "ainst-test"}, "ID\tSource\tRule\tRedacted text\nheld-1\t\"mail\"\t\"override\"\t\"note\\nline\"\n"},
 		{"release content", []string{"suspicious-content", "release", "ainst-test", "held-1"}, "Item released for the next check-in.\n"},
 		{"dismiss content", []string{"suspicious-content", "dismiss", "ainst-test", "held-1"}, "Item discarded.\n"},
-		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\n"},
-		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"kinds\":[]}\n"},
+		{"proposal kinds", []string{"proposal-kinds", "triage", "--global"}, "Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\tIgnored\tReason\nsource/calendar\t4\t1\t25.0%\t2027-01-09T08:00:00Z\t\t2\tignored\nNotices today: 4 of 6\n"},
+		{"release proposal kind", []string{"proposal-kinds", "release", "ainst-test", "source/calendar", "--json"}, "{\"notices_today\":4,\"notices_per_day\":6,\"kinds\":[]}\n"},
 		{"pick", []string{"pick", "ainst-test", "report-test", "1", "--global"}, "Picked proposal 1 (queued)\n"},
 		{"dismiss", []string{"dismiss", "triage", "report-test", "2"}, "Proposal 2 dismissed\n"},
 		{"snooze", []string{"snooze", "ainst-test", "report-test", "2", "--workspace", "work", "--until", "2027-01-09T08:00:00Z"}, "Proposal 2 snoozed until 2027-01-09T08:00:00Z\n"},
@@ -1844,13 +1844,13 @@ func TestAgentInstanceCommands(t *testing.T) {
 					if r.Method != http.MethodGet {
 						t.Errorf("proposal kinds method = %s", r.Method)
 					}
-					body = `{"kinds":[{"kind":"source/calendar","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
+					body = `{"notices_today":4,"notices_per_day":6,"kinds":[{"kind":"source/calendar","ignored":2,"hold_reason":"ignored","seen":4,"picked":1,"pick_rate":0.25,"held_until":"2027-01-09T08:00:00Z"}]}`
 				case "/api/agent-instances/ainst-test/proposal-kinds/source/calendar/release":
 					if r.Method != http.MethodPost ||
 						r.URL.EscapedPath() != "/api/agent-instances/ainst-test/proposal-kinds/source%2Fcalendar/release" {
 						t.Errorf("release = %s %s", r.Method, r.URL.EscapedPath())
 					}
-					body = `{"kinds":[]}`
+					body = `{"notices_today":4,"notices_per_day":6,"kinds":[]}`
 				case "/api/agent-instances/ainst-test/reports/report-test/dismiss",
 					"/api/agent-instances/ainst-test/reports/report-test/snooze",
 					"/api/agent-instances/ainst-test/reports/report-test/unsnooze":

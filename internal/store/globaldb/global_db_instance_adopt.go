@@ -29,7 +29,8 @@ func (r *InstanceRepo) Adopt(
 		if err != nil {
 			return err
 		}
-		now := store.FormatTimestamp(r.now())
+		createdAt := r.now()
+		now := store.FormatTimestamp(createdAt)
 		err = q.InsertAgentInstance(
 			ctx,
 			sqlcgen.InsertAgentInstanceParams{
@@ -43,6 +44,7 @@ func (r *InstanceRepo) Adopt(
 				CreatedByKind: input.CreatedByKind,
 				CreatedByID:   input.CreatedByID,
 				CreatedAt:     now,
+				IgnoreAfter:   createdAt.UnixMicro(),
 				UpdatedAt:     now,
 			},
 		)

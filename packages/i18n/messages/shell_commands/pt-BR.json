@@ -290,6 +290,8 @@
     "shell_commands_hook_count": "Hooks desativados · {count}. Substitua task.run.pre_claim por loop.execution.pre_claim.",
     "shell_commands_authority_title": "Alterações no check-in precisam da sua aprovação",
     "shell_commands_authority_review": "Revise o bloco de autorização do check-in de {agent}.",
+    "shell_commands_agent_failure_title": "Falha na verificação do agente",
+    "shell_commands_agent_failure_review": "Confira o relatório do agente.",
     "shell_commands_monthly_budget_title": "Aviso de orçamento mensal",
     "shell_commands_monthly_budget_global": "Os agentes usaram pelo menos 80% do orçamento mensal compartilhado.",
     "shell_commands_monthly_budget_instance": "Este agente usou pelo menos 80% do orçamento mensal.",

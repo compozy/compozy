@@ -343,7 +343,8 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 		db := openAutomationIntegrationDB(t, ctx)
 		job := testJob(AutomationScopeGlobal, "gated", "")
 		job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-		job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+		job.DeliveryMode, job.AuthoredBy = DeliveryModeAct, "operator"
+		job.SetAuthorEvidence("", "[]")
 		job.FailureLimit = 5
 		job, err := db.CreateJob(ctx, job)
 		if err != nil {
@@ -388,7 +389,8 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			db := openAutomationIntegrationDB(t, ctx)
 			job := testJob(AutomationScopeGlobal, "interrupted", "")
 			job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-			job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+			job.DeliveryMode, job.AuthoredBy = DeliveryModeAct, "operator"
+			job.SetAuthorEvidence("", "[]")
 			job, err := db.CreateJob(ctx, job)
 			if err != nil {
 				t.Fatal(err)
@@ -464,7 +466,8 @@ func TestDispatcherIntegrationActRecovery(t *testing.T) {
 			db := openAutomationIntegrationDB(t, ctx)
 			job := testJob(AutomationScopeGlobal, "act-recovery", "")
 			job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-			job.DeliveryMode, job.AuthoredBy, job.AuthorLevel, job.AuthorWordsJSON = DeliveryModeAct, "agent", "approve-edits", "[]"
+			job.DeliveryMode, job.AuthoredBy, job.AuthorLevel = DeliveryModeAct, "agent", "approve-edits"
+			job.SetAuthorEvidence("", "[]")
 			job, err := db.CreateJob(ctx, job)
 			if err != nil {
 				t.Fatal(err)
@@ -626,7 +629,8 @@ func testIndependentActRecovery(t *testing.T) {
 			for _, name := range []string{"report", "summary"} {
 				job := testJob(AutomationScopeGlobal, name, "")
 				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+				job.DeliveryMode, job.AuthoredBy = DeliveryModeAct, "operator"
+				job.SetAuthorEvidence("", "[]")
 				created, err := db.CreateJob(ctx, job)
 				if err != nil {
 					t.Fatal(err)
@@ -909,7 +913,8 @@ func TestPrecheckTargetReceipts(t *testing.T) {
 			job.Precheck = &Precheck{Kind: "http", With: []byte(`{"url":"https://example.org"}`), RunOnFirst: true}
 			if target == "Act" {
 				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+				job.DeliveryMode, job.AuthoredBy = DeliveryModeAct, "operator"
+				job.SetAuthorEvidence("", "[]")
 			} else {
 				ws := workspacepkg.Workspace{ID: "ws_alpha", Name: "alpha", RootDir: t.TempDir()}
 				if err := db.InsertWorkspace(ctx, ws); err != nil {

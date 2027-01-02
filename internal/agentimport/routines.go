@@ -119,11 +119,12 @@ func (b *Bundle) routine(j *job, changed bool) {
 		e.reason = ReasonUnsupported
 	default:
 		e.schedule = j.Schedule.convert(j.Timezone)
-		if e.schedule == nil {
+		switch {
+		case e.schedule == nil:
 			e.reason = ReasonUnsupportedSchedule
-		} else if changed || j.Schedule.AnchorMS != nil || j.Schedule.AnchorAt != "" || j.Repeat.Times > 0 {
+		case changed || j.Schedule.AnchorMS != nil || j.Schedule.AnchorAt != "" || j.Repeat.Times > 0:
 			e.reason = ReasonScheduleChanged
-		} else if strings.Contains(e.body, "[SILENT]") {
+		case strings.Contains(e.body, "[SILENT]"):
 			e.reason = ReasonSuspicious
 		}
 	}

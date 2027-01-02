@@ -176,16 +176,16 @@ func cancelAutoPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.Agent
 		return err
 	}
 	payload, err := json.Marshal(map[string]string{
-		"reason": reason, "detail": "The agent cannot run this action.", "action_id": pick.ActionID.String,
+		"reason": reason, eventDetailKey: "The agent cannot run this action.", "action_id": pick.ActionID.String,
 		"report_id": pick.ReportID,
 	})
 	if err != nil {
 		return err
 	}
-	return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+	return insertReportWithNotice(ctx, q, sqlcgen.InsertAgentInstanceReportParams{
 		ID: reportID, InstanceID: pick.InstanceID, SourceKey: "turn:" + pick.QueueEntryID.String,
 		Kind: instanceReportKindFailure, Payload: string(payload), CreatedAt: stamp,
-	})
+	}, &noticeRequest{})
 }
 
 func cancelQueuedAutoPicks(ctx context.Context, q *sqlcgen.Queries, id string, now time.Time) error {

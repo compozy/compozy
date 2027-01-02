@@ -20,7 +20,9 @@ type jobResourceCodec struct {
 }
 
 func (c jobResourceCodec) Encode(job Job) ([]byte, error) {
-	return c.KindCodec.Encode(&storedJob{Job: job, AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON})
+	return c.KindCodec.Encode(&storedJob{
+		Job: job, AuthorInstance: job.AuthorInstanceID(), Words: job.AuthorWordsJSON(),
+	})
 }
 
 func (c jobResourceCodec) DecodeAndValidate(
@@ -53,8 +55,7 @@ func validateStoredJob(ctx context.Context, scope resources.ResourceScope, recor
 			}
 		}
 	}
-	record.AuthorInstanceID = record.AuthorInstance
-	record.AuthorWordsJSON = record.Words
+	record.SetAuthorEvidence(record.AuthorInstance, record.Words)
 	job, err := validateJobResourceSpec(ctx, scope, record.Job)
 	return &storedJob{Job: job, AuthorInstance: record.AuthorInstance, Words: record.Words}, err
 }

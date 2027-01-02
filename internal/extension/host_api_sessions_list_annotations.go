@@ -23,23 +23,9 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 	if h.children.manager == nil {
 		return result, unavailableRPCError(errors.New("session catalog is not configured"))
 	}
-	workspaceID, workspaceRoot, err := h.resolveHostAPISessionListWorkspace(ctx, params.Workspace)
+	workspaceID, workspaceRoot, err := h.annotatedSessionWorkspace(ctx, params.Workspace)
 	if err != nil {
 		return result, err
-	}
-	if key, ok := hostAPIInstanceKeyFromContext(ctx); ok && key.WorkspaceID != "" {
-		if workspaceID != "" && workspaceID != key.WorkspaceID {
-			return result, invalidParamsRPCError(errors.New("workspace conflicts with the extension instance"))
-		}
-		if workspaceID == "" {
-			workspaceID, workspaceRoot, err = h.resolveHostAPISessionListWorkspace(ctx, key.WorkspaceID)
-			if err != nil {
-				return result, err
-			}
-		}
-	}
-	if workspaceID == "" {
-		return result, invalidParamsRPCError(errors.New("workspace is required for an annotation filter"))
 	}
 	page, err := h.children.manager.ListPage(ctx, session.ListQuery{
 		WorkspaceID: workspaceID,
@@ -89,6 +75,28 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		result.Sessions = append(result.Sessions, summary)
 	}
 	return result, nil
+}
+
+func (h *HostAPIHandler) annotatedSessionWorkspace(ctx context.Context, workspace string) (string, string, error) {
+	workspaceID, workspaceRoot, err := h.resolveHostAPISessionListWorkspace(ctx, workspace)
+	if err != nil {
+		return "", "", err
+	}
+	if key, ok := hostAPIInstanceKeyFromContext(ctx); ok && key.WorkspaceID != "" {
+		if workspaceID != "" && workspaceID != key.WorkspaceID {
+			return "", "", invalidParamsRPCError(errors.New("workspace conflicts with the extension instance"))
+		}
+		if workspaceID == "" {
+			workspaceID, workspaceRoot, err = h.resolveHostAPISessionListWorkspace(ctx, key.WorkspaceID)
+			if err != nil {
+				return "", "", err
+			}
+		}
+	}
+	if workspaceID == "" {
+		return "", "", invalidParamsRPCError(errors.New("workspace is required for an annotation filter"))
+	}
+	return workspaceID, workspaceRoot, nil
 }
 
 func (h *HostAPIHandler) annotatedTeam(

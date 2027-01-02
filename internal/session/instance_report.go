@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
-
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
+
+const genericFailureTitle = "Agent check failed"
 
 type InstanceReportEvent struct {
 	SuppressNotification bool           `json:"-"`
@@ -60,6 +61,10 @@ func (m *Manager) PublishInstanceReport(
 				Title:          title,
 				Body:           body,
 				At:             report.CreatedAt,
+			}
+			if (report.Kind == "failure" || report.Kind == "rotation_failed") && title == genericFailureTitle {
+				notification.Kind = "warning"
+				notification.Action = "review_agent_failure"
 			}
 		}
 	}
@@ -122,7 +127,7 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	}
 	if report.Kind == "activity" {
 		if report.WritesDone == 0 && report.WritesMaybe == 0 {
-			return briefingNotification(report.Payload)
+			return briefingText(report.Payload)
 		}
 		title := fmt.Sprintf("Your agent made %d changes", report.WritesDone)
 		switch report.WritesDone {
@@ -139,7 +144,7 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	if report.Kind == "proposal" {
 		return "New agent proposal", "Review the proposed work in the agent thread.", nil
 	}
-	if report.Kind != "failure" {
+	if report.Kind != "failure" && report.Kind != "rotation_failed" {
 		return "", "", nil
 	}
 	var failure struct {
@@ -154,23 +159,22 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	case "unattended":
 		return "Agent paused", "The unattended turn limit was reached. Review the agent report before resuming.", nil
 	default:
-		return "", "", nil
+		return genericFailureTitle, "Review the agent report.", nil
 	}
 }
 
-func briefingNotification(payload jsontext.Value) (string, string, error) {
+func briefingText(payload jsontext.Value) (string, string, error) {
 	if len(payload) == 0 {
 		return "", "", nil
 	}
 	var briefing struct {
-		Notify bool           `json:"day_card_notice"`
 		Title  jsontext.Value `json:"title"`
 		Detail string         `json:"detail"`
 	}
 	if err := json.Unmarshal(payload, &briefing); err != nil {
 		return "", "", err
 	}
-	if !briefing.Notify {
+	if len(briefing.Title) == 0 {
 		return "", "", nil
 	}
 	var title string

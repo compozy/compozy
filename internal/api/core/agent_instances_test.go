@@ -1255,7 +1255,7 @@ func (m *idleMainManager) MarkAttentionSeenWithOptions(
 }
 
 func TestAgentInstanceAway(t *testing.T) {
-	t.Run("Should preserve indices and group unseen held work across a visit", func(t *testing.T) {
+	t.Run("Should exempt deadlines and access failures during a hold [UT-010]", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		now := time.Date(2026, 11, 12, 15, 0, 0, 0, time.UTC)
@@ -1299,23 +1299,23 @@ func TestAgentInstanceAway(t *testing.T) {
 		now = now.Add(time.Minute)
 		mixed := appendReport("mixed", `{"proposals":[
 		{"title":"B","body":"B","kind":"source/mail"},
-		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]}]}`)
-		if muted, err := api.SuppressProposalNotification(ctx, first); err != nil || !muted {
-			t.Fatalf("held notification %t %v", muted, err)
-		}
-		if muted, err := api.SuppressProposalNotification(ctx, mixed); err != nil || muted {
-			t.Fatalf("deadline notification %t %v", muted, err)
-		}
-		for _, kind := range []string{"failure", "approval_expired"} {
-			if muted, err := api.SuppressProposalNotification(ctx, agentinstance.Report{
-				Kind: kind,
-			}); err != nil || muted {
-				t.Fatalf("%s notification %t %v", kind, muted, err)
+		{"title":"Due","body":"Due","kind":"source/mail","item_keys":["source:follow_ups:due"]},
+		{"title":"Login","body":"Login","kind":"source/mail","item_keys":["source:mail:failing:login_expired"]}]}`)
+		for _, tc := range []struct {
+			report   agentinstance.Report
+			decision string
+		}{
+			{first, agentinstance.NoticeHeldKind}, {mixed, agentinstance.NoticeSent},
+		} {
+			notice, err := repo.Notice(ctx, instance.ID, "report:"+tc.report.ID)
+			if err != nil || notice.Decision != tc.decision || notice.Counted {
+				t.Fatalf("notice %+v: %v", notice, err)
 			}
 		}
 		away, err := api.Away(ctx, instance.ID)
 		if err != nil || len(away.Reports) != 1 || away.Reports[0].ID != mixed.ID ||
-			len(away.Reports[0].Proposals) != 2 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			len(away.Reports[0].Proposals) != 3 || away.Reports[0].Proposals[0].HeldUntil == nil ||
+			away.Reports[0].Proposals[2].HeldUntil != nil ||
 			away.Reports[0].Proposals[1].HeldUntil != nil {
 			t.Fatalf("mixed report lost original proposal indices: %+v %v", away, err)
 		}
@@ -1335,7 +1335,9 @@ func TestAgentInstanceAway(t *testing.T) {
 			t.Fatalf("released reports %+v %v", away, err)
 		}
 		key := away.Reports[0].Proposals[0].GroupKey
-		if key == "" || away.Reports[1].Proposals[0].GroupKey != key || away.Reports[1].Proposals[1].GroupKey != "" {
+		if key == "" || away.Reports[1].Proposals[0].GroupKey != key ||
+			away.Reports[1].Proposals[1].GroupKey != "" ||
+			away.Reports[1].Proposals[2].GroupKey != "" {
 			t.Fatalf("released group = %+v", away.Reports)
 		}
 	})

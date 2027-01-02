@@ -143,8 +143,8 @@ function ChangeList({
   changes,
   dirty,
   busy,
-  onSettled,
-}: ChangesCardProps & { onSettled: () => void }) {
+  onUndoStart,
+}: ChangesCardProps & { onUndoStart: () => void }) {
   const locale = useLocale();
   const [shown, setShown] = useState(PAGE);
   const { items, undoing } = changes;
@@ -162,7 +162,10 @@ function ChangeList({
             change={change}
             disabled={dirty || busy || undoing !== null}
             key={change.id}
-            onUndo={() => changes.undo(change.id, onSettled)}
+            onUndo={() => {
+              onUndoStart();
+              changes.undo(change.id);
+            }}
             undoing={undoing === change.id}
           />
         ))}
@@ -186,10 +189,9 @@ export function ChangesCard(props: ChangesCardProps) {
   const locale = useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
   const { items, loading, failed, retry } = props.changes;
-  // The button that had the focus goes away with the undo, and a refusal removes it too.
-  const keepFocus = () => {
-    if (document.activeElement === document.body) heading.current?.focus();
-  };
+  // The button is disabled during the undo and can leave after it, so the focus moves first. The
+  // result of the undo arrives before the row changes, which is too early to find a lost focus.
+  const keepFocus = () => heading.current?.focus({ preventScroll: true });
   return (
     <EditorCard className="gap-4">
       <h2 className="text-item-title font-medium text-fg outline-none" ref={heading} tabIndex={-1}>
@@ -197,7 +199,7 @@ export function ChangesCard(props: ChangesCardProps) {
       </h2>
       {failed ? <ChangesFailed onRetry={retry} /> : null}
       {loading ? <ChangesLoading /> : null}
-      {items.length > 0 ? <ChangeList {...props} onSettled={keepFocus} /> : null}
+      {items.length > 0 ? <ChangeList {...props} onUndoStart={keepFocus} /> : null}
       {!loading && !failed && items.length === 0 ? (
         <p className="text-small-body text-muted-foreground">
           {m.agent_editors_memory_changes_empty({}, { locale })}
