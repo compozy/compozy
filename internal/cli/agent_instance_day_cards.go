@@ -23,7 +23,7 @@ func newInstanceDayCardsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&options.limit, listLimitField, agentinstance.DefaultDayCardLimit, "Number of day cards (1-90)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if options.limit < 1 || options.limit > agentinstance.MaxDayCardLimit {
-			return cliErrorf("The day card limit must be from 1 to 90.")
+			return cliErrorf("the day card limit must be from 1 to 90")
 		}
 		client, path, err := instanceDecisionTarget(cmd, deps, options, args[0])
 		if err != nil {
