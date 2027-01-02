@@ -1,11 +1,6 @@
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import {
-  computerIconKind,
-  normalizeComputerPlatform,
-  type ComputerPayload,
-  type ComputerTagProps,
-  type LocalComputerPayload,
-} from "@/systems/computers";
+import type { ComputerPayload, ComputerTagProps, LocalComputerPayload } from "@/systems/computers";
+import { computerIconKind, normalizeComputerPlatform } from "@/systems/computers/lib/computer-view";
 
 /** The computer that the daemon recorded with a message, a creator or a terminal opener. */
 export interface SessionPeerAddress {
