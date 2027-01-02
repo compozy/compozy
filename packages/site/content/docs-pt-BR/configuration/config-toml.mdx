@@ -2863,10 +2863,10 @@ Em `/api/settings/always-on`, use `swarm_enabled` e `swarm_max_live_members`.
 
 Em **Configurações → Automação**, defina os limites de tamanho e de tempo das novas transferências. Uma transferência em andamento mantém os limites originais.
 
-| Chave em `[agents.always_on.move]` | Padrão | Intervalo |
-| --- | --- | --- |
-| `max_payload_bytes` | `16777216` (16 MiB) | 1048576 a 268435456 bytes (1 a 256 MiB) |
-| `phase_timeout` | `"10m"` | 1 a 15 minutos por etapa |
+| Chave em `[agents.always_on.move]` | Padrão              | Intervalo                               |
+| ---------------------------------- | ------------------- | --------------------------------------- |
+| `max_payload_bytes`                | `16777216` (16 MiB) | 1048576 a 268435456 bytes (1 a 256 MiB) |
+| `phase_timeout`                    | `"10m"`             | 1 a 15 minutos por etapa                |
 
 Use `move_max_payload_bytes` e `move_phase_timeout` em `/api/settings/always-on`. Você pode alterar cada limite separadamente.
 
