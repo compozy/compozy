@@ -50,7 +50,8 @@ func (h *HostAPIHandler) authorizeInstanceParent(
 	ctx context.Context, id string, ceiling *session.InstanceCeiling,
 ) (*session.InstanceCeiling, error) {
 	// A budget pause clears ActiveMainID, but the published main still owns the pause.
-	if (!ceiling.ActiveMain && !(ceiling.Main && budgetPause(ceiling.PauseReason))) || ceiling.InstanceID == "" {
+	pausedMain := ceiling.Main && budgetPause(ceiling.PauseReason)
+	if (!ceiling.ActiveMain && !pausedMain) || ceiling.InstanceID == "" {
 		return nil, childDepthError()
 	}
 	if !ceiling.Swarm.Enabled {

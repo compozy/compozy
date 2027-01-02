@@ -77,18 +77,7 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	if o.AutoAcceptPerDay != nil {
 		dst.AutoAcceptPerDay = *o.AutoAcceptPerDay
 	}
-	if o.CheckInTools != nil {
-		dst.CheckInTools = *o.CheckInTools
-	}
-	if o.CheckInMaxToolCalls != nil {
-		dst.CheckInMaxToolCalls = *o.CheckInMaxToolCalls
-	}
-	if o.CheckInMaxWriteCalls != nil {
-		dst.CheckInMaxWriteCalls = *o.CheckInMaxWriteCalls
-	}
-	if o.CheckInAuditRetention != nil {
-		dst.CheckInAuditRetention = *o.CheckInAuditRetention
-	}
+	o.applyCheckIn(dst)
 
 	if o.UnattendedTurnLimit != nil {
 		dst.UnattendedTurnLimit = *o.UnattendedTurnLimit
@@ -119,6 +108,21 @@ func (o AlwaysOnOverlay) Apply(dst *AlwaysOnConfig) {
 	}
 	if o.RepeatLimit != nil {
 		dst.RepeatLimit = *o.RepeatLimit
+	}
+}
+
+func (o AlwaysOnOverlay) applyCheckIn(dst *AlwaysOnConfig) {
+	if o.CheckInTools != nil {
+		dst.CheckInTools = *o.CheckInTools
+	}
+	if o.CheckInMaxToolCalls != nil {
+		dst.CheckInMaxToolCalls = *o.CheckInMaxToolCalls
+	}
+	if o.CheckInMaxWriteCalls != nil {
+		dst.CheckInMaxWriteCalls = *o.CheckInMaxWriteCalls
+	}
+	if o.CheckInAuditRetention != nil {
+		dst.CheckInAuditRetention = *o.CheckInAuditRetention
 	}
 }
 

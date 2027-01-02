@@ -163,7 +163,7 @@ func expireScheduledEvent(
 	if err := insertInstanceWakeReport(ctx, q, &req); err != nil {
 		return false, err
 	}
-	return true, writeScheduledStatus(ctx, q, &req, jobID, runID, "skipped", "automation_job_expired")
+	return true, writeScheduledStatus(ctx, q, &req, jobID, runID, instanceResultSkipped, "automation_job_expired")
 }
 
 func settleScheduledEvent(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.FinishRequest, completed int) error {

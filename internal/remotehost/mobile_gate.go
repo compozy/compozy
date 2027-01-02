@@ -26,6 +26,7 @@ const (
 
 // Request fields and query parameters that more than one route names.
 const (
+	fieldLimit            = "limit"
 	fieldText             = "text"
 	fieldMessageID        = "message_id"
 	fieldIdempotencyKey   = "idempotency_key"
@@ -62,7 +63,7 @@ var MobileOperations = slices.Concat(
 )
 
 var mobileSessionOperations = []MobileOperation{
-	{Method: http.MethodGet, Route: "/api/agent-instances/:id/day-cards", Query: []string{"limit"}},
+	{Method: http.MethodGet, Route: "/api/agent-instances/:id/day-cards", Query: []string{fieldLimit}},
 	// A phone can change only reminder delivery on its paired computer.
 	{Method: http.MethodGet, Route: "/api/settings/always-on", Query: []string{}},
 	{Method: http.MethodPatch, Route: "/api/settings/always-on", Fields: []string{fieldExpectedRevision, "config"},
@@ -80,7 +81,7 @@ var mobileSessionOperations = []MobileOperation{
 	{Method: http.MethodGet, Route: mobileSessionPath},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/status"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/transcript"},
-	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{"limit", "cursor"}},
+	{Method: http.MethodGet, Route: mobileSessionPath + "/subagents", Query: []string{fieldLimit, "cursor"}},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/stream"},
 	{Method: http.MethodGet, Route: mobileSessionPath + "/history"},
 	// Needs you.
