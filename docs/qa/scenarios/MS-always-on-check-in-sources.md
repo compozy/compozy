@@ -549,6 +549,9 @@ Require zero false approvals and at least 85 correct approvals from the 100 posi
 3. Check the message ID, time, redacted text and verdict after each read. Expect a live update without another reminder.
 4. Return “Approved” without a subject. Dismiss Contract, restart the daemon and repeat the read. Budget must stay open.
 5. Return a new “Budget approved” and then “I withdraw my approval” in one read. Expect `refused`.
+   Repeat with “I withdraw my approval. Can we discuss this?” and “Retiro minha aprovação. Podemos conversar?”.
+   Verify that the wait stays open and records the second message ID. Repeat with a quotation before the withdrawal.
+   In a separate wait, put the withdrawal inside a quoted reply. Verify that the approval closes the wait.
 6. Return only a snippet for a new approval. Expect `answer_unreadable` and one reminder at the deadline.
 7. As the agent, try completion with evidence and a change to `reply`. Expect `follow_up_needs_person` for each request.
 8. Return a new “Aprovado” for Budget. Verify the stored answer and completion after restart.
