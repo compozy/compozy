@@ -3751,6 +3751,9 @@ func TestAutomaticPickAdmission(t *testing.T) {
 	for _, linked := range []bool{false, true} {
 		modes := []string{"approve", "rename", "withdraw", "missing", "edit", "disable", "pause", "lower",
 			"read-error", "edit-triage", "action-edit"}
+		if !linked {
+			modes = append(modes, "legacy", "legacy-edited", "legacy-revoked")
+		}
 		for _, mode := range modes {
 			t.Run(fmt.Sprintf("Should recheck %s with link %t [IT-005]", mode, linked), func(t *testing.T) {
 				h := newHeartbeatSourceRuntime(t, true, false)
@@ -3779,8 +3782,16 @@ func TestAutomaticPickAdmission(t *testing.T) {
 					}
 					picks = append(picks, next...)
 				}
+				if strings.HasPrefix(mode, "legacy") {
+					_, err := h.db.DB().ExecContext(t.Context(), `UPDATE session_input_queue
+SET synthetic_prompt_json = json_remove(synthetic_prompt_json, '$.metadata.schedule', '$.metadata.authority_digest')
+WHERE id = ?`, picks[0].QueueEntryID)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
 				switch mode {
-				case "withdraw":
+				case "withdraw", "legacy-revoked":
 					if err := h.db.Instances().RevokeAuthority(t.Context(), h.instance.ProfileID, h.dir); err != nil {
 						t.Fatal(err)
 					}
@@ -3828,10 +3839,31 @@ func (h *heartbeatSourceRuntime) assertPickAdmission(t *testing.T, pick *agentin
 		if mode == "missing" {
 			a.Resolve = h.pickPolicy(nil)
 		}
-		if mode == "action-edit" {
+		if mode == "action-edit" || mode == "legacy-edited" {
 			a.Resolve = h.pickPolicy([]heartbeat.ActionDecl{
 				{ID: "report", Title: "Report", Instructions: "Send the report.", AutoAccept: true},
 			})
+			if mode == "legacy-edited" {
+				current, err := a.Resolve(ctx, h.instance.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				digest, err := heartbeat.AuthorityDigest(current.Policy.Frontmatter.CheckIns,
+					heartbeat.AuthorityActions(current.Policy.Frontmatter.Actions), current.ReadOnlyTools)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := a.Repo.ApproveAuthority(
+					ctx,
+					h.instance.ProfileID,
+					h.dir,
+					digest,
+					"cli",
+					h.now(),
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 		if mode == "read-error" {
 			a.Resolve = func(context.Context, string) (heartbeat.CheckTarget, error) {
@@ -3844,7 +3876,7 @@ func (h *heartbeatSourceRuntime) assertPickAdmission(t *testing.T, pick *agentin
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal(err)
 			}
-		case mode == "approve" || mode == "rename" || mode == "lower" && i == 0:
+		case mode == "approve" || mode == "legacy" || mode == "rename" || mode == "lower" && i == 0:
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -3,6 +3,7 @@
 package globaldb
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"path/filepath"
@@ -17,6 +18,38 @@ import (
 )
 
 func TestInstanceFollowUps(t *testing.T) {
+	t.Run("Should return the edited approval when Add repeats after restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, _, id := instanceEventTestTarget(t)
+		path := db.Path()
+		service := followups.NewService(db.Instances())
+		draft := followups.CreateInput{RequestID: "add-1", InstanceID: id, Title: "Budget",
+			Kind: "reply", Expects: "approval", Person: "Ana", Subject: "Budget"}
+		first, err := service.Add(ctx, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Update(ctx, followups.UpdateInput{
+			InstanceID: id, ID: first.ID, Expects: "item",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		reopened := openCurrentSchemaGlobalDBForTest(ctx, t, path)
+		service = followups.NewService(reopened.Instances())
+		service.Changed = func(context.Context, followups.Item) { t.Fatal("retry published a second change") }
+		got, err := service.Add(ctx, draft)
+		if err != nil || got.ID != first.ID || got.Expects != "item" {
+			t.Fatalf("replay = %+v, %v", got, err)
+		}
+		draft.Expects = "item"
+		if _, err := service.Add(ctx, draft); !errors.Is(err, followups.ErrConflict) {
+			t.Fatalf("different draft = %v", err)
+		}
+	})
 	for _, scenario := range []string{"sent", "absent", "unverified", "error", "dismissed", "snoozed", "manual"} {
 		t.Run("Should settle the deadline once for "+scenario+" [IT-009]", func(t *testing.T) {
 			ctx := t.Context()

@@ -35,15 +35,8 @@ func (c *Client) ConfirmAgentMove(ctx context.Context, id remoteproto.ComputerID
 }
 
 func (c *Client) ReleaseAgentMove(ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey,
-	ref remoteproto.AgentMoveRef) (remoteproto.AgentMoveDecision, error) {
-	return c.agentMove(
-		ctx,
-		id,
-		key,
-		Credentials{},
-		remoteproto.AgentMoveRelease,
-		remoteproto.AgentMoveRequest{AgentMoveRef: ref},
-	)
+	input remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
+	return c.agentMove(ctx, id, key, Credentials{}, remoteproto.AgentMoveRelease, input)
 }
 
 func (c *Client) ActivateAgentMove(ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey,

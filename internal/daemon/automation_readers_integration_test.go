@@ -4,6 +4,8 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,8 +14,10 @@ import (
 	"github.com/compozy/compozy/internal/automation"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspace"
 )
 
@@ -96,4 +100,72 @@ func TestAutomationReaderScope(t *testing.T) {
 		_, err = read(ctx, owner, result.State, false)
 		requireReaderCode(t, err, "source_kind_unavailable")
 	})
+	t.Run("Should retain the MCP baseline and notify once after three failed results", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openDaemonTestGlobalDB(t)
+		registry := &precheckMCPResults{loopEffectToolsFake: newLoopEffectToolsFake()}
+		view := tools.ToolView{Decision: tools.EffectiveToolDecision{Callable: true}}
+		view.Descriptor.Backend.Kind, view.Descriptor.Source.Kind = tools.BackendMCP, tools.SourceMCP
+		registry.views["mcp__repo__list"] = view
+		owner := automation.PrecheckOwner{Kind: "job", ID: "job_mcp", ProfileID: store.DefaultProfileID,
+			Precheck: automation.Precheck{Kind: "mcp",
+				With: []byte(`{"tool_id":"mcp__repo__list","arguments":{},"read_only":true}`)}}
+		reader := source.PrecheckReader{CallMCP: automationMCPReader(registry, owner)}
+		now := time.Now().UTC()
+		checks := automation.SourceChecks{
+			Store:    db,
+			Now:      func() time.Time { return now },
+			Settings: config.DefaultAutomationPrechecks,
+			Slots:    make(chan struct{}, 1),
+			Read: func(ctx context.Context, o automation.PrecheckOwner, state jsontext.Value, _ bool) (source.Result, error) {
+				return reader.Read(ctx, source.Request{Kind: o.Precheck.Kind, Params: o.Precheck.With, State: state,
+					Limits: source.Limits{MaxItems: 20, MaxOutputBytes: 4096, MaxStateBytes: 1024}})
+			},
+		}
+		registry.result = tools.ToolResult{Structured: []byte(`{"n":1}`)}
+		first, err := checks.Poll(ctx, owner, "initial")
+		if err != nil || first.Result != "baseline" {
+			t.Fatalf("baseline=%+v err=%v", first, err)
+		}
+		before, err := db.AutomationPosition(ctx, owner.Kind, owner.ID)
+		if err != nil || before.State == "" {
+			t.Fatalf("initial position=%+v err=%v", before, err)
+		}
+		registry.result.Metadata = map[string]json.RawMessage{"is_error": []byte("true")}
+		registry.result.Structured = []byte(`{"n":2}`)
+		for i := range 3 {
+			now = now.Add(time.Minute)
+			if i > 0 {
+				registry.result.Structured = nil
+				registry.result.Content = []tools.ToolContent{{Type: "text", Text: "read failed"}}
+			}
+			got, err := checks.Poll(ctx, owner, "failed")
+			requireReaderCode(t, err, "source_mcp_failed")
+			if got.Result != "check_failed" || got.ChangeCount != 0 || len(got.Items) > 0 {
+				t.Fatalf("failed poll returned work: %+v", got)
+			}
+		}
+		after, err := db.AutomationPosition(ctx, owner.Kind, owner.ID)
+		if err != nil || after.State != before.State || after.Generation != before.Generation ||
+			after.FailureStreak != 3 || after.LastErrorCode != "source_mcp_failed" || after.PendingRunID != "" {
+			t.Fatalf("failed position=%+v err=%v", after, err)
+		}
+		notices, err := db.ListUnreadOperatorNotices(ctx, attention.Scope{
+			ProfileID: owner.ProfileID, ActorKind: "operator", ActorID: "operator", Population: "bell",
+		})
+		if err != nil || len(notices) != 1 || notices[0].Resource != owner.ID ||
+			notices[0].Body != "source_mcp_failed" {
+			t.Fatalf("notices=%+v err=%v", notices, err)
+		}
+	})
+}
+
+type precheckMCPResults struct {
+	*loopEffectToolsFake
+	result tools.ToolResult
+}
+
+func (r *precheckMCPResults) Call(context.Context, tools.Scope, tools.CallRequest) (tools.ToolResult, error) {
+	return r.result, nil
 }

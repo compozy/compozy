@@ -4762,6 +4762,19 @@ func exerciseTemporaryPromptModels(t *testing.T, m *Manager, s *Session, clock *
 
 func TestSilentTemporaryModelIntegration(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name                   string
+		completed, unconfirmed bool
+	}{
+		{name: "Should cancel a completed replay and its followers after restart", completed: true},
+		{name: "Should continue partial work on the reserve after restart"},
+		{name: "Should hold a write without a result after restart", unconfirmed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testReserveReplayAfterRestart(t, tc.completed, tc.unconfirmed)
+		})
+	}
 	for _, refusal := range []bool{false, true} {
 		t.Run(fmt.Sprintf("Should send one silent continuation with refusal=%t (IT-016)", refusal), func(t *testing.T) {
 			t.Parallel()
@@ -4798,5 +4811,108 @@ func TestSilentTemporaryModelIntegration(t *testing.T) {
 				t.Fatalf("silent continuation = (%+v, %t, %v)", row, found, err)
 			}
 		})
+	}
+}
+
+// IT-016. The daemon stopped after the replay and late events reached disk, before the turn settled its wait.
+func testReserveReplayAfterRestart(t *testing.T, completed, unconfirmed bool) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	clock := newTestQuotaClock(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	reset := clock.Now().Add(time.Hour)
+	pools := newMutableTestProviderPools()
+	pool := ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1", ResumeSessions: true, ReopensAt: &reset}
+	pools.Set("claude", "", pool)
+	router := newBoundTestProxyRouter("claude", "r1")
+	h, db := newQuotaTestHarness(t, clock, pools, router)
+	installFallbackAgent(t, h, codexRoute(h))
+	m := h.manager
+	cleanupTestManager(t, m)
+	s, err := m.Create(ctx, &CreateOpts{AgentName: "reviewer", Workspace: h.workspaceID, Name: "late-work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const turn = "silent-source"
+	recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: turn, Text: "question"})
+	const follower = "pending-question"
+	if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+		ID: follower, SessionID: s.ID, Text: "other question", Mode: store.SessionInputQueueModeQueue,
+		QueueCap: 8, Now: clock.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sendQuotaTestRow(t, db, s.ID, follower, turn)
+	seedQuotaReplay(t, db, s.ID, turn, "reserve-turn", 1, follower)
+	row, found, err := m.inputQueue.QuotaWaitForSourceTurn(ctx, s.ID, turn)
+	if err != nil || !found {
+		t.Fatalf("replay = %+v, %v", row, err)
+	}
+	next := row.QuotaWait.Clone()
+	key := makeQuotaGateKey(pool.RouteID, "claude", s.Info().Model)
+	m.setLimitWaitRoute(next, m.planLimitFallback(ctx, s, key, pool, clock.Now(), nil))
+	if next.Provider != "codex" {
+		t.Fatal("missing reserve route")
+	}
+	if ok, err := m.inputQueue.UpdateQuotaWaitRoute(ctx, s.ID, row.ID, row.QuotaWait, next); err != nil || !ok {
+		t.Fatalf("save reserve = %t, %v", ok, err)
+	}
+	call := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: turn, ToolCallID: "late-write"}
+	recordReplyEvent(t, h, s, call.WithTool("Write", nil, false).WithToolKind("edit"))
+	if !unconfirmed {
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeToolResult, TurnID: turn, ToolCallID: call.ToolCallID, Text: "saved",
+		})
+	}
+	if completed {
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turn})
+	}
+	if err := m.StopWithCause(ctx, s.ID, CauseShutdown, "daemon shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := db.ListPendingSessionInputs(ctx, s.ID); err != nil || len(rows) != 2 {
+		t.Fatalf("expected replay and follower before boot, got %+v, %v", rows, err)
+	}
+
+	prompts := make(chan string, 4)
+	h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+		prompts <- req.Message
+		ch := make(chan acp.AgentEvent, 2)
+		ch <- acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: req.TurnID, Text: "done", Timestamp: clock.Now()}
+		ch <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: req.TurnID, Timestamp: clock.Now()}
+		close(ch)
+		return ch, nil
+	}
+	restarted := newManagerWithHarness(t, h, WithSessionCatalog(db), WithSessionInputQueueStore(db),
+		WithNow(clock.Now), WithProviderPools(pools), WithProviderProxy(router))
+	cleanupTestManager(t, restarted)
+	restarted.recoverQuotaWaitSessionsForBoot(ctx)
+	if !completed && !unconfirmed {
+		waitForCondition(t, "only the continuation reaches the reserve", func() bool {
+			live, ok := restarted.Get(s.ID)
+			return ok && !live.IsPrompting() && len(prompts) > 0
+		})
+		if msg := <-prompts; !strings.Contains(msg, quotaSwitchHeader) || strings.Contains(msg, "question") {
+			t.Fatalf("reserve got the original input: %q", msg)
+		}
+	}
+	rows, err := db.ListPendingSessionInputs(ctx, s.ID)
+	if err != nil || len(prompts) != 0 {
+		t.Fatalf("unexpected reserve prompts = %d, %v", len(prompts), err)
+	}
+	if unconfirmed {
+		if len(rows) != 1 || rows[0].QuotaWait == nil || !rows[0].QuotaWait.UnconfirmedWrite ||
+			rows[0].QuotaWait.Mode != store.SessionInputQuotaWaitModeContinue ||
+			restarted.evaluateQuotaGateForEntry(nil, &rows[0]) != quotaGateKeep {
+			t.Fatalf("expected a held continuation, got %+v", rows)
+		}
+		info, found, err := restarted.QuotaWaitForSession(ctx, s.ID)
+		if err != nil || !found || info.State != QuotaWaitStateResumeOff {
+			t.Fatalf("held wait = %+v, %v", info, err)
+		}
+	} else if len(rows) != 0 {
+		t.Fatalf("unexpected pending messages = %+v", rows)
 	}
 }

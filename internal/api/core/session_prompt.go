@@ -186,7 +186,7 @@ func validateGoalCommandResultPayload(result contract.GoalCommandResult) error {
 		}
 		requiresSnapshot := *result.ReasonCode == contract.GoalReasonReplaceRequired ||
 			*result.ReasonCode == contract.GoalReasonReplaceStale
-		if hasSnapshot != requiresSnapshot {
+		if *result.ReasonCode != contract.GoalReasonControlStale && hasSnapshot != requiresSnapshot {
 			return goalContractValidationError(fmt.Sprintf(
 				"Goal error reason %q requires current snapshot: %t",
 				*result.ReasonCode,

@@ -213,11 +213,18 @@ func (q *Queries) MarkNoticeSeen(ctx context.Context, arg MarkNoticeSeenParams) 
 }
 
 const pruneNoticePushes = `-- name: PruneNoticePushes :exec
-DELETE FROM notice_pushes WHERE state IN ('sent', 'canceled') AND updated_at < ?
+DELETE FROM notice_pushes
+WHERE profile_id <> ?1
+   OR (state IN ('sent', 'canceled') AND updated_at < ?2)
 `
 
-func (q *Queries) PruneNoticePushes(ctx context.Context, updatedAt int64) error {
-	_, err := q.db.ExecContext(ctx, pruneNoticePushes, updatedAt)
+type PruneNoticePushesParams struct {
+	ProfileID string `json:"profile_id"`
+	Cutoff    int64  `json:"cutoff"`
+}
+
+func (q *Queries) PruneNoticePushes(ctx context.Context, arg PruneNoticePushesParams) error {
+	_, err := q.db.ExecContext(ctx, pruneNoticePushes, arg.ProfileID, arg.Cutoff)
 	return err
 }
 

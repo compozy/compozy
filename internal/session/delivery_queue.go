@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -121,7 +123,24 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 	if !saved {
 		return denied
 	}
-	return nil
+	if !strings.HasPrefix(row.RequestID, pickMessagePrefix) {
+		return nil
+	}
+	_, operator, err := m.originalDeliveryInput(ctx, row.OriginSessionID, row.RequestID)
+	if err != nil || operator {
+		return err
+	}
+	err = m.admitPick(ctx, req, row.RequestID, &row)
+	if !errors.Is(err, agentinstance.ErrAutoPickRefused) {
+		return err
+	}
+	blocked, readErr := c.repo.DeliveryCheck(ctx, row.OriginSessionID, row.RequestID)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	id := PromptRunIdentity{SessionID: row.OriginSessionID, TurnID: row.CheckedTurnID,
+		ProfileID: main.ProfileID, WorkspaceID: main.WorkspaceID}
+	return errors.Join(err, c.publishVerdict(ctx, main, id, blocked))
 }
 
 func ownsDeliveryCorrection(row store.DeliveryCheck, req *promptRequest) bool {

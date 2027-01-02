@@ -123,6 +123,7 @@ type AgentInstanceAdoptRequest struct {
 	SessionID string `json:"session_id"`
 }
 type AgentInstanceDayCardsResponse struct {
+	Today    string                  `json:"today,omitempty"`
 	DayCards []agentinstance.DayCard `json:"day_cards"`
 }
 

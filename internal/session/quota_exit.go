@@ -171,7 +171,7 @@ func (m *Manager) reconcileStoppedQuotaWaitExit(
 		m.quotaReopen.clear(sessionID)
 		return nil
 	}
-	if wait.Attempt >= quotaGateMaxRefusals {
+	if wait.UnconfirmedWrite || wait.Attempt >= quotaGateMaxRefusals {
 		m.quotaReopen.clear(sessionID)
 		m.unregisterQuotaGateSession(sessionID)
 		return nil
