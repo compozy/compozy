@@ -4,7 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 import { agentMoveOptions, invalidateAgentMove, startAgentMove } from "@/systems/agent";
 
-import { requestAgentMoveDialog } from "../../hooks/use-agent-move-dialog-store";
+import {
+  requestAgentMoveDialog,
+  requestAgentPausedDialog,
+} from "../../hooks/use-agent-move-dialog-store";
 import { useAgentMoveOpenThere, type AgentMoveOwner } from "../../hooks/use-agent-move-open-there";
 import type { AgentMoveState } from "../../hooks/use-agent-move-state";
 import type { AgentMoveAction } from "../../lib/agent-move-copy";
@@ -36,7 +39,12 @@ export function AgentMoveRow({ state, computerId, openInThisWindow }: AgentMoveR
   const queryClient = useQueryClient();
   const { instance, move, row } = state;
   const agent = instance ? instance.label || instance.agent_name : "";
-  const there = useAgentMoveOpenThere(instance?.id ?? "", agent, openInThisWindow);
+  const there = useAgentMoveOpenThere({
+    instanceId: instance?.id ?? "",
+    agent,
+    openInThisWindow,
+    onPaused: paused => requestAgentPausedDialog(paused.instance.id, paused, computerId),
+  });
   const again = useMutation({
     mutationFn: async () => {
       if (!instance || !move) return null;

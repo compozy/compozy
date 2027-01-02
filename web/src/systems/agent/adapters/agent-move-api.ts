@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/agent_moves";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type {
+  AgentInstancePayload,
   AgentInstancesResponse,
   AgentInstanceWirePayload,
   AgentMove,
@@ -71,13 +72,16 @@ export function restoreAgentMove(moveId: string, computerId?: ComputerId) {
   });
 }
 
-/** One instance by its ID, also when it is archived: the list omits an agent that moved away. */
+/**
+ * One instance by its ID, also when it is archived: the list omits an agent that moved away. A read
+ * of all profiles names the owner of the row.
+ */
 export async function fetchAgentInstance(
   id: string,
   computerId?: ComputerId,
   signal?: AbortSignal
-): Promise<AgentInstanceWirePayload> {
-  const { instance } = await request<{ instance: AgentInstanceWirePayload }>(
+): Promise<AgentInstancePayload> {
+  const { instance } = await request<{ instance: AgentInstancePayload }>(
     `/api/agent-instances/${encodeURIComponent(id)}?all_profiles=true`,
     { signal, fallback: m.agent_moves_api_agent({}, { locale: getLocale() }), computerId }
   );

@@ -73,6 +73,8 @@
     "terminal monitor": "monitor de terminal",
     "browser monitor": "monitor de navegador",
     "skill review": "revisão de skill",
+    "Commit the changes in the project folder": "Faça commit das alterações na pasta do projeto",
+    "Push the commits from the project folder": "Faça push dos commits na pasta do projeto",
     "uncommitted work": "alterações sem commit",
     "unpushed work": "commits sem push",
     "definition conflict": "conflito de definição",

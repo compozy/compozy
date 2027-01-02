@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
@@ -29,6 +30,7 @@ type moveCopyState struct {
 }
 
 type moveUndo struct {
+	Exported []model.MoveResource
 	Previous *sqlcgen.AgentInstance
 	Held     []string
 	Notices  []string
@@ -128,6 +130,10 @@ func (r *InstanceRepo) FreezeMove(
 			return errors.New("the agent has open work")
 		}
 		var undo moveUndo
+		undo.Exported, err = scope.exportedResources(ctx, tx)
+		if err != nil {
+			return err
+		}
 		undo.Held, err = moveIDs(tx.QueryContext(ctx, moveSessions+`SELECT id FROM session_input_queue
  WHERE session_id IN (SELECT id FROM owned) AND status='queued' AND dispatchable=1`, x.InstanceID))
 		if err != nil {
@@ -312,4 +318,48 @@ func FrozenMoveResources(snap instancemove.Snapshot) (MoveResources, error) {
 		Enabled:  state.Enabled,
 		Main:     state.Agent.MainSessionID.String,
 	}, nil
+}
+
+// Keep local versions in the source journal only. A peer cannot nominate resources for deletion.
+func (s moveScope) exportedResources(ctx context.Context, tx globalSQLExecutor) ([]model.MoveResource, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT kind,id,created_at,version FROM resource_records
+ WHERE (kind='automation.job' AND id IN (SELECT value FROM json_each(?)))
+ OR (kind='automation.trigger' AND id IN (SELECT value FROM json_each(?))) ORDER BY kind,id`, s.args[6], s.args[7])
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.MoveResource
+	for rows.Next() {
+		var item model.MoveResource
+		if err := rows.Scan(&item.Kind, &item.ID, &item.CreatedAt, &item.Version); err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+// PreviousMoveResources reads the departure that archived this copy. Preparation preserves the old generation.
+func (r *InstanceRepo) PreviousMoveResources(
+	ctx context.Context, x *instancemove.Transfer,
+) ([]model.MoveResource, error) {
+	var raw string
+	err := r.readDB.QueryRowContext(ctx, `SELECT m.held_automation_json FROM agent_instance_moves m
+ JOIN agent_instances i ON i.id=m.instance_id AND i.owner_generation=m.generation
+ WHERE m.role='source' AND m.phase NOT IN ('failed','canceled') AND i.id=? AND i.profile_id=?
+ AND i.workspace_id=? AND i.agent_name=? AND (i.archived_at IS NOT NULL OR i.pause_reason='arriving')
+ ORDER BY m.updated_at DESC,m.move_id DESC LIMIT 1`,
+		x.InstanceID, x.Target.ProfileID, x.Target.WorkspaceID, x.AgentName).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var undo moveUndo
+	if err := json.Unmarshal([]byte(raw), &undo); err != nil {
+		return nil, err
+	}
+	return undo.Exported, nil
 }

@@ -121,12 +121,18 @@ const BLOCKERS: Readonly<Record<string, BlockerCopy>> = {
     place: session("companion"),
   },
   uncommitted_work: {
-    title: ({ locale }) => m.agent_moves_block_uncommitted({}, { locale }),
+    title: ({ item, locale }) =>
+      item.resource_id
+        ? m.agent_moves_block_uncommitted({}, { locale })
+        : m.agent_moves_block_project_commit({}, { locale }),
     link: locale => m.agent_moves_open_changes({}, { locale }),
     place: session("review"),
   },
   unpushed_work: {
-    title: ({ locale }) => m.agent_moves_block_unpushed({}, { locale }),
+    title: ({ item, locale }) =>
+      item.resource_id
+        ? m.agent_moves_block_unpushed({}, { locale })
+        : m.agent_moves_block_project_push({}, { locale }),
     link: locale => m.agent_moves_open_changes({}, { locale }),
     place: session("review"),
   },

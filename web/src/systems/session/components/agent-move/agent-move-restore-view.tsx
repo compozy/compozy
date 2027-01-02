@@ -95,7 +95,7 @@ export function AgentMoveElsewhereView({
 }) {
   const locale = useLocale();
   return (
-    <ReasonDialog
+    <AgentMoveReasonView
       action={
         onOpen ? (
           <Button onClick={onOpen} type="button">
@@ -125,7 +125,7 @@ export function AgentMoveUnfinishedView({
 }) {
   const locale = useLocale();
   return (
-    <ReasonDialog
+    <AgentMoveReasonView
       body={m.agent_moves_unfinished_body({}, { locale })}
       icon={Hourglass}
       onClose={onClose}
@@ -134,7 +134,8 @@ export function AgentMoveUnfinishedView({
   );
 }
 
-function ReasonDialog({
+/** One sentence about a move that the person cannot change here, with at most one way out. */
+export function AgentMoveReasonView({
   title,
   body,
   icon,
@@ -142,7 +143,7 @@ function ReasonDialog({
   onClose,
 }: {
   title: string;
-  body: string;
+  body?: string;
   icon: LucideIcon;
   action?: ReactNode;
   onClose: () => void;

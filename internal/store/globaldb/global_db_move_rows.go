@@ -29,6 +29,7 @@ const localDiscardRoute = `(SELECT json_set(json_extract(?9,'$.routing_json'),
  AND coalesce(json_extract(spec_json,'$.workspace_id'),'')=?4) AS spec))`
 
 const (
+	movePicks             = "agent_instance_proposal_picks"
 	moveDiscards          = "automation_discarded_events"
 	moveDeliveries        = "agent_deliveries"
 	moveDeliverySources   = "agent_delivery_sources"
@@ -77,28 +78,50 @@ func scopeForMove(x *instancemove.Transfer, endpoint instancemove.Endpoint, stat
 	}, nil
 }
 
+func (t moveTable) exportFields() string {
+	var fields []string
+	for col := range strings.SplitSeq(t.columns, ",") {
+		expr := col
+		if t.name == movePicks && col == "target_session_id" {
+			expr = "''"
+		}
+		if t.name == moveDiscards {
+			switch col {
+			case movePayloadColumn:
+				expr = "hex(payload)"
+			case "routing_json":
+				expr = "json_remove(routing_json,'$.EndpointSlug','$.WebhookID') || ''"
+			}
+		}
+		fields = append(fields, "'"+col+"',"+expr)
+	}
+	return strings.Join(fields, ",")
+}
+
 // dynamic-sql: only the local move inventory supplies identifiers, columns and ownership predicates.
-func (s moveScope) exportRows(ctx context.Context, db globalSQLExecutor, limit int64) (moveData, error) {
+func (s moveScope) exportRows(
+	ctx context.Context, db globalSQLExecutor, limit int64, queue *moveQueue,
+) (moveData, error) {
 	data := moveData{}
 	for _, t := range portableTables {
-		var fields []string
-		for col := range strings.SplitSeq(t.columns, ",") {
-			expr := col
-			if t.name == moveDiscards {
-				switch col {
-				case movePayloadColumn:
-					expr = "hex(payload)"
-				case "routing_json":
-					expr = "json_remove(routing_json,'$.EndpointSlug','$.WebhookID') || ''"
+		args := s.args
+		if t.name == movePicks {
+			var pending []string
+			for i := range queue.Inputs {
+				if queue.Inputs[i].Pick != nil {
+					pending = append(pending, queue.Inputs[i].ID)
 				}
 			}
-			fields = append(fields, "'"+col+"',"+expr)
+			ids, err := json.Marshal(pending)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, string(ids))
+			t.filter += " AND (queue_entry_id IS NULL OR queue_entry_id NOT IN (SELECT value FROM json_each(?9)))"
 		}
-		query := "SELECT json_object(" + strings.Join(
-			fields,
-			",",
-		) + ") FROM " + t.name + " WHERE ?8 IS NOT NULL AND (" + t.filter + ") ORDER BY rowid"
-		rows, err := db.QueryContext(ctx, query, s.args...)
+		query := "SELECT json_object(" + t.exportFields() + ") FROM " + t.name +
+			" WHERE ?8 IS NOT NULL AND (" + t.filter + ") ORDER BY rowid"
+		rows, err := db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", t.name, err)
 		}
@@ -165,6 +188,10 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 			expr = "?4"
 			if t.name == moveDeliverySources {
 				expr = "nullif(?4,'')"
+			}
+		case "target_session_id":
+			if t.name == movePicks {
+				expr = "''"
 			}
 		case "routing_json":
 			expr = localDiscardRoute

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/store"
@@ -86,13 +87,17 @@ func (m *Manager) ImportMoveDefinitions(
 	ctx context.Context,
 	x *instancemove.Transfer,
 	defs *MoveDefinitions,
+	previous []model.MoveResource,
 ) (map[string]string, error) {
 	revisions := map[string]string{}
-	if len(defs.Jobs)+len(defs.Triggers) == 0 {
+	if len(defs.Jobs)+len(defs.Triggers)+len(previous) == 0 {
 		return revisions, nil
 	}
 	if !m.resourceDefinitionsEnabled() {
 		return nil, ErrDefinitionReadOnly
+	}
+	if err := m.reconcileMoveDeletions(ctx, x, defs, previous, true); err != nil {
+		return nil, err
 	}
 	scope := AutomationScopeGlobal
 	if x.Target.WorkspaceID != "" {
@@ -148,7 +153,9 @@ func (m *Manager) ImportMoveDefinitions(
 }
 
 // AdmitMoveDefinitions rejects collisions before the source reserves a generation.
-func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Transfer, defs *MoveDefinitions) error {
+func (m *Manager) AdmitMoveDefinitions(
+	ctx context.Context, x *instancemove.Transfer, defs *MoveDefinitions, previous []model.MoveResource,
+) error {
 	if !m.resourceDefinitionsEnabled() {
 		return ErrDefinitionReadOnly
 	}
@@ -162,7 +169,7 @@ func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Tran
 			return err
 		}
 	}
-	return nil
+	return m.reconcileMoveDeletions(ctx, x, defs, previous, false)
 }
 
 func (m *Manager) localMoveJobVersion(ctx context.Context, x *instancemove.Transfer, incoming *Job) (int64, error) {
@@ -220,4 +227,73 @@ func bindMoveWebhook(next, local *Trigger) error {
 	next.WebhookID = stableConfigID(webhookResourcePrefix, slug)
 	next.WebhookSecretRef = movedWebhookSecretRef(next)
 	return nil
+}
+
+// Admission checks the local versions before reservation. Activation repeats the check and deletes by version.
+func (m *Manager) reconcileMoveDeletions(ctx context.Context, x *instancemove.Transfer, defs *MoveDefinitions,
+	previous []model.MoveResource, apply bool) error {
+	incoming := map[resources.ResourceKind]map[string]bool{JobResourceKind: {}, TriggerResourceKind: {}}
+	for i := range defs.Jobs {
+		incoming[JobResourceKind][defs.Jobs[i].ID] = true
+	}
+	for i := range defs.Triggers {
+		incoming[TriggerResourceKind][defs.Triggers[i].ID] = true
+	}
+	for _, item := range previous {
+		kind := resources.ResourceKind(item.Kind)
+		if incoming[kind][item.ID] {
+			continue
+		}
+		var err error
+		switch kind {
+		case JobResourceKind:
+			err = m.retireMovedJob(ctx, x, item, apply)
+		case TriggerResourceKind:
+			err = m.retireMovedTrigger(ctx, x, item, apply)
+		default:
+			return ErrDefinitionReadOnly
+		}
+		if err != nil && !errors.Is(err, resources.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) retireMovedJob(
+	ctx context.Context, x *instancemove.Transfer, item model.MoveResource, apply bool,
+) error {
+	current, err := m.jobResources.Get(ctx, m.resourceActor, item.ID)
+	if err != nil {
+		return err
+	}
+	j := &current.Spec
+	if j.Source != JobSourceDynamic || j.TargetKind != TargetKindAgentInstance ||
+		j.ProfileID != x.Target.ProfileID || j.WorkspaceID != x.Target.WorkspaceID || j.AgentName != x.AgentName ||
+		current.Version != item.Version || store.FormatTimestamp(current.CreatedAt) != item.CreatedAt {
+		return &instancemove.Refusal{Code: instancemove.Blocked}
+	}
+	if !apply {
+		return nil
+	}
+	return deleteResourceRecord(ctx, m.jobResources, m.resourceActor, current)
+}
+
+func (m *Manager) retireMovedTrigger(
+	ctx context.Context, x *instancemove.Transfer, item model.MoveResource, apply bool,
+) error {
+	current, err := m.triggerResources.Get(ctx, m.resourceActor, item.ID)
+	if err != nil {
+		return err
+	}
+	tr := &current.Spec
+	if tr.Source != JobSourceDynamic || tr.TargetKind != TargetKindAgentInstance ||
+		tr.ProfileID != x.Target.ProfileID || tr.WorkspaceID != x.Target.WorkspaceID || tr.AgentName != x.AgentName ||
+		current.Version != item.Version || store.FormatTimestamp(current.CreatedAt) != item.CreatedAt {
+		return &instancemove.Refusal{Code: instancemove.Blocked}
+	}
+	if !apply {
+		return nil
+	}
+	return deleteResourceRecord(ctx, m.triggerResources, m.resourceActor, current)
 }

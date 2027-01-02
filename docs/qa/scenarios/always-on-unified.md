@@ -393,6 +393,18 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
 
+Check the state of the same agent on a return trip.
+
+1. Start a Swarm in the main session. Expect one blocker before and after the first member joins.
+2. Close the Swarm. Edit a file in the project folder without a managed worktree.
+3. Check the commit instruction in the dialog and CLI in both languages. Commit the change. Expect the push instruction.
+4. Push the commit. Edit another file during freeze. Expect cancellation before export. A non-Git project must remain eligible.
+5. Register a test secret after a discarded event contains it. Expect `move_discarded_event_secret` without the value.
+6. After the event expires, start one automatic pick with a daily limit of one. Leave another manual pick queued.
+7. Move the agent. Expect one manual input, a closed automatic proposal and no remaining automatic allowance.
+8. Delete all dynamic jobs and triggers on the destination. Return the agent. Restart the scheduler.
+9. Expect no deleted schedule to run. Keep unrelated local schedules. Repeat with a local edit and expect a conflict.
+
 Check the move when Cloud or the destination cannot complete a step.
 
 1. Use a Cloud version without the move routes. Expect `move_unsupported_version` before the agent pauses.
@@ -418,8 +430,13 @@ In the web app, also check:
 4. Stop the destination after the confirmation. Expect `{agent} is stopped` with **Try again**, and the help text in the panel.
 5. After the move, read the main session, the panel, the Always-on shelf and the agent pages. Expect the name of the destination, no composer, no **Restore** in Archived and locked editors.
 6. Select **Open there**. Expect the main session of the destination in the same window.
-7. On a prepared destination without its source, and on a source without its destination, select **Restore here**. Expect the date of the copy before the confirmation.
-8. Move the agent again and select **Restore here** on the first computer. Expect the name of the present computer and no restore button.
-9. Repeat steps 1, 4 and 7 in Português (Brasil).
+7. Move a paused agent and select **Open there**. Expect `{agent} is paused on {destination}` and no change on the destination.
+8. Select **Resume and open**. Expect one resume, a pending state while the session starts, and then the main session in the same window.
+9. Repeat step 7 and disconnect the destination before **Resume and open**. Expect the reason and **Try again**. Reconnect and try again. Expect the main session and no second resume.
+10. Repeat step 7 without the settings permission on the link. Expect the reason and only **Close**. From the list of another computer, select **Open there** for a paused agent that moved to this computer. Expect its agent page.
+11. On a prepared destination without its source, open the session list. Expect the copy with `{agent} is stopped here` and no **Start main session**. Its avatar opens the same dialog.
+12. Select **Restore here** there, and on a source without its destination. Expect the date of the copy before the confirmation.
+13. Move the agent again and select **Restore here** on the first computer. Expect the name of the present computer and no restore button.
+14. Repeat steps 1, 4, 7 and 11 in Português (Brasil).
 
 Record the move IDs, phase transitions and redacted results. The integration team runs this scenario after integration.

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -83,7 +84,7 @@ func (r *InstanceRepo) ExportMove(ctx context.Context, x *instancemove.Transfer,
 			if err != nil {
 				return err
 			}
-			data.Rows, err = scope.exportRows(ctx, tx, x.MaxPayloadBytes-int64(len(assets)))
+			data.Rows, err = scope.exportRows(ctx, tx, x.MaxPayloadBytes-int64(len(assets)), &data.Queue)
 			return err
 		},
 	)
@@ -100,6 +101,21 @@ func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
 	// These switches and endpoint identifiers belong only to the source hold.
 	data.State.Static = nil
 	data.State.Webhooks = nil
+	for _, row := range data.Rows[moveDiscards] {
+		var event struct {
+			Payload string `json:"payload"`
+		}
+		if err := json.Unmarshal(row, &event); err != nil {
+			return empty, errMoveScope
+		}
+		body, err := hex.DecodeString(event.Payload)
+		if err != nil {
+			return empty, errMoveScope
+		}
+		if redact.ExactString(string(body)) != string(body) {
+			return empty, &instancemove.Refusal{Code: "move_discarded_event_secret"}
+		}
+	}
 	raw, err := json.Marshal(data, json.Deterministic(true))
 	if err != nil {
 		return empty, err
@@ -107,7 +123,7 @@ func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
 	if int64(len(raw)) > maxBytes {
 		return empty, errMoveSize
 	}
-	safe, err := redact.ExactJSON(raw)
+	safe, err := redact.ExactBinaryJSON(raw)
 	if err != nil {
 		return empty, err
 	}
