@@ -48,11 +48,14 @@ type Source struct {
 	Now         func() time.Time
 	locks       locks
 	workers     sync.Map
+	transfers   sync.Map
+	retry       retries
 }
 
 var _ session.RemoteDelegator = (*Source)(nil)
 
 type sourceRequest struct {
+	CreatedAt          string
 	Wire               Request
 	Checkout, PackPath string
 	Local              session.SubagentCaller
@@ -65,10 +68,12 @@ type attempt struct {
 	Pending          bool
 }
 type transfer struct {
-	Decision computers.PlacementDecision
-	Prepared *worktree.SubagentPreparation
-	Bundle   worktree.GitBundle
-	Files    Part
+	Released   bool
+	Unanswered int
+	Decision   computers.PlacementDecision
+	Prepared   *worktree.SubagentPreparation
+	Bundle     worktree.GitBundle
+	Files      Part
 }
 type sendEntry struct {
 	row      store.SourceDelegation
@@ -152,7 +157,7 @@ func (s *Source) Begin(
 		return store.SessionSubagent{}, false, err
 	}
 	saved, created, err := s.DB.ReserveRemoteSubagent(ctx, row, &journal)
-	if !created {
+	if !created || err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.Checkout, journal.DelegationID))
@@ -200,7 +205,7 @@ func (s *Source) snapshot(
 	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
 		return sourceRequest{}, errInvalid
 	}
-	fixed := sourceRequest{
+	fixed := sourceRequest{CreatedAt: timestamp(row.CreatedAt),
 		Checkout: input.CheckoutRoot,
 		PackPath: pack.Path,
 		Local:    to.Request.Caller,
@@ -238,7 +243,7 @@ func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *s
 	if p.Lineage.RemoteSubagentRoot(p.ID) {
 		return Grant{}, nil, &Refusal{Code: "computer_not_transitive"}
 	}
-	if p.InstanceID != "" || s.Reach == nil || !s.Reach(ctx, p, id) {
+	if p.Type == session.SessionTypeTriage || s.Reach == nil || !s.Reach(ctx, p, id) {
 		return Grant{}, nil, errDenied
 	}
 	policy, err := s.Parents.EffectiveMCPAuthority(session.WithMCPAuthoritySession(ctx, p), parent)
@@ -256,6 +261,12 @@ func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *s
 		Level: config.PermissionMode(p.EffectivePermissions), Approvals: remoteproto.CallerApprovalsAny,
 		Tools: Bound{store.PermissionInherit, policy.Tools}, Skills: Bound{store.PermissionInherit, policy.Skills},
 		MCPServers: Bound{store.PermissionInherit, policy.MCPServers}}
+	if p.InstanceID != "" {
+		g.Approvals = remoteproto.CallerApprovalsNone
+		if p.EffectiveSessionApproval == "workspace" {
+			g.Approvals = remoteproto.CallerApprovalsOnce
+		}
+	}
 	if !g.valid() {
 		return Grant{}, nil, errDenied
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +31,12 @@ func (s *Source) Cancel(ctx context.Context, id, reason string) error {
 		next.UpdatedAt = next.CancelRequestedAt
 		next.CancelReason = reason
 		err = s.DB.SaveSourceDelegation(ctx, &row, &next, facts(func(f *RemoteFacts) { f.Stop = "requested" }))
+		if err == nil {
+			s.retry.clear("dispatch/" + row.DelegationID)
+			if cancel, ok := s.transfers.Load(row.DelegationID); ok {
+				cancel.(context.CancelFunc)()
+			}
+		}
 		if !errors.Is(err, store.ErrDelegationConflict) {
 			return err
 		}
@@ -44,14 +51,15 @@ func (s *Source) retireAttempts(ctx context.Context, e *sendEntry) error {
 			continue
 		}
 		reply, err := s.Client.Send(ctx, a.Computer, cancelOp, &Call{ID: e.row.DelegationID}, "")
-		if err != nil || reply.Refusal != "" || reply.State == nil || reply.State.ID != e.row.DelegationID ||
-			!stopped(reply.State) {
+		if !errors.Is(err, computers.ErrNotFound) &&
+			(err != nil || reply.Refusal != "" || reply.State == nil || reply.State.ID != e.row.DelegationID || !stopped(reply.State)) {
 			continue
 		}
 		e.attempts[i].Pending = false
 		changed = true
 	}
 	if !changed {
+
 		return nil
 	}
 	next := e.row
@@ -65,13 +73,20 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 	if next.CancelRequestedAt != "" {
 		answer, err := s.Client.Send(ctx, next.ComputerID, cancelOp, &Call{ID: next.DelegationID}, "")
 		if err != nil {
+			if next.Attached == 0 && errors.Is(err, computers.ErrNotFound) {
+				if e.pending() {
+					return err
+				}
+				next.Phase = closed
+				return s.save(ctx, e, &next, nil)
+			}
 			if next.Attached == 0 {
 				return err
 			}
 			return s.recordContact(ctx, e, err)
 		}
 		if answer.State == nil || answer.State.ID != next.DelegationID || !stopped(answer.State) {
-			return nil
+			return computers.ErrRequestFailed
 		}
 		if next.Attached == 1 {
 			if answer.State.Phase == settled {
@@ -81,7 +96,7 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 		}
 	}
 	if e.pending() {
-		return nil
+		return computers.ErrRequestFailed
 	}
 	next.Phase = closed
 	return s.save(ctx, e, &next, nil)
@@ -100,6 +115,9 @@ func (s *Source) Follow(ctx context.Context, target string, rows []store.SourceD
 		return nil
 	}
 	reply, sendErr := s.Client.Send(ctx, target, follow, &Call{Cursors: cursors}, "")
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if reply.Refusal != "" {
 		sendErr = errDenied
 	}
@@ -131,40 +149,29 @@ func (s *Source) Follow(ctx context.Context, target string, rows []store.SourceD
 	return failures
 }
 
+type page struct {
+	ids    []string
+	cancel context.CancelFunc
+}
+
 func (s *Source) Run(ctx context.Context, logger *slog.Logger) {
+	pages := map[string]page{}
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	defer func() {
+		for _, p := range pages {
+			p.cancel()
+		}
+	}()
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		rows, err := s.DB.SourceDelegations(ctx)
-		if err != nil {
-			logger.WarnContext(ctx, "Cannot read source delegations", "error", err)
-		}
-		groups := map[string][]store.SourceDelegation{}
-		for i := range rows {
-			r := &rows[i]
-			if r.Attached == 1 && r.Phase == running && r.CancelRequestedAt == "" {
-				groups[r.ComputerID] = append(groups[r.ComputerID], *r)
+		if s.retry.ready("source-list", s.Now()) {
+			rows, err := s.DB.SourceDelegations(ctx)
+			s.retry.record(ctx, logger, "source-list", s.Now(), err)
+			if err == nil {
+				s.schedule(ctx, &wg, logger, pages, rows)
 			}
-			if r.Attached == 1 && (r.Phase == returning || r.Phase == running && r.CancelRequestedAt == "") {
-				e, err := loadSend(*r)
-				if err != nil || !e.pending() {
-					continue
-				}
-			}
-			s.launch(&wg, "dispatch/"+r.DelegationID, func() error { return s.dispatch(ctx, r.DelegationID) }, logger)
-		}
-		for target, batch := range groups {
-			s.launch(&wg, "follow/"+target, func() error {
-				var result error
-				for len(batch) > 0 {
-					n := min(256, len(batch))
-					result = errors.Join(result, s.Follow(ctx, target, batch[:n]))
-					batch = batch[n:]
-				}
-				return result
-			}, logger)
 		}
 		select {
 		case <-ctx.Done():
@@ -174,14 +181,92 @@ func (s *Source) Run(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
-func (s *Source) launch(wg *sync.WaitGroup, key string, work func() error, logger *slog.Logger) {
+func (s *Source) schedule(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	logger *slog.Logger,
+	pages map[string]page,
+	rows []store.SourceDelegation,
+) {
+	groups := map[string][]store.SourceDelegation{}
+	for i := range rows {
+		r := &rows[i]
+		if r.Attached == 1 && (r.Phase == returning || r.Phase == running && r.CancelRequestedAt == "") {
+			key := "read/" + r.DelegationID
+			if !s.retry.ready(key, s.Now()) {
+				continue
+			}
+			e, err := loadSend(*r)
+			s.retry.record(ctx, logger, key, s.Now(), err)
+			if err != nil {
+				continue
+			}
+			if r.Phase == running {
+				groups[r.ComputerID] = append(groups[r.ComputerID], *r)
+			}
+			if !e.pending() {
+				continue
+			}
+		}
+		s.launch(ctx, wg, "dispatch/"+r.DelegationID, func() error { return s.dispatch(ctx, r.DelegationID) }, logger)
+	}
+	s.followGroups(ctx, wg, logger, pages, groups)
+}
+
+func (s *Source) followGroups(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	logger *slog.Logger,
+	pages map[string]page,
+	groups map[string][]store.SourceDelegation,
+) {
+	for target, p := range pages {
+		ids := groupIDs(groups[target])
+		if !slices.Equal(p.ids, ids) {
+			p.cancel()
+			delete(pages, target)
+		}
+	}
+	for target, batch := range groups {
+		key := "follow/" + target
+		if _, busy := s.workers.Load(key); busy || !s.retry.ready(key, s.Now()) {
+			continue
+		}
+		if previous, ok := pages[target]; ok {
+			previous.cancel()
+		}
+		child, cancel := context.WithCancel(ctx)
+		pages[target] = page{groupIDs(batch), cancel}
+		s.launch(child, wg, key, func() error {
+			var result error
+			for len(batch) > 0 && child.Err() == nil {
+				n := min(256, len(batch))
+				result = errors.Join(result, s.Follow(child, target, batch[:n]))
+				batch = batch[n:]
+			}
+			return result
+		}, logger)
+	}
+}
+
+func groupIDs(rows []store.SourceDelegation) []string {
+	ids := make([]string, len(rows))
+	for i := range rows {
+		ids[i] = rows[i].DelegationID
+	}
+	return ids
+}
+
+func (s *Source) launch(ctx context.Context, wg *sync.WaitGroup, key string, work func() error, logger *slog.Logger) {
+	if !s.retry.ready(key, s.Now()) {
+		return
+	}
 	if _, busy := s.workers.LoadOrStore(key, true); busy {
 		return
 	}
 	wg.Go(func() {
 		defer s.workers.Delete(key)
-		if err := work(); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, computers.ErrOffline) {
-			logger.Warn("Cannot advance a remote subagent", "worker", key, "error", err)
-		}
+		err := work()
+		s.retry.record(ctx, logger, key, s.Now(), err)
 	})
 }

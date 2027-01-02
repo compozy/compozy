@@ -19,7 +19,7 @@ type Slots interface {
 	RestoreSlot(session.SlotGrant) error
 	RenewSlot(string, string) (session.SlotGrant, error)
 	ReleaseSlot(string, string) error
-	BeginSlot(context.Context, string, string, int) (context.Context, func(), error)
+	TryDelegationSlot(context.Context, string, string, int) (context.Context, func(), error)
 }
 
 type locks struct {
@@ -53,6 +53,8 @@ func (l *locks) acquire(ctx context.Context, key string) (func(), error) {
 }
 
 type Target struct {
+	AccountLink   func(context.Context, string) error
+	retry         retries
 	DB            Journals
 	Trees         *worktree.Service
 	Slots         Slots
@@ -341,7 +343,6 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	if err != nil {
 		return Answer{}, err
 	}
-	e.state.WaitingFor = "slot"
 	if err := t.save(ctx, e, starting, true); err != nil {
 		return Answer{}, err
 	}

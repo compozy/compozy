@@ -29,11 +29,12 @@ UPDATE session_subagents SET remote_json = sqlc.arg(remote_json), placement_json
 WHERE id = sqlc.arg(id) AND status IN ('queued','running','waiting');
 
 -- name: PruneSourceDelegations :exec
-DELETE FROM session_subagent_remotes WHERE phase = 'closed' AND updated_at < ?;
+DELETE FROM session_subagent_remotes WHERE phase = 'closed' AND updated_at < ?
+ AND (request_json = '' OR CASE WHEN json_valid(bundle_json) THEN json_extract(bundle_json,'$.Released') = 1 ELSE 0 END);
 
 -- name: PruneTargetDelegations :many
 DELETE FROM remote_delegations WHERE (phase = 'closed' AND updated_at < sqlc.arg(cutoff))
- OR (source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff)) RETURNING *;
+ OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff)) RETURNING *;
 
 -- name: InsertSourceDelegation :execrows
 INSERT INTO session_subagent_remotes (delegation_id, subagent_id, attached, computer_id, attempt, phase, grant_json, request_json, bundle_json, attempts_json, start_sent_at, revision, cancel_requested_at, cancel_reason, last_contact_at, return_json, created_at, updated_at)
@@ -97,3 +98,11 @@ WHERE delegation_id = sqlc.arg(delegation_id)
 -- name: TouchTargetDelegation :exec
 UPDATE remote_delegations SET last_seen_at = max(last_seen_at, CAST(sqlc.arg(contact) AS TEXT))
 WHERE source_computer_id = sqlc.arg(source_computer_id) AND delegation_id = sqlc.arg(delegation_id) AND phase <> 'closed';
+
+-- name: DelegationInputsToRelease :many
+SELECT * FROM session_subagent_remotes WHERE (phase IN ('closed','running','returning') OR attached = 0)
+ AND CASE WHEN json_valid(bundle_json) THEN coalesce(json_extract(bundle_json,'$.Released'),0) = 0 ELSE 1 END;
+
+-- name: ExpiredTargetDelegations :many
+SELECT * FROM remote_delegations WHERE (phase = 'closed' AND updated_at < sqlc.arg(cutoff))
+ OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff));

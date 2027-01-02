@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -310,4 +311,180 @@ func TestDurableRemoteStop(t *testing.T) {
 			t.Fatalf("deleted: %+v %v", j, err)
 		}
 	})
+}
+
+type grantParent struct{ info session.Info }
+
+func (p *grantParent) StoredStatus(context.Context, string) (*session.Info, error) {
+	return &p.info, nil
+}
+func (*grantParent) EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error) {
+	return store.SessionPermissionPolicy{
+		MCPServers:         []string{"linear"},
+		WorkspacePathsMode: store.PermissionInherit,
+	}, nil
+}
+func (*grantParent) RemoteChildDepth(context.Context, *session.Info) (int, error) { return 1, nil }
+
+func TestSourceRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should close removed attempts and a detached cancel (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		ctx := t.Context()
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := row
+		next.AttemptsJson = `[{"Computer":"old","Pending":true}]`
+		if err := db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteSubagent(ctx, "project", "sub"); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+			calls++
+			if op != cancelOp {
+				t.Fatal(op)
+			}
+			return Answer{}, computers.ErrNotFound
+		})
+		if err := s.dispatch(ctx, "first"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.SourceDelegation(ctx, "first")
+		if err != nil || got.Phase != closed || calls != 2 {
+			t.Fatalf("removed: %s %d %v", got.Phase, calls, err)
+		}
+	})
+	t.Run("Should retry an uncertain admission once across a restart (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, admitting)
+		s.Parents = &grantParent{
+			session.Info{
+				ID:                   "parent",
+				AgentName:            "coder",
+				ProfileID:            "default",
+				WorkspaceID:          "source-project",
+				State:                session.StateActive,
+				EffectivePermissions: "approve-all",
+			},
+		}
+		s.Reach = func(context.Context, *session.Info, string) bool { return true }
+		calls := 0
+		s.Client = sendFunc(func(_ context.Context, target, op string, c *Call, _ string) (Answer, error) {
+			calls++
+			if target != "target" || op != admit || c.ID != "first" {
+				t.Fatal("changed admission")
+			}
+			return Answer{}, computers.ErrOffline
+		})
+		ctx := t.Context()
+		if err := s.Dispatch(ctx, "sub"); !errors.Is(err, computers.ErrOffline) {
+			t.Fatal(err)
+		}
+		j, err := db.SourceDelegation(ctx, "first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := loadSend(j)
+		if err != nil || e.transfer.Unanswered != 1 {
+			t.Fatalf("lost retry: %+v %v", e, err)
+		}
+		restarted := &Source{DB: db, Parents: s.Parents, Client: s.Client, Reach: s.Reach, Now: time.Now}
+		if err := restarted.admit(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+		if e.row.Attached != 0 || !e.pending() || calls != 2 {
+			t.Fatalf("retry: %+v %d", e, calls)
+		}
+	})
+	t.Run("Should abort a payload and deliver the stored cancel (UT-020, UT-046)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, sending)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := row
+		next.BundleJson = `{"Prepared":{},"Bundle":{"Path":"bundle","SHA256":"digest","Size":10}}`
+		if err := db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
+		upload := make(chan struct{})
+		result := make(chan error, 1)
+		s.Client = sendFunc(func(ctx context.Context, _, op string, c *Call, _ string) (Answer, error) {
+			switch op {
+			case payload:
+				close(upload)
+				<-ctx.Done()
+				return Answer{}, ctx.Err()
+			case cancelOp:
+				return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+			default:
+				return Answer{}, errInvalid
+			}
+		})
+		go func() { result <- s.Dispatch(ctx, "sub") }()
+		select {
+		case <-upload:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-result; err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.SourceDelegation(ctx, "first")
+		if err != nil || got.Phase != closed || got.StartSentAt != "" {
+			t.Fatalf("stop: %+v %v", got, err)
+		}
+	})
+}
+
+func TestFollowMembership(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	started := make(chan context.Context, 2)
+	s := &Source{
+		Now: time.Now,
+		Client: sendFunc(func(child context.Context, _, _ string, _ *Call, _ string) (Answer, error) {
+			started <- child
+			<-child.Done()
+			return Answer{}, child.Err()
+		}),
+	}
+	pages := map[string]page{}
+	rows := map[string][]store.SourceDelegation{
+		"target": {{DelegationID: "one", ComputerID: "target", Attached: 1, Phase: running}},
+	}
+	s.followGroups(ctx, &wg, slog.Default(), pages, rows)
+	var original context.Context
+	select {
+	case original = <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	s.followGroups(ctx, &wg, slog.Default(), pages, rows)
+	if original.Err() != nil {
+		t.Fatal("unchanged cursors interrupted a follow")
+	}
+	rows["target"] = append(
+		rows["target"],
+		store.SourceDelegation{DelegationID: "two", ComputerID: "target", Attached: 1, Phase: running},
+	)
+	s.followGroups(ctx, &wg, slog.Default(), pages, rows)
+	if !errors.Is(original.Err(), context.Canceled) {
+		t.Fatal("a new child must interrupt the old follow")
+	}
 }

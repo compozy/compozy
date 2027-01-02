@@ -225,3 +225,22 @@ func (m *Manager) clearRemoteInputs(ctx context.Context, id string) error {
 	)
 	return err
 }
+
+// TryDelegationSlot leaves waiting to the journal so cancel can acquire the child lock.
+func (m *Manager) TryDelegationSlot(ctx context.Context, owner, id string, limit int) (context.Context, func(), error) {
+	if id != "" {
+		return m.BeginSlot(ctx, owner, id, limit)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if err := m.checkSessionCreationAdmission(ctx); err != nil {
+		return nil, nil, err
+	}
+	hard := m.AgentHardLimit()
+	if working, ok := m.tryAgentSlot(hard); !ok {
+		return nil, nil, &AgentLimitError{Max: hard, Working: working}
+	}
+	slot := &agentStartSlot{manager: m}
+	return context.WithValue(ctx, agentSlotKey{}, slot), func() { slot.release(nil) }, nil
+}

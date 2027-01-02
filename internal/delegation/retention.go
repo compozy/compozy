@@ -1,0 +1,178 @@
+package delegation
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/store"
+)
+
+// A detached local queue still needs the pin until its checkout exists.
+func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation) error {
+	unlock, err := s.locks.acquire(ctx, row.DelegationID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	current, err := s.DB.SourceDelegation(ctx, row.DelegationID)
+	if err != nil {
+		return err
+	}
+	e, err := loadSend(current)
+	if err != nil || e.transfer.Released {
+		return err
+	}
+	if !validID.MatchString(current.DelegationID) {
+		return errInvalid
+	}
+	if s.Roster != nil {
+		ready, err := s.Roster.ReleaseRemoteInput(ctx, &current, e.req.Local.SessionID, e.req.CreatedAt)
+		if err != nil || !ready {
+			return err
+		}
+	}
+	if err := os.RemoveAll(s.directory(e)); err != nil {
+		return err
+	}
+	if e.req.Checkout != "" {
+		if _, err := os.Stat(e.req.Checkout); err == nil {
+			if err := s.Trees.DropSubagentPins(ctx, e.req.Checkout, current.DelegationID); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	e.transfer.Released = true
+	next := current
+	return s.save(ctx, e, &next, nil)
+}
+
+func (s *Source) Recover(ctx context.Context, logger *slog.Logger) error {
+	rows, err := s.DB.DelegationInputsToRelease(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		key := "release/" + rows[i].DelegationID
+		if !s.retry.ready(key, s.Now()) {
+			continue
+		}
+		err := s.releaseInputs(ctx, &rows[i])
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.retry.record(ctx, logger, key, s.Now(), err)
+	}
+	return nil
+}
+
+func (t *Target) Maintain(ctx context.Context, s *Source, logger *slog.Logger) {
+	inputs := time.NewTicker(10 * time.Second)
+	defer inputs.Stop()
+	prune := time.NewTicker(time.Hour)
+	defer prune.Stop()
+	retire := func() {
+		if err := t.retention(ctx); err != nil {
+			logger.WarnContext(ctx, "Cannot retire expired delegations", "error", err)
+		}
+	}
+	retire()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-inputs.C:
+			if s.retry.ready("release-list", s.Now()) {
+				err := s.Recover(ctx, logger)
+				s.retry.record(ctx, logger, "release-list", s.Now(), err)
+			}
+		case <-prune.C:
+			retire()
+		}
+	}
+}
+
+func (t *Target) retention(ctx context.Context) error {
+	rows, err := t.DB.TargetDelegations(ctx)
+	if err != nil {
+		return err
+	}
+	seen := map[string]error{}
+	for i := range rows {
+		row := &rows[i]
+		if t.AccountLink == nil || row.SourceUnlinkedAt != "" {
+			continue
+		}
+		source := row.SourceComputerID
+		if _, ok := seen[source]; !ok {
+			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+			seen[source] = t.AccountLink(lookup, source)
+			cancel()
+		}
+		if errors.Is(seen[source], computers.ErrNotFound) {
+			next := *row
+			next.SourceUnlinkedAt = timestamp(t.Now())
+			next.UpdatedAt = next.SourceUnlinkedAt
+			if err := t.DB.SaveTargetDelegation(
+				ctx,
+				row,
+				&next,
+			); err != nil &&
+				!errors.Is(err, store.ErrDelegationConflict) {
+				return err
+			}
+		}
+	}
+	cutoff := t.Now().Add(-14 * 24 * time.Hour)
+	expired, err := t.DB.ExpiredTargetDelegations(ctx, cutoff)
+	if err != nil {
+		return err
+	}
+	for i := range expired {
+		row := &expired[i]
+		if !validID.MatchString(row.SourceComputerID) || !validID.MatchString(row.DelegationID) {
+			return errInvalid
+		}
+		e, err := t.load(ctx, row.SourceComputerID, row.DelegationID)
+		if err != nil {
+			return err
+		}
+		if err := t.removeParts(ctx, e); err != nil {
+			return err
+		}
+	}
+	_, err = t.DB.PruneDelegations(ctx, cutoff)
+	return err
+}
+
+// Only interrupted uploads are temporary. Accepted parts remain under journal ownership.
+func (t *Target) discardInterruptedUploads(e *entry) error {
+	if !validID.MatchString(e.row.SourceComputerID) || !validID.MatchString(e.row.DelegationID) {
+		return errInvalid
+	}
+	dir := t.directory(e)
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !strings.HasPrefix(file.Name(), ".incoming-") {
+			continue
+		}
+		path := filepath.Join(dir, file.Name())
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}

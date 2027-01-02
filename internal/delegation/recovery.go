@@ -25,7 +25,7 @@ func (t *Target) Recover(ctx context.Context) error {
 				return ctx.Err()
 			}
 			t.retryRestore.Store(row.SourceComputerID+"/"+row.DelegationID, true)
-			slog.WarnContext(ctx, "Cannot restore a delegation", "delegation_id", row.DelegationID, "error", err)
+			t.retry.record(ctx, slog.Default(), row.SourceComputerID+"/"+row.DelegationID, t.Now(), err)
 		}
 	}
 	return nil
@@ -88,6 +88,9 @@ func (t *Target) retryRow(ctx context.Context, r *store.TargetDelegation) error 
 	defer unlock()
 	e, err := t.load(ctx, r.SourceComputerID, r.DelegationID)
 	if err != nil {
+		return err
+	}
+	if err := t.discardInterruptedUploads(e); err != nil {
 		return err
 	}
 	return t.restore(ctx, e)

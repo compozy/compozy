@@ -10,6 +10,103 @@ import (
 	"database/sql"
 )
 
+const delegationInputsToRelease = `-- name: DelegationInputsToRelease :many
+SELECT delegation_id, subagent_id, attached, computer_id, attempt, phase, grant_json, request_json, bundle_json, attempts_json, start_sent_at, revision, cancel_requested_at, cancel_reason, last_contact_at, return_json, created_at, updated_at FROM session_subagent_remotes WHERE (phase IN ('closed','running','returning') OR attached = 0)
+ AND CASE WHEN json_valid(bundle_json) THEN coalesce(json_extract(bundle_json,'$.Released'),0) = 0 ELSE 1 END
+`
+
+func (q *Queries) DelegationInputsToRelease(ctx context.Context) ([]SessionSubagentRemote, error) {
+	rows, err := q.db.QueryContext(ctx, delegationInputsToRelease)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionSubagentRemote{}
+	for rows.Next() {
+		var i SessionSubagentRemote
+		if err := rows.Scan(
+			&i.DelegationID,
+			&i.SubagentID,
+			&i.Attached,
+			&i.ComputerID,
+			&i.Attempt,
+			&i.Phase,
+			&i.GrantJson,
+			&i.RequestJson,
+			&i.BundleJson,
+			&i.AttemptsJson,
+			&i.StartSentAt,
+			&i.Revision,
+			&i.CancelRequestedAt,
+			&i.CancelReason,
+			&i.LastContactAt,
+			&i.ReturnJson,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expiredTargetDelegations = `-- name: ExpiredTargetDelegations :many
+SELECT source_computer_id, delegation_id, request_digest, phase, request_json, progress_json, session_id, workspace_id, worktree_id, manifest_json, parts_json, prepared_json, reserved_until, cancel_requested_at, revision, state_json, result_json, last_seen_at, source_unlinked_at, created_at, updated_at FROM remote_delegations WHERE (phase = 'closed' AND updated_at < ?1)
+ OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < ?1)
+`
+
+func (q *Queries) ExpiredTargetDelegations(ctx context.Context, cutoff string) ([]RemoteDelegation, error) {
+	rows, err := q.db.QueryContext(ctx, expiredTargetDelegations, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RemoteDelegation{}
+	for rows.Next() {
+		var i RemoteDelegation
+		if err := rows.Scan(
+			&i.SourceComputerID,
+			&i.DelegationID,
+			&i.RequestDigest,
+			&i.Phase,
+			&i.RequestJson,
+			&i.ProgressJson,
+			&i.SessionID,
+			&i.WorkspaceID,
+			&i.WorktreeID,
+			&i.ManifestJson,
+			&i.PartsJson,
+			&i.PreparedJson,
+			&i.ReservedUntil,
+			&i.CancelRequestedAt,
+			&i.Revision,
+			&i.StateJson,
+			&i.ResultJson,
+			&i.LastSeenAt,
+			&i.SourceUnlinkedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAttachedDelegation = `-- name: GetAttachedDelegation :one
 SELECT delegation_id, subagent_id, attached, computer_id, attempt, phase, grant_json, request_json, bundle_json, attempts_json, start_sent_at, revision, cancel_requested_at, cancel_reason, last_contact_at, return_json, created_at, updated_at FROM session_subagent_remotes WHERE subagent_id = ? AND attached = 1
 `
@@ -317,6 +414,7 @@ func (q *Queries) ListTargetDelegations(ctx context.Context) ([]RemoteDelegation
 
 const pruneSourceDelegations = `-- name: PruneSourceDelegations :exec
 DELETE FROM session_subagent_remotes WHERE phase = 'closed' AND updated_at < ?
+ AND (request_json = '' OR CASE WHEN json_valid(bundle_json) THEN json_extract(bundle_json,'$.Released') = 1 ELSE 0 END)
 `
 
 func (q *Queries) PruneSourceDelegations(ctx context.Context, updatedAt string) error {
@@ -326,7 +424,7 @@ func (q *Queries) PruneSourceDelegations(ctx context.Context, updatedAt string) 
 
 const pruneTargetDelegations = `-- name: PruneTargetDelegations :many
 DELETE FROM remote_delegations WHERE (phase = 'closed' AND updated_at < ?1)
- OR (source_unlinked_at <> '' AND source_unlinked_at < ?1) RETURNING source_computer_id, delegation_id, request_digest, phase, request_json, progress_json, session_id, workspace_id, worktree_id, manifest_json, parts_json, prepared_json, reserved_until, cancel_requested_at, revision, state_json, result_json, last_seen_at, source_unlinked_at, created_at, updated_at
+ OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < ?1) RETURNING source_computer_id, delegation_id, request_digest, phase, request_json, progress_json, session_id, workspace_id, worktree_id, manifest_json, parts_json, prepared_json, reserved_until, cancel_requested_at, revision, state_json, result_json, last_seen_at, source_unlinked_at, created_at, updated_at
 `
 
 func (q *Queries) PruneTargetDelegations(ctx context.Context, cutoff string) ([]RemoteDelegation, error) {

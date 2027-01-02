@@ -184,6 +184,8 @@ func decode(s string, v any) error {
 func timestamp(now time.Time) string { return store.FormatTimestamp(now) }
 
 type Journals interface {
+	DelegationInputsToRelease(context.Context) ([]store.SourceDelegation, error)
+	ExpiredTargetDelegations(context.Context, time.Time) ([]store.TargetDelegation, error)
 	ReserveRemoteSubagent(
 		context.Context,
 		*store.SessionSubagent,

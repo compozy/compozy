@@ -262,3 +262,30 @@ func (g *SessionRepo) TouchTargetDelegation(ctx context.Context, source, id, at 
 		)
 	})
 }
+
+func (g *SessionRepo) DelegationInputsToRelease(ctx context.Context) ([]store.SourceDelegation, error) {
+	rows, err := g.readQueries.DelegationInputsToRelease(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]store.SourceDelegation, len(rows))
+	for i := range rows {
+		result[i] = store.SourceDelegation(rows[i])
+	}
+	return result, nil
+}
+
+func (g *SessionRepo) ExpiredTargetDelegations(
+	ctx context.Context,
+	cutoff time.Time,
+) ([]store.TargetDelegation, error) {
+	rows, err := g.readQueries.ExpiredTargetDelegations(ctx, store.FormatTimestamp(cutoff))
+	if err != nil {
+		return nil, err
+	}
+	result := make([]store.TargetDelegation, len(rows))
+	for i := range rows {
+		result[i] = store.TargetDelegation(rows[i])
+	}
+	return result, nil
+}

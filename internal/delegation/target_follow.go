@@ -143,7 +143,7 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 	return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
 }
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
-	if e.progress.MessageID != "" && len(e.prepared.KnownCommits) > 0 {
+	if e.progress.MessageID != "" && t.Trees != nil && (e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
 		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
 		if err != nil {
 			return err

@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
@@ -251,7 +253,7 @@ func (r *childRecorder) Resume(context.Context, string) error            { retur
 
 type directSlots struct{ Slots }
 
-func (directSlots) BeginSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
+func (directSlots) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
 	return ctx, func() {}, nil
 }
 
@@ -443,5 +445,107 @@ func TestRemovedRemoteChild(t *testing.T) {
 	if err != nil || got.row.Phase != settled || got.state.Status != store.SubagentStatusFailed ||
 		got.state.Error == "" {
 		t.Fatalf("missing child: %+v %v", got, err)
+	}
+}
+
+type fullSlots struct{ Slots }
+
+func (fullSlots) TryDelegationSlot(context.Context, string, string, int) (context.Context, func(), error) {
+	return nil, nil, session.ErrAutomaticLimit
+}
+
+func TestTargetSlotWait(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	preparedEntry(t, target, owner, call)
+	call.Grant = &call.Admission.Grant
+	answer, err := target.Handle(ctx, owner, start, call, nil)
+	if err != nil || answer.State == nil || answer.State.WaitingFor != "" {
+		t.Fatalf("premature wait: %+v %v", answer, err)
+	}
+	e, err := target.load(ctx, "source", call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.progress.Files = true
+	e.progress.Checked = true
+	if err := target.save(ctx, e, starting, false); err != nil {
+		t.Fatal(err)
+	}
+	target.Slots = fullSlots{}
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err := target.current(ctx, "source", call.ID, false)
+	if err != nil || state.WaitingFor != "slot" || state.SessionID != "" {
+		t.Fatalf("slot wait: %+v %v", state, err)
+	}
+	target.Slots = directSlots{}
+	child := &childRecorder{}
+	target.Children = child
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err = target.current(ctx, "source", call.ID, false)
+	if err != nil || state.WaitingFor != "" || state.Phase != running || child.creates != 1 {
+		t.Fatalf("slot acquired: %+v %v", state, err)
+	}
+}
+
+func TestTargetRetention(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	target.Now = func() time.Time { return now }
+	e := preparedEntry(t, target, owner, call)
+	if err := target.freeze(ctx, e, Result{Status: store.SubagentStatusCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	dir := target.directory(e)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".incoming-1", "files.part"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".incoming-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted upload: %v", err)
+	}
+	now = now.Add(30 * 24 * time.Hour)
+	target.AccountLink = func(context.Context, string) error { return computers.ErrOffline }
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || row.SourceUnlinkedAt != "" {
+		t.Fatalf("offline: %+v %v", row, err)
+	}
+	target.AccountLink = func(context.Context, string) error { return computers.ErrNotFound }
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(14*24*time.Hour - time.Second)
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "files.part")); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Second)
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.DB.TargetDelegation(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
+		t.Fatalf("expired row: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired parts: %v", err)
 	}
 }

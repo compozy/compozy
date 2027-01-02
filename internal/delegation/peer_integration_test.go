@@ -12,10 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +37,7 @@ import (
 )
 
 type peerLink struct {
+	target *delegation.Target
 	ctx    context.Context
 	router http.Handler
 	key    ed25519.PrivateKey
@@ -136,6 +141,7 @@ func newPeerLink(t *testing.T) (*peerLink, *delegation.Client) {
 		Check: func(context.Context, *delegation.Admission, string) (delegation.Check, error) {
 			return delegation.Check{WorkspaceID: "project", ProfileID: "profile"}, nil
 		}}
+	link.target = target
 	peer := &delegation.Peer{
 		Host:   link,
 		Target: target,
@@ -179,7 +185,7 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		Phase:            "reserved",
 		PreparedJson:     "{}",
 		ManifestJson:     string(manifest),
-		ProgressJson:     `{"ProfileID":"profile"}`,
+		ProgressJson:     `{"ProfileID":"profile","Files":true,"Checked":true,"MessageID":"message"}`,
 		Revision:         1,
 		CreatedAt:        at,
 		UpdatedAt:        at,
@@ -241,6 +247,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should keep the peer online during a 40 second Git fetch (IT-025)", slowPeerFetch)
 	t.Run("Should preserve long peer deadlines and replay a lost start (IT-007, IT-025)", func(t *testing.T) {
 		t.Parallel()
 		link, client := newPeerLink(t)
@@ -283,6 +290,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 		if err != nil || answer.Refusal != "" || len(answer.Changes) != 0 {
 			t.Fatalf("follow: %+v %v", answer, err)
 		}
+		link.confirmChild(t, source, client, call)
 	})
 }
 
@@ -352,4 +360,135 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		t.Fatal(err)
 	}
 	return &delegation.Source{DB: l.db, Client: client, Now: time.Now}
+}
+
+type peerWorkspace struct {
+	worktree.WorkspaceResolver
+	root string
+}
+
+func (w peerWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	return worktree.Workspace{ID: "project", Root: w.root}, nil
+}
+
+// The origin takes longer than a normal peer request. Its failure only requires a bundle.
+func slowPeerFetch(t *testing.T) {
+	t.Parallel()
+	link, client := newPeerLink(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 70*time.Second)
+	defer cancel()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(40 * time.Second):
+			http.NotFound(w, r)
+		}
+	}))
+	defer origin.Close()
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, args := range [][]string{{"init", "--object-format=sha1"}, {"remote", "add", "origin", origin.URL}} {
+		if _, _, err := runner.Run(ctx, root, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trees := worktree.NewService(
+		nil,
+		runner,
+		worktree.WithWorkspaceResolver(peerWorkspace{root: root}),
+		worktree.WithMoveLoopbackHTTPForTests(),
+	)
+	defer trees.Close()
+	link.target.Trees = trees
+	head := strings.Repeat("a", 40)
+	g := delegation.Grant{SessionID: "parent", ProfileID: "profile", Agent: "coder", WorkspaceID: "project", Depth: 1,
+		Level: config.PermissionModeDenyAll, Approvals: "none", Tools: delegation.Bound{Mode: store.PermissionList},
+		Skills: delegation.Bound{Mode: store.PermissionList}, MCPServers: delegation.Bound{Mode: store.PermissionList}}
+	a := delegation.Admission{
+		Grant: g,
+		Request: delegation.Request{
+			Choice:        delegation.Named,
+			Task:          "Inspect",
+			Head:          head,
+			RepositoryKey: "repo",
+			Pack:          worktree.FilePack{Commit: head},
+		},
+	}
+	call := &delegation.Call{ID: "slow", Admission: &a}
+	if ans, err := client.Send(ctx, "target", "admit", call, ""); err != nil || ans.State == nil {
+		t.Fatalf("admit: %+v %v", ans, err)
+	}
+	start := time.Now()
+	ans, err := client.Send(ctx, "target", "prepare", &delegation.Call{ID: call.ID}, "")
+	if err != nil || ans.Prepared == nil || !ans.Prepared.NeedsBundle || ans.Prepared.Fetch != "failed" ||
+		time.Since(start) < 40*time.Second {
+		t.Fatalf("prepare: %+v %v", ans, err)
+	}
+}
+
+type peerChild struct {
+	delegation.Children
+	delegation.Slots
+	creates, prompts atomic.Int32
+}
+
+func (*peerChild) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}
+func (c *peerChild) Create(_ context.Context, child *delegation.Child) error {
+	if child.SessionID != "child-first" {
+		return errors.New("unexpected child ID")
+	}
+	c.creates.Add(1)
+	return nil
+}
+func (c *peerChild) Prompt(context.Context, *delegation.Child) error { c.prompts.Add(1); return nil }
+func (*peerChild) Resume(context.Context, string) error              { return nil }
+func (*peerChild) Observe(context.Context, string) (delegation.Result, error) {
+	return delegation.Result{Status: store.SubagentStatusRunning}, nil
+}
+
+func (l *peerLink) confirmChild(
+	t *testing.T,
+	source *delegation.Source,
+	client *delegation.Client,
+	call *delegation.Call,
+) {
+	t.Helper()
+	child := &peerChild{}
+	l.target.Children = child
+	l.target.Slots = child
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	if err := l.target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Go(func() { l.target.Run(ctx, slog.Default()) })
+	for range 3 {
+		j, err := l.db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := source.Follow(ctx, "target", []store.SourceDelegation{j}); err != nil {
+			t.Fatal(err)
+		}
+		row, err := l.db.TargetDelegation(ctx, "source", call.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.Phase == "running" {
+			break
+		}
+	}
+	replay, err := client.Send(ctx, "target", "start", call, "")
+	if err != nil || replay.State == nil || replay.State.SessionID != "child-first" || child.creates.Load() != 1 ||
+		child.prompts.Load() != 1 {
+		t.Fatalf("confirmed child: %+v %v", replay, err)
+	}
 }

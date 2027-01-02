@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 
 	"github.com/compozy/compozy/internal/store"
@@ -25,17 +26,33 @@ type RemoteTarget struct {
 }
 
 type RemoteRoster interface {
+	ReleaseRemoteInput(context.Context, *store.SourceDelegation, string, string) (bool, error)
 	BindRemote(RemoteDelegator)
-	RemoteChanged(context.Context, string)
+	RemoteChanged(context.Context, *store.SessionSubagent)
 	ScheduleLocal(context.Context, SubagentRequest, string, func() error) error
 }
 
 func (s *subagentService) BindRemote(d RemoteDelegator) { s.remote = d }
 
-func (s *subagentService) RemoteChanged(ctx context.Context, id string) {
-	row, err := s.store.GetSubagentByID(ctx, id)
+func (s *subagentService) RemoteChanged(ctx context.Context, saved *store.SessionSubagent) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
+	defer cancel()
+	unlock, err := s.lockContext(ctx, saved.ParentSessionID)
+	if err != nil {
+		s.logError(ctx, "remote_parent_lock", err)
+		return
+	}
+	defer unlock()
+	row, err := s.store.GetSubagentByID(ctx, saved.ID)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return
+	}
 	if err != nil {
 		s.logError(ctx, "remote_subagent", err)
+		return
+	}
+	if row.ParentSessionID != saved.ParentSessionID || !row.CreatedAt.Equal(saved.CreatedAt) || row.RemoteJSON == "" ||
+		(row.SettledAt == nil) != (saved.SettledAt == nil) {
 		return
 	}
 	if row.SettledAt == nil {
@@ -44,6 +61,12 @@ func (s *subagentService) RemoteChanged(ctx context.Context, id string) {
 		return
 	}
 	s.publishTerminal(ctx, &row)
+	if row.Delivery == store.SubagentDeliveryPending {
+		if err := s.planDelivery(ctx, &row); err != nil {
+			s.logError(ctx, "remote_delivery", err)
+			return
+		}
+	}
 	s.logError(ctx, "remote_settle", s.settleParent(ctx, row.ParentSessionID))
 }
 
@@ -139,4 +162,46 @@ func (s *subagentService) stopRemoteRows(ctx context.Context, rows []store.Sessi
 		}
 	}
 	return result
+}
+
+func remoteSlotWait(row *Subagent) bool {
+	if row.RemoteJSON == "" || store.IsSubagentStatusTerminal(row.Status) {
+		return false
+	}
+	var state struct {
+		WaitingFor string `json:"waiting_for"`
+	}
+	return json.Unmarshal([]byte(row.RemoteJSON), &state) == nil && state.WaitingFor == "slot"
+}
+
+// Serializing cleanup with admission prevents an old journal from deleting a replacement pack.
+func (s *subagentService) ReleaseRemoteInput(
+	ctx context.Context,
+	j *store.SourceDelegation,
+	parent, created string,
+) (bool, error) {
+	unlock, err := s.lockContext(ctx, parent)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	row, err := s.store.GetSubagentByID(ctx, j.SubagentID)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.ParentSessionID != parent || store.FormatTimestamp(row.CreatedAt) != created {
+		return true, nil
+	}
+	if row.RemoteJSON == "" {
+		return row.WorktreeState().ID != "" || row.SettledAt != nil, nil
+	}
+	if row.FilesJSON != "" {
+		if err := s.deletePack(row.ID, false); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }

@@ -309,8 +309,11 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 }
 
 func (s *subagentService) removeFiles(ctx context.Context, id string, all bool) {
+	s.logError(ctx, "remove_subagent_files", s.deletePack(id, all))
+}
+func (s *subagentService) deletePack(id string, all bool) error {
 	if s.files.root == "" || fileutil.ValidatePathComponent(id) != nil {
-		return
+		return nil
 	}
 	dir, name := filepath.Join(s.files.root, id), "in"
 	if all {
@@ -318,12 +321,12 @@ func (s *subagentService) removeFiles(ctx context.Context, id string, all bool) 
 	}
 	parent, err := fileutil.OpenDirectoryForMutation(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return
+		return nil
 	}
 	if err == nil {
 		err = errors.Join(parent.RemoveAll(name), parent.Close())
 	}
-	s.logError(ctx, "remove_subagent_files", err)
+	return err
 }
 
 func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[string]bool) {

@@ -40,17 +40,20 @@ func (s *Source) dispatch(ctx context.Context, id string) error {
 		if err := s.retireAttempts(ctx, e); err != nil {
 			return err
 		}
-		if row.Attached == 0 || row.CancelRequestedAt != "" {
+		if row.Attached == 0 || row.CancelRequestedAt != "" && row.Phase != returning {
 			return s.sendCancel(ctx, e)
 		}
 		switch row.Phase {
 		case admitting:
 			err = s.admit(ctx, e)
 		case sending:
-			err = s.transferAndCommit(ctx, e)
+			err = s.transferAttempt(ctx, e)
 		case starting:
 			return s.start(ctx, e)
 		case running, returning:
+			if e.pending() {
+				return computers.ErrRequestFailed
+			}
 			return nil
 		default:
 			return errInvalid
@@ -81,9 +84,19 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 	call := Call{ID: e.row.DelegationID, Admission: &Admission{Request: req, Grant: e.grant}}
 	answer, err := s.Client.Send(ctx, e.row.ComputerID, admit, &call, "")
 	if errors.Is(err, computers.ErrNotFound) {
-		return s.reject(ctx, e, removed, true)
+		return s.reject(ctx, e, removed, false)
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		e.transfer.Unanswered++
+		if req.Choice != Named && e.transfer.Unanswered >= 2 {
+			return s.reject(ctx, e, string(computers.NoAnswer), true)
+		}
+		if persist := s.recordContact(ctx, e, err); persist != nil {
+			return persist
+		}
 		return err
 	}
 	if answer.Refusal != "" {
@@ -95,7 +108,12 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 	next := e.row
 	next.Phase = sending
 	next.LastContactAt = timestamp(s.Now())
-	return s.save(ctx, e, &next, nil)
+	return s.save(
+		ctx,
+		e,
+		&next,
+		facts(func(f *RemoteFacts) { f.Connection = connected; f.LastContact = next.LastContactAt }),
+	)
 }
 
 func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) error {
@@ -229,6 +247,27 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 	})
 	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
 		return s.finish(ctx, e, store.SubagentStatusFailed, "local_admission_failed")
+	}
+	return err
+}
+
+// Register before the reread so a concurrent stop either cancels the transfer or prevents it.
+func (s *Source) transferAttempt(ctx context.Context, e *sendEntry) error {
+	transferCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	id := e.row.DelegationID
+	s.transfers.Store(id, cancel)
+	defer s.transfers.Delete(id)
+	current, err := s.DB.SourceDelegation(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.UpdatedAt != e.row.UpdatedAt || current.CancelRequestedAt != "" || current.Attached == 0 {
+		return store.ErrDelegationConflict
+	}
+	err = s.transferAndCommit(transferCtx, e)
+	if transferCtx.Err() != nil && ctx.Err() == nil {
+		return store.ErrDelegationConflict
 	}
 	return err
 }

@@ -28,6 +28,7 @@ func place(row *store.SessionSubagent, req *sourceRequest, d *computers.Placemen
 	local := d.Local()
 	p := store.ComputerPlacement{
 		Reason:         string(d.Reason),
+		Cause:          d.Cause(),
 		Occupied:       local.Occupied,
 		Limit:          local.Limit,
 		StartingCommit: req.Wire.Head,
@@ -86,12 +87,20 @@ func (s *Source) save(
 	if err != nil {
 		return err
 	}
+	var changed *store.SessionSubagent
+	if apply != nil && e.transfer.Decision.Chosen.ComputerID != computers.LocalID && s.Roster != nil {
+		update := apply
+		apply = func(row *store.SessionSubagent) error {
+			changed = row
+			return update(row)
+		}
+	}
 	if err := s.DB.SaveSourceDelegation(ctx, &e.row, next, apply); err != nil {
 		return err
 	}
 	e.row = *next
-	if apply != nil && e.transfer.Decision.Chosen.ComputerID != computers.LocalID && s.Roster != nil {
-		s.Roster.RemoteChanged(ctx, next.SubagentID)
+	if changed != nil {
+		s.Roster.RemoteChanged(ctx, changed)
 	}
 	return nil
 }

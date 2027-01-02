@@ -4,12 +4,11 @@ import (
 	"context"
 	"sync"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	"github.com/compozy/compozy/internal/api/httpapi"
 	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
@@ -25,6 +24,10 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 	target := &delegation.Target{DB: journal, Trees: state.worktrees, Slots: manager,
 		Children: delegation.ManagerChildren{Manager: manager}, Check: handlers.CheckDelegation,
 		Home: d.homePaths.HomeDir, BundleLimit: move.MaxBundleBytes, Timeout: move.PhaseTimeout, Now: d.now}
+	target.AccountLink = func(ctx context.Context, id string) error {
+		_, err := links.AccountComputer(ctx, remoteproto.ComputerID(id))
+		return err
+	}
 	if err := target.Recover(ctx); err != nil {
 		return err
 	}
@@ -47,27 +50,12 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 		BundleLimit: move.MaxBundleBytes,
 		Now:         d.now,
 		Client:      &delegation.Client{Links: links, Host: host, Timeout: move.PhaseTimeout},
-		Reach: func(ctx context.Context, p *session.Info, id string) bool {
-			if handlers.WorkspaceAccess == nil {
-				return false
-			}
-			decision, err := handlers.WorkspaceAccess.Authorize(ctx, workspaceaccess.Request{
-				Actor: workspaceaccess.ActorRef{
-					Kind:        workspaceaccess.ActorAgentSession,
-					SessionID:   p.ID,
-					WorkspaceID: p.WorkspaceID,
-					AgentName:   p.AgentName,
-				},
-				Target: workspaceaccess.TargetRef{
-					Kind:       workspaceaccess.TargetComputer,
-					ComputerID: id,
-				},
-				Seam: workspaceaccess.SeamTool,
-			})
-			return err == nil && decision.Allowed
-		},
+		Reach:       delegationReach(handlers.WorkspaceAccess),
 	}
 	roster.BindRemote(source)
+	if err := source.Recover(ctx, state.logger); err != nil {
+		return err
+	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	worker := newOwnedWorkerGroup(cancel)
 	state.runtimeWorkers.delegations = worker
@@ -81,6 +69,7 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 		defer finish()
 		var wg sync.WaitGroup
 		wg.Go(func() { source.Run(workerCtx, state.logger) })
+		wg.Go(func() { target.Maintain(workerCtx, source, state.logger) })
 		target.Run(workerCtx, state.logger)
 		wg.Wait()
 	}()
@@ -103,4 +92,26 @@ func delegationWorktrees(ctx context.Context, state *bootState) (map[string]bool
 		}
 	}
 	return owned, nil
+}
+
+func delegationReach(access workspaceaccess.Policy) func(context.Context, *session.Info, string) bool {
+	return func(ctx context.Context, p *session.Info, id string) bool {
+		if access == nil {
+			return false
+		}
+		decision, err := access.Authorize(ctx, workspaceaccess.Request{
+			Actor: workspaceaccess.ActorRef{
+				Kind:        workspaceaccess.ActorAgentSession,
+				SessionID:   p.ID,
+				WorkspaceID: p.WorkspaceID,
+				AgentName:   p.AgentName,
+			},
+			Target: workspaceaccess.TargetRef{
+				Kind:       workspaceaccess.TargetComputer,
+				ComputerID: id,
+			},
+			Seam: workspaceaccess.SeamTool,
+		})
+		return err == nil && decision.Allowed
+	}
 }

@@ -8916,3 +8916,78 @@ func TestSideBoundaryAtStartup(t *testing.T) {
 		}
 	})
 }
+
+type journalOwnedSubagents struct{ store.SubagentStore }
+
+func (journalOwnedSubagents) SourceDelegations(context.Context) ([]store.SourceDelegation, error) {
+	return []store.SourceDelegation{
+		{SubagentID: "remote", Attached: 1, Phase: "running"},
+		{SubagentID: "uncertain", Attached: 1, Phase: "starting"},
+		{SubagentID: "orphan", Attached: 0, Phase: "admitting"},
+	}, nil
+}
+func (journalOwnedSubagents) TargetDelegations(context.Context) ([]store.TargetDelegation, error) {
+	return []store.TargetDelegation{{SessionID: "owned", Phase: "starting"}}, nil
+}
+func (journalOwnedSubagents) ListOrphanSubagentSessions(context.Context) ([]string, error) {
+	return []string{"owned"}, nil
+}
+
+func TestRemoteJournalRecovery(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	s.store = journalOwnedSubagents{db}
+	for _, id := range []string{"remote", "uncertain", "orphan"} {
+		row := orphanedDelegationRow()
+		row.ID = id
+		if id == "uncertain" {
+			row.Status = store.SubagentStatusQueued
+			row.StartedAt = nil
+			row.RemoteJSON = `{"start":"unknown"}`
+		}
+		db.rows[id] = row
+	}
+	if err := s.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if db.rows["remote"].Status != store.SubagentStatusRunning ||
+		db.rows["uncertain"].Status != store.SubagentStatusQueued ||
+		db.rows["orphan"].Status != store.SubagentStatusFailed {
+		t.Fatal("UT-018: local recovery crossed a journal boundary")
+	}
+}
+
+func TestRemoteSlotWait(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	row := orphanedDelegationRow()
+	row.WakePolicy = store.SubagentWakePolicySettledOnly
+	row.RemoteJSON = `{"waiting_for":"slot"}`
+	db.rows[row.ID] = row
+	current, err := s.wait(t.Context(), &row, time.Minute)
+	if err != nil || current.WaitTimedOut || current.WakePolicy != store.SubagentWakePolicyAlways {
+		t.Fatalf("remote wait: %+v %v", current, err)
+	}
+}
+
+func TestRemoteTerminalDelivery(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	row := orphanedDelegationRow()
+	row.Status = store.SubagentStatusInterrupted
+	row.RemoteJSON = `{"connection":"removed"}`
+	now := time.Now().UTC()
+	row.SettledAt = &now
+	row.CreatedAt = now.Add(-time.Minute)
+	db.rows[row.ID] = row
+	old := row
+	old.CreatedAt = now.Add(-time.Hour)
+	s.RemoteChanged(t.Context(), &old)
+	if len(db.wakes) != 0 {
+		t.Fatal("late reply woke a replacement")
+	}
+	s.RemoteChanged(t.Context(), &row)
+	if len(db.wakes) != 1 || db.rows[row.ID].WakeMessageID == nil {
+		t.Fatal("UT-019: missing wake after removal")
+	}
+}

@@ -14,10 +14,7 @@ import (
 
 func placementInput(d computers.PlacementDecision) *contract.SessionPlacementInput {
 	local := d.Local()
-	cause := ""
-	if d.Reason == placementLocalPressure {
-		cause = string(local.State)
-	}
+	cause := d.Cause()
 	return &contract.SessionPlacementInput{
 		Cause:        cause,
 		Reason:       string(d.Reason),

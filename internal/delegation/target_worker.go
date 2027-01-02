@@ -40,34 +40,16 @@ func (t *Target) Run(ctx context.Context, logger *slog.Logger) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		rows, err := t.DB.TargetDelegations(ctx)
-		if err != nil {
-			logger.WarnContext(ctx, "Cannot read target delegations", "error", err)
+		var rows []store.TargetDelegation
+		if t.retry.ready("target-list", t.Now()) {
+			var err error
+			rows, err = t.DB.TargetDelegations(ctx)
+			t.retry.record(ctx, logger, "target-list", t.Now(), err)
 		}
 		for i := range rows {
 			r := &rows[i]
 			key := r.SourceComputerID + "/" + r.DelegationID
-			if _, retry := t.retryRestore.Load(key); retry {
-				if err := t.retryRow(ctx, r); err != nil {
-					logger.WarnContext(
-						ctx,
-						"Cannot restore a delegation",
-						"delegation_id",
-						r.DelegationID,
-						"error",
-						err,
-					)
-				} else {
-					t.retryRestore.Delete(key)
-				}
-				continue
-			}
-			if r.Phase == received || r.Phase == reserved {
-				if err := t.expire(ctx, r); err != nil {
-					logger.WarnContext(ctx, "Cannot expire a delegation", "error", err)
-				}
-			}
-			if r.Phase != starting && r.Phase != running {
+			if !t.retry.ready(key, t.Now()) {
 				continue
 			}
 			if _, busy := t.workers.LoadOrStore(key, true); busy {
@@ -75,16 +57,8 @@ func (t *Target) Run(ctx context.Context, logger *slog.Logger) {
 			}
 			wg.Go(func() {
 				defer t.workers.Delete(key)
-				if err := t.advance(ctx, r.SourceComputerID, r.DelegationID); err != nil && ctx.Err() == nil {
-					logger.WarnContext(
-						ctx,
-						"Cannot advance a delegation",
-						"delegation_id",
-						r.DelegationID,
-						"error",
-						err,
-					)
-				}
+				err := t.resumeRow(ctx, key, r)
+				t.retry.record(ctx, logger, key, t.Now(), err)
 			})
 		}
 		select {
@@ -169,11 +143,13 @@ func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release
 		p.Limit = check.Limit
 	case !p.Child:
 		if err := t.createChild(ctx, e); err != nil {
-			if errors.Is(err, session.ErrAutomaticLimit) || errors.Is(err, session.ErrSlotReservation) {
-				return false, nil
-			}
-			if _, ok := errors.AsType[*session.AgentLimitError](err); ok {
-				return false, nil
+			_, limited := errors.AsType[*session.AgentLimitError](err)
+			if limited || errors.Is(err, session.ErrAutomaticLimit) || errors.Is(err, session.ErrSlotReservation) {
+				if e.state.WaitingFor == "slot" {
+					return false, nil
+				}
+				e.state.WaitingFor = "slot"
+				return false, t.save(ctx, e, starting, false)
 			}
 			return false, t.fail(ctx, e, err)
 		}
@@ -203,7 +179,7 @@ func (t *Target) createChild(ctx context.Context, e *entry) error {
 		}
 		p.Slot = slot
 	}
-	admitted, release, err := t.Slots.BeginSlot(ctx, p.Slot.Owner, p.Slot.ID, p.Limit)
+	admitted, release, err := t.Slots.TryDelegationSlot(ctx, p.Slot.Owner, p.Slot.ID, p.Limit)
 	if err != nil {
 		return err
 	}
@@ -341,4 +317,21 @@ func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	e.row.ResultJson = raw
 	e.state.Status, e.state.Error, e.state.WaitingFor = result.Status, result.Error, ""
 	return t.save(ctx, e, settled, false)
+}
+
+func (t *Target) resumeRow(ctx context.Context, key string, r *store.TargetDelegation) error {
+	if _, restore := t.retryRestore.Load(key); restore {
+		if err := t.retryRow(ctx, r); err != nil {
+			return err
+		}
+		t.retryRestore.Delete(key)
+		return nil
+	}
+	switch r.Phase {
+	case received, reserved:
+		return t.expire(ctx, r)
+	case starting, running:
+		return t.advance(ctx, r.SourceComputerID, r.DelegationID)
+	}
+	return nil
 }

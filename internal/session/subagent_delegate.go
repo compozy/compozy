@@ -409,6 +409,12 @@ func (s *subagentService) wait(
 		if err != nil {
 			return Subagent{}, err
 		}
+		if remoteSlotWait(&current) {
+			if err := s.UpgradeWakePolicy(ctx, row.ID); err != nil {
+				return Subagent{}, err
+			}
+			return s.Get(ctx, row.WorkspaceID, row.ID)
+		}
 		if store.IsSubagentStatusTerminal(current.Status) || current.Delivery == store.SubagentDeliveryDisposed ||
 			current.Delivery == "held" {
 			if current.Status == store.SubagentStatusInterrupted && current.ChildSessionID == nil &&
