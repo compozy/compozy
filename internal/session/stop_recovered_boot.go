@@ -8,23 +8,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 )
 
 const (
-	staleQuotaWaitRetryAttempts = 3
-	staleQuotaWaitRetryDelay    = 25 * time.Millisecond
+	staleDispatchRetryAttempts = 3
+	staleDispatchRetryDelay    = 25 * time.Millisecond
 )
 
-type staleQuotaWaitVerdict uint8
+type staleDispatchVerdict uint8
 
 const (
-	staleQuotaWaitAmbiguous staleQuotaWaitVerdict = iota
-	staleQuotaWaitUnsent
-	staleQuotaWaitUnreadable
+	staleDispatchAmbiguous staleDispatchVerdict = iota
+	staleDispatchUnsent
+	staleDispatchUnreadable
 )
 
-type staleQuotaWaitClassification struct {
+type staleDispatchClassification struct {
 	ambiguousReplays []store.SessionInputQueueEntry
 	skipIDs          []string
 	rowErrs          []error
@@ -176,7 +177,7 @@ func (m *Manager) RecoverStaleInputDispatches(ctx context.Context) (int, error) 
 	if m == nil || m.inputQueue == nil {
 		return 0, nil
 	}
-	classified, err := m.classifyStaleDispatchingQuotaWaits(ctx)
+	classified, err := m.classifyStaleDispatches(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -195,10 +196,10 @@ func (m *Manager) RecoverStaleInputDispatches(ctx context.Context) (int, error) 
 	return failed, errors.Join(errs...)
 }
 
-func retryStaleQuotaWaitOp[T any](ctx context.Context, op func() (T, error)) (T, error) {
+func retryStaleDispatchOp[T any](ctx context.Context, op func() (T, error)) (T, error) {
 	var zero T
 	var lastErr error
-	for attempt := range staleQuotaWaitRetryAttempts {
+	for attempt := range staleDispatchRetryAttempts {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return zero, ctxErr
 		}
@@ -207,10 +208,10 @@ func retryStaleQuotaWaitOp[T any](ctx context.Context, op func() (T, error)) (T,
 			return value, nil
 		}
 		lastErr = err
-		if attempt+1 == staleQuotaWaitRetryAttempts {
+		if attempt+1 == staleDispatchRetryAttempts {
 			break
 		}
-		timer := time.NewTimer(staleQuotaWaitRetryDelay)
+		timer := time.NewTimer(staleDispatchRetryDelay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -221,130 +222,127 @@ func retryStaleQuotaWaitOp[T any](ctx context.Context, op func() (T, error)) (T,
 	return zero, lastErr
 }
 
-// classifyStaleDispatchingQuotaWaits restores provably unsent dispatching quota wait rows
-// (both replay and continue) back to queued before FailStaleDispatches runs, preserving
-// their wait metadata, attempt count, and queue order. Ambiguous claims stay eligible for
-// FailStaleDispatches; rows whose classification or release fails persistently are skipped
-// so they remain dispatching without a false failure or "Not sent" marker.
-func (m *Manager) classifyStaleDispatchingQuotaWaits(ctx context.Context) (staleQuotaWaitClassification, error) {
-	waits, err := retryStaleQuotaWaitOp(ctx, func() ([]store.SessionInputQueueEntry, error) {
-		return m.inputQueue.AllPendingQuotaWaits(ctx)
+// Recover only claims whose own turn identifies all possible delivery evidence.
+// Leave unreadable claims in dispatching. FailStaleDispatches settles the rest.
+func (m *Manager) classifyStaleDispatches(ctx context.Context) (staleDispatchClassification, error) {
+	claims, err := retryStaleDispatchOp(ctx, func() ([]store.SessionInputQueueEntry, error) {
+		return m.inputQueue.RecoveryCandidates(ctx)
 	})
 	if err != nil {
-		m.logger.WarnContext(ctx, "session: list pending quota waits before stale dispatch recovery failed",
-			"error", err)
-		return staleQuotaWaitClassification{}, fmt.Errorf(
-			"session: list pending quota waits before stale dispatch recovery: %w", err,
-		)
+		return staleDispatchClassification{}, fmt.Errorf("session: list stale input dispatches: %w", err)
 	}
-	var result staleQuotaWaitClassification
-	for i := range waits {
-		entry := &waits[i]
-		if entry.Status != store.SessionInputQueueStatusDispatching || entry.QuotaWait == nil {
-			continue
+	var result staleDispatchClassification
+	for i := range claims {
+		entry := &claims[i]
+		if entry.QuotaWait != nil || hasIndependentInputTurn(entry) {
+			m.settleStaleDispatch(ctx, entry, &result)
 		}
-		m.classifyOneStaleQuotaWait(ctx, entry, &result)
 	}
 	return result, nil
 }
 
-func (m *Manager) classifyOneStaleQuotaWait(
+// A batch follower can reach the provider under the head's turn ID. Other synthetic
+// inputs, commands and skills can have effects before the input event exists.
+func hasIndependentInputTurn(entry *store.SessionInputQueueEntry) bool {
+	if batchableQueuedInput(entry) || entry.Mode != store.SessionInputQueueModeQueue ||
+		entry.Delivery != store.SessionInputDeliveryAfterTurn || len(entry.SkillInvocations) != 0 ||
+		entry.RestoredTurnID != "" || strings.HasPrefix(entry.MessageID, "interruption:") {
+		return false
+	}
+	switch entry.OwnerKind {
+	case "":
+		if entry.SyntheticPrompt != nil || entry.OriginClass != store.SessionInputOriginClassHuman ||
+			!entry.HumanIngress || entry.AppIngress {
+			return false
+		}
+		origin, err := decodePromptOrigin(entry.Origin)
+		return err == nil && (origin == nil || origin.Kind == acp.PromptOriginKindOperator)
+	case store.SessionInputOwnerSynthetic:
+		prompt := entry.SyntheticPrompt
+		if prompt == nil || (prompt.Delivery != "" && prompt.Delivery != store.SessionInputDeliveryAfterTurn) {
+			return false
+		}
+		meta, err := syntheticPromptMeta(prompt)
+		return err == nil && meta != nil && meta.Kind == acp.PromptSyntheticKindMonitor
+	default:
+		return false
+	}
+}
+
+func (m *Manager) settleStaleDispatch(
 	ctx context.Context,
 	entry *store.SessionInputQueueEntry,
-	result *staleQuotaWaitClassification,
+	result *staleDispatchClassification,
 ) {
-	verdict, reason, readErr := m.classifyStaleQuotaWaitClaim(ctx, entry)
+	logger := m.logger.With("session_id", entry.SessionID, "entry_id", entry.ID, "turn_id", entry.TurnID)
+	if wait := entry.QuotaWait; wait != nil {
+		logger = logger.With(quotaEvidenceModeKey, wait.Mode, quotaEvidenceAttemptKey, wait.Attempt)
+	}
+	verdict, reason, readErr := m.classifyStaleClaim(ctx, entry)
 	switch verdict {
-	case staleQuotaWaitUnsent:
-		_, releaseErr := retryStaleQuotaWaitOp(ctx, func() (struct{}, error) {
+	case staleDispatchUnsent:
+		_, releaseErr := retryStaleDispatchOp(ctx, func() (struct{}, error) {
 			return struct{}{}, m.inputQueue.Release(ctx, entry.SessionID, entry.ID)
 		})
 		if releaseErr == nil {
-			m.logger.InfoContext(ctx, "session: restored provably unsent quota wait dispatch to queue",
-				"session_id", entry.SessionID,
-				"entry_id", entry.ID,
-				"turn_id", entry.TurnID,
-				quotaEvidenceModeKey, entry.QuotaWait.Mode,
-				quotaEvidenceAttemptKey, entry.QuotaWait.Attempt,
-			)
+			logger.InfoContext(ctx, "session: restored unsent input to the queue")
 			return
 		}
-		m.logger.WarnContext(ctx, "session: restore provably unsent quota wait dispatch failed; keeping dispatching",
-			"session_id", entry.SessionID,
-			"entry_id", entry.ID,
-			"turn_id", entry.TurnID,
-			"error", releaseErr,
-		)
+		logger.WarnContext(ctx, "session: could not restore unsent input", "error", releaseErr)
 		result.skipIDs = append(result.skipIDs, entry.ID)
 		result.rowErrs = append(result.rowErrs, fmt.Errorf(
-			"session: restore stale quota wait dispatch %s: %w", entry.ID, releaseErr,
+			"session: restore stale input dispatch %s: %w", entry.ID, releaseErr,
 		))
-	case staleQuotaWaitUnreadable:
-		m.logger.WarnContext(ctx, "session: stale quota wait dispatch evidence unreadable; keeping dispatching",
-			"session_id", entry.SessionID,
-			"entry_id", entry.ID,
-			"turn_id", entry.TurnID,
-			quotaEvidenceModeKey, entry.QuotaWait.Mode,
-			"reason", reason,
-			"error", readErr,
-		)
+	case staleDispatchUnreadable:
+		logger.WarnContext(ctx, "session: cannot read input dispatch evidence", "reason", reason, "error", readErr)
 		result.skipIDs = append(result.skipIDs, entry.ID)
 		result.rowErrs = append(result.rowErrs, fmt.Errorf(
-			"session: classify stale quota wait dispatch %s (%s): %w", entry.ID, reason, readErr,
+			"session: classify stale input dispatch %s (%s): %w", entry.ID, reason, readErr,
 		))
 	default:
-		m.logger.WarnContext(ctx, "session: stale quota wait dispatch is ambiguous; failing without replay",
-			"session_id", entry.SessionID,
-			"entry_id", entry.ID,
-			"turn_id", entry.TurnID,
-			quotaEvidenceModeKey, entry.QuotaWait.Mode,
-			"reason", reason,
-		)
+		logger.WarnContext(ctx, "session: ambiguous input dispatch failed without replay", "reason", reason)
 		if quotaWaitEntryHoldsOperatorMessage(entry) {
 			result.ambiguousReplays = append(result.ambiguousReplays, *entry)
 		}
 	}
 }
 
-// classifyStaleQuotaWaitClaim determines whether a dispatching quota wait row provably never
+// classifyStaleClaim determines whether a claimed input provably never
 // reached driver.Prompt, has ambiguous send evidence, or could not be read after retries.
 // prepareReservedPromptInput writes meta.RestartBoundary.TurnID durably before startHostedPromptRun
 // calls driver.Prompt, so a claimed row carrying its own target turn_id with neither a matching
 // RestartBoundary nor any persisted event for that turn_id provably did not reach the provider.
-func (m *Manager) classifyStaleQuotaWaitClaim(
+func (m *Manager) classifyStaleClaim(
 	ctx context.Context,
 	entry *store.SessionInputQueueEntry,
-) (staleQuotaWaitVerdict, string, error) {
-	if entry == nil || entry.QuotaWait == nil {
-		return staleQuotaWaitAmbiguous, "missing_quota_wait", nil
-	}
+) (staleDispatchVerdict, string, error) {
 	turnID := strings.TrimSpace(entry.TurnID)
 	if turnID == "" {
-		return staleQuotaWaitAmbiguous, "missing_turn_id", nil
+		return staleDispatchAmbiguous, "missing_turn_id", nil
 	}
-	if turnID == strings.TrimSpace(entry.QuotaWait.SourceTurnID) ||
-		turnID == strings.TrimSpace(entry.QuotaWait.UserTurnID) {
-		return staleQuotaWaitAmbiguous, "turn_id_matches_source", nil
+	if wait := entry.QuotaWait; wait != nil &&
+		(turnID == strings.TrimSpace(wait.SourceTurnID) || turnID == strings.TrimSpace(wait.UserTurnID)) {
+		return staleDispatchAmbiguous, "turn_id_matches_source", nil
 	}
-	meta, err := retryStaleQuotaWaitOp(ctx, func() (store.SessionMeta, error) {
+	meta, err := retryStaleDispatchOp(ctx, func() (store.SessionMeta, error) {
 		return m.readMetaWithContext(ctx, entry.SessionID)
 	})
 	if err != nil {
-		return staleQuotaWaitUnreadable, "meta_read_error", err
+		return staleDispatchUnreadable, "meta_read_error", err
 	}
 	if meta.RestartBoundary != nil && strings.TrimSpace(meta.RestartBoundary.TurnID) == turnID {
-		return staleQuotaWaitAmbiguous, "restart_boundary_recorded", nil
+		return staleDispatchAmbiguous, "restart_boundary_recorded", nil
 	}
-	evs, err := retryStaleQuotaWaitOp(ctx, func() ([]store.SessionEvent, error) {
+	evs, err := retryStaleDispatchOp(ctx, func() ([]store.SessionEvent, error) {
 		return m.Events(ctx, entry.SessionID, store.EventQuery{TurnID: turnID, Limit: 1})
 	})
 	if err != nil {
-		return staleQuotaWaitUnreadable, "events_read_error", err
+		return staleDispatchUnreadable, "events_read_error", err
 	}
 	if len(evs) > 0 {
-		return staleQuotaWaitAmbiguous, "turn_event_recorded", nil
+		return staleDispatchAmbiguous, "turn_event_recorded", nil
 	}
-	return staleQuotaWaitUnsent, "", nil
+	return staleDispatchUnsent, "", nil
 }
 
 func (m *Manager) recordStaleQuotaReplayNotSentMarkers(

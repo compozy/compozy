@@ -193,6 +193,109 @@ func TestEnqueueSyntheticWakeRunsOnceWithoutADeliveryStream(t *testing.T) {
 	})
 }
 
+func TestRecoverStaleInputDispatches(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		operator   bool
+		inputEvent bool
+		boundary   bool
+		delivery   PromptDelivery
+		wantFailed int
+	}{
+		{name: "Should deliver a claimed monitor wake once"},
+		{name: "Should deliver a claimed operator message once", operator: true},
+		{name: "Should not repeat a monitor wake with an input event", inputEvent: true, wantFailed: 1},
+		{name: "Should not repeat an operator turn with a restart boundary", operator: true, boundary: true, wantFailed: 1},
+		{name: "Should not repeat maintenance", delivery: PromptDeliveryMaintenance, wantFailed: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := newHarness(t)
+			sess := createSession(t, h)
+			db := enableSyntheticQueue(t, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			m := h.manager
+			m.restartInputsHeld.Store(sess.ID, true)
+			h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				return completedSyntheticPromptEvents(req.TurnID), nil
+			}
+			if tc.operator {
+				admission, err := m.newPromptAdmissionRequest(h.workspaceID, promptRequest{
+					target: sess.ID, messageID: "message", idempotencyKey: "operator-key",
+					turnID: "operator-turn", authoredMessage: "Review the result", humanIngress: true,
+				}, store.SessionPromptOperationPrompt, BusyInputModeQueue)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := m.enqueueAdmittedBusyPrompt(ctx, sess, false, admission); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				_, err := m.EnqueueSyntheticWake(ctx, sess.ID, SyntheticPromptOpts{
+					MessageID: "monitor:mon-0123456789ab", Message: "monitor fired", Delivery: tc.delivery,
+					Metadata: acp.PromptSyntheticMeta{
+						Kind: acp.PromptSyntheticKindMonitor, Reason: "monitor_exit", WakeEventID: "mon-0123456789ab",
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			claim, found, err := db.ClaimNextSessionInput(ctx, sess.ID, m.now())
+			if err != nil || !found || claim.TurnID == "" {
+				t.Fatalf("claim = %+v, found = %t, error = %v", claim, found, err)
+			}
+			req, err := m.newQueuedInputPromptRequest(sess.ID, queuedInputFromEntry(&claim))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.inputEvent {
+				if err := m.recordPromptInputEvent(ctx, sess, &req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.boundary {
+				if err := m.recordRestartBoundary(sess, req); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, want := range []int{tc.wantFailed, 0} {
+				if failed, err := m.RecoverStaleInputDispatches(ctx); err != nil || failed != want {
+					t.Fatalf("failed = %d, want %d, error = %v", failed, want, err)
+				}
+			}
+			m.startNextQueuedInputPrompt(sess.ID)
+			row, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claim.ID)
+			if err != nil || row.TurnID != claim.TurnID || row.MessageID != claim.MessageID ||
+				!row.EnqueuedAt.Equal(claim.EnqueuedAt) || row.AttemptCount != claim.AttemptCount ||
+				len(managerPromptCalls(h)) != 0 {
+				t.Fatalf("claim after recovery while paused = %+v, error = %v", row, err)
+			}
+			m.restartInputsHeld.Delete(sess.ID)
+			m.startNextQueuedInputPrompt(sess.ID)
+			if tc.wantFailed != 0 {
+				if row.Status != store.SessionInputQueueStatusFailed || len(managerPromptCalls(h)) != 0 {
+					t.Fatalf("ambiguous claim = %+v, calls = %+v", row, managerPromptCalls(h))
+				}
+				return
+			}
+			if row.Status != store.SessionInputQueueStatusQueued {
+				t.Fatalf("recovered input = %+v, want queued", row)
+			}
+			waitForCondition(t, "the recovered input to reach the provider", func() bool {
+				sent, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claim.ID)
+				return err == nil && sent.Status == store.SessionInputQueueStatusSent
+			})
+			if calls := managerPromptCalls(h); len(calls) != 1 || calls[0].TurnID != claim.TurnID {
+				t.Fatalf("prompt calls = %+v, want one call for %s", calls, claim.TurnID)
+			}
+		})
+	}
+}
+
 type providerLimitHarness struct {
 	db *globaldb.GlobalDB
 	*harness
@@ -1087,7 +1190,7 @@ func TestAutomationActQueueReceipt(t *testing.T) {
 			return claimed
 		}
 		recoverClaim := func(want string, entry *store.SessionInputQueueEntry) {
-			count, err := db.FailStaleDispatchingSessionInputs(ctx, h.manager.now())
+			count, err := h.manager.RecoverStaleInputDispatches(ctx)
 			if err != nil || count != 1 {
 				t.Fatalf("stale claims = %d, error = %v", count, err)
 			}

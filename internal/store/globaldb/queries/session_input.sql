@@ -256,6 +256,15 @@ SELECT EXISTS(
     ))
 );
 
+-- name: ListSessionInputRecoveryCandidates :many
+-- Only current claims in unarchived sessions can return to the queue.
+SELECT q.* FROM session_input_queue AS q
+JOIN sessions AS s ON s.id = q.session_id
+WHERE q.status = 'dispatching' AND q.session_generation = s.input_generation AND s.archived_at IS NULL
+  AND (q.quota_wait_json IS NOT NULL OR
+       (q.mode = 'queue' AND (q.owner_kind IS NULL OR q.owner_kind = 'synthetic')))
+ORDER BY q.session_id, q.enqueued_at, q.id;
+
 -- name: ListStaleDispatchingSessionInputs :many
 -- Boot recovery: no live turn can own a non-Goal lease left by a previous daemon process. A promoted wake
 -- whose injection was unconfirmed is excluded: RecoverUnconfirmedWakeSteers returns it to the queue.
