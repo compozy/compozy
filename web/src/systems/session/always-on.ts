@@ -3,6 +3,8 @@ export { SessionReportPart } from "./components/always-on/reports/session-report
 export { RelayedWaitingMarker } from "./components/always-on/reports/relayed-approvals";
 export { SupersededNotice } from "./components/always-on/reports/superseded-notice";
 export { SessionReportSendContext } from "./lib/session-report-send";
+export { SessionReportJumpContext } from "./lib/session-report-jump";
+export { useSessionReportJump } from "./hooks/use-session-report-jump";
 export { sessionSuccessorId } from "./lib/session-superseded";
 export { useMarkSeenOnLeave } from "./hooks/use-mark-seen-on-leave";
 export { useSignedOutProviders } from "./hooks/use-signed-out-providers";

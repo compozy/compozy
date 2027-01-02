@@ -195,6 +195,14 @@ The start time of the check determines the local day, even if the check ends aft
 The first report anchors the card. Each later report includes `day_card_ref`.
 The main session receives every report.
 
+In the app, **Today** in the companion panel shows the card of the present day.
+New items come first, then pending items. Finished items are under a fold.
+The mark **New** stays until you see the conversation of the agent.
+
+The conversation shows one card for each day, always with the present items.
+Each later check is one line with **Go to the card**. **Earlier versions** opens the checks of the day.
+If a source does not answer, its section keeps the items of the last complete check and says so.
+
 ```bash
 compozy agent instance day-cards assistant --global --limit 1
 ```

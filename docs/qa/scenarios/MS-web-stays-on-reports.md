@@ -584,3 +584,21 @@ the session list takes seconds to read, dismiss and snooze a proposal, pause the
 checks, its daily budget and its skill approval. Each control shows the new state and does not go
 back. Automated owners: `use-proposal-dispositions.test.tsx` and `use-agent-instances.test.tsx`.
 Not walked.
+
+## Day card in the conversation (always-on-parity S26)
+
+Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-032).
+
+1. Give one agent two `report_always` schedules. Run the first one. Expect one card with the day as its title, one section for the schedule and its items.
+2. Run both schedules again with one new pending item. Expect the same card with two sections, the count "1 new" and the mark **New** on that item. Expect one line for each later run, with its time.
+3. Select **Go to the card** on the last line of a long conversation. Expect the conversation to move to the card.
+4. Repeat an equal check. Expect a line that says "Nothing new on the card." and no change of the count.
+5. Make one source fail. Expect the line to name the source. Expect only its section to say that the last check was incomplete, with its items.
+6. Leave the conversation and return. Expect no **New** mark on the items that you saw.
+7. Open **Earlier versions**. Expect each loaded check of the day, the newest first, with its words, its evidence and its tool calls.
+8. Reload a conversation where the first report of the day is on an older page. Expect the card at the first loaded report of that day. Load older messages and expect one card only.
+9. Return after an absence with many checks. Expect the away digest to keep the day card visible and not to repeat its checks.
+10. Open a report from before this version. Expect its own briefing card and no day card.
+11. Repeat steps 1 to 7 at 390 px in Portuguese with the keyboard only.
+
+Focused automation: `session-report-part.test.tsx` (UT-032) and `session-away.test.ts`. Not walked.

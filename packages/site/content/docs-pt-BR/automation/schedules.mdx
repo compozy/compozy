@@ -161,6 +161,14 @@ O início da verificação determina o dia local, mesmo quando ela termina depoi
 O primeiro relatório ancora o cartão. Cada relatório posterior inclui `day_card_ref`.
 A sessão principal recebe todos os relatórios.
 
+No app, **Hoje** no painel do agente mostra o cartão do dia atual.
+Os itens novos vêm primeiro, depois os pendentes. Os concluídos ficam recolhidos.
+A marca **Novo** permanece até você ver a conversa do agente.
+
+A conversa mostra um cartão por dia, sempre com os itens atuais.
+Cada verificação posterior é uma linha com **Ir para o cartão**. **Versões anteriores** abre as verificações do dia.
+Se uma fonte não responde, a seção dela mantém os itens da última verificação completa e avisa.
+
 ```bash
 compozy agent instance day-cards assistant --global --limit 1
 ```

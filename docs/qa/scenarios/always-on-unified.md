@@ -289,3 +289,19 @@ The resource IDs below are stable for the entire day. Confirm only the IDs that 
 Expect seven cards per agent and one section per job on each completed day.
 Record false positives, missing items and failed reads separately for each agent.
 The weekly limit is one false new item per agent. Do not average across agents.
+
+## Read the day in the companion panel (always-on-parity S26)
+
+Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
+
+1. Open the companion panel of an agent without a check today. Expect **Today** between **Needs you** and the follow-ups, with a text that no card exists yet.
+2. Run a `report_always` schedule that returns new, pending and finished items. Expect the count of new items, the new items first, the finished items under "N done", and the time of the last check.
+3. Keep the panel open and run the schedule again with one more item. Expect the panel to change without a reload.
+4. Run a check that misses a source. Expect its items to stay with one warning in that section only.
+5. Run a first check of the day that does not finish. Expect "No check was complete yet today."
+6. Keep the panel open past midnight in the time zone of the computer. Expect an empty **Today**, and not the card of the day before.
+7. Stop the connection and reload the panel. Expect an error with **Try again**.
+8. Open an agent on a remote computer with an older version. Expect no **Today** block and no error.
+9. Repeat steps 2 and 4 at 390 px in Portuguese with the keyboard only.
+
+Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.

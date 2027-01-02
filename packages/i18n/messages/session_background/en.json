@@ -418,5 +418,22 @@
     "session_background_team_limit": "Paused. This agent reached its daily limit.",
     "session_background_team_limit_detail": "No team member starts a new turn until you resume the agent.",
     "session_background_team_paused": "Paused with the agent.",
-    "session_background_team_disabled": "New team members are turned off for this agent."
+    "session_background_team_disabled": "New team members are turned off for this agent.",
+    "session_background_day_load_error": "I could not load the card of the day.",
+    "session_background_day_new": "New",
+    "session_background_day_new_one": "{count} new",
+    "session_background_day_new_other": "{count} new",
+    "session_background_day_done_one": "{count} done",
+    "session_background_day_done_other": "{count} done",
+    "session_background_day_checked_at": "Checked at {time}",
+    "session_background_day_empty": "No card yet today. The first scheduled briefing opens it.",
+    "session_background_day_nothing_yet": "Nothing to report so far.",
+    "session_background_day_incomplete": "The last check was incomplete. This is from the last complete check.",
+    "session_background_day_incomplete_empty": "No check was complete yet today.",
+    "session_background_day_earlier_versions": "Earlier versions · {count}",
+    "session_background_day_go_to_card": "Go to the card",
+    "session_background_day_line_changed": "Card updated at {time}.",
+    "session_background_day_line_same": "Checked at {time}. Nothing new on the card.",
+    "session_background_day_line_unread": "At {time}, I could not read {source}. The card keeps its items.",
+    "session_background_day_line_incomplete": "The check at {time} was incomplete. The card keeps its items."
 }

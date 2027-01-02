@@ -418,5 +418,22 @@
     "session_background_team_limit": "Em pausa. Este agente chegou ao limite diário.",
     "session_background_team_limit_detail": "Nenhum integrante da equipe começa um novo turno até você retomar o agente.",
     "session_background_team_paused": "Em pausa com o agente.",
-    "session_background_team_disabled": "Novos integrantes da equipe estão desativados para este agente."
+    "session_background_team_disabled": "Novos integrantes da equipe estão desativados para este agente.",
+    "session_background_day_load_error": "Não consegui carregar o cartão do dia.",
+    "session_background_day_new": "Novo",
+    "session_background_day_new_one": "{count} novo",
+    "session_background_day_new_other": "{count} novos",
+    "session_background_day_done_one": "{count} concluído",
+    "session_background_day_done_other": "{count} concluídos",
+    "session_background_day_checked_at": "Verificado às {time}",
+    "session_background_day_empty": "Ainda não há cartão hoje. O primeiro resumo agendado o abre.",
+    "session_background_day_nothing_yet": "Nada a relatar até agora.",
+    "session_background_day_incomplete": "A última verificação ficou incompleta. Isto é da última verificação completa.",
+    "session_background_day_incomplete_empty": "Nenhuma verificação ficou completa hoje ainda.",
+    "session_background_day_earlier_versions": "Versões anteriores · {count}",
+    "session_background_day_go_to_card": "Ir para o cartão",
+    "session_background_day_line_changed": "Cartão atualizado às {time}.",
+    "session_background_day_line_same": "Verificado às {time}. Nada novo no cartão.",
+    "session_background_day_line_unread": "Às {time}, não consegui ler {source}. O cartão mantém os itens.",
+    "session_background_day_line_incomplete": "A verificação das {time} ficou incompleta. O cartão mantém os itens."
 }
