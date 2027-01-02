@@ -1185,13 +1185,18 @@ func TestRestartBlockingQuestion(t *testing.T) {
 			if err != nil || len(info.PendingInteractions) != 0 || info.PendingClarifyCount != 0 {
 				t.Fatalf("question still visible = %+v, %v", info, err)
 			}
-			events, err := h.manager.Events(ctx, active.ID, store.EventQuery{
-				Type: EventTypeClarify, TurnID: "clarify:refund", Forward: true,
-			})
-			if err != nil || len(events) != 2 || events[1].ID != "refund-"+final.Status {
-				t.Fatalf("question transcript = %+v, %v", events, err)
-			}
+			requireRestartQuestionTranscript(t, h.manager, active.ID, final.Status)
 		})
+	}
+}
+
+func requireRestartQuestionTranscript(t *testing.T, m *Manager, sessionID, status string) {
+	t.Helper()
+	events, err := m.Events(t.Context(), sessionID, store.EventQuery{
+		Type: EventTypeClarify, TurnID: "clarify:refund", Forward: true,
+	})
+	if err != nil || len(events) != 2 || events[1].ID != "refund-"+status {
+		t.Fatalf("question transcript = %+v, %v", events, err)
 	}
 }
 
@@ -1214,11 +1219,25 @@ func retryRestartQuestion(
 			t.Fatalf("automatic answer retry = %t, %v", started, err)
 		}
 	} else {
+		// The normal answer path publishes the committed resolution before dispatch fails.
+		winner, err := m.interactionForResolution(
+			ctx,
+			row.SessionID,
+			store.PendingInteractionKindClarify,
+			row.QuestionID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.applyPendingInteractionCommit(row.SessionID, &winner)
+		if err := m.publishOrphanClarification(ctx, winner); err != nil {
+			t.Fatal(err)
+		}
+		requireRestartQuestionTranscript(t, m, row.SessionID, change.Status)
 		if err := m.inputQueue.MarkFailed(ctx, row.SessionID, entry.ID, "dispatch failed"); err != nil {
 			t.Fatal(err)
 		}
 		m.releaseBootReservations()
-		var err error
 		failed, err = m.interruptions().SessionInterruption(ctx, row.SessionID, row.ID)
 		if err != nil || failed == nil || failed.Reason != restartDispatchFailed {
 			t.Fatalf("failed receipt = %+v, %v", failed, err)

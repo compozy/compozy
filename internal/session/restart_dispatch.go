@@ -94,26 +94,46 @@ func matchesRestartDispatch(row *store.SessionInterruption, entry *store.Session
 	return entry.MessageID == claim.restartMessageID() && entry.TurnID == restartDispatchTurn(row.TurnID, failedInput)
 }
 
-// A crash can leave the dispatch boundary on disk without its input. Only the
-// failed admission for this interruption can explain that boundary. Keep the
-// original checkpoint for all policy and binding checks.
+// A retry can fail before it replaces an earlier attempt's boundary. Follow
+// only failed inputs of this interruption, from the most recent lease back.
+func (m *Manager) matchesFailedRestartBoundary(
+	ctx context.Context, row *store.SessionInterruption, boundary string,
+) (bool, error) {
+	attempt := *row
+	seen := make(map[string]struct{})
+	for attempt.InputID != "" {
+		if _, repeated := seen[attempt.InputID]; repeated {
+			return false, nil
+		}
+		seen[attempt.InputID] = struct{}{}
+		entry, err := m.inputQueue.Get(ctx, attempt.SessionID, attempt.InputID)
+		if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
+			return false, nil
+		}
+		if err != nil || entry.Status != store.SessionInputQueueStatusFailed ||
+			!matchesRestartDispatch(&attempt, &entry) {
+			return false, err
+		}
+		if boundary == row.TurnID || boundary == entry.TurnID {
+			return true, nil
+		}
+		_, attempt.InputID, _ = strings.Cut(entry.MessageID, restartRetrySeparator)
+	}
+	return false, nil
+}
+
+// Keep the original checkpoint for policy and binding checks when a failed
+// dispatch saved its boundary but never recorded an input.
 func (m *Manager) unrecordedRestartDispatch(
 	ctx context.Context, meta *store.SessionMeta, row *store.SessionInterruption, interruptedSeq int64,
 ) (*store.SessionInterruption, error) {
 	if row == nil || row.State != store.InterruptionNeedsYou || row.Reason != restartDispatchFailed ||
-		row.InputID == "" || m.inputQueue == nil || meta.RestartBoundary == nil {
+		row.SessionID != meta.ID || m.inputQueue == nil || meta.RestartBoundary == nil {
 		return nil, nil
 	}
-	entry, err := m.inputQueue.Get(ctx, meta.ID, row.InputID)
-	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
-		return nil, nil
-	}
-	if err != nil || entry.Status != store.SessionInputQueueStatusFailed || !matchesRestartDispatch(row, &entry) {
+	matched, err := m.matchesFailedRestartBoundary(ctx, row, meta.RestartBoundary.TurnID)
+	if err != nil || !matched {
 		return nil, err
-	}
-	boundary := meta.RestartBoundary.TurnID
-	if boundary != row.TurnID && boundary != entry.TurnID {
-		return nil, nil
 	}
 	// The last input must still belong to the interrupted turn, including a quota replay.
 	inputs, err := m.Events(ctx, meta.ID, store.EventQuery{

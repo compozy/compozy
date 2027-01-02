@@ -413,7 +413,9 @@ func TestRestartClaimCompetition(t *testing.T) {
 	for _, tc := range []restartDispatchCrash{
 		{name: "Should require one explicit retry after a crash without a continuation input"},
 		{name: "Should retry after saving only the continuation boundary", boundary: true},
-		{name: "Should retry after two crashes between the boundary and the input", boundary: true, repeat: true},
+		{name: "Should retry after two crashes between the boundary and the input", boundary: true, retryBoundaries: []bool{true}},
+		{name: "Should retry after a second crash before the boundary write", boundary: true, retryBoundaries: []bool{false}},
+		{name: "Should retry after two more crashes before either boundary write", boundary: true, retryBoundaries: []bool{false, false}},
 		{name: "Should refuse a boundary from another turn", foreign: true},
 		{name: "Should refuse a failed dispatch after later input", boundary: true, later: true},
 		{name: "Should settle the first receipt before capturing the second interruption", boundary: true, proof: true},
@@ -533,8 +535,9 @@ func TestRestartClaimCompetition(t *testing.T) {
 }
 
 type restartDispatchCrash struct {
-	name                                    string
-	boundary, proof, repeat, foreign, later bool
+	name                            string
+	boundary, proof, foreign, later bool
+	retryBoundaries                 []bool
 }
 
 // Pause between the queue lease and the sent receipt. A real synthetic event
@@ -634,8 +637,8 @@ func testRestartDispatchCrash(t *testing.T, tc restartDispatchCrash) {
 			}
 			return
 		}
-		if tc.repeat {
-			old = crashRestartRetry(t, m, old)
+		for _, saveBoundary := range tc.retryBoundaries {
+			old = crashRestartRetry(t, m, old, saveBoundary)
 		}
 		retryFailedRestart(t, m, old)
 	}
@@ -660,15 +663,19 @@ func testRestartDispatchCrash(t *testing.T, tc restartDispatchCrash) {
 	}
 }
 
-func crashRestartRetry(t *testing.T, m *Manager, row *store.SessionInterruption) *store.SessionInterruption {
+func crashRestartRetry(
+	t *testing.T, m *Manager, row *store.SessionInterruption, saveBoundary bool,
+) *store.SessionInterruption {
 	t.Helper()
 	ctx := t.Context()
 	active, entry := leaseRestartInput(t, m, row, nil)
 	if entry.ID == row.InputID || entry.TurnID != restartDispatchTurn(row.TurnID, row.InputID) {
 		t.Fatalf("reused failed dispatch: %+v", entry)
 	}
-	if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
-		t.Fatal(err)
+	if saveBoundary {
+		if err := m.recordRestartBoundary(active, promptRequest{turnID: entry.TurnID}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return captureFailedRestartInput(t, m, row, entry.ID)
 }
