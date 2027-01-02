@@ -1,16 +1,12 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 /** One place an agent works: what it's doing there right now, with pause and resume at hand. */
-import { Archive, MessagesSquare, MoreHorizontal, Pause, Play } from "@compozy/ui/icons";
+import { MessagesSquare, Pause, Play } from "@compozy/ui/icons";
 import { useId, useState, type ComponentProps } from "react";
 
 import {
   Button,
   ConfirmDialog,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   StatusDot,
   Surface,
   Switch,
@@ -24,6 +20,7 @@ import { agentInstanceMoving } from "../../lib/agent-instance";
 import { agentCanResume, agentPlaceStatus, agentPlaceTimes } from "../../lib/agent-profile";
 import { AGENT_STATE_DOT, type AgentTeamPlace } from "../../lib/agent-team";
 import { AgentProjectMark } from "../agent-add-pickers";
+import { AgentPlaceMenu } from "./agent-place-menu";
 
 /** The move of a copy that has no main session to open. */
 export type AgentPlaceHeld = ComponentProps<typeof LazyHeldAgentDialog>;
@@ -38,29 +35,6 @@ export interface AgentPlaceActions {
   onSkillAutoApprove: (place: AgentTeamPlace, enabled: boolean) => void;
   /** The instances whose auto-approve changes are saving. */
   savingSkillAutoApprove?: readonly string[];
-}
-
-/** The quiet overflow on a place: removing the agent from it. */
-export function AgentPlaceMenu({ label, onRemove }: { label: string; onRemove: () => void }) {
-  const locale = useLocale();
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label={m.agent_more_for_label({ label }, { locale })}
-        render={<Button size="icon-sm" type="button" variant="quiet" />}
-      >
-        <MoreHorizontal aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={onRemove}>
-          <Archive aria-hidden="true" />
-          {m.agent_remove_from({}, { locale })}
-          {label}…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 /** Operator-only switch: this place's eligible skill lessons install without review. */
