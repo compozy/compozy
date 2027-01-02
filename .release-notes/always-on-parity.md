@@ -26,7 +26,7 @@ In **Memory**, each change has its author and an **Undo**. A follow-up names the
 If a check cannot read a source, the report names the read that failed.
 
 **Move an agent to another computer.** Open the agent menu and select **Move to another computer**. The plan shows what moves, what stays and what to finish first.
-The agent keeps its memory, schedules and pending work, and its usage limits continue. Sign in and add secrets again on the other computer.
+The agent keeps its memory, schedules, triggers and pending work, and its usage limits continue. Sign in and add secrets again on the other computer.
 If that computer is lost, remove it from your account and use **Restore here**. This needs Compozy Pro and the current version on both computers.
 
 **Desktop apps, off by default.** You can permit one agent to read or control one app on the same computer. Turn on the access in **Settings → Desktop apps**.
