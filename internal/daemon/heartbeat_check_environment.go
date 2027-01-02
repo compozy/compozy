@@ -18,6 +18,7 @@ type checkWorkspaceReader interface {
 }
 
 type instanceCheckEnvironment struct {
+	beforeTurn        func(context.Context, string) error
 	sourceExtensions  source.ExtensionPoller
 	sourceConfig      compozyconfig.HeartbeatSourcesConfig
 	sourcePollOnce    sync.Once
@@ -62,6 +63,11 @@ func (e *instanceCheckEnvironment) BeforeCheck(
 	target *heartbeat.CheckTarget,
 	source string,
 ) (string, error) {
+	if !target.Preview && target.Instance.OwnerGeneration > 1 && e.beforeTurn != nil {
+		if err := e.beforeTurn(ctx, target.Instance.ID); err != nil {
+			return "", err
+		}
+	}
 	reason, err := beforeInstanceCheck(ctx, e.hooks, target, source)
 	if err != nil || reason != "" {
 		return reason, err

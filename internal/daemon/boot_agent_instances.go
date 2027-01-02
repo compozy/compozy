@@ -101,6 +101,7 @@ func (d *Daemon) bootAgentInstances(ctx context.Context, state *bootState) error
 	d.bindInstanceSkillReviews(state, provider, definitions)
 	// Interrupted skill installs are recovered from disk before any API route serves.
 	reconcileSkillInstalls(ctx, state, definitions)
+	state.agentInstances.Moves = state.runtimeWorkers.instanceMoves
 	state.deps.AgentInstances = state.agentInstances
 	return nil
 }

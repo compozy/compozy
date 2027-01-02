@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/instancemove"
+
 	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/heartbeat"
 
@@ -20,6 +22,8 @@ import (
 )
 
 type daemonRuntimeWorkers struct {
+	instanceMoves         *instancemove.Coordinator
+	moveReconnect         chan struct{}
 	firstTasks            *firsttask.Service
 	routineSuggestions    *retention.PeriodicWorker
 	memoryUpkeep          *memoryUpkeep
@@ -141,6 +145,9 @@ func (w daemonRuntimeWorkers) closeAccountServices(ctx context.Context) error {
 	var errs []error
 	consumers.wait(&errs)
 
+	if w.instanceMoves != nil {
+		w.instanceMoves.Close()
+	}
 	if w.computers != nil {
 		w.computers.Close()
 	}
