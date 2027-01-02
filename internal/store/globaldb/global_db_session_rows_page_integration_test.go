@@ -72,7 +72,7 @@ func newPageContract(t *testing.T) *pageContract {
 		}},
 	}
 	for _, id := range []string{
-		"parent", "child", "thread", "continued", "fork", "sub", "old", "middle", "new", "worker",
+		"parent", "child", "thread", "continued", "fork", "sub", "remote-sub", "old", "middle", "new", "worker",
 		"side-child", "parked", "archived", "queued", "linked", "working", "needs", "unseen", "review",
 		"job", "job-child", "verdict", "move", "expired", "lease", "triage",
 	} {
@@ -142,6 +142,8 @@ func (f *pageContract) seedHierarchy() {
 			edge.parent, edge.root, edge.kind, edge.kind, edge.id)
 	}
 	f.exec(`UPDATE sessions SET spawn_role='subagent' WHERE id='sub';
+ UPDATE sessions SET spawn_role='subagent',lineage_kind='spawn',root_session_id=id,spawn_depth=1,
+ started_by_kind='computer',started_by_computer_id='source',started_by_session_id='other-parent' WHERE id='remote-sub';
  INSERT INTO session_replacements VALUES ('old','middle'),('middle','new');
  UPDATE sessions SET initiator_kind='automation',initiator_id='gone-job',session_type='system' WHERE id IN ('job','job-child');
  INSERT INTO automation_runs(id,job_id,session_id,status) VALUES ('run','gone-job','job','completed');

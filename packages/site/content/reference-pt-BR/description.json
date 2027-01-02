@@ -747,7 +747,7 @@
     "Agent match mode": "Modo de correspondência de agentes",
     "Repeatable effective provider/model selectors; provider/* matches any model of that provider": "Seletores de provider/modelo efetivos que podem se repetir. provider/* corresponde a qualquer modelo do provider",
     "Model match mode": "Modo de correspondência de modelos",
-    "Subagent session visibility (default include)": "Visibilidade das sessões de subagentes (padrão include)",
+    "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.": "O padrão include mostra todas as sessões. Use exclude para ocultar subagentes locais e manter os iniciados por outro computador. Use only para mostrar apenas subagentes.",
     "Managed child visibility": "Visibilidade das sessões filhas gerenciadas",
     "Filter by exact parent session id": "Filtrar pelo ID exato da sessão pai",
     "Filter by exact root session id (includes the root itself)": "Filtrar pelo ID exato da sessão raiz, inclusive a própria raiz",

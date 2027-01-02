@@ -135,8 +135,7 @@ func (m *matcher) matchesLineage(row *store.SessionCatalogRow) bool {
 		return false
 	}
 	role := spawnRole(row)
-	subagent := role == store.SubagentSpawnRole
-	return (q.Subagents != "exclude" || !subagent) && (q.Subagents != "only" || subagent) &&
+	return store.MatchesSubagentFilter(q.Subagents, row.Lineage, row.StartedBy.Kind) &&
 		(len(m.roles) == 0 || !m.roles[strings.ToLower(role)])
 }
 

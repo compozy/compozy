@@ -303,3 +303,16 @@ func SessionWorkspaceClause(value string) Clause {
 	}
 	return StringClause("workspace_id", value)
 }
+
+// MatchesSubagentFilter keeps work from another computer visible because its parent has no local row.
+func MatchesSubagentFilter(filter string, lineage *SessionLineage, startedByKind string) bool {
+	subagent := lineage != nil && lineage.SpawnRole == SubagentSpawnRole
+	switch filter {
+	case "exclude":
+		return !subagent || startedByKind == "computer"
+	case "only":
+		return subagent
+	default:
+		return true
+	}
+}

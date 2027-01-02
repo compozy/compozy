@@ -313,7 +313,9 @@ func (s *Source) currentGrant(ctx context.Context, parent, id string) (Grant, *s
 	if err != nil {
 		return Grant{}, nil, err
 	}
-	g := Grant{SessionID: p.ID, WorkspaceID: p.WorkspaceID, ProfileID: p.ProfileID, Agent: p.AgentName, Depth: depth,
+	g := Grant{
+		SessionID: p.ID, WorkspaceID: p.WorkspaceID, ProfileID: p.ProfileID,
+		Title: p.Name, Agent: p.AgentName, Depth: depth,
 		Level: config.PermissionMode(p.EffectivePermissions), Approvals: remoteproto.CallerApprovalsAny,
 		Tools: Bound{store.PermissionInherit, policy.Tools}, Skills: Bound{store.PermissionInherit, policy.Skills},
 		MCPServers: Bound{store.PermissionInherit, policy.MCPServers}}

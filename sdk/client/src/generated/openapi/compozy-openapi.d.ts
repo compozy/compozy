@@ -63568,7 +63568,7 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";
@@ -64077,7 +64077,7 @@ export interface operations {
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";
@@ -84491,7 +84491,7 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";

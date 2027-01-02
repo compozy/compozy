@@ -89,6 +89,34 @@ func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCalle
 
 func TestTargetProtocol(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the first parent title across admission and start retries", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		ctx := t.Context()
+		child := &Child{Admission: call.Admission}
+		if got := child.startedBy().Title; got != call.Admission.Grant.Agent {
+			t.Fatalf("fallback: %q", got)
+		}
+		const title = "Inspect checkout"
+		call.Admission.Grant.Title = title
+		preparedEntry(t, target, owner, call)
+		call.Admission.Grant.Title = "New title"
+		if _, err := target.Handle(ctx, owner, admit, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		call.Grant = &call.Admission.Grant
+		if _, err := target.Handle(ctx, owner, start, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		e, err := target.load(ctx, string(owner.ComputerID), call.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		by := e.child().startedBy()
+		if by.Title != title || by.SessionID != call.Grant.SessionID || by.Kind != "computer" {
+			t.Fatalf("changed attribution: %+v", by)
+		}
+	})
 	t.Run("Should refuse a late admission after cancel and isolate the verified owner (UT-046)", func(t *testing.T) {
 		t.Parallel()
 		target, owner, call := testTarget(t)
