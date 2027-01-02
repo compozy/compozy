@@ -57,7 +57,7 @@ func (s *service) classifyGeneralRequest(ctx context.Context, req SectionUpdateR
 	if err != nil {
 		return lifecycle.RestartRequired
 	}
-	changes, err := req.General.generalChanges(&cfg)
+	changes, err := req.generalChanges(&cfg)
 	if err != nil {
 		return lifecycle.RestartRequired
 	}

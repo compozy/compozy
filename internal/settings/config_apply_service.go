@@ -38,7 +38,7 @@ func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (A
 	configLifecycle := s.classifySectionApplyRequest(ctx, req)
 	result, err := s.updateSection(ctx, req, true)
 	if err != nil {
-		if _, ok := errors.AsType[*StaleRevisionError](err); ok {
+		if _, ok := errors.AsType[*StaleRevisionError](err); ok || errors.Is(err, ErrNativeAppsForbidden) {
 			return ApplyResult{}, err
 		}
 		return s.recordFailedApply(ctx, req.Section, req.Scope, req.WorkspaceID, configLifecycle, err)

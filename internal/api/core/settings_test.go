@@ -33,8 +33,10 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/tools"
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/compozy/compozy/internal/windowmanager"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -2197,32 +2199,73 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		})
 	}
 
-	t.Run("Should refuse each desktop time from a managed shell without the switch", func(t *testing.T) {
-		t.Parallel()
-		for _, key := range []string{"native_apps_action_timeout", "native_apps_operator_quiet"} {
-			fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+	for _, tc := range []struct {
+		name                  string
+		linked, shell, denied bool
+	}{
+		{name: "Should forward desktop values from a linked computer for comparison", linked: true},
+		{name: "Should return 403 for a desktop change from a linked computer", linked: true, denied: true},
+		{name: "Should return 403 for a desktop change from a managed shell", shell: true, denied: true},
+		{name: "Should authorize the local operator to change desktop values"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			service := &stubSettingsService{
+				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
+					if req.CanChangeNativeApps != (!tc.linked && !tc.shell) ||
+						req.General.NativeAppsOperatorQuiet == nil {
+						t.Fatalf("wrong desktop authority or missing value: %+v", req)
+					}
+					if tc.denied {
+						return settingspkg.ApplyResult{}, settingspkg.ErrNativeAppsForbidden
+					}
+					return defaultApplyResult(req.Section), nil
+				},
+			}
+			fixture := newSettingsHandlerFixture(t, "api-core-http", service, nil)
 			var body contract.UpdateSettingsGeneralRequest
 			decodeJSON(t, generalBody("0s", nil), &body)
-			if key == "native_apps_action_timeout" {
-				body.Config.NativeAppsActionTimeout = new("10s")
-			} else {
-				body.Config.NativeAppsOperatorQuiet = new("10s")
+			body.Config.NativeAppsOperatorQuiet = new("3s")
+			if tc.denied || !tc.linked {
+				body.Config.NativeAppsOperatorQuiet = new("7s")
 			}
 			body.Config.Terminal = validSettingsTerminalPayload()
-			resp := testutil.PerformRequestWithHeaders(
-				t,
-				fixture.Engine,
+			ctx := t.Context()
+			if tc.linked {
+				ctx = session.WithToolActor(
+					ctx,
+					tools.Scope{RemoteCaller: &tools.RemoteCaller{ComputerID: "linked", SessionID: "sender"}},
+				)
+			}
+			req := httptest.NewRequestWithContext(
+				ctx,
 				http.MethodPatch,
 				"/api/settings/general",
-				mustJSON(t, body),
-				map[string]string{agentidentity.HeaderShellSession: "session"},
+				bytes.NewReader(mustJSON(t, body)),
 			)
-			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "native_app_not_allowed") ||
-				fixture.Service.UpdateSectionCalls != 0 {
-				t.Fatalf("%s returned %d, body = %s", key, resp.Code, resp.Body.String())
+			req.Header.Set("Content-Type", "application/json")
+			if tc.shell {
+				req.Header.Set(agentidentity.HeaderShellSession, "session")
 			}
-		}
-	})
+			resp := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(resp, req)
+			if service.ApplySectionCalls != 1 {
+				t.Fatalf("expected one settings transaction, got %d", service.ApplySectionCalls)
+			}
+			if tc.denied {
+				if resp.Code != http.StatusForbidden ||
+					!strings.Contains(resp.Body.String(), "native_app_not_allowed") {
+					t.Fatalf("denied response = %d, body = %s", resp.Code, resp.Body.String())
+				}
+				return
+			}
+			var receipt contract.SettingsApplyResponse
+			decodeJSON(t, resp.Body.Bytes(), &receipt)
+			if resp.Code != http.StatusOK || !receipt.Applied {
+				t.Fatalf("save response = %d, body = %s", resp.Code, resp.Body.String())
+			}
+		})
+	}
 
 	t.Run("Should forward idle_release_after including the disabled value", func(t *testing.T) {
 		t.Parallel()

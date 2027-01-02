@@ -42,7 +42,8 @@ func (s optionalSettings) apply(editor *compozyconfig.OverlayEditor) error {
 	return nil
 }
 
-func (desired *GeneralSettings) generalChanges(cfg *compozyconfig.Config) (optionalSettings, error) {
+func (req *SectionUpdateRequest) generalChanges(cfg *compozyconfig.Config) (optionalSettings, error) {
+	desired := req.General
 	var changes optionalSettings
 	session := cfg.Session
 	apps := cfg.NativeApps
@@ -52,6 +53,10 @@ func (desired *GeneralSettings) generalChanges(cfg *compozyconfig.Config) (optio
 	changes.set("native_apps.enabled", &apps.Enabled, desired.NativeAppsEnabled)
 	changes.set("native_apps.operator_quiet", &apps.OperatorQuiet, desired.NativeAppsOperatorQuiet)
 	changes.set("native_apps.action_timeout", &apps.ActionTimeout, desired.NativeAppsActionTimeout)
+	// Older clients echo the complete General config, including read-only desktop fields.
+	if !req.CanChangeNativeApps && apps != cfg.NativeApps {
+		return optionalSettings{}, ErrNativeAppsForbidden
+	}
 	if err := session.Validate(); err != nil {
 		return optionalSettings{}, validationError(err)
 	}
