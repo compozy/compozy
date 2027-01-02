@@ -4,6 +4,8 @@
   A schedule can run one approved action, and a job can start only when its source changes. Triggers get templates, filter rules and a list of discarded events.
   One day card for each agent and local day joins the briefings. Ignored proposals slow their kind, and each agent has a daily notice limit.
   `/goal` in the main session runs in a linked session. An always-on agent can lead a Swarm. A long provider limit can start a temporary model change.
+  A notice of the default profile can alert a phone that permits it. The alert stops when the operator sees the notice on the desktop.
+  Requests go first. Quiet hours delay a notice, unless it reports a deadline or an access failure. Muted projects and notices above the daily limit send no alert.
   New screens and commands cover the first task, the import of an agent, deliveries, memory changes and desktop apps.
 - **Changed rules that a user can notice.** All three are in the release note.
   1. The rule "a turn failure never runs the reserve list" changes. A provider limit of at least `min_wait` now selects the next reserve model.
@@ -21,18 +23,22 @@
   `automation jobs discarded list`, `automation triggers discarded list`, `automation jobs precheck test`, `automation triggers templates`, `first-task` and `native-apps`.
   New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules` and `--request-id`.
 - **HTTP and UDS.** New routes under `/api/agent-imports`, `/api/first-tasks` and `/api/native-apps`, and for deliveries, memory changes, day cards, Goals of an instance, prechecks, templates and discarded events.
-  Existing payloads get optional fields: `expects`, `answer_*`, `gap`, `next_action`, `evidence`, `read_status`, `action_state`, `precheck_result`, `limit_fallback`, `quota_wait.all_limited`, `day_card_ref`, `goal_session_id` and `instance_team`.
+  New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` with `notice_id` (`markSessionNoticeSeen`), also in both SDKs. Agents and apps cannot call it.
+  `/api/settings/always-on` reads and changes `notices`. Existing payloads get optional fields: `expects`, `answer_*`, `gap`, `next_action`, `evidence`, `read_status`, `action_state`, `precheck_result`, `limit_fallback`, `quota_wait.all_limited`, `day_card_ref`, `goal_session_id` and `instance_team`.
 - **Doctor.** New codes `automation_precheck_failed` and `native_app_permission`. The second one names no app and no window.
 - **Hooks.** New async `automation.job.prechecked` with the result and the counts. It has no source content. `turn.delivery_checked` omits the gap, the next step and the evidence.
+  `remote.push.sent` and `remote.push.failed` can have the kind `notice`. They have no notice text.
 - **Extensions.** The manifest gets `resources.precheck_kinds` and `resources.trigger_templates`. Both grant no permission. `sessions/status` adds `instance_team`.
   `sessions/annotate` accepts `require_child_eligible` and `required_child_tools`. An always-on main session can now create children, within its own limits and one worktree for each child.
   Swarm stores the owner of its lead in `00027_instance_lead.sql`. A Swarm that is open before the upgrade keeps its limits.
-- **Config.** New keys, all with defaults: `[agents.always_on]` `notices_per_day` and `memory_tidy`, `[agents.always_on.swarm]`, `[session.provider_fallback]`, `[automation.prechecks]` and `[native_apps]`.
+- **Config.** New keys, all with defaults: `[agents.always_on]` `notices_per_day` and `memory_tidy`, `[agents.always_on.swarm]`, `[session.provider_fallback]`, `[automation.prechecks]`, `[native_apps]` and `[remote.push]` `notices` (default `true`, global only).
   All apply live, except `automation.prechecks.max_concurrent`. `[native_apps]` is global only and starts with `enabled = false`.
-- **State.** Local migrations `00293` to `00306`. Some copy a table to change a constraint (jobs, triggers, suggestions, follow-ups and delivery checks) and keep each row.
+- **State.** Local migrations `00293` to `00307`. Some copy a table to change a constraint (jobs, triggers, suggestions, follow-ups and delivery checks) and keep each row.
+  `00307` adds `notice_pushes`, the queue of phone alerts. Earlier notices do not enter it.
   `00301` adds the existing numbered pull requests to the deliveries. Files count only from the upgrade. An older binary refuses the upgraded database.
 - **Isolation and security.** New tables have a profile, and project data also has a workspace. Deliveries, discarded events, day cards and memory changes respect the project access of the caller.
   An agent sees no line that the operator forgot. Scripts, MCP reads and Vault references in a check need the operator. HTTP checks refuse private addresses.
+  The computer encrypts the text of a phone notice. A seen receipt needs the operator, or a linked device with `sessions:operate` and access to the session.
   A desktop app permission belongs to one profile, project, agent, platform and app. Linked computers and remote sessions have no desktop app access.
 - **Compatibility (SD-013).**
 
@@ -46,15 +52,16 @@
   | Go packages, `web/`, `@compozy/ui` and mobile code | 3, internal | Renamed with each consumer. No alias. |
 
 - **Web and mobile.** New screens for the items above, **Settings → Desktop apps**, and changes in the companion panel, the automation editor, the agent page, Memory and Home. Both locales ship together.
-  The phone app shows a held action from its alert and declares the reasons that iOS requires for its APIs.
-- **Skill and docs.** `skills/compozy/references/` has a new `native-tools-check-ins.md` and updated always-on, desktop, management, memory, Loop, Swarm, configuration and extension files.
-  New page `desktop/native-apps.mdx`. Updated pages in `agents/`, `automation/`, `configuration/`, `extensions/`, `getting-started/` and `loops/`, in both locales.
+  The phone app has the **Agent notices** switch, which starts off. It shows a held action from its alert and declares the reasons that iOS requires for its APIs.
+- **Skill and docs.** `skills/compozy/references/` has a new `native-tools-check-ins.md` and updated always-on, computer, desktop, management, memory, Loop, Swarm, configuration and extension files.
+  New page `desktop/native-apps.mdx`. Updated pages in `agents/`, `automation/`, `computers/`, `configuration/`, `extensions/`, `getting-started/` and `loops/`, in both locales.
 - **Release order.** Desktop apps stay off by default. Ship app control only after the desktop release that accepts both Apple teams, and only on systems with both input proofs.
   See `desktop/src/native-apps/README.md`.
+  Phone notices need the Cloud deploy with the kind `notice` and a new phone build. Older Cloud versions do not accept the switch, and older phones get no notice.
 - **Moved to a later spec.** Connected apps (Gmail, Calendar, Drive, Outlook and OneDrive) do not ship. See PE-006 in the [extension catalog](../gtm/ecosystem/extension-opportunities.md).
 - **QA.** [Always-on journey](../qa/scenarios/always-on-unified.md), [session fallback chain](../qa/scenarios/RT-session-fallback-chain.md), [automation editor](../qa/scenarios/TA-web-automation-editor.md),
   [first run of Home](../qa/scenarios/RT-home-zero-inventory-first-run.md), [agent memory](../qa/scenarios/RT-agent-memory-startup.md), [check-in sources](../qa/scenarios/MS-always-on-check-in-sources.md),
-  [Swarm](../qa/scenarios/ET-swarm.md) and [tool permissions](../qa/scenarios/ET-native-tool-approval-grants.md). The walks with a person, real providers and desktop input remain open.
+  [phone notifications](../qa/scenarios/ET-mobile-push-notifications.md), [Swarm](../qa/scenarios/ET-swarm.md) and [tool permissions](../qa/scenarios/ET-native-tool-approval-grants.md). The walks with a person, real providers and desktop input remain open.
 - **Glossary.** [Always-on work](glossary.md#always-on-work) has the new terms.
 
 ## Antigravity launch and quota through the provider proxy — 2026-12-31

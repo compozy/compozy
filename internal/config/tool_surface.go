@@ -77,6 +77,7 @@ var (
 		appUpdateCheckIntervalPath:                                 ConfigValueDuration,
 		toolSurfaceDefaultsAgentPath:                               ConfigValueString,
 		"user_scope.work_dir":                                      ConfigValueString,
+		"remote.push.notices":                                      ConfigValueBool,
 		"remote.push.enabled":                                      ConfigValueBool,
 		remoteReminderDelaysPath:                                   ConfigValueStringSlice,
 		"remote.push.quiet_hours":                                  ConfigValueString,

@@ -207,6 +207,7 @@ func (c *Coordinator) createArrival(ctx context.Context, m *Message) (Reply, err
 	if err := c.Store.InsertMove(ctx, j); err != nil {
 		return Reply{}, err
 	}
+	c.recordPhase(ctx, Arriving)
 	return receipt(j), nil
 }
 

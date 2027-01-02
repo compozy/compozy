@@ -1681,6 +1681,9 @@ import type {
   MarkAgentInstanceSeenData,
   MarkAgentInstanceSeenErrors,
   MarkAgentInstanceSeenResponses,
+  MarkSessionNoticeSeenData,
+  MarkSessionNoticeSeenErrors,
+  MarkSessionNoticeSeenResponses,
   MarkSessionSeenData,
   MarkSessionSeenErrors,
   MarkSessionSeenResponses,
@@ -17319,6 +17322,33 @@ export class sessions extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/move-to-profile",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  }
+
+  /**
+   * Mark one session notice as seen
+   */
+  public markSessionNoticeSeen<ThrowOnError extends boolean = true>(
+    options: Options<MarkSessionNoticeSeenData, ThrowOnError>
+  ): RequestResult<
+    MarkSessionNoticeSeenResponses,
+    MarkSessionNoticeSeenErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      MarkSessionNoticeSeenResponses,
+      MarkSessionNoticeSeenErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen",
       ...options,
       headers: {
         "Content-Type": "application/json",

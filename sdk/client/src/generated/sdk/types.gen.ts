@@ -748,6 +748,7 @@ export type AgentInstanceMoveMessage = {
   move_id: string;
   operation: string;
   preparation?: string;
+  repository_key?: string;
   signature?: string;
   source: AgentInstanceMoveEndpoint;
   target: AgentInstanceMoveEndpoint;
@@ -13397,6 +13398,10 @@ export type SessionMonitorsResponse = {
 
 export type SessionMove = unknown;
 
+export type SessionNoticeSeenRequest = {
+  notice_id: string;
+};
+
 export type SessionOwner = {
   session_id: string;
   workspace_id: string;
@@ -14283,6 +14288,7 @@ export type SettingsAlwaysOnConfigPayload = {
   monthly_usd_limit: number;
   move_max_payload_bytes: number;
   move_phase_timeout: string;
+  notices: boolean;
   notices_per_day: number;
   push_enabled: boolean;
   quiet_hours: string;
@@ -14313,6 +14319,7 @@ export type SettingsAlwaysOnPatch = {
   monthly_usd_limit?: number | null;
   move_max_payload_bytes?: number | null;
   move_phase_timeout?: string | null;
+  notices?: boolean | null;
   notices_per_day?: number | null;
   quiet_hours?: string | null;
   reminder_delays?: Array<string> | null;
@@ -63466,6 +63473,66 @@ export type MoveSessionToProfileResponses = {
 
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
+
+export type MarkSessionNoticeSeenData = {
+  /**
+   * JSON request body
+   */
+  body: SessionNoticeSeenRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen";
+};
+
+export type MarkSessionNoticeSeenErrors = {
+  /**
+   * Invalid notice receipt
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session attention is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type MarkSessionNoticeSeenError =
+  MarkSessionNoticeSeenErrors[keyof MarkSessionNoticeSeenErrors];
+
+export type MarkSessionNoticeSeenResponses = {
+  /**
+   * Notice receipt recorded
+   */
+  204: void;
+};
+
+export type MarkSessionNoticeSeenResponse =
+  MarkSessionNoticeSeenResponses[keyof MarkSessionNoticeSeenResponses];
 
 export type ListSessionPanelsData = {
   body?: never;

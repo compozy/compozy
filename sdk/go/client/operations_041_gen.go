@@ -11,6 +11,32 @@ import (
 	"strings"
 )
 
+// PinCmdPaletteCommand Pin one command palette command
+func (c *Client) PinCmdPaletteCommand(ctx context.Context, params PinCmdPaletteCommandParams) (*CmdPalettePinResponse, error) {
+	path := "/api/cmd-palette/pins/{id}"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CmdPalettePinResponse
+	if err := c.doContent(ctx, "PUT", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// PinSessionParams carries the path, query, and header parameters.
+type PinSessionParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // PinSession Pin a session above the session list; pinning a pinned session changes nothing
 func (c *Client) PinSession(ctx context.Context, params PinSessionParams) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/pin"
@@ -411,36 +437,4 @@ type PreviewSessionSearchParams struct {
 	From        *[]string `url:"from"`
 	Profile     *string   `url:"profile"`
 	AllProfiles *bool     `url:"all_profiles"`
-}
-
-// PreviewSessionSearch Read the messages around one search match and a window of the matches of its session
-func (c *Client) PreviewSessionSearch(ctx context.Context, params PreviewSessionSearchParams) (*SessionSearchPreviewResponse, error) {
-	path := "/api/sessions/search/preview"
-	query := url.Values{}
-	query.Set("session_id", params.SessionID)
-	if params.Sequence != nil {
-		query.Set("sequence", strconv.FormatInt(*params.Sequence, 10))
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.From != nil {
-		for _, value := range *params.From {
-			query.Add("from", value)
-		}
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionSearchPreviewResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

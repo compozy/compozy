@@ -1,0 +1,190 @@
+package automation
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/resources"
+)
+
+type MoveDefinitions struct {
+	Jobs     []storedJob
+	Triggers []Trigger
+}
+
+func (m *Manager) ExportMoveDefinitions(ctx context.Context, jobs, triggers []string) (MoveDefinitions, error) {
+	var out MoveDefinitions
+	for _, id := range jobs {
+		job, err := m.GetJob(ctx, id)
+		if err != nil {
+			return out, err
+		}
+		if job.Source != JobSourceDynamic {
+			return out, ErrDefinitionReadOnly
+		}
+		out.Jobs = append(
+			out.Jobs,
+			storedJob{Job: job, AuthorInstance: job.AuthorInstanceID(), Words: job.AuthorWordsJSON()},
+		)
+	}
+	for _, id := range triggers {
+		tr, err := m.GetTrigger(ctx, id)
+		if err != nil {
+			return out, err
+		}
+		if tr.Source != JobSourceDynamic || tr.Event == "webhook" {
+			return out, ErrDefinitionReadOnly
+		}
+		tr.WebhookID, tr.EndpointSlug, tr.WebhookSecretRef = "", "", ""
+		out.Triggers = append(out.Triggers, tr)
+	}
+	return out, nil
+}
+
+func moveTarget(x *instancemove.Transfer, profile, workspace, name, scope string) bool {
+	if scope == "global" {
+		workspace = ""
+	}
+	return profile == x.Source.ProfileID && workspace == x.Source.WorkspaceID && name == x.AgentName
+}
+
+func (defs *MoveDefinitions) ValidateMove(x *instancemove.Transfer, jobs, triggers []string) error {
+	var actualJobs, actualTriggers []string
+	for i := range defs.Jobs {
+		j := &defs.Jobs[i]
+		if j.Source != JobSourceDynamic || j.TargetKind != TargetKindAgentInstance || j.ID == "" ||
+			!moveTarget(x, j.ProfileID, j.WorkspaceID, j.AgentName, j.TargetInstanceScope) {
+			return ErrDefinitionReadOnly
+		}
+		actualJobs = append(actualJobs, j.ID)
+	}
+	for i := range defs.Triggers {
+		t := &defs.Triggers[i]
+		if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance || t.ID == "" ||
+			t.Event == "webhook" || t.WebhookID != "" || t.EndpointSlug != "" || t.WebhookSecretRef != "" ||
+			!moveTarget(x, t.ProfileID, t.WorkspaceID, t.AgentName, t.TargetInstanceScope) {
+			return ErrDefinitionReadOnly
+		}
+		actualTriggers = append(actualTriggers, t.ID)
+	}
+	if !slices.Equal(jobs, actualJobs) || !slices.Equal(triggers, actualTriggers) {
+		return ErrDefinitionReadOnly
+	}
+	return nil
+}
+
+func (m *Manager) ImportMoveDefinitions(
+	ctx context.Context,
+	x *instancemove.Transfer,
+	defs *MoveDefinitions,
+) (map[string]string, error) {
+	revisions := map[string]string{}
+	if len(defs.Jobs)+len(defs.Triggers) == 0 {
+		return revisions, nil
+	}
+	if !m.resourceDefinitionsEnabled() {
+		return nil, ErrDefinitionReadOnly
+	}
+	scope := AutomationScopeGlobal
+	if x.Target.WorkspaceID != "" {
+		scope = AutomationScopeWorkspace
+	}
+	actor := m.resourceActorForSource(JobSourceDynamic)
+	for i := range defs.Jobs {
+		j := &defs.Jobs[i]
+		j.ProfileID, j.WorkspaceID, j.Scope = x.Target.ProfileID, x.Target.WorkspaceID, scope
+		j.SetAuthorEvidence(j.AuthorInstance, j.Words)
+		if j.TargetInstanceScope == x.Source.WorkspaceID {
+			j.TargetInstanceScope = x.Target.WorkspaceID
+		}
+		version := int64(0)
+		old, err := m.jobResources.Get(ctx, m.resourceActor, j.ID)
+		if err == nil {
+			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != j.ProfileID || old.Spec.AgentName != j.AgentName ||
+				old.Spec.WorkspaceID != j.WorkspaceID ||
+				old.Spec.TargetKind != j.TargetKind {
+				return nil, ErrDefinitionReadOnly
+			}
+			version = old.Version
+		} else if !errors.Is(err, resources.ErrNotFound) {
+			return nil, err
+		}
+		_, err = m.jobResources.Put(
+			ctx,
+			actor,
+			resources.Draft[Job]{ID: j.ID, Scope: ResourceScopeForAutomation(j.Scope, j.WorkspaceID),
+				ExpectedVersion: version, Spec: j.Job},
+		)
+		if err != nil {
+			return nil, err
+		}
+		revisions[j.ID] = actRevision(j.Job)
+	}
+	for i := range defs.Triggers {
+		t := &defs.Triggers[i]
+		t.ProfileID, t.WorkspaceID, t.Scope = x.Target.ProfileID, x.Target.WorkspaceID, scope
+		if t.TargetInstanceScope == x.Source.WorkspaceID {
+			t.TargetInstanceScope = x.Target.WorkspaceID
+		}
+		version := int64(0)
+		old, err := m.triggerResources.Get(ctx, m.resourceActor, t.ID)
+		if err == nil {
+			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != t.ProfileID || old.Spec.AgentName != t.AgentName ||
+				old.Spec.WorkspaceID != t.WorkspaceID ||
+				old.Spec.TargetKind != t.TargetKind {
+				return nil, ErrDefinitionReadOnly
+			}
+			version = old.Version
+		} else if !errors.Is(err, resources.ErrNotFound) {
+			return nil, err
+		}
+		_, err = m.triggerResources.Put(
+			ctx,
+			actor,
+			resources.Draft[Trigger]{ID: t.ID, Scope: ResourceScopeForAutomation(t.Scope, t.WorkspaceID),
+				ExpectedVersion: version, Spec: *t},
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return revisions, m.ReconcileProfileAutomations(ctx, x.Target.ProfileID)
+}
+
+// AdmitMoveDefinitions rejects collisions before the source reserves a generation.
+func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Transfer, defs *MoveDefinitions) error {
+	if !m.resourceDefinitionsEnabled() {
+		return ErrDefinitionReadOnly
+	}
+	for i := range defs.Jobs {
+		old, err := m.jobResources.Get(ctx, m.resourceActor, defs.Jobs[i].ID)
+		if errors.Is(err, resources.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		j := &old.Spec
+		if j.Source != JobSourceDynamic || j.TargetKind != TargetKindAgentInstance ||
+			j.ProfileID != x.Target.ProfileID || j.WorkspaceID != x.Target.WorkspaceID || j.AgentName != x.AgentName {
+			return ErrDefinitionReadOnly
+		}
+	}
+	for i := range defs.Triggers {
+		old, err := m.triggerResources.Get(ctx, m.resourceActor, defs.Triggers[i].ID)
+		if errors.Is(err, resources.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		t := &old.Spec
+		if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance || t.Event == "webhook" ||
+			t.ProfileID != x.Target.ProfileID || t.WorkspaceID != x.Target.WorkspaceID || t.AgentName != x.AgentName {
+			return ErrDefinitionReadOnly
+		}
+	}
+	return nil
+}

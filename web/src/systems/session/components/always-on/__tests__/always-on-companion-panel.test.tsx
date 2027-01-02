@@ -1255,6 +1255,32 @@ describe("Companion day card [UT-031]", () => {
     expect(presentDayCard([local], noon)).toBe(local);
   });
 
+  it("Should name the phone alert of the card that it shows", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(dayCardFixture.updated_at) });
+    try {
+      containerMocks.dayCards.mockResolvedValue([dayCardFixture]);
+      containerMocks.proposalKinds.mockResolvedValue({ kinds: [] });
+      const instance = agentInstanceFixture();
+      const { result } = renderHook(
+        () =>
+          useCompanionToday({
+            instance,
+            computerId: LOCAL_COMPUTER_ID,
+            readOnly: false,
+            archived: false,
+          }),
+        { wrapper: Wrapper }
+      );
+      await waitFor(() => expect(result.current?.card).toEqual(dayCardFixture));
+      expect(result.current?.alert).toMatchObject({
+        id: "card:arpt-day-1:2",
+        sessionId: instance.main_session_id,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Should leave the block out for a computer that has no day cards", async () => {
     containerMocks.dayCards.mockResolvedValue(null);
     containerMocks.proposalKinds.mockResolvedValue({

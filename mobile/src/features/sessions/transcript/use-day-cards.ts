@@ -59,6 +59,7 @@ export function useDayCards(
   const owner = `${computerId}:${instanceId}`;
   const needs = `${anchors} ${lastReport}`;
 
+  // react-doctor-disable-next-line react-doctor/effect-needs-cleanup -- The cleanup clears the timer, and a late answer cannot start one because of `current`.
   useEffect(() => {
     if (!api || !computerId || !instanceId) return;
     let current = true;

@@ -1,12 +1,15 @@
 package sessionmove
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -225,5 +228,41 @@ func TestMakeAdmissionOmitsTokenAssertionForRootOnlyPolicy(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "target_add_dir_tokens_supported") {
 		t.Fatalf("root-only admission JSON must omit the assertion, got %s", raw)
+	}
+}
+
+// UT-030. Session transfers have their own version and must keep working without agent transfers.
+func TestAgentMovePreflightCapability(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"", "agent_instance_move/2"} {
+		t.Run("Should refuse an unsupported agent move version "+version, func(t *testing.T) {
+			t.Parallel()
+			bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+				if req.URL.Path != "/api/status/identity" {
+					t.Fatal("an incompatible peer received a move request")
+				}
+				return contract.RuntimeIdentityPayload{Capabilities: []string{
+					remoteproto.SessionMoveProtocol, remoteproto.SessionMoveAddDirTokensCapability, version,
+				}}, http.StatusOK
+			}}
+			c := instancemove.New(t.Context(), instancemove.Options{
+				Local: func() instancemove.Computer {
+					return instancemove.Computer{ID: "cmp_A", AccountID: "account", Plan: "pro"}
+				},
+				Lookup: func(context.Context, string) (remoteproto.AccountComputer, error) {
+					return remoteproto.AccountComputer{ID: "cmp_B", AccountID: "account"}, nil
+				},
+				Config: func() instancemove.Config { return instancemove.Config{PhaseTimeout: time.Minute} },
+				Peer:   instancemove.Client{Bridge: bridge},
+			})
+			t.Cleanup(c.Close)
+			_, err := c.Preflight(
+				t.Context(),
+				&instancemove.Transfer{Target: instancemove.Endpoint{ComputerID: "cmp_B"}},
+			)
+			if instancemove.Code(err) != "move_unsupported_version" {
+				t.Fatalf("agent preflight error = %v", err)
+			}
+		})
 	}
 }

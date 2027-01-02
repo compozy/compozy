@@ -13,6 +13,10 @@ In **Then run**, link an approved action to a quiet check.
 **See one card for each day.** **Today** in the companion panel joins the scheduled reports of the agent. New items come first.
 If you ignore a type of proposal, the agent waits longer before it shows that type again.
 
+**Get agent notices on your phone.** In the phone app, open **Settings → Notifications** and turn on **Agent notices**. The switch starts off.
+Questions and approvals go first, and routine notices wait until quiet hours end. When you see a notice on the computer, its phone alert stops.
+Only the default profile sends these notices. You need the current phone app.
+
 **Keep long work in motion.** Send `/goal` in the main chat. The Goal runs in a linked session while you continue to talk to the agent.
 An always-on agent can also lead a Swarm within its own limits.
 Add **Reserve models** to an agent. At a long provider limit, the session continues with the next model and returns after the reset.

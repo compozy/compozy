@@ -30,9 +30,11 @@ import { unreadSources } from "@/systems/agent/companion-view";
 import { useReportSource } from "../../../hooks/use-report-source";
 import { goalReport } from "../../../lib/goal-report";
 import { reportClock } from "../../../lib/session-away";
+import { reportNotice } from "../../../lib/session-notice";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
 import { useSessionReportPart } from "../../../hooks/use-session-report-part";
 import { isLostWake, isScheduledBriefingReport, reportPayload } from "../../../lib/session-report";
+import { SeenNotice } from "../../seen-notice";
 import { CheckTicks } from "../always-on-hover-card";
 import { AwayDigest } from "./away-digest";
 import { DayReport } from "./day-report";
@@ -396,7 +398,7 @@ function ReportBody({
 
 export function SessionReportPart({ data: published }: { data: SessionReportData }) {
   const locale = useLocale();
-  const { data, instance, instances, agent, digest, resumable, leads, unsure } =
+  const { data, instance, instances, computerId, agent, digest, resumable, leads, unsure } =
     useSessionReportPart(published);
   const showDigest = Boolean(leads && digest);
   const showBody = !digest?.foldedIds.has(data.report_id);
@@ -418,13 +420,15 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
       ) : null}
       {showBody ? (
         <DayReport agent={agent} data={data} instance={instance}>
-          <ReportBody
-            agent={agent}
-            data={data}
-            instance={instance}
-            instances={instances}
-            unsure={unsure}
-          />
+          <SeenNotice notice={reportNotice(instance, computerId, data)}>
+            <ReportBody
+              agent={agent}
+              data={data}
+              instance={instance}
+              instances={instances}
+              unsure={unsure}
+            />
+          </SeenNotice>
         </DayReport>
       ) : null}
       {showUnsure ? (

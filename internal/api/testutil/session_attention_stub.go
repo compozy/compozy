@@ -10,11 +10,19 @@ import (
 
 // StubSessionAttention configures the attention-specific behavior of StubSessionManager.
 type StubSessionAttention struct {
+	NoticeSeenFn        func(context.Context, string, string) error
 	DescendantPendingFn func(context.Context, string, []string) ([]store.PendingInteraction, error)
 	PresenceFn          func(context.Context, string, string, bool) (string, error)
 	PendingFn           func(context.Context, string, []string) ([]store.PendingInteraction, error)
 	SummaryFn           func(context.Context, store.ReadScope) (store.SessionAttentionSummary, error)
 	WaitFn              func(context.Context, session.WaitRequest) (session.WaitOutcome, error)
+}
+
+func (s *StubSessionManager) MarkNoticeSeen(ctx context.Context, sessionID, noticeID string) error {
+	if s.Attention.NoticeSeenFn == nil {
+		return session.ErrSessionNotFound
+	}
+	return s.Attention.NoticeSeenFn(ctx, sessionID, noticeID)
 }
 
 // SessionPresence acquires, renews, or releases a test presence lease.

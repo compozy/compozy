@@ -40,6 +40,7 @@ type Options struct {
 	Config  func() Config
 	Now     func() time.Time
 	Moved   func(context.Context, *Transfer)
+	Phase   func(context.Context, string)
 	Resolve func(context.Context, *Transfer) error
 }
 
@@ -89,6 +90,7 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	cfg := c.Config()
 	ctx, cancel := context.WithTimeout(ctx, cfg.PhaseTimeout)
 	defer cancel()
+	c.recordPhase(ctx, "preflight")
 	local := c.Local()
 	switch {
 	case local.AccountID == "" || local.ID == "":
@@ -104,13 +106,6 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	if err != nil || target.AccountID != local.AccountID {
 		return nil, refuse(Unavailable)
 	}
-	caps, err := c.Peer.Capabilities(ctx, t.Target.ComputerID)
-	if err != nil {
-		return nil, err
-	}
-	if !Supports(caps) {
-		return nil, refuse(Unsupported)
-	}
 	t.MoveID = "im_" + ulid.Make().String()
 	t.Source.ComputerID, t.Source.ComputerName = local.ID, local.Name
 	t.Target.ComputerName = target.Name
@@ -119,6 +114,13 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 		if err := c.Resolve(ctx, t); err != nil {
 			return nil, err
 		}
+	}
+	caps, err := c.Peer.Capabilities(ctx, t.Target.ComputerID)
+	if err != nil {
+		return nil, err
+	}
+	if !Supports(caps) {
+		return nil, refuse(Unsupported)
 	}
 	plan, err := c.State.Preflight(ctx, t)
 	if err != nil {
@@ -132,6 +134,9 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	reply, err := c.send(ctx, j, "admit", nil)
 	if err != nil {
 		return nil, err
+	}
+	if reply.Target.ComputerID != t.Target.ComputerID || reply.Target.ProfileID == "" || reply.MaxPayloadBytes <= 0 {
+		return nil, refuse(Invalid)
 	}
 	j.Target = reply.Target
 	j.MaxPayloadBytes = min(j.MaxPayloadBytes, reply.MaxPayloadBytes)
@@ -167,6 +172,7 @@ func (c *Coordinator) Start(ctx context.Context, t *Transfer) (*Journal, error) 
 	if err := c.Store.InsertMove(ctx, j); err != nil {
 		return nil, err
 	}
+	c.recordPhase(ctx, Freeze)
 	c.schedule(j.MoveID, true)
 	return j, nil
 }
@@ -200,12 +206,36 @@ func (c *Coordinator) schedule(id string, fresh bool) {
 }
 
 func (c *Coordinator) save(ctx context.Context, j *Journal, phase string) error {
+	prev := j.Phase
 	j.Phase = phase
 	j.Deadline = c.Now().Add(j.Timeout)
-	return c.Store.SaveMove(ctx, j)
+	if err := c.Store.SaveMove(ctx, j); err != nil {
+		j.Phase = prev
+		return err
+	}
+	if phase != prev {
+		c.recordPhase(ctx, phase)
+	}
+	return nil
+}
+
+func (c *Coordinator) recordPhase(ctx context.Context, phase string) {
+	if c.Phase != nil {
+		c.Phase(ctx, phase)
+	}
 }
 
 func (c *Coordinator) Cancel(ctx context.Context, id string) (*Journal, error) {
+	current, err := c.Store.ReadMove(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if current.Phase == Canceled {
+		return current, nil
+	}
+	if !current.CanCancel() && current.Phase != Canceling {
+		return nil, refuse("move_committed")
+	}
 	c.mu.Lock()
 	if cancel := c.work[id]; cancel != nil {
 		cancel()
@@ -251,7 +281,9 @@ func (c *Coordinator) afterFailure(ctx context.Context, id string, cause error) 
 	}
 	j.Code = Code(cause)
 	if j.CanCancel() {
-		_ = c.rollback(ctx, j)
+		if err := c.rollback(ctx, j); err != nil && j.Phase == Archive && !j.Stopping {
+			c.drive(ctx, j)
+		}
 		return
 	}
 	if j.Phase == Activate {
@@ -364,6 +396,10 @@ func (c *Coordinator) committed(ctx context.Context, j *Journal, d remoteproto.A
 		d.ConfirmationDigest != remoteproto.AgentMoveDigest(j.Confirmation) {
 		return refuse(Invalid)
 	}
+	if d.OwnerGeneration > d.Generation {
+		j.Generation = d.OwnerGeneration
+		return c.supersede(ctx, j)
+	}
 	j.Code = ""
 	return c.save(ctx, j, Archive)
 }
@@ -374,6 +410,12 @@ func decided(d remoteproto.AgentMoveDecision) bool {
 
 func (c *Coordinator) deliver(ctx context.Context, j *Journal) error {
 	if _, err := c.send(ctx, j, "decide", nil); err != nil {
+		// The target can claim directly from Cloud while the source is offline.
+		d, readErr := c.Cloud.ReadAgentMove(ctx, j.ref())
+		if readErr == nil && (d.OwnerGeneration > j.Generation ||
+			d.State == remoteproto.AgentMoveActive && d.ConfirmationDigest == remoteproto.AgentMoveDigest(j.Confirmation)) {
+			return c.save(ctx, j, Complete)
+		}
 		return err
 	}
 	reply, err := c.send(ctx, j, Activate, nil)

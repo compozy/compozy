@@ -59,6 +59,7 @@ const (
 )
 
 type RemotePushConfig struct {
+	Notices        bool     `toml:"notices"`
 	Enabled        bool     `toml:"enabled"`
 	Preview        string   `toml:"preview"`
 	ReminderDelays []string `toml:"reminder_delays"`
@@ -103,7 +104,7 @@ func DefaultRemoteConfig() RemoteConfig {
 	return RemoteConfig{Listener: DefaultRemoteListener, HostedListener: DefaultHostedListener,
 		MaxScopes: remoteproto.DefaultScopesFor(remoteproto.DeviceKindDesktop, true),
 		Push: RemotePushConfig{
-			Enabled: true, Preview: PushPreviewFull,
+			Enabled: true, Notices: true, Preview: PushPreviewFull,
 			ReminderDelays: []string{"15m", "4h"}, QuietHours: "22:00-08:00",
 		},
 	}
@@ -118,7 +119,7 @@ func (r RemoteConfig) Clone() RemoteConfig {
 
 func (r RemoteConfig) Validate() error {
 	// A zero section belongs to a config that never loaded [remote], like the empty listeners below.
-	if p := r.Push; p.Enabled || p.Preview != "" || p.ReminderDelays != nil || p.QuietHours != "" {
+	if p := r.Push; p.Enabled || p.Notices || p.Preview != "" || p.ReminderDelays != nil || p.QuietHours != "" {
 		if err := r.Push.Validate(); err != nil {
 			return err
 		}
@@ -207,6 +208,7 @@ type remoteOverlay struct {
 		PublicURL *string `toml:"public_url"`
 	} `toml:"ingress"`
 	Push struct {
+		Notices        *bool     `toml:"notices"`
 		Enabled        *bool     `toml:"enabled"`
 		Preview        *string   `toml:"preview"`
 		ReminderDelays *[]string `toml:"reminder_delays"`
@@ -224,6 +226,7 @@ func (o remoteOverlay) Apply(dst *RemoteConfig) {
 	applyOptional(o.Direct.Addresses, &dst.Direct.Addresses)
 	applyOptional(o.CloudRoute.Enabled, &dst.CloudRoute.Enabled)
 	applyOptional(o.Ingress.PublicURL, &dst.Ingress.PublicURL)
+	applyOptional(o.Push.Notices, &dst.Push.Notices)
 	applyOptional(o.Push.Enabled, &dst.Push.Enabled)
 	applyOptional(o.Push.Preview, &dst.Push.Preview)
 	applyOptional(o.Push.ReminderDelays, &dst.Push.ReminderDelays)

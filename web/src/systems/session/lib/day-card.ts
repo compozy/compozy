@@ -4,6 +4,8 @@ import * as m from "@compozy/i18n/messages/session_background";
 
 import type { AgentDayCard } from "@/systems/agent/companion-view";
 
+import type { SessionNotice } from "./session-notice";
+
 /** What the panel needs for its block "Today". */
 export interface CompanionToday {
   card: AgentDayCard | null;
@@ -12,6 +14,8 @@ export interface CompanionToday {
   onRetry: () => void;
   /** Absent when the computer of the agent does not count its notices. */
   notices?: DayNotices;
+  /** The phone alert of the card. Absent for a card that alerts no phone. */
+  alert?: SessionNotice;
 }
 
 /** How many notices the agent sent today. A limit of 0 is no limit. */
@@ -22,18 +26,19 @@ export interface DayNotices {
   onChangeLimit?: () => void;
 }
 
+const dayFields = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+/** A computer can name its own zone "Local", which no browser knows. */
+const localDayFormat = new Intl.DateTimeFormat("en-CA", dayFields);
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
 function dayFormat(timeZone: string): Intl.DateTimeFormat {
   const known = dayFormats.get(timeZone);
   if (known) return known;
-  const fields = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
-  let format: Intl.DateTimeFormat;
+  let format = localDayFormat;
   try {
-    format = new Intl.DateTimeFormat("en-CA", { ...fields, timeZone: timeZone || undefined });
+    format = new Intl.DateTimeFormat("en-CA", { ...dayFields, timeZone: timeZone || undefined });
   } catch {
-    // A computer can name its own zone "Local", which no browser knows.
-    format = new Intl.DateTimeFormat("en-CA", fields);
+    // The zone is unknown here, so the day of this browser applies.
   }
   dayFormats.set(timeZone, format);
   return format;

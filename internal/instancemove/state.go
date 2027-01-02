@@ -9,6 +9,7 @@ import (
 // Transfer identifies one copy. The instance ID stays the same on both computers.
 // Generation is the current generation before reserve and the awarded generation after reserve.
 type Transfer struct {
+	RepositoryKey   string    `json:"repository_key,omitempty"`
 	MoveID          string    `json:"move_id"`
 	InstanceID      string    `json:"instance_id"`
 	AgentName       string    `json:"agent_name"`

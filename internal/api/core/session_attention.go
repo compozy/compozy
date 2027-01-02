@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -174,4 +175,40 @@ func statusForPresenceError(err error) int {
 	default:
 		return StatusForSessionError(err)
 	}
+}
+
+// MarkSessionNoticeSeen cancels only the alert that the operator saw.
+func (h *BaseHandlers) MarkSessionNoticeSeen(c *gin.Context) {
+	if !projectOperator(c) {
+		c.JSON(
+			http.StatusForbidden,
+			contract.ErrorPayload{Code: personOnlyErrorCode, Error: "Only the operator can mark a notice as seen."},
+		)
+		return
+	}
+	id, ok := h.RequireRouteSessionInWorkspace(c)
+	if !ok {
+		return
+	}
+	var request contract.SessionNoticeSeenRequest
+	if err := decodeStrictJSONBody(c, &request); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(request.NoticeID) == "" {
+		h.respondError(c, http.StatusBadRequest, responseMessageError("Specify a notice ID."))
+		return
+	}
+	manager, ok := h.Sessions.(interface {
+		MarkNoticeSeen(context.Context, string, string) error
+	})
+	if !ok {
+		h.respondError(c, http.StatusServiceUnavailable, responseMessageError("The notice store is unavailable."))
+		return
+	}
+	if err := manager.MarkNoticeSeen(c.Request.Context(), id, request.NoticeID); err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

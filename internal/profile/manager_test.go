@@ -68,7 +68,7 @@ func alwaysOnTables(t *testing.T) []string {
 	t.Helper()
 	create := regexp.MustCompile("^CREATE TABLE `([a-z0-9_]+)`")
 	var tables []string
-	for version := 293; version <= 306; version++ {
+	for version := 293; version <= 307; version++ {
 		data, err := schema.Files.ReadFile(fmt.Sprintf("migrations/%05d_schema.sql", version))
 		if err != nil {
 			t.Fatal(err)
@@ -115,6 +115,9 @@ func seedAlwaysOnOwners(t *testing.T, db *globaldb.GlobalDB, profile string) {
  VALUES ('goal-'||?1,'instance-'||?1,'request','session-'||?1,'digest','settled','2026-11-01')`,
 		`INSERT INTO agent_notices(notice_id,instance_id,producer,day,decision,counted,at)
  VALUES ('notice-'||?1,'instance-'||?1,'direct','2026-11-01','sent',1,1)`,
+		`INSERT INTO notice_pushes
+ (notice_id,collapse_id,instance_id,profile_id,workspace_id,session_id,kind,title,body,urgent,created_at,updated_at)
+ VALUES ('notice-'||?1,'session-'||?1,'instance-'||?1,?1,'ws-first','session-'||?1,'direct','','',0,1,1)`,
 		`INSERT INTO agent_instance_day_cards
  (instance_id,day,time_zone,anchor_report_id,revision,sections_json,checked_at,updated_at)
  VALUES ('instance-'||?1,'2026-11-01','UTC','report',1,'[]','2026-11-01','2026-11-01')`,

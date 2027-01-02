@@ -234,6 +234,16 @@ type AgentInstance struct {
 	MovedToComputerName string         `json:"moved_to_computer_name"`
 }
 
+type AgentInstanceCarriedUsage struct {
+	InstanceID       string         `json:"instance_id"`
+	Period           string         `json:"period"`
+	PeriodKey        string         `json:"period_key"`
+	Generation       int64          `json:"generation"`
+	TotalTokens      int64          `json:"total_tokens"`
+	UsdTotal         sql.NullString `json:"usd_total"`
+	HasUnpricedUsage int64          `json:"has_unpriced_usage"`
+}
+
 type AgentInstanceCheckPreview struct {
 	OccurrenceID     string         `json:"occurrence_id"`
 	InstanceID       string         `json:"instance_id"`

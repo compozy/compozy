@@ -1100,6 +1100,13 @@ The number of notices that one agent can send in its local day (`notices_per_day
 The day card keeps the notices above the limit without an alert (`held-daily`). Questions, approvals and failures do not count.
 **UI label:** "Daily notices per agent" / "Avisos diários por agente" for the setting and "Notices without an alert" / "Avisos sem alerta" in the card. Use **notice** / **aviso**, not "notification", for this count.
 
+### Phone notice
+
+An agent notice that the computer also sends to the phone (`notice_pushes`, push kind `notice`). Only the default profile sends it, and each phone must enable it.
+It is not a request: questions, approvals and password requests use "Needs you" and go first. A notice above the daily limit does not go to the phone.
+A notice is **seen** when the operator interacts with the focused window that shows it. An open session alone is not sufficient.
+**UI label:** "Agent notices" / "Avisos dos agentes" on the phone and in Settings.
+
 ### Linked Goal
 
 A Goal that the operator starts in the main session of an always-on agent and that runs in a separate session.

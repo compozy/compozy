@@ -1,0 +1,288 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+type moveCopyState struct {
+	Agent            sqlcgen.AgentInstance
+	At               time.Time
+	Jobs, Triggers   []string
+	Static, Webhooks []string
+	Origin           string
+}
+
+type moveUndo struct {
+	Previous *sqlcgen.AgentInstance
+	Held     []string
+	Notices  []string
+}
+
+func readMoveSnapshot(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	x *instancemove.Transfer,
+	role string,
+) (instancemove.Snapshot, error) {
+	var snap instancemove.Snapshot
+	err := tx.QueryRowContext(ctx, `SELECT previous_state_json,held_automation_json FROM agent_instance_moves
+ WHERE move_id=? AND instance_id=? AND role=?`, x.MoveID, x.InstanceID, role).Scan(&snap.PreviousStateJSON, &snap.HeldAutomationJSON)
+	return snap, err
+}
+
+func saveMoveSnapshot(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	x *instancemove.Transfer,
+	snap instancemove.Snapshot,
+) error {
+	result, err := tx.ExecContext(ctx, `UPDATE agent_instance_moves SET previous_state_json=?,held_automation_json=?
+ WHERE move_id=? AND instance_id=?`, snap.PreviousStateJSON, snap.HeldAutomationJSON, x.MoveID, x.InstanceID)
+	return requireMoveRow(result, err)
+}
+
+func requireMoveRow(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n != 1 {
+		return errMoveScope
+	}
+	return err
+}
+
+func moveSnapshot(previous, held any) (instancemove.Snapshot, error) {
+	a, err := json.Marshal(previous, json.Deterministic(true))
+	if err != nil {
+		return instancemove.Snapshot{}, err
+	}
+	b, err := json.Marshal(held, json.Deterministic(true))
+	return instancemove.Snapshot{PreviousStateJSON: string(a), HeldAutomationJSON: string(b)}, err
+}
+
+func (r *InstanceRepo) FreezeMove(
+	ctx context.Context,
+	x *instancemove.Transfer,
+	origin string,
+) (instancemove.Snapshot, error) {
+	var snap instancemove.Snapshot
+	err := store.ExecuteWriteOperation(ctx, r.db, "freeze agent", func(ctx context.Context, tx *store.WriteTx) error {
+		var err error
+		snap, err = readMoveSnapshot(ctx, tx, x, "source")
+		if err != nil || snap.PreviousStateJSON != "{}" {
+			return err
+		}
+		row, err := sqlcgen.New(tx).GetAgentInstance(ctx, x.InstanceID)
+		if err != nil {
+			return err
+		}
+		if !moveIdentity(&row, x, x.Source) || row.ArchivedAt.Valid || row.OwnerGeneration != x.Generation ||
+			row.State == "starting" || row.PauseReason == "moving" || row.PauseReason == "arriving" {
+			return errMoveScope
+		}
+		var res MoveResources
+		if err := listMoveResources(ctx, tx, x, &res); err != nil {
+			return err
+		}
+		state := moveCopyState{
+			Agent:    row,
+			At:       r.now(),
+			Origin:   origin,
+			Jobs:     res.Jobs,
+			Triggers: res.Triggers,
+			Static:   res.Static,
+			Webhooks: res.Webhooks,
+		}
+		scope, err := scopeForMove(x, x.Source, &state)
+		if err != nil {
+			return err
+		}
+		blockers, err := moveBlockers(ctx, tx, scope)
+		if err != nil {
+			return err
+		}
+		if len(blockers) > 0 {
+			return errors.New("The agent has open work.")
+		}
+		var undo moveUndo
+		undo.Held, err = moveIDs(tx.QueryContext(ctx, moveSessions+`SELECT id FROM session_input_queue
+ WHERE session_id IN (SELECT id FROM owned) AND status='queued' AND dispatchable=1`, x.InstanceID))
+		if err != nil {
+			return err
+		}
+		undo.Notices, err = moveIDs(tx.QueryContext(ctx, `SELECT notice_id FROM notice_pushes
+ WHERE instance_id=? AND state='waiting'`, x.InstanceID))
+		if err != nil {
+			return err
+		}
+		snap, err = moveSnapshot(&state, &undo)
+		if err != nil {
+			return err
+		}
+		if err := saveMoveSnapshot(ctx, tx, x, snap); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_input_queue SET dispatchable=0
+ WHERE id IN (SELECT value FROM json_each(?,'$.Held'))`, snap.HeldAutomationJSON); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE notice_pushes SET state='canceled',reason='instance_moving'
+ WHERE instance_id=? AND state='waiting'`, x.InstanceID); err != nil {
+			return err
+		}
+		return requireMoveRow(tx.ExecContext(ctx, `UPDATE agent_instances SET state='paused',pause_reason='moving'
+ WHERE id=? AND owner_generation=? AND archived_at IS NULL`, row.ID, x.Generation))
+	})
+	return snap, err
+}
+
+func (r *InstanceRepo) ReleaseMove(ctx context.Context, x *instancemove.Transfer) error {
+	return store.ExecuteWriteOperation(
+		ctx,
+		r.db,
+		"release agent move",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			snap, err := readMoveSnapshot(ctx, tx, x, "source")
+			if err != nil || snap.PreviousStateJSON == "{}" {
+				return err
+			}
+			var prev moveCopyState
+			if err := json.Unmarshal([]byte(snap.PreviousStateJSON), &prev); err != nil {
+				return err
+			}
+			result, err := tx.ExecContext(
+				ctx,
+				`UPDATE agent_instances SET state=?,pause_reason=?
+ WHERE id=? AND owner_generation=? AND pause_reason='moving' AND archived_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM agent_instance_moves WHERE instance_id=? AND move_id<>?
+ AND phase NOT IN ('completed','failed','canceled','superseded'))`,
+				prev.Agent.State,
+				prev.Agent.PauseReason,
+				x.InstanceID,
+				prev.Agent.OwnerGeneration,
+				x.InstanceID,
+				x.MoveID,
+			)
+			if err != nil {
+				return err
+			}
+			if n, err := result.RowsAffected(); err != nil || n == 0 {
+				return err
+			}
+			return releaseMoveHolds(ctx, tx, snap)
+		},
+	)
+}
+
+func releaseMoveHolds(ctx context.Context, tx globalSQLExecutor, snap instancemove.Snapshot) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE session_input_queue SET dispatchable=1
+ WHERE status='queued' AND id IN (SELECT value FROM json_each(?,'$.Held'))`, snap.HeldAutomationJSON); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE notice_pushes SET state='waiting',reason=''
+ WHERE state='canceled' AND reason='instance_moving' AND notice_id IN (SELECT value FROM json_each(?,'$.Notices'))`,
+		snap.HeldAutomationJSON)
+	return err
+}
+
+func moveIDs(rows *sql.Rows, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// A scheduler reload can replace every job row while this generation remains frozen.
+func moveAutomationHeld(ctx context.Context, db globalSQLExecutor, id string) (bool, error) {
+	var held bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(
+ SELECT 1 FROM agent_instances i JOIN agent_instance_moves m ON i.id=m.instance_id
+ WHERE (i.pause_reason IN ('moving','arriving') OR i.moved_to_computer_id<>'')
+ AND (m.generation=i.owner_generation OR m.phase NOT IN ('completed','failed','canceled','superseded'))
+ AND m.phase NOT IN ('failed','canceled')
+ AND (?1 IN (SELECT value FROM json_each(m.previous_state_json,'$.Jobs'))
+ OR ?1 IN (SELECT value FROM json_each(m.previous_state_json,'$.Triggers'))
+ OR ?1 IN (SELECT value FROM json_each(m.previous_state_json,'$.Static'))
+ OR ?1 IN (SELECT value FROM json_each(m.previous_state_json,'$.Webhooks'))))`, id).Scan(&held)
+	return held, err
+}
+
+func (g *AutomationRepo) CheckMoveDispatch(ctx context.Context, id string) error {
+	held, err := moveAutomationHeld(ctx, g.readDB, id)
+	if err != nil {
+		return err
+	}
+	if held {
+		return agentinstance.ErrInstanceMoving
+	}
+	return nil
+}
+
+func (r *InstanceRepo) ArchiveMove(ctx context.Context, x *instancemove.Transfer) error {
+	return store.ExecuteWriteOperation(
+		ctx,
+		r.db,
+		"archive agent after move",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			row, err := sqlcgen.New(tx).GetAgentInstance(ctx, x.InstanceID)
+			if err != nil {
+				return err
+			}
+			if row.OwnerGeneration > x.Generation {
+				return errMoveScope
+			}
+			if row.OwnerGeneration == x.Generation && row.MovedToComputerID == x.Target.ComputerID &&
+				row.ArchivedAt.Valid {
+				return nil
+			}
+			if !moveIdentity(&row, x, x.Source) {
+				return errMoveScope
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE session_monitors SET status='canceled',reason='instance_moved'
+ WHERE session_id=? AND status IN ('active','delivering')`, row.MainSessionID); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE session_input_queue SET status='failed',failure_summary='instance_moving',
+ failed_at=? WHERE session_id=? AND status='queued' AND origin_class='agent'`,
+				store.FormatTimestamp(r.now()),
+				row.MainSessionID,
+			); err != nil {
+				return err
+			}
+			return requireMoveRow(tx.ExecContext(
+				ctx,
+				`UPDATE agent_instances SET state='paused',pause_reason='moving',
+ archived_at=?,moved_to_computer_id=?,moved_to_computer_name=?,owner_generation=? WHERE id=? AND owner_generation<=?`,
+				store.FormatTimestamp(
+					r.now(),
+				),
+				x.Target.ComputerID,
+				x.Target.ComputerName,
+				x.Generation,
+				row.ID,
+				x.Generation,
+			))
+		},
+	)
+}

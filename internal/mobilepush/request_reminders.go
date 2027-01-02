@@ -79,9 +79,10 @@ func SendReminders(ctx context.Context, db ReminderStore, now time.Time, compute
 }
 
 type reminderSweep struct {
-	stampFirst func(*Event, time.Time)
-	watched    func(string) bool
-	next       time.Time
+	pendingRequest bool
+	stampFirst     func(*Event, time.Time)
+	watched        func(string) bool
+	next           time.Time
 }
 
 func (pass *reminderSweep) wakeAt(deadline time.Time) {
@@ -122,6 +123,7 @@ func (pass *reminderSweep) send(ctx context.Context, db ReminderStore, now time.
 			continue
 		}
 		if !claimed {
+			pass.pendingRequest = true
 			pass.wakeAt(now.Add(time.Second))
 			continue
 		}
@@ -188,6 +190,7 @@ func (pass *reminderSweep) deferWatched(now time.Time, row *store.RequestReminde
 	if !now.Before(deadline) || !pass.watched(row.SessionID) {
 		return false
 	}
+	pass.pendingRequest = true
 	pass.wakeAt(deadline)
 	return true
 }

@@ -523,6 +523,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"batchAgentActivity",
 			"getAgentInstanceAway",
 			"markAgentInstanceSeen",
+			"markSessionNoticeSeen",
 			"listAgentInstanceDecisions",
 			"listAgentInstanceOperations",
 			"resolveAgentInstanceOperation",

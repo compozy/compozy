@@ -71,7 +71,8 @@ type hostedCloud interface {
 }
 
 type HostOptions struct {
-	ReadModel func(context.Context) hostmodel.Model
+	OnConnected func()
+	ReadModel   func(context.Context) hostmodel.Model
 	// AccountComputer reads the session move directory. Return ErrMissing for a removed computer.
 	AccountComputer      func(context.Context, remoteproto.ComputerID) (remoteproto.AccountComputer, error)
 	MoveKeyRetirement    func(context.Context, remoteproto.ComputerID, func() error) error
