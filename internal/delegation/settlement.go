@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/worktree"
@@ -89,13 +90,17 @@ func (r *receipt) setExpiry() {
 }
 
 func returnUnavailable(err error) bool {
-	return errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrDisabled) ||
-		errors.Is(err, computers.ErrNotFound) || errors.Is(err, store.ErrDelegationNotFound) ||
-		errors.Is(err, context.Canceled) || errors.Is(err, store.ErrDelegationConflict)
+	return errors.Is(err, remotehost.ErrCallerUnavailable) || errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrDisabled) ||
+		errors.Is(err, computers.ErrNotFound) ||
+		errors.Is(err, store.ErrDelegationNotFound) ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, store.ErrDelegationConflict)
 }
 
 func (s *Source) returnFailure(ctx context.Context, e *sendEntry, r *receipt, err error) error {
 	switch {
+	case errors.Is(err, remotehost.ErrCallerUnavailable):
+		return err
 	case errors.Is(err, computers.ErrOffline), errors.Is(err, computers.ErrDisabled):
 		return errors.Join(err, s.recordContact(ctx, e, err))
 	case errors.Is(err, computers.ErrNotFound):

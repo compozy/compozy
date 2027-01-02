@@ -38,6 +38,7 @@ import (
 
 type peerLink struct {
 	target                *delegation.Target
+	unavailablePart       string
 	ctx                   context.Context
 	router                http.Handler
 	key                   ed25519.PrivateKey
@@ -79,6 +80,15 @@ func (l *peerLink) VerifyDelegation(
 	op, nonce, proof string,
 	raw []byte,
 ) (remotehost.VerifiedCaller, error) {
+	if op == "export" && l.unavailablePart != "" {
+		var call delegation.Call
+		if err := json.Unmarshal(raw, &call); err != nil {
+			return remotehost.VerifiedCaller{}, err
+		}
+		if call.Export == l.unavailablePart {
+			return remotehost.VerifiedCaller{}, remotehost.ErrCallerUnavailable
+		}
+	}
 	b := remoteproto.AgentCallBinding{AccountID: "account", DeviceID: "device", TargetComputerID: l.ID(),
 		CallDigest: remoteproto.AgentCallDigest(op, []byte(nonce), raw)}
 	parsed, err := remoteproto.ParseDelegation(proof, b, time.Now())
@@ -281,6 +291,8 @@ func peerCallerFailures(t *testing.T) {
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should recover an accepted start after a silence timeout (IT-007)", peerTimeoutReturn)
+	t.Run("Should keep binary returns pending during directory outages", peerDirectoryReturn)
 	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
 	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
 	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)

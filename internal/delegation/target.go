@@ -177,6 +177,13 @@ func (t *Target) handleExisting(ctx context.Context, e *entry, op string, c *Cal
 	if op == cancelOp {
 		return t.stop(ctx, e)
 	}
+	// A timeout stops an accepted child but does not invalidate its result.
+	if op == start && e.row.RequestJSON != "" {
+		if e.row.Phase == closed {
+			return Answer{State: &e.state}, nil
+		}
+		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
+	}
 	if e.row.CancelRequestedAt != "" || e.row.Phase == closed {
 		return Answer{}, errCanceled
 	}
@@ -329,9 +336,6 @@ func (t *Target) prepare(ctx context.Context, e *entry) (Answer, error) {
 }
 
 func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) {
-	if e.row.RequestJSON != "" {
-		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
-	}
 	if g == nil || e.row.PreparedJSON == "" || e.prepared.NeedsBundle && e.parts[bundlePart].Digest == "" ||
 		len(e.admission.Request.Pack.Files) > 0 && e.parts[filesPart].Digest == "" {
 		return Answer{}, errMissing

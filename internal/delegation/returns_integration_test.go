@@ -476,3 +476,107 @@ func peerShortExport(t *testing.T) {
 		}
 	}
 }
+
+func peerDirectoryReturn(t *testing.T) {
+	t.Parallel()
+	for _, part := range []string{"bundle", "files"} {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			l, client := newPeerLink(t)
+			l.prepareTree(t)
+			s := l.settledChild(t, client)
+			roster := &returnRoster{}
+			s.Roster = roster
+			l.unavailablePart = part
+			if err := s.Dispatch(t.Context(), "sub"); !errors.Is(err, computers.ErrRequestFailed) {
+				t.Fatalf("directory unavailable: %v", err)
+			}
+			row, f := l.returnState(t)
+			files := session.SubagentFileReturn(&row)
+			if row.SettledAt != nil || roster.results != 0 || files == nil || files.State != "pending" ||
+				part == "bundle" && f.Code.State != "pending" || part == "files" && f.Code.State != "returned" {
+				t.Fatalf("premature settlement: %+v, %+v", f, files)
+			}
+			l.unavailablePart = ""
+			if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				t.Fatal(err)
+			}
+			row, f = l.returnState(t)
+			files = session.SubagentFileReturn(&row)
+			if row.SettledAt == nil || roster.results != 1 || f.Code.State != "returned" ||
+				files == nil || files.State != "returned" {
+				t.Fatalf("retry: %+v, %+v", f, files)
+			}
+		})
+	}
+}
+
+type targetEvents struct {
+	delegation.Journals
+	phase string
+	saved chan struct{}
+	once  sync.Once
+}
+
+func (db *targetEvents) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	err := db.Journals.SaveTargetDelegation(ctx, old, next)
+	if err == nil && next.Phase == db.phase {
+		db.once.Do(func() { close(db.saved) })
+	}
+	return err
+}
+
+func (l *peerLink) runUntil(t *testing.T, phase string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	events := &targetEvents{Journals: l.db, phase: phase, saved: make(chan struct{})}
+	l.target.DB = events
+	if err := l.target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Go(func() { l.target.Run(ctx, slog.Default()) })
+	select {
+	case <-events.saved:
+	case <-ctx.Done():
+		t.Fatalf("target did not reach %s", phase)
+	}
+}
+
+func peerTimeoutReturn(t *testing.T) {
+	t.Parallel()
+	l, client := newPeerLink(t)
+	git := l.prepareTree(t)
+	call := l.seed(t, "first", nil)
+	s := l.source(t, client, call)
+	ctx := t.Context()
+	l.lost = true
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	child := &peerChild{}
+	l.target.Children, l.target.Slots = child, child
+	l.runUntil(t, "running")
+	future := time.Now().Add(25 * time.Hour)
+	l.target.Now = func() time.Time { return future }
+	l.runUntil(t, "settled")
+	replay, err := client.Send(ctx, "target", "start", call, "")
+	if err != nil || replay.Refusal != "" || replay.State == nil ||
+		replay.State.Status != store.SubagentStatusCanceled {
+		t.Fatalf("replay after timeout: %+v %v", replay, err)
+	}
+	for range 2 {
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, f := l.returnState(t)
+	target, err := l.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || target.Phase != "closed" || row.Status != store.SubagentStatusCanceled ||
+		f.Code.State != "returned" || git(l.checkout, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
+		child.creates.Load() != 1 || child.prompts.Load() != 1 || child.stops.Load() != 1 {
+		t.Fatalf("timeout: %+v, target %s, error %v", f, target.Phase, err)
+	}
+}
