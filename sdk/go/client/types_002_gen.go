@@ -385,6 +385,7 @@ type AgentInstanceMoveItem struct {
 
 // AgentInstanceMoveMessage is a daemon API value.
 type AgentInstanceMoveMessage struct {
+	RepositoryKey   string                      `json:"repository_key,omitempty"`
 	MoveID          string                      `json:"move_id"`
 	InstanceID      string                      `json:"instance_id"`
 	AgentName       string                      `json:"agent_name"`
