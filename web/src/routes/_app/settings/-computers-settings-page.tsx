@@ -155,6 +155,7 @@ export function ComputersSettingsPage() {
         <LoadBalancingSection
           automaticLimits={view.automaticLimits}
           computers={view.computers}
+          distributeSubagents={view.distributeSubagents}
           enabled={view.loadBalancingEnabled}
           hostResources={view.hostResources}
           isPending={view.isUpdatingLoadBalancing}
@@ -162,6 +163,7 @@ export function ComputersSettingsPage() {
           onChangeAutomaticLimit={view.handleChangeAutomaticLimit}
           onChangeComputerWeight={view.handleChangeComputerWeight}
           onChangeLocalWeight={view.handleChangeLocalWeight}
+          onToggleDistributeSubagents={view.handleToggleDistributeSubagents}
           onToggleEnabled={view.handleToggleLoadBalancing}
         />
       </SettingsPageFrame>

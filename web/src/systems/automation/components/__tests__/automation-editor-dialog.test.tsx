@@ -194,7 +194,12 @@ describe("AutomationEditorDialog", () => {
 
   it("Should count the steps once when a schedule can run on more than one computer", async () => {
     const computers = vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [
         {
           account_id: "acct_1",
