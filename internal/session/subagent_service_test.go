@@ -1561,6 +1561,40 @@ func TestSubagentDelegate(t *testing.T) {
 			t.Fatal(err, db.rows)
 		}
 	})
+	t.Run("Should count the grant depth for both kinds of children on the target R20", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"].Info
+		parent.Type = SessionTypeSpawned
+		parent.Lineage = &store.SessionLineage{
+			RootSessionID: parent.ID,
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    3,
+		}
+		parent.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+		req := subagentTestRequest()
+		caps, err := s.Capabilities(t.Context(), req.Caller)
+		if err != nil || caps.Depth != 3 {
+			t.Fatalf("target capabilities = %#v, %v", caps, err)
+		}
+		child := requireSubagent(t, s, req)
+		if child.Depth != 4 {
+			t.Fatal(child.Depth)
+		}
+		event := NativeSubagentEvent{
+			WorkspaceID:        "ws",
+			ParentTurnID:       "turn",
+			ProviderToolCallID: "native",
+			ToolName:           "Agent",
+		}
+		if err := s.OnNativeToolEvent(t.Context(), parent.ID, event); err != nil {
+			t.Fatal(err)
+		}
+		if row := db.rows[subagentID(parent.ID, "native")]; row.Depth != 4 {
+			t.Fatal(row)
+		}
+	})
 	t.Run("Should support recursive depth and no live cap UT-013 UT-014", func(t *testing.T) {
 		t.Parallel()
 		s, db, runtime := newSubagentTestService(t)

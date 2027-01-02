@@ -245,7 +245,7 @@ func (s *subagentService) reserveWithFiles(
 	ctx context.Context, req *SubagentRequest, snap subagentSnapshot, resolution *subagentResolution,
 	fingerprint string, parent *subagentParentLock,
 ) (store.SessionSubagent, bool, error) {
-	depth, err := s.depth(ctx, req.Caller.SessionID)
+	depth, err := s.depth(ctx, snap.Info)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
