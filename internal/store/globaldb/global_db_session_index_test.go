@@ -209,6 +209,27 @@ func TestPageSessionsVisibilityExclusion(t *testing.T) {
 				t.Fatalf("tail %s: %v total %d, %v", tc.filter, sessionIDsFromInfos(tail.Sessions), tail.Total, err)
 			}
 		}
+		if _, err := db.PinSession(ctx, ws, local.ID); !errors.Is(err, store.ErrSubagentPinFollowsParent) {
+			t.Fatal(err)
+		}
+		for _, id := range []string{remote.ID, parent.ID} {
+			if info, err := db.PinSession(ctx, ws, id); err != nil || info.PinnedAt == nil {
+				t.Fatal(info, err)
+			}
+		}
+		layout := store.SessionLayoutScope{WorkspaceID: ws, ProfileID: scope.ProfileID}
+		ids := []string{remote.ID, parent.ID}
+		if err := db.ReorderPinnedSessions(ctx, layout, ids); err != nil {
+			t.Fatal(err)
+		}
+		pins, err := db.SessionPinScopes(ctx, ids)
+		if err != nil || pins[remote.ID].RootID != remote.ID || pins[remote.ID].Position >= pins[parent.ID].Position {
+			t.Fatal(pins, err)
+		}
+		if info, changed, err := db.UnpinSession(ctx, ws, remote.ID); err != nil || !changed || info.PinnedAt != nil {
+			t.Fatal(info, changed, err)
+		}
+
 	})
 
 	t.Run("Should filter the full search population by badge before the result limit", func(t *testing.T) {
