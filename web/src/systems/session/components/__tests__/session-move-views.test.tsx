@@ -522,6 +522,30 @@ describe("UT-043: move of an always-on agent", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("Should count equal work of one place in one row, and the same Loop once", () => {
+    const loop = { code: "loop", count: 1, resource_id: "run-nightly" };
+    renderMove({
+      plan: {
+        ...AGENT_MOVE_BLOCKED,
+        blockers: [
+          { code: "queued_message", count: 1, session_id: AGENT_MOVE_MAIN, resource_id: "q-1" },
+          { code: "queued_message", count: 1, session_id: AGENT_MOVE_MAIN, resource_id: "q-2" },
+          { ...loop, session_id: AGENT_MOVE_MAIN },
+          loop,
+        ],
+        missing: [
+          { code: "webhook_addresses", count: 1, resource_id: "hook-1" },
+          { code: "webhook_addresses", count: 1, resource_id: "hook-2" },
+        ],
+      },
+    });
+    const blockers = screen.getByTestId("agent-move-blockers");
+    expect(blockers).toHaveTextContent("2 messages wait in the queue");
+    expect(blockers).toHaveTextContent("1 Loop is active");
+    expect(within(blockers).getAllByRole("button", { name: /^Open/ })).toHaveLength(2);
+    expect(screen.getByTestId("agent-move-plan")).toHaveTextContent("Webhook addresses (2)");
+  });
+
   it("Should name the files of a different agent with the same name", () => {
     const { onOpenBlocker } = renderMove({ plan: AGENT_MOVE_DEFINITION });
     const conflict = screen.getByTestId("agent-move-definition");

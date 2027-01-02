@@ -178,10 +178,20 @@ const CONNECT = (
   },
 });
 
+/** Things without a name are one row for each code, with their sum. */
+function unnamedTogether(items: readonly AgentMoveItem[]): AgentMoveItem[] {
+  const codes = new Set(items.flatMap(item => (item.name ? [] : item.code)));
+  const sums = [...codes].map(code => ({
+    code,
+    count: countOf(items.filter(item => item.code === code && !item.name)),
+  }));
+  return [...items.filter(item => item.name), ...sums];
+}
+
 /** What a person connects again on the other computer. The daemon sends names, never values. */
 export function agentMoveConnectRows(move: AgentMove, locale: Locale): AgentMovePlanRow[] {
   const copy = CONNECT(locale);
-  return move.missing.flatMap((item, index) => {
+  return unnamedTogether(move.missing).flatMap((item, index) => {
     const entry = copy[item.code];
     if (!entry && !item.name) return [];
     const label = entry?.label ?? "";

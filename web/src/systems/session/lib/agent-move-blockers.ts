@@ -161,28 +161,51 @@ const UNKNOWN: BlockerCopy = {
   place: ({ item }) => (item.session_id ? { kind: "session", sessionId: item.session_id } : null),
 };
 
+/** The daemon sends one item for each thing. Equal work that ends in one place is one row. */
+function groupedItems(
+  items: readonly AgentMoveItem[],
+  input: Omit<BlockerInput, "item">
+): AgentMoveItem[] {
+  const groups = new Map<string, { item: AgentMoveItem; seen: Set<string> }>();
+  items.forEach((item, index) => {
+    const thing = item.resource_id || String(index);
+    const place = BLOCKERS[item.code]?.place?.({ ...input, item });
+    const key = JSON.stringify(
+      place && !item.name ? [item.code, place] : [item.code, item.name, thing]
+    );
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { item, seen: new Set([thing]) });
+      return;
+    }
+    if (group.seen.has(thing)) return;
+    group.seen.add(thing);
+    group.item = { ...group.item, count: countOf(group.item) + countOf(item) };
+  });
+  return [...groups.values()].map(group => group.item);
+}
+
 /** The work that must end first. The files of a different definition have their own block. */
 export function agentMoveBlockers(
   move: AgentMove,
   input: { agent: string; mainSessionId: string; remote?: boolean },
   locale: Locale
 ): AgentMoveBlockerView[] {
-  return move.blockers.flatMap((item, index) => {
-    if (item.code === "definition_conflict" && item.name) return [];
+  const { agent, mainSessionId, remote } = input;
+  const shared = { move, agent, mainSessionId, locale };
+  const items = move.blockers.filter(item => item.code !== "definition_conflict" || !item.name);
+  return groupedItems(items, shared).map((item, index) => {
     const copy = BLOCKERS[item.code] ?? UNKNOWN;
-    const { agent, mainSessionId } = input;
-    const facts: BlockerInput = { item, move, agent, mainSessionId, locale };
+    const facts: BlockerInput = { ...shared, item };
     const found = copy.place?.(facts) ?? null;
     // Loops, schedules and instructions open only for the agents of this computer.
-    const place = input.remote && found?.kind !== "session" ? null : found;
-    return [
-      {
-        id: `${item.code}:${item.resource_id ?? item.session_id ?? index}`,
-        code: item.code,
-        title: copy.title(facts),
-        line: copy.line?.(facts) ?? item.name,
-        link: place && copy.link ? { label: copy.link(locale), place } : null,
-      },
-    ];
+    const place = remote && found?.kind !== "session" ? null : found;
+    return {
+      id: `${item.code}:${item.resource_id ?? item.session_id ?? index}`,
+      code: item.code,
+      title: copy.title(facts),
+      line: copy.line?.(facts) ?? item.name,
+      link: place && copy.link ? { label: copy.link(locale), place } : null,
+    };
   });
 }
