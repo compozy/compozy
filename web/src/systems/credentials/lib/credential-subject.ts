@@ -50,6 +50,8 @@ const requestSubjectSchema = z.object({
   workspace: named,
   session: named,
   agent: z.string(),
+  /** Present when the operator asked. An agent request has no marker, and an unknown one is ignored. */
+  requested_by: z.literal("operator").optional().catch(undefined),
   fields: z.array(fieldSchema).min(1),
   use: credentialUseSchema,
   purpose: z.string(),

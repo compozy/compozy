@@ -121,16 +121,18 @@ function Prompt({
   );
 }
 
-/** Why the agent asks. It is a text of the agent, so quotes mark it. */
+/** Why the request exists. Quotes mark the text of an agent. The operator gets a plain sentence. */
 export function RequestPurpose({ subject }: { subject: RequestSubject }) {
   const locale = useLocale();
-  const { purpose, askedSeconds } = subject;
+  const { purpose, askedByOperator, askedSeconds } = subject;
   const duration = durationText(askedSeconds, locale);
   return (
     <View className="gap-1">
-      <Label>{m.mobile_credentials_agent_says({}, { locale })}</Label>
+      {!askedByOperator && <Label>{m.mobile_credentials_agent_says({}, { locale })}</Label>}
       <Text variant="callout">
-        {m.mobile_credentials_quoted({ text: visibleText(purpose) }, { locale })}
+        {askedByOperator
+          ? m.mobile_credentials_you_ran_again({}, { locale })
+          : m.mobile_credentials_quoted({ text: visibleText(purpose) }, { locale })}
       </Text>
       {askedSeconds > 0 && (
         <Text variant="meta" tone="muted">
