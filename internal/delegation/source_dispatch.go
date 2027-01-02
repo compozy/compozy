@@ -106,6 +106,7 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 		return err
 	}
 	if answer.Refusal != "" {
+		e.contact = timestamp(s.Now())
 		return s.reject(ctx, e, failure{code: answer.Refusal, name: answer.Name}, false)
 	}
 	if answer.State == nil || answer.State.ID != call.ID {
@@ -113,13 +114,8 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 	}
 	next := e.row
 	next.Phase = sending
-	next.LastContactAt = timestamp(s.Now())
-	return s.save(
-		ctx,
-		e,
-		&next,
-		facts(func(f *RemoteFacts) { f.Connection = connected; f.LastContact = next.LastContactAt }),
-	)
+	e.contact = timestamp(s.Now())
+	return s.saveConnected(ctx, e, &next)
 }
 
 var errReachLost = errors.New("delegation: the parent can no longer use this computer")
@@ -165,7 +161,7 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 		// Retain ownership until cancel serializes with that commit, even across a restart.
 		next := e.row
 		next.CancelReason = notPermitted
-		if err := s.save(ctx, e, &next, nil); err != nil {
+		if err := s.saveConnected(ctx, e, &next); err != nil {
 			return err
 		}
 		return s.sendCancel(ctx, e)
@@ -187,6 +183,7 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		}
 		reason := failure{code: transferFailed}
 		if r, ok := errors.AsType[*Refusal](err); ok {
+			e.contact = timestamp(s.Now())
 			reason = failure{code: r.Code, name: r.Name}
 		}
 		if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
@@ -200,7 +197,15 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 	next := e.row
 	next.StartSentAt = timestamp(s.Now())
 	next.Phase = starting
-	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) { f.Start = unknown }))
+	if e.contact != "" {
+		next.LastContactAt = e.contact
+	}
+	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) {
+		f.Start = unknown
+		if e.contact != "" {
+			f.connectedAt(next.LastContactAt)
+		}
+	}))
 }
 
 // A saved intent does not prove that the target accepted a start.
@@ -213,10 +218,14 @@ func (s *Source) resumeStart(ctx context.Context, e *sendEntry) error {
 	if err != nil {
 		return s.recordContact(ctx, e, err)
 	}
-	if answer.Refusal != "" || len(answer.Changes) != 1 || answer.Changes[0].ID != id {
+	if answer.Refusal != "" {
+		return errors.Join(errInvalid, s.recordContact(ctx, e, nil))
+	}
+	if len(answer.Changes) != 1 || answer.Changes[0].ID != id {
 		return errInvalid
 	}
 	state := &answer.Changes[0]
+	e.contact = timestamp(s.Now())
 	// The target can retain a hook refusal after it removes the staged files.
 	if state.Failure != nil && state.Failure.Code == spawnHookDenied &&
 		(state.Phase == reserved || state.Phase == received || state.Phase == closed) {
@@ -229,7 +238,7 @@ func (s *Source) resumeStart(ctx context.Context, e *sendEntry) error {
 		return s.authorityFailure(ctx, e, err)
 	}
 	next := e.row
-	if err := s.save(ctx, e, &next, nil); err != nil {
+	if err := s.saveConnected(ctx, e, &next); err != nil {
 		return err
 	}
 	return s.start(ctx, e)
@@ -270,6 +279,7 @@ func (s *Source) start(ctx context.Context, e *sendEntry) error {
 		return s.recordContact(ctx, e, err)
 	}
 	if answer.Refusal != "" {
+		e.contact = timestamp(s.Now())
 		return s.reject(ctx, e, failure{code: answer.Refusal, name: answer.Name}, true)
 	}
 	return s.apply(ctx, e, answer.State)

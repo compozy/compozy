@@ -43,7 +43,10 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 			p.FetchFailed = t.Prepared.FetchError != ""
 			var encodeErr error
 			r.PlacementJSON, encodeErr = encode(&p)
-			return encodeErr
+			if encodeErr != nil {
+				return encodeErr
+			}
+			return facts(func(f *RemoteFacts) { f.connectedAt(next.LastContactAt) })(r)
 		}); err != nil {
 			return err
 		}
@@ -137,6 +140,7 @@ func (s *Source) sendParts(ctx context.Context, e *sendEntry) error {
 		if reply.State == nil || reply.State.ID != e.row.DelegationID {
 			return errInvalid
 		}
+		e.contact = timestamp(s.Now())
 	}
 	return nil
 }

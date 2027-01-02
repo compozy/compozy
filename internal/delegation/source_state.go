@@ -29,6 +29,11 @@ type RemoteFacts struct {
 	Uncommitted      int                              `json:"uncommitted_files"`
 }
 
+func (f *RemoteFacts) connectedAt(at string) {
+	f.Connection = connected
+	f.LastContact = at
+}
+
 func place(row *store.SessionSubagent, req *sourceRequest, d *computers.PlacementDecision) error {
 	local := d.Local()
 	p := store.ComputerPlacement{
@@ -117,6 +122,10 @@ func (s *Source) save(
 func (s *Source) finish(ctx context.Context, e *sendEntry, status string, reason failure) error {
 	now := s.Now().UTC()
 	next := e.row
+	// A local failure cannot establish contact. Only a verified reply supplies this time.
+	if e.contact != "" {
+		next.LastContactAt = e.contact
+	}
 	next.Phase = closed
 	if e.pending() {
 		next.Attached = 0
@@ -137,6 +146,9 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status string, reason
 				f.Code.State = fileFailed
 			}
 			reason.record(r, f)
+			if e.contact != "" {
+				f.connectedAt(next.LastContactAt)
+			}
 			if reason.code == removed {
 				f.Connection = removed
 			}
@@ -161,11 +173,14 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 	if state == nil || state.ID != e.row.DelegationID || e.row.Attached == 0 {
 		return errInvalid
 	}
+	now := s.Now().UTC()
+	e.contact = timestamp(now)
 	if state.Phase == "missing" {
 		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: missingRecord})
 	}
 	if state.Revision <= e.row.Revision {
-		return nil
+		next := e.row
+		return s.saveConnected(ctx, e, &next)
 	}
 	if state.Phase == closed {
 		return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
@@ -173,10 +188,9 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 	if state.Phase != running && state.Phase != starting && state.Phase != settled {
 		return errInvalid
 	}
-	now := s.Now().UTC()
 	next := e.row
 	next.Revision = state.Revision
-	next.LastContactAt = timestamp(now)
+	next.LastContactAt = e.contact
 	next.Phase = running
 	if state.Phase == settled {
 		next.Phase = returning
@@ -200,8 +214,7 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 		}
 		return facts(func(f *RemoteFacts) {
 			f.Start = confirmed
-			f.Connection = connected
-			f.LastContact = next.LastContactAt
+			f.connectedAt(next.LastContactAt)
 			f.SessionID = state.SessionID
 			f.WorkspaceID = state.WorkspaceID
 			f.AccountLabel = state.AccountLabel
@@ -227,17 +240,21 @@ func (s *Source) recordContact(ctx context.Context, e *sendEntry, err error) err
 		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: removed})
 	}
 	if errors.Is(err, store.ErrDelegationNotFound) {
+		e.contact = timestamp(s.Now())
 		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: missingRecord})
 	}
 	next := e.row
 	if err == nil {
-		next.LastContactAt = timestamp(s.Now())
+		e.contact = timestamp(s.Now())
+		return s.saveConnected(ctx, e, &next)
 	}
 	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) {
 		f.LastContact = next.LastContactAt
-		f.Connection = connected
-		if err != nil {
-			f.Connection = offline
-		}
+		f.Connection = offline
 	}))
+}
+
+func (s *Source) saveConnected(ctx context.Context, e *sendEntry, next *store.SourceDelegation) error {
+	next.LastContactAt = e.contact
+	return s.save(ctx, e, next, facts(func(f *RemoteFacts) { f.connectedAt(next.LastContactAt) }))
 }
