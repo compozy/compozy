@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
 import { createElement, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useCreateAutomationJob,
@@ -92,7 +94,6 @@ import {
   removedPricesTrigger,
   replayedRun,
 } from "@/systems/automation/mocks/check-fixtures";
-import { rerunDeliveryTrigger } from "@/systems/automation/mocks/detail-fixtures";
 
 function createWrapper(queryClient: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -546,23 +547,86 @@ describe("automation mutation hooks", () => {
     ]);
   });
 
-  it("Should hide discarded events without a filter or with an older CompozyOS", async () => {
-    vi.mocked(listAutomationDiscardedEvents).mockRejectedValue(
-      new AutomationApiError("not found", 404)
-    );
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const noFilter = { ...rerunDeliveryTrigger, filter: undefined };
-    const unfiltered = renderHook(() => useAutomationDiscarded(noFilter, [], { enabled: true }), {
-      wrapper: createWrapper(queryClient),
-    });
-    expect(unfiltered.result.current).toBeUndefined();
-    expect(listAutomationDiscardedEvents).not.toHaveBeenCalled();
+  describe("discarded events of an automation without a filter (US-013)", () => {
+    const server = setupServer();
+    const noFilter = { ...removedPricesTrigger, filter: undefined, filter_rules: undefined };
+    const path = "*/api/automation/triggers/:id/discarded";
 
-    const older = renderHook(
-      () => useAutomationDiscarded(removedPricesTrigger, [], { enabled: true }),
-      { wrapper: createWrapper(queryClient) }
-    );
-    await waitFor(() => expect(older.result.current).toBeUndefined());
-    expect(listAutomationDiscardedEvents).toHaveBeenCalledOnce();
+    beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+    beforeEach(async () => {
+      // These cases go through the real adapter to the route of the daemon.
+      const adapter = await vi.importActual<
+        typeof import("@/systems/automation/adapters/automation-checks-api")
+      >("@/systems/automation/adapters/automation-checks-api");
+      vi.mocked(listAutomationDiscardedEvents).mockImplementation(
+        adapter.listAutomationDiscardedEvents
+      );
+      vi.mocked(replayAutomationDiscardedEvent).mockImplementation(
+        adapter.replayAutomationDiscardedEvent
+      );
+      vi.mocked(getAutomationRun).mockImplementation(adapter.getAutomationRun);
+    });
+    afterEach(() => server.resetHandlers());
+    afterAll(() => server.close());
+
+    function renderDiscarded(trigger: typeof removedPricesTrigger) {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = renderHook(() => useAutomationDiscarded(trigger, [], { enabled: true }), {
+        wrapper: createWrapper(queryClient),
+      });
+      const settled = () =>
+        waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+          expect(queryClient.getQueryCache().getAll()[0]?.state.fetchStatus).toBe("idle");
+          expect(queryClient.getQueryCache().getAll()[0]?.state.status).not.toBe("pending");
+        });
+      return { ...view, settled };
+    }
+
+    it("Should keep the events after the last filter is removed, and run one of them", async () => {
+      const started: string[] = [];
+      server.use(
+        http.get(path, () => HttpResponse.json({ events: discardedEventFixtures })),
+        http.get("*/api/automation/runs/:id", () => HttpResponse.json({ run: replayedRun })),
+        http.post("*/api/automation/discarded/:event/run", ({ params }) => {
+          started.push(String(params.event));
+          return HttpResponse.json({ run: replayedRun });
+        })
+      );
+      const { result } = renderDiscarded(noFilter);
+
+      await waitFor(() =>
+        expect(result.current?.rows.map(row => [row.id, row.started])).toEqual([
+          ["dsc_2", false],
+          ["dsc_1", true],
+        ])
+      );
+      act(() => result.current?.onRun("dsc_2"));
+      await waitFor(() => expect(started).toEqual(["dsc_2"]));
+    });
+
+    it("Should show nothing when there is no filter and no event", async () => {
+      server.use(http.get(path, () => HttpResponse.json({ events: [] })));
+      const { result, settled } = renderDiscarded(noFilter);
+
+      expect(result.current).toBeUndefined();
+      await settled();
+      expect(result.current).toBeUndefined();
+    });
+
+    it("Should say that the events did not load", async () => {
+      server.use(http.get(path, () => HttpResponse.json({ error: "disk" }, { status: 500 })));
+      const { result } = renderDiscarded(noFilter);
+
+      await waitFor(() => expect(result.current?.error).toBeInstanceOf(AutomationApiError));
+    });
+
+    it.each([404, 405])("Should show nothing when the route answers %i", async status => {
+      server.use(http.get(path, () => HttpResponse.json({ error: "no route" }, { status })));
+      const { result, settled } = renderDiscarded(removedPricesTrigger);
+
+      await settled();
+      expect(result.current).toBeUndefined();
+    });
   });
 });

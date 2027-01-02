@@ -144,7 +144,11 @@ function useReplayedRuns(
   return [...runs, ...replayed];
 }
 
-/** The events that the filter stopped, and the run that a person starts from one of them. */
+/**
+ * The events that a filter stopped, and the run that a person starts from one of them. They stay
+ * after the person removes the last filter. Without a filter and without events there is nothing to
+ * show, and a first read that is not ready shows nothing, so the section does not appear and go away.
+ */
 export function useAutomationDiscarded(
   entity: AutomationEntity | undefined,
   runs: readonly AutomationRun[],
@@ -154,15 +158,16 @@ export function useAutomationDiscarded(
   const { params } = useProfileReadScope();
   const scope = options.profileScope ?? params;
   const kind = entity && isAutomationTrigger(entity) ? "trigger" : "job";
-  const applies = entity !== undefined && automationHasFilter(entity);
   const query = useQuery(
-    automationDiscardedOptions(kind, entity?.id ?? "", scope, options.enabled && applies)
+    automationDiscardedOptions(kind, entity?.id ?? "", scope, options.enabled)
   );
   const events = query.data ?? [];
   const replay = useDiscardedReplay(kind, entity?.profile_name ?? "", scope);
   const allRuns = useReplayedRuns(events, runs, scope);
 
-  if (!entity || !applies || isMissingRoute(query.error)) return undefined;
+  if (!entity || isMissingRoute(query.error)) return undefined;
+  const readFailed = query.data === undefined && query.error !== null;
+  if (!automationHasFilter(entity) && events.length === 0 && !readFailed) return undefined;
   return {
     rows: automationDiscardedRows(events, entity, allRuns, locale),
     isLoading: query.isLoading,
