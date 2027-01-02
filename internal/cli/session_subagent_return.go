@@ -48,7 +48,11 @@ func displaySubagent(cmd *cobra.Command, deps commandDeps, args []string, retry 
 	if id == "" {
 		return cliErrorf("cli: subagent_id is required")
 	}
-	row, err := client.GetSubagent(cmd.Context(), workspace, id)
+	ctx := cmd.Context()
+	if localizedCommand(cmd) {
+		ctx = context.WithValue(ctx, clientLanguageContextKey{}, cliPortuguese)
+	}
+	row, err := client.GetSubagent(ctx, workspace, id)
 	if err != nil {
 		return err
 	}
@@ -62,7 +66,7 @@ func displaySubagent(cmd *cobra.Command, deps commandDeps, args []string, retry 
 		if !ok {
 			return cliErrorf("cli: subagents are unavailable")
 		}
-		row, err = returns.ReturnSubagent(cmd.Context(), row.WorkspaceID, row.SubagentID)
+		row, err = returns.ReturnSubagent(ctx, row.WorkspaceID, row.SubagentID)
 		if err != nil {
 			return err
 		}

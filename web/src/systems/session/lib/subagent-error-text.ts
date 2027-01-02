@@ -7,7 +7,7 @@ import { knownCandidateStateText } from "@/systems/computers/lib/placement-candi
 
 import type { SubagentFailureView, SubagentView } from "../components/subagents/types";
 
-type FailureSentence = (computer: string, locale: Locale) => string;
+type FailureSentence = (computer: string, locale: Locale, name: string | null) => string;
 
 const notAccepted: FailureSentence = (computer, locale) =>
   m.session_subagents_failure_not_accepted({ computer }, { locale });
@@ -39,6 +39,13 @@ const FAILURE_SENTENCES: ReadonlyMap<string, FailureSentence> = new Map<string, 
   ["files_too_large", (_, locale) => daemonErrors.daemon_errors_files_too_large({}, { locale })],
   ["file_not_allowed", (_, locale) => daemonErrors.daemon_errors_file_not_allowed({}, { locale })],
   [
+    "file_path_conflict",
+    (_, locale, path) =>
+      path
+        ? m.session_subagents_failure_file_path_conflict({ path }, { locale })
+        : daemonErrors.daemon_errors_file_path_conflict({}, { locale }),
+  ],
+  [
     "file_transfer_failed",
     (_, locale) => daemonErrors.daemon_errors_file_transfer_failed({}, { locale }),
   ],
@@ -67,7 +74,7 @@ function failureText(
   locale: Locale
 ): string | null {
   const sentence = FAILURE_SENTENCES.get(code);
-  if (sentence) return sentence(computer, locale);
+  if (sentence) return sentence(computer, locale, name);
   const state = knownCandidateStateText(code, locale);
   if (state === null) return null;
   return name

@@ -131,6 +131,7 @@ type subagentFlight struct {
 
 type subagentService struct {
 	remote             RemoteDelegator
+	fallbacks          map[string]localFallback
 	files              subagentFiles
 	starts             *subagentStartQueue
 	worktrees          SubagentWorktrees
@@ -157,6 +158,7 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
+	remoteTerminals    map[string]map[string]remoteTerminal
 	// childQuotaRetries holds each pending retry. A true value reports that a person ended the quota wait.
 	childQuotaRetries map[string]bool
 	// wakeFailures counts the consecutive failed deliveries of a parent.

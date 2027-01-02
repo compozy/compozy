@@ -333,6 +333,38 @@ func TestInstallFiles(t *testing.T) {
 
 func TestCollectFiles(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should publish a complete pack after an interrupted write and reject replacement UT-046",
+		func(t *testing.T) {
+			t.Parallel()
+			f, s, in := packFixture(t)
+			in.ReturnFiles = []string{"logs"}
+			stage := packStagePrefix("files") + strings.Repeat("a", 32)
+			f.write(f.root, stage+"/data/logs/first", "one")
+			f.write(f.root, "untouched/keep", "foreign")
+			if err := DiscardPackStages(f.root, "files"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(f.root, stage)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("interrupted stage: %v", err)
+			}
+			f.expectFile(f.root, "untouched/keep", "foreign")
+			f.write(f.source, "logs/first", "one")
+			f.write(f.source, "logs/second", "two")
+			request := CollectInput{WorktreePath: f.source, Destination: filepath.Join(f.root, "files"),
+				Input: FilePack{Commit: in.Commit, ReturnFiles: in.ReturnFiles}}
+			got, _, err := s.CollectFiles(t.Context(), request)
+			if err != nil || len(got.Files) != 2 {
+				t.Fatalf("collected: %+v %v", got, err)
+			}
+			f.expectFile(got.Path, "logs/second", "two")
+			f.write(f.source, "logs/second", "different")
+			if _, _, err := s.CollectFiles(t.Context(), request); err == nil {
+				t.Fatal("replaced a published result")
+			}
+			f.expectFile(got.Path, "logs/second", "two")
+		},
+	)
 	t.Run("Should return only requested or changed ignored inputs and report skipped files UT-036", func(t *testing.T) {
 		t.Parallel()
 		f, s, in := packFixture(t)

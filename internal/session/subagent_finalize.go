@@ -277,19 +277,20 @@ func (s *subagentService) finalizeAvailable(
 	if child.Info.State == StateStopped {
 		activity = store.SubagentChildActivityStopped
 	}
+	settledAt := s.now().UTC()
 	settled, changed, err := s.finalizeSubagentWithRetry(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
 			WorktreeFacts:   subagentFinalFacts(row),
-			FileReturnJSON:  s.collectFiles(ctx, row),
+			FileReturnJSON:  s.collectFiles(ctx, row, settledAt),
 			Status:          status,
 			WorkState:       store.SubagentWorkStateResultAvailable,
 			ChildActivity:   activity,
 			Result:          &result,
 			Error:           failure,
 			ResultTruncated: truncated,
-			SettledAt:       s.now().UTC(),
+			SettledAt:       settledAt,
 		},
 	)
 	if err != nil || !changed {
@@ -300,17 +301,28 @@ func (s *subagentService) finalizeAvailable(
 	defer cancel()
 	// Terminal publication precedes delivery transitions and happens only for the winning finalizer.
 	s.publishTerminal(settleCtx, &settled)
-	if settled.Origin == store.SubagentOriginDelegated && settled.Status == store.SubagentStatusCompleted &&
-		child.Info.State == StateActive && turn.Completed && turn.TurnID != "" {
-		id, turnID, generation := *row.ChildSessionID, turn.TurnID, child.Info.RuntimeGeneration
-		s.launch(func() {
-			s.logError(s.ctx, "release_completed", s.runtime.ReleaseCompleted(s.ctx, id, turnID, generation))
-		})
+	if settled.Origin == store.SubagentOriginDelegated {
+		if release := s.completedRelease(*row.ChildSessionID, settled.Status, child.Info, &turn); release != nil {
+			release()
+		}
 	}
 	if err := s.planDelivery(settleCtx, &settled); err != nil {
 		return err
 	}
 	return s.settleParent(settleCtx, row.ParentSessionID)
+}
+
+// Capture the observed turn and runtime before settlement. Only the winning writer schedules release.
+func (s *subagentService) completedRelease(id, status string, info *Info, turn *subagentTurnResult) func() {
+	if status != store.SubagentStatusCompleted || info.State != StateActive || !turn.Completed || turn.TurnID == "" {
+		return nil
+	}
+	turnID, generation := turn.TurnID, info.RuntimeGeneration
+	return func() {
+		s.launch(func() {
+			s.logError(s.ctx, "release_completed", s.runtime.ReleaseCompleted(s.ctx, id, turnID, generation))
+		})
+	}
 }
 
 // childSettledStatus returns the status and the failure that the state of the child session gives its delegate.

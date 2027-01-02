@@ -47,7 +47,8 @@ export function canAddProjects(computer: {
 
 /**
  * The projects of this computer that the other one does not have. Two computers have the same
- * project when its origin is the same. A project that the operator added stays, with its result.
+ * project when its origin is the same. A project stays after an action, with its result or with the
+ * failure and another try: a failed action can leave the project there.
  */
 export function computerProjectViews(
   local: readonly ProjectIdentity[],
@@ -61,8 +62,7 @@ export function computerProjectViews(
     if (project.root_missing) continue;
     const state = stateOf(project.id);
     const key = project.repository_key ?? "";
-    const acted = state.status === "adding" || state.status === "added";
-    if (present.has(key) && !acted) continue;
+    if (present.has(key) && state.status === "idle") continue;
     views.push({ id: project.id, name: project.name, hasOrigin: key !== "", state });
   }
   return views;

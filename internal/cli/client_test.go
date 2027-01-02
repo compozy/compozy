@@ -201,7 +201,7 @@ func TestSessionCreateAutoSelection(t *testing.T) {
 		name, computers, prefix string
 	}{
 		{"Should send a replay key to the controller before placement [IT-002]", `{"computers":[]}`, ""},
-		{"Should preserve a computer named auto", `{"computers":[{"id":"cmp_one","name":"auto"}]}`, "/c/cmp_one"},
+		{"Should preserve a computer named auto [UT-049]", `{"computers":[{"id":"cmp_one","name":"auto"}]}`, "/c/cmp_one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -229,8 +229,15 @@ func TestSessionCreateAutoSelection(t *testing.T) {
 			deps.newClient = func(target ClientTarget) (DaemonClient, error) {
 				return &daemonClient{target: target, httpClient: &http.Client{Transport: transport}}, nil
 			}
-			_, _, err := executeRootCommand(t, deps, "session", "new", "--workspace", "project",
+			out, stderr, err := executeRootCommand(t, deps, "session", "new", "--workspace", "project",
 				"--computer", "auto", "--new-worktree=topic", "-o", "json")
+			if !json.Valid([]byte(out)) || strings.Contains(out, "v0.10.0") {
+				t.Fatalf("session JSON = %q, %v", out, err)
+			}
+			if tc.prefix == "" && stderr != "" ||
+				tc.prefix != "" && (!strings.Contains(stderr, "cmp_one") || !strings.Contains(stderr, "v0.10.0")) {
+				t.Fatalf("computer warning = %q", stderr)
+			}
 			if err != nil || req.Workspace != "ws-one" || req.NewWorktree == nil || req.NewWorktree.Name != "topic" {
 				t.Fatalf("session request = %+v, %v", req, err)
 			}

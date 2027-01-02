@@ -40,11 +40,13 @@ import (
 
 type peerLink struct {
 	target                *delegation.Target
+	unavailablePart       string
 	ctx                   context.Context
 	router                http.Handler
 	key                   ed25519.PrivateKey
 	db                    *globaldb.GlobalDB
 	lost                  bool
+	fullGrant             bool
 	offline               bool
 	checkout, childPath   string
 	projectRoot           string
@@ -81,6 +83,15 @@ func (l *peerLink) VerifyDelegation(
 	op, nonce, proof string,
 	raw []byte,
 ) (remotehost.VerifiedCaller, error) {
+	if op == "export" && l.unavailablePart != "" {
+		var call delegation.Call
+		if err := json.Unmarshal(raw, &call); err != nil {
+			return remotehost.VerifiedCaller{}, err
+		}
+		if call.Export == l.unavailablePart {
+			return remotehost.VerifiedCaller{}, remotehost.ErrCallerUnavailable
+		}
+	}
 	b := remoteproto.AgentCallBinding{AccountID: "account", DeviceID: "device", TargetComputerID: l.ID(),
 		CallDigest: remoteproto.AgentCallDigest(op, []byte(nonce), raw)}
 	parsed, err := remoteproto.ParseDelegation(proof, b, time.Now())
@@ -182,6 +193,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		Tools:       delegation.Bound{Mode: store.PermissionList},
 		Skills:      delegation.Bound{Mode: store.PermissionList},
 		MCPServers:  delegation.Bound{Mode: store.PermissionList},
+	}
+	if l.fullGrant {
+		grant.Level = config.PermissionModeApproveAll
 	}
 	a := delegation.Admission{Grant: grant, Request: delegation.Request{Choice: delegation.Named, Task: "Inspect",
 		Pack: worktree.FilePack{Commit: "head", Listed: []string{"notes"}, Files: files}}}
@@ -364,7 +378,8 @@ func peerSpawnDecision(t *testing.T) {
 			}
 			hook := policy.payload
 			if hook.ParentSessionID != "parent" || hook.SpawnDepth != 3 || hook.WorkspaceID != "project" || hook.ProfileID != "profile" ||
-				hook.AgentName != "worker" || hook.Subagent == nil ||
+				hook.AgentName != "worker" ||
+				hook.Subagent == nil ||
 				hook.Subagent.WorktreeID != row.WorktreeID ||
 				hook.Subagent.Role != "review" ||
 				hook.Subagent.TaskChars != 7 {
@@ -386,7 +401,8 @@ func peerSpawnDecision(t *testing.T) {
 				t.Fatal(err)
 			}
 			g := accepted.Grant
-			if answer.State == nil || answer.State.Phase != "starting" || g.Tools.Mode != store.PermissionList || len(g.Tools.Names) != 1 ||
+			if answer.State == nil || answer.State.Phase != "starting" || g.Tools.Mode != store.PermissionList ||
+				len(g.Tools.Names) != 1 ||
 				g.Tools.Names[0] != "compozy__session_status" ||
 				g.MCPServers.Mode != store.PermissionList ||
 				len(g.MCPServers.Names) != 0 ||
@@ -398,8 +414,79 @@ func peerSpawnDecision(t *testing.T) {
 	}
 }
 
+func interruptedPackStage(t *testing.T, dir, base, first string) string {
+	t.Helper()
+	stage := filepath.Join(dir, ".compozy-pack-"+base+"-"+strings.Repeat("a", 32))
+	path := filepath.Join(stage, "data", first)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return stage
+}
+
+func peerInterruptedPack(t *testing.T) {
+	t.Parallel()
+	link, client := newPeerLink(t)
+	digest := func(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+	call := link.seed(t, "first", []worktree.PackedFile{
+		{Path: "notes/a", Size: 3, Digest: digest("one")},
+		{Path: "notes/b", Size: 3, Digest: digest("two")},
+	})
+	dir := filepath.Join(link.target.Home, "delegations", "source", call.ID)
+	stage := interruptedPackStage(t, dir, "files", "notes/a")
+	if err := link.target.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted input: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(path, []byte("onetwo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call.Part = &delegation.Part{Kind: "files", Size: 6, Digest: digest("onetwo")}
+	reply, err := client.Send(t.Context(), "target", "payload", call, path)
+	if err != nil || reply.State == nil || reply.State.Phase != "received" {
+		t.Fatalf("replay: %+v %v", reply, err)
+	}
+	for name, want := range map[string]string{"a": "one", "b": "two"} {
+		if data, err := os.ReadFile(filepath.Join(dir, "files", "notes", name)); err != nil || string(data) != want {
+			t.Fatalf("file %s: %q %v", name, data, err)
+		}
+	}
+}
+
 func TestPrivateDelegationRoute(t *testing.T) {
 	t.Run("Should apply the target spawn policy once before creation", peerSpawnDecision)
+	t.Run("Should name a nested setup conflict without creating a child (UT-035, IT-005)", peerSetupConflict)
+	t.Run("Should recheck authority before the first send after a crash (IT-007)", func(t *testing.T) {
+		t.Parallel()
+		link, client := newPeerLink(t)
+		link.fullGrant = true
+		call := link.seed(t, "first", nil)
+		source := link.source(t, client, call)
+		link.target.Check = func(_ context.Context, a *delegation.Admission, _ string) (delegation.Check, error) {
+			return delegation.Check{WorkspaceID: "project", ProfileID: "profile", Setup: true}, nil
+		}
+		if err := source.Dispatch(t.Context(), "sub"); err != nil {
+			t.Fatal(err)
+		}
+		target, err := link.db.TargetDelegation(t.Context(), "source", call.ID)
+		if err != nil || target.RequestJSON != "" {
+			t.Fatalf("unexpected start: %+v %v", target, err)
+		}
+		row, err := link.db.GetSubagentByID(t.Context(), "sub")
+		if err != nil || row.Status != store.SubagentStatusFailed {
+			t.Fatalf("unexpected result: %+v %v", row, err)
+		}
+	})
+	t.Run("Should recover an accepted start after a silence timeout (IT-007)", peerTimeoutReturn)
+	t.Run("Should keep binary returns pending during directory outages", peerDirectoryReturn)
+	t.Run("Should replay a pack after the first file write (UT-046)", peerInterruptedPack)
+	t.Run("Should recover a partial report on both computers (UT-046)", peerInterruptedReport)
 	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
 	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
 	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)
@@ -487,6 +574,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 		if err != nil || before.RequestJSON == "" {
 			t.Fatal("start did not commit")
 		}
+		source.Reach = func(context.Context, *session.Info, string) bool { return false }
 		if err := source.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
 		}
@@ -511,6 +599,19 @@ func TestPrivateDelegationRoute(t *testing.T) {
 type zeroStream struct{}
 
 func (zeroStream) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+type peerParent struct{ distributionParent }
+
+func (peerParent) StoredStatus(context.Context, string) (*session.Info, error) {
+	return &session.Info{
+		ID:                   "parent",
+		WorkspaceID:          "project",
+		ProfileID:            "profile",
+		AgentName:            "agent",
+		State:                session.StateActive,
+		EffectivePermissions: "deny-all",
+	}, nil
+}
 
 func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegation.Call) *delegation.Source {
 	t.Helper()
@@ -558,20 +659,59 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
 		t.Fatal(err)
 	}
-	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees}
+	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees,
+		Parents: peerParent{}, Reach: func(context.Context, *session.Info, string) bool { return true }}
+}
+
+func peerSetupConflict(t *testing.T) {
+	t.Parallel()
+	f := automaticPeers(t)
+	f.occupy(t, "second")
+	f.occupy(t, "third")
+	l := f.link
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	child := &reportChild{peers: f}
+	l.target.Children = child
+	ws := peerWorkspace{root: l.childPath, setup: "mkdir -p qa/in && echo setup > qa/in/notes"}
+	l.target.Trees = worktree.NewService(l.db.WorktreeStore(), f.runner, worktree.WithWorkspaceResolver(ws),
+		worktree.WithConfig(config.DefaultWorktreesConfig(), t.TempDir()), worktree.WithMoveLoopbackHTTPForTests())
+	t.Cleanup(l.target.Trees.Close)
+	if _, err := f.delegate(ctx, "sub", f.automaticInput(t, ctx)); err != nil {
+		t.Fatal(err)
+	}
+	l.runUntil(t, "settled")
+	j, err := l.db.AttachedDelegation(ctx, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.source.Follow(ctx, "target", []store.SourceDelegation{j}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.source.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, facts := l.returnState(t)
+	if row.Status != store.SubagentStatusFailed || child.creates.Load() != 0 || facts.Failure == nil ||
+		facts.Failure.Code != "file_path_conflict" || facts.Failure.Name != "qa/in/notes" ||
+		row.Error == nil || *row.Error != "The file qa/in/notes on B conflicts with the file in the request." {
+		t.Fatalf("conflict: %+v failure=%+v creates=%d", row, facts.Failure, child.creates.Load())
+	}
 }
 
 type peerWorkspace struct {
 	worktree.WorkspaceResolver
-	root string
+	root, setup string
 }
 
 func (w peerWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	settings := config.DefaultWorktreesConfig()
+	settings.SetupCommand = w.setup
 	return worktree.Workspace{
 		ID:        "project",
 		Name:      "project",
 		Root:      w.root,
-		Worktrees: config.DefaultWorktreesConfig(),
+		Worktrees: settings,
 	}, nil
 }
 

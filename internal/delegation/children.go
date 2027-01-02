@@ -85,7 +85,13 @@ func (m ManagerChildren) Prompt(ctx context.Context, c *Child) error {
 }
 func (m ManagerChildren) Observe(ctx context.Context, id string) (Result, error) {
 	result, err := m.Manager.ObserveRemoteChild(ctx, id)
-	return Result{Status: result.Status, Text: result.Text, Error: result.Error, WaitingFor: result.WaitingFor}, err
+	return Result{
+		Status:     result.Status,
+		Text:       result.Text,
+		Error:      result.Error,
+		WaitingFor: result.WaitingFor,
+		release:    result.ReleaseCompleted,
+	}, err
 }
 func (m ManagerChildren) Stop(ctx context.Context, id string) error {
 	return m.Manager.StopRemoteChild(ctx, id)
@@ -110,4 +116,18 @@ func (m ManagerChildren) Exists(ctx context.Context, c *Child) (bool, error) {
 		return false, errDenied
 	}
 	return true, nil
+}
+
+// RuntimeGeneration identifies a live process for the requested provider and profile.
+func (m ManagerChildren) RuntimeGeneration(c *Child) int64 {
+	child, ok := m.Manager.Get(c.SessionID)
+	if !ok {
+		return 0
+	}
+	info := child.Info()
+	if info.RuntimeStatus != session.RuntimeStatusReady || info.ProfileID != c.ProfileID ||
+		info.Provider != c.Admission.Request.Runtime.Provider || info.ProviderRoute != session.ProviderRouteDirect {
+		return 0
+	}
+	return info.RuntimeGeneration
 }

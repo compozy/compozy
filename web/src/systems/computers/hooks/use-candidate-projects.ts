@@ -9,8 +9,8 @@ import type { ComputerPayload } from "../types";
 import { useAddProject } from "./use-add-project";
 
 /**
- * Lets Auto add the project to each candidate that does not have it. `workspaceId` is the project
- * on this computer, or null when this computer does not have it.
+ * Lets Auto add the project to each candidate that does not have it, and try a failed action again.
+ * `workspaceId` is the project on this computer, or null when this computer does not have it.
  */
 export function useCandidateProjects(
   candidates: readonly PlacementCandidateView[],
@@ -24,7 +24,10 @@ export function useCandidateProjects(
     const byId = new Map(computers.map(computer => [computer.id, computer]));
     for (const { id, state } of candidates) {
       const computer = byId.get(id);
-      if (state === "project_not_found" && computer && canAddProjects(computer)) targets.add(id);
+      // A failed action can leave the project there, so its message and another try stay.
+      const { status } = stateOf(id, workspaceId);
+      const open = state === "project_not_found" || status === "failed" || status === "adding";
+      if (open && computer && canAddProjects(computer)) targets.add(id);
     }
   }
   const projects = useQuery(projectIdentitiesOptions(LOCAL_COMPUTER_ID, targets.size > 0));

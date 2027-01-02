@@ -20,6 +20,7 @@ type Child struct {
 	Admission                                                                      *Admission
 }
 type Result struct {
+	release                         func()
 	Status, Text, Error, WaitingFor string
 	Output                          *output
 	Truncated                       bool
@@ -89,12 +90,12 @@ func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	e, err := t.load(ctx, source, id)
 	defer func() {
 		if unlock != nil {
-			unlock()
+			e.unlock(unlock)
 		}
 	}()
-	e, err := t.load(ctx, source, id)
 	if err != nil {
 		return false, err
 	}
@@ -106,10 +107,14 @@ func (t *Target) step(ctx context.Context, source, id string) (bool, error) {
 		return false, err
 	}
 	if e.row.CancelRequestedAt != "" || !t.Now().Before(last.Add(24*time.Hour)) {
-		_, err := t.stop(ctx, e)
-		return false, err
+		return false, t.stopSilent(ctx, e)
 	}
 	if e.row.Phase == running {
+		if t.clearReplacedAccount(e) {
+			if err := t.save(ctx, e, running, false); err != nil {
+				return false, err
+			}
+		}
 		if err := t.Children.Resume(ctx, e.row.SessionID); err != nil {
 			return false, t.childError(ctx, e, err)
 		}
@@ -136,15 +141,8 @@ func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release
 		*release = nil
 		return t.materialize(ctx, key, e)
 	case !p.Checked:
-		check, err := t.check(ctx, &e.admission, p.Path)
-		if err != nil {
-			return false, t.fail(ctx, e, err)
-		}
-		if check.ProfileID != p.ProfileID || check.WorkspaceID != e.row.WorkspaceID {
-			return false, t.fail(ctx, e, errDenied)
-		}
+		// Persist the creation boundary so a stop can reconcile a crash in Create.
 		p.Checked = true
-		p.Limit = check.Limit
 	case !p.Child:
 		if err := t.createChild(ctx, e); err != nil {
 			_, limited := errors.AsType[*session.AgentLimitError](err)
@@ -161,9 +159,11 @@ func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release
 		e.state.SessionID = e.row.SessionID
 		e.state.WaitingFor = ""
 	case !p.Prompt:
+		t.clearReplacedAccount(e)
 		if err := t.Children.Prompt(ctx, e.child()); err != nil {
 			return false, t.fail(ctx, e, err)
 		}
+		t.clearReplacedAccount(e)
 		p.Prompt = true
 		e.state.Status = store.SubagentStatusRunning
 		return false, t.save(ctx, e, running, false)
@@ -175,6 +175,28 @@ func (t *Target) advanceStart(ctx context.Context, key string, e *entry, release
 
 func (t *Target) createChild(ctx context.Context, e *entry) error {
 	p := &e.progress
+	child := e.child()
+	e.state.AccountLabel = ""
+	if reader, ok := t.Children.(interface {
+		Exists(context.Context, *Child) (bool, error)
+	}); ok {
+		exists, err := reader.Exists(ctx, child)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return t.release(e)
+		}
+	}
+	check, err := t.check(ctx, &e.admission, p.Path)
+	if err != nil {
+		return err
+	}
+	if check.ProfileID != p.ProfileID || check.WorkspaceID != e.row.WorkspaceID {
+		return errDenied
+	}
+	p.Limit = check.Limit
+	e.state.AbsentSkills, e.state.AbsentMCPServers = check.AbsentSkills, check.AbsentMCPServers
 	if e.admission.Request.Choice == Automatic {
 		slot, err := t.Slots.ReserveSlot(session.SlotRequest{Owner: "computer:" + e.row.SourceComputerID,
 			RequestID: e.row.DelegationID, Attempt: e.admission.Request.Attempt}, p.Limit)
@@ -189,7 +211,42 @@ func (t *Target) createChild(ctx context.Context, e *entry) error {
 	}
 	defer release()
 	p.Slot = session.SlotGrant{}
-	return t.Children.Create(admitted, e.child())
+	return t.launchChild(admitted, e, child, check.AccountLabel)
+}
+
+func (t *Target) launchChild(ctx context.Context, e *entry, child *Child, label string) error {
+	p := &e.progress
+	before := t.generation(child)
+	if err := t.Children.Create(ctx, child); err != nil {
+		return err
+	}
+	if generation := t.generation(child); before == 0 && generation > 0 && label != "" {
+		after, err := t.check(ctx, &e.admission, p.Path)
+		if err == nil && after.ProfileID == p.ProfileID && after.WorkspaceID == e.row.WorkspaceID &&
+			after.AccountLabel == label && t.generation(child) == generation {
+			e.state.AccountLabel = label
+			p.AccountGeneration = generation
+		}
+	}
+	return nil
+}
+
+func (t *Target) generation(child *Child) int64 {
+	if reader, ok := t.Children.(interface{ RuntimeGeneration(*Child) int64 }); ok {
+		return reader.RuntimeGeneration(child)
+	}
+	return 0
+}
+
+func (t *Target) clearReplacedAccount(e *entry) bool {
+	if e.state.AccountLabel == "" {
+		return false
+	}
+	if e.progress.AccountGeneration > 0 && t.generation(e.child()) == e.progress.AccountGeneration {
+		return false
+	}
+	e.state.AccountLabel = ""
+	return true
 }
 
 func (t *Target) materialize(ctx context.Context, key string, e *entry) (bool, error) {
@@ -291,7 +348,11 @@ func (t *Target) fail(ctx context.Context, e *entry, cause error) error {
 	if answer.Refusal == "" {
 		answer.Refusal = failedDelegation
 	}
-	e.state.Failure = failure{code: answer.Refusal, name: answer.Name}.payload()
+	reason := failure{code: answer.Refusal, name: answer.Name}
+	if file, ok := errors.AsType[*worktree.FileError](cause); ok && reason.code == pathConflict {
+		reason.name, reason.files = file.Path, e.admission.Request.Pack.Files
+	}
+	e.state.Failure = reason.payload()
 	return t.freeze(ctx, e, Result{Status: store.SubagentStatusFailed})
 }
 func (t *Target) observe(ctx context.Context, e *entry) error {
@@ -302,7 +363,7 @@ func (t *Target) observe(ctx context.Context, e *entry) error {
 	if store.IsSubagentStatusTerminal(result.Status) {
 		return t.freeze(ctx, e, result)
 	}
-	if result.WaitingFor == e.state.WaitingFor && result.Status == e.state.Status {
+	if !t.clearReplacedAccount(e) && result.WaitingFor == e.state.WaitingFor && result.Status == e.state.Status {
 		return nil
 	}
 	e.state.WaitingFor, e.state.Status = result.WaitingFor, result.Status
@@ -313,6 +374,7 @@ func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	if e.row.ResultJSON != "" {
 		return nil
 	}
+	t.clearReplacedAccount(e)
 	if e.progress.Child && e.progress.Path != "" && t.Trees != nil {
 		result.Output = t.capture(ctx, e)
 	}
@@ -325,7 +387,11 @@ func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	}
 	e.row.ResultJSON = raw
 	e.state.Status, e.state.Error, e.state.WaitingFor = result.Status, result.Error, ""
-	return t.save(ctx, e, settled, false)
+	if err := t.save(ctx, e, settled, false); err != nil {
+		return err
+	}
+	e.afterUnlock = result.release
+	return nil
 }
 
 func (t *Target) resumeRow(ctx context.Context, key string, r *store.TargetDelegation) error {

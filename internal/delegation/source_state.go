@@ -181,7 +181,11 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 	if state.Phase == settled {
 		next.Phase = returning
 		var err error
-		next.ReturnJSON, err = encode(state)
+		snapshot := *state
+		if f := state.Failure; f != nil && f.Code == pathConflict {
+			snapshot.Failure = failure{code: f.Code, name: f.Name, files: e.req.Wire.Pack.Files}.payload()
+		}
+		next.ReturnJSON, err = encode(&snapshot)
 		if err != nil {
 			return err
 		}

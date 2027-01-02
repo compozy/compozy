@@ -62,8 +62,11 @@ func (s *subagentService) RetryReturn(ctx context.Context, workspace, id string)
 	if err != nil {
 		return Subagent{}, err
 	}
+	if row.RemoteJSON == "" {
+		return s.retryLocalFiles(ctx, &row.SessionSubagent)
+	}
 	d, ok := s.remote.(RemoteReturns)
-	if !ok || row.RemoteJSON == "" {
+	if !ok {
 		return Subagent{}, ErrReturnNotNeeded
 	}
 	var info struct {

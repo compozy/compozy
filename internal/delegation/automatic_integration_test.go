@@ -197,8 +197,10 @@ func (f *autoPeers) probe(_ context.Context, _ *delegation.Grant, r *delegation.
 	return err
 }
 
-func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.ComputerPlacement, error) {
-	var p store.ComputerPlacement
+func (f *autoPeers) plan(
+	ctx context.Context,
+	id, files string,
+) (*store.SessionSubagent, session.DelegationPlan, error) {
 	row := store.SessionSubagent{
 		ID:                 id,
 		IdempotencyKey:     id,
@@ -221,10 +223,17 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 		Prompt:  "Inspect",
 		Request: session.SubagentRequest{
 			Isolation: row.Isolation,
-			Caller:    session.SubagentCaller{SessionID: "parent", WorkspaceID: "project"},
+			Caller:    session.SubagentCaller{SessionID: "parent", WorkspaceID: "project", TurnID: "turn"},
 		},
 	}
 	plan, err := f.source.Plan(ctx, &row, to)
+	return &row, plan, err
+}
+
+func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.ComputerPlacement, error) {
+	var p store.ComputerPlacement
+	request, plan, err := f.plan(ctx, id, files)
+	row := *request
 	if err != nil {
 		return p, err
 	}
@@ -258,8 +267,115 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 	return p, err
 }
 
-func peerDistribution(t *testing.T) {
+type stalledRetirement struct {
+	delegation.Sender
+	blocked, resume chan struct{}
+	once            sync.Once
+	starts          int
+}
+
+func (c *stalledRetirement) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	if target == "old" && op == "cancel" {
+		c.once.Do(func() { close(c.blocked) })
+		select {
+		case <-c.resume:
+			return delegation.Answer{}, computers.ErrOffline
+		case <-ctx.Done():
+			return delegation.Answer{}, ctx.Err()
+		}
+	}
+	if op == "start" {
+		c.starts++
+	}
+	return c.Sender.Send(ctx, target, op, call, path)
+}
+
+func stopBeforeStart(t *testing.T) {
 	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	link, client := newPeerLink(t)
+	call := link.seed(t, "first", nil)
+	source := link.source(t, client, call)
+	row, err := link.db.SourceDelegation(ctx, call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := row
+	next.Attempt++
+	next.AttemptsJSON = `[{"Computer":"old","Pending":true}]`
+	if err := link.db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+		t.Fatal(err)
+	}
+	stall := &stalledRetirement{Sender: client, blocked: make(chan struct{}), resume: make(chan struct{})}
+	source.Client = stall
+	result := make(chan error, 1)
+	go func() { result <- source.Dispatch(ctx, "sub") }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-stall.blocked:
+	}
+	if err := source.Cancel(ctx, "sub", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	close(stall.resume)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	target, err := link.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || stall.starts != 0 || target.RequestJSON != "" || target.CancelRequestedAt == "" {
+		t.Fatalf("starts=%d target=%+v err=%v", stall.starts, target, err)
+	}
+}
+
+func peerDistribution(t *testing.T) {
+	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
+	t.Parallel()
+	t.Run("Should release a fallback slot if the original parent runtime is gone (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		f.source.Probe = func(_ context.Context, _ *delegation.Grant, _ *delegation.Request,
+			d *computers.PlacementDecision, _ string, _ func(string) bool) error {
+			var err error
+			*d, err = computers.SelectPlacement([]computers.PlacementCandidate{
+				{ComputerID: computers.LocalID, Name: "A", WorkspaceID: "project", Preference: 50, Limit: 3},
+				{ComputerID: "target", Name: "B", WorkspaceID: "project", Preference: 100, Limit: 2},
+			})
+			return err
+		}
+		_, plan, err := f.plan(ctx, "sub", "")
+		if err != nil || plan.Reserve == nil {
+			t.Fatalf("remote plan: %v", err)
+		}
+		accepted, created, err := plan.Reserve(ctx)
+		if err != nil || !created {
+			t.Fatalf("reserve: %v", err)
+		}
+		// A replacement service has the journal and the ledger but no live parent grant.
+		service, err := session.NewSubagentService(f.link.db, f.local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.source.Roster = service.(session.RemoteRoster)
+		// Loss of reach leaves a cancel pending. Closing the remote row also clears its attachment.
+		f.source.Reach = func(context.Context, *session.Info, string) bool { return false }
+		if err := f.source.Dispatch(ctx, accepted.ID); err != nil {
+			t.Fatal(err)
+		}
+		row, err := f.link.db.GetSubagentByID(ctx, accepted.ID)
+		if err != nil || row.Status != store.SubagentStatusFailed || row.SettledAt == nil ||
+			row.RequestFingerprint != accepted.RequestFingerprint || f.local.OccupiedSlots() != 1 {
+			t.Fatalf("fallback: %+v, slots %d, error %v", row, f.local.OccupiedSlots(), err)
+		}
+	})
 	t.Run("Should keep recursive placement eligible here and prevent another hop R13", func(t *testing.T) {
 		t.Parallel()
 		f := automaticPeers(t)

@@ -150,5 +150,6 @@
     "session_subagents_failure_not_accepted": "{computer} did not accept the request for this subagent.",
     "session_subagents_failure_not_found": "{computer} no longer has this subagent.",
     "session_subagents_failure_failed": "The subagent failed on {computer}.",
-    "session_subagents_failure_canceled": "The subagent request on {computer} was canceled."
+    "session_subagents_failure_canceled": "The subagent request on {computer} was canceled.",
+    "session_subagents_failure_file_path_conflict": "{path} and another file have the same destination in the worktree."
 }

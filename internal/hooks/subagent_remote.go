@@ -42,7 +42,7 @@ type SubagentComputerPayload struct {
 	Connection    string                  `json:"connection"`
 	Start         string                  `json:"start"`
 	Cancel        string                  `json:"cancel"`
-	WaitingFor    *string                 `json:"waiting_for"`
+	WaitingFor    *string                 `json:"waiting_for"             typescript:"nullable"`
 	AccountLabel  string                  `json:"account_label,omitempty"`
 	LastContactAt string                  `json:"last_contact_at"`
 	Absent        *SubagentAbsentPayload  `json:"absent,omitempty"`

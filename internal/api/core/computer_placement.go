@@ -180,6 +180,9 @@ func (h *BaseHandlers) readPlacementCapacity(
 		MCPServers:         r.MCPServers.Required,
 		OptionalMCPServers: r.MCPServers.Optional,
 	}
+	if c.ComputerID == r.ProjectComputerID {
+		input.WorkspaceID = r.WorkspaceID
+	}
 	for _, name := range r.Skills.Required {
 		input.Skills = append(input.Skills, contract.HostRequiredSkill{Name: name, InCommit: r.Skills.InCommit[name]})
 	}
@@ -207,10 +210,11 @@ func (h *BaseHandlers) readPlacementCapacity(
 			return
 		}
 	}
-	c.WorkspaceID = answer.WorkspaceID
-	if c.ComputerID == r.ProjectComputerID && c.WorkspaceID != "" {
-		c.WorkspaceID = r.WorkspaceID
+	if input.WorkspaceID != "" && answer.WorkspaceID != input.WorkspaceID {
+		c.State = hostProjectMissing
+		return
 	}
+	c.WorkspaceID = answer.WorkspaceID
 	c.Occupied, c.Limit = answer.Resources.Agents.Occupied, answer.Resources.Agents.Limit
 	c.Load = answer.Resources.CPUUtil
 	c.State = computers.CandidateState(answer.State)
@@ -363,7 +367,14 @@ func (h *BaseHandlers) placementProject(ctx context.Context, host remoteproto.Co
 	return "", ""
 }
 
-func (h *BaseHandlers) localWorkspaceForPlacement(ctx context.Context, project string) string {
+func (h *BaseHandlers) localWorkspaceForPlacement(ctx context.Context, project, id string) string {
+	if id != "" {
+		ws, err := h.Workspaces.Get(ctx, id)
+		if err != nil || ws.ID != id || h.workspaceRepositoryKey(ctx, ws) != project {
+			return ""
+		}
+		return id
+	}
 	workspaces, err := h.Workspaces.List(ctx)
 	if err != nil {
 		return ""

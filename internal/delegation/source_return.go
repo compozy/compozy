@@ -15,6 +15,8 @@ import (
 	"github.com/compozy/compozy/internal/worktree"
 )
 
+const returnStageRoot = "delegation-returns"
+
 type receipt struct {
 	State
 	Result    *Result
@@ -37,7 +39,7 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 	if !validID.MatchString(e.row.DelegationID) || !validID.MatchString(e.row.SubagentID) {
 		return errInvalid
 	}
-	dir := filepath.Join(s.Home, "delegation-returns", e.row.DelegationID)
+	dir := filepath.Join(s.Home, returnStageRoot, e.row.DelegationID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}

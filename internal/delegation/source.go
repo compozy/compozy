@@ -50,6 +50,7 @@ type Source struct {
 	BundleLimit int64
 	Now         func() time.Time
 	locks       locks
+	starts      locks
 	workers     sync.Map
 	transfers   sync.Map
 	retry       retries
@@ -248,14 +249,24 @@ func (s *Source) reserve(
 	if err := place(row, fixed, &fixed.Choice); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	if err := s.Trees.PinSubagentCommit(ctx, fixed.ProjectRoot, journal.DelegationID, fixed.Wire.Head); err != nil {
+	unlock, err := s.locks.acquire(ctx, delegationID)
+	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	saved, created, err := s.DB.ReserveRemoteSubagent(ctx, row, &journal)
+	defer unlock()
+	if err := s.trackInputPin(delegationID, fixed.ProjectRoot); err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	var saved store.SessionSubagent
+	var created bool
+	err = s.Trees.PinSubagentCommit(ctx, fixed.ProjectRoot, delegationID, fixed.Wire.Head)
+	if err == nil {
+		saved, created, err = s.DB.ReserveRemoteSubagent(ctx, row, &journal)
+	}
 	if !created || err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.ProjectRoot, journal.DelegationID))
+		err = errors.Join(err, s.reconcileInputPin(cleanup, delegationID))
 	}
 	return saved, created, err
 }

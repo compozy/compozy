@@ -275,12 +275,47 @@ func peerReturns(t *testing.T) {
 		!after.SettledAt.Equal(*r.SettledAt) {
 		t.Fatalf("retry: %+v %v", ret, err)
 	}
+	recoverReturnStages(t, s, call.ID)
 	data, err := os.ReadFile(filepath.Join(ret.Path, "qa/report"))
 	if err != nil || string(data) != "original" {
 		t.Fatalf("frozen files: %q %v", data, err)
 	}
 	if err := restarted.RetryReturn(ctx, "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
 		t.Fatalf("second retry: %v", err)
+	}
+}
+
+func recoverReturnStages(t *testing.T, s *delegation.Source, id string) {
+	t.Helper()
+	ctx := t.Context()
+	row, err := s.DB.SourceDelegation(ctx, id)
+	if err != nil || row.Phase != "closed" {
+		t.Fatalf("closed delegation: %s %v", row.Phase, err)
+	}
+	for _, phase := range []string{"returning", "closed"} {
+		next := row
+		next.Phase = phase
+		if err := s.DB.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(s.Home, "delegation-returns", id)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "files"), []byte("private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Recover(ctx, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("return stage after %s: %v", phase, err)
+		}
+		current, err := s.DB.SourceDelegation(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row = current
 	}
 }
 
@@ -325,6 +360,43 @@ func (l *peerLink) returnState(t *testing.T) (store.SessionSubagent, delegation.
 		t.Fatalf("missing return: %+v, %v", f, err)
 	}
 	return row, f
+}
+
+func peerInterruptedReport(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	l.prepareTree(t)
+	if err := os.WriteFile(filepath.Join(l.childPath, "qa", "second"), []byte("two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(l.target.Home, "delegations", "source", "first", "output")
+	targetStage := interruptedPackStage(t, dir, "collected", "qa/report")
+	s := l.settledChild(t, c)
+	stage := interruptedPackStage(t, filepath.Join(s.Home, "subagents", "sub"), "files", "qa/report")
+	if err := os.MkdirAll(filepath.Join(s.Home, "delegation-returns", "first"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Recover(t.Context(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{targetStage, stage} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("interrupted return: %v", err)
+		}
+	}
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if files == nil || files.State != "returned" || files.FilesTotal != 2 {
+		t.Fatalf("return: %+v", files)
+	}
+	for name, want := range map[string]string{"report": "original", "second": "two"} {
+		if data, err := os.ReadFile(filepath.Join(files.Path, "qa", name)); err != nil || string(data) != want {
+			t.Fatalf("file %s: %q %v", name, data, err)
+		}
+	}
 }
 
 func peerInterruptedReturn(t *testing.T) {
@@ -474,5 +546,109 @@ func peerShortExport(t *testing.T) {
 		if row.SettledAt == nil || f.Code.State != "returned" {
 			t.Fatalf("resume: %+v", f.Code)
 		}
+	}
+}
+
+func peerDirectoryReturn(t *testing.T) {
+	t.Parallel()
+	for _, part := range []string{"bundle", "files"} {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			l, client := newPeerLink(t)
+			l.prepareTree(t)
+			s := l.settledChild(t, client)
+			roster := &returnRoster{}
+			s.Roster = roster
+			l.unavailablePart = part
+			if err := s.Dispatch(t.Context(), "sub"); !errors.Is(err, computers.ErrRequestFailed) {
+				t.Fatalf("directory unavailable: %v", err)
+			}
+			row, f := l.returnState(t)
+			files := session.SubagentFileReturn(&row)
+			if row.SettledAt != nil || roster.results != 0 || files == nil || files.State != "pending" ||
+				part == "bundle" && f.Code.State != "pending" || part == "files" && f.Code.State != "returned" {
+				t.Fatalf("premature settlement: %+v, %+v", f, files)
+			}
+			l.unavailablePart = ""
+			if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				t.Fatal(err)
+			}
+			row, f = l.returnState(t)
+			files = session.SubagentFileReturn(&row)
+			if row.SettledAt == nil || roster.results != 1 || f.Code.State != "returned" ||
+				files == nil || files.State != "returned" {
+				t.Fatalf("retry: %+v, %+v", f, files)
+			}
+		})
+	}
+}
+
+type targetEvents struct {
+	delegation.Journals
+	phase string
+	saved chan struct{}
+	once  sync.Once
+}
+
+func (db *targetEvents) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	err := db.Journals.SaveTargetDelegation(ctx, old, next)
+	if err == nil && next.Phase == db.phase {
+		db.once.Do(func() { close(db.saved) })
+	}
+	return err
+}
+
+func (l *peerLink) runUntil(t *testing.T, phase string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	events := &targetEvents{Journals: l.db, phase: phase, saved: make(chan struct{})}
+	l.target.DB = events
+	if err := l.target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Go(func() { l.target.Run(ctx, slog.Default()) })
+	select {
+	case <-events.saved:
+	case <-ctx.Done():
+		t.Fatalf("target did not reach %s", phase)
+	}
+}
+
+func peerTimeoutReturn(t *testing.T) {
+	t.Parallel()
+	l, client := newPeerLink(t)
+	git := l.prepareTree(t)
+	call := l.seed(t, "first", nil)
+	s := l.source(t, client, call)
+	ctx := t.Context()
+	l.lost = true
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	child := &peerChild{}
+	l.target.Children, l.target.Slots = child, child
+	l.runUntil(t, "running")
+	future := time.Now().Add(25 * time.Hour)
+	l.target.Now = func() time.Time { return future }
+	l.runUntil(t, "settled")
+	replay, err := client.Send(ctx, "target", "start", call, "")
+	if err != nil || replay.Refusal != "" || replay.State == nil ||
+		replay.State.Status != store.SubagentStatusCanceled {
+		t.Fatalf("replay after timeout: %+v %v", replay, err)
+	}
+	for range 2 {
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row, f := l.returnState(t)
+	target, err := l.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || target.Phase != "closed" || row.Status != store.SubagentStatusCanceled ||
+		f.Code.State != "returned" || git(l.checkout, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
+		child.creates.Load() != 1 || child.prompts.Load() != 1 || child.stops.Load() != 1 {
+		t.Fatalf("timeout: %+v, target %s, error %v", f, target.Phase, err)
 	}
 }

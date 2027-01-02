@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	shellquote "github.com/kballard/go-shellquote"
 
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
@@ -46,6 +49,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should operate a live remote component with only sessions:operate [IT-032]", remoteLiveComponentJourney)
+	t.Run("Should keep one local child after a failed automatic transfer [IT-010]", automaticSubagentFallback)
 	t.Run("Should switch the CLI and resume a session stream when direct connectivity drops", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
@@ -173,6 +177,46 @@ func TestDaemonComputerJourneys(t *testing.T) {
 // deterministic regardless of ambient CI runner load.
 func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview and start with the agent of the selected checkout [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		roots := []string{prepareOperatorProject(t, t.TempDir()), prepareOperatorProject(t, t.TempDir())}
+		const origin = "https://github.com/compozy/two-checkouts.git"
+		options := placementLabOptions()
+		options.targetUnregistered = true
+		lab := newMoveDaemonLab(t, t.TempDir(), nil, options)
+		preferPlacementTarget(t, &lab)
+		var selected, agent string
+		for i, root := range roots {
+			runMoveGit(t, root, "remote", "add", "origin", origin)
+			name := "checkout-" + strconv.Itoa(i)
+			dir := filepath.Join(root, ".compozy", "agents", name)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			def := "---\nname: " + name + "\nprovider: " + acpmock.ProviderName + "\n---\nReview this project.\n"
+			if err := os.WriteFile(filepath.Join(dir, "AGENT.md"), []byte(def), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if id := registerNamedWorkspace(t, lab.source, root, name); id > selected {
+				selected, agent = id, name
+			}
+		}
+		// Origin lookup alone selects the first ID, which does not contain this agent.
+		preview := lab.source.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
+			contract.ComputerPlacementRequest{Workspace: selected, AgentName: agent})
+		preview.expect(t, http.StatusOK, selected)
+		if got := authJSON[contract.ComputerPlacementResponse](t, preview); got.ComputerID != computers.LocalID ||
+			got.WorkspaceID != selected {
+			t.Fatalf("preview for %s: %+v", selected, got)
+		}
+		create := lab.source.uds(t, http.MethodPost, controllerSessions,
+			contract.CreateSessionRequest{Workspace: selected, AgentName: agent, Computer: "auto"})
+		create.expect(t, http.StatusCreated, selected)
+		if got := authJSON[contract.SessionResponse](t, create); got.ComputerID != computers.LocalID ||
+			got.Session.WorkspaceID != selected || got.Session.AgentName != agent {
+			t.Fatalf("session for %s: %+v", selected, got)
+		}
+	})
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
@@ -706,6 +750,119 @@ func TestHostSlotOwnership(t *testing.T) {
 
 func TestAutomaticSessionDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop offline retries before an expired target key can create twice [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		options := placementLabOptions()
+		options.independentClock = true
+		var offline atomic.Bool
+		var sends atomic.Int32
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != controllerSessions {
+					next.ServeHTTP(w, r)
+					return
+				}
+				sends.Add(1)
+				if offline.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				var created contract.SessionResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated ||
+					created.Session.Placement == nil || (created.Session.Placement.Reason == "all_full") != (sends.Load() == 2) {
+					t.Errorf("target create %d = %d, %s", sends.Load(), rec.Code, rec.Body)
+				}
+				w.WriteHeader(http.StatusCreated) // Lose the answer after acceptance.
+			})
+		}, options)
+		preferPlacementTarget(t, &lab)
+		lab.source.uds(t, http.MethodPatch, contract.ComputersPath+"/local",
+			contract.PatchLocalComputerRequest{RunAgents: new(false)}).expect(t, 200, "run_agents")
+		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath,
+			contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).expect(t, 200, "configured")
+		requests := []contract.CreateSessionRequest{
+			{
+				Workspace:      lab.sourceWorkspace,
+				AgentName:      computerFixtureAgent,
+				Computer:       "auto",
+				IdempotencyKey: "reserved",
+			},
+			{Workspace: lab.sourceWorkspace, AgentName: computerFixtureAgent, Computer: "auto", IdempotencyKey: "full"},
+		}
+		for _, delta := range []time.Duration{0, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
+			lab.clock.Advance(delta)
+			offline.Store(delta == 8*time.Minute)
+			for _, req := range requests {
+				reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
+				reply.expect(t, http.StatusServiceUnavailable, "session_create_unconfirmed")
+				if got := authJSON[contract.ErrorPayload](t, reply); got.Retryable != (delta != 6*time.Minute) {
+					t.Fatalf("retry after %v: %+v", delta, got)
+				}
+			}
+		}
+		if sends.Load() != 6 {
+			t.Fatalf("got %d sends, want two creates and four disconnected attempts", sends.Load())
+		}
+	})
+	t.Run("Should recover one target session with the CLI retry command [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		var sends atomic.Int32
+		first := make(chan string, 1)
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != controllerSessions || sends.Add(1) != 1 {
+					next.ServeHTTP(w, r)
+					return
+				}
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				var created contract.SessionResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+					t.Errorf("target status %d, %v", rec.Code, err)
+				}
+				first <- created.Session.ID
+				w.WriteHeader(http.StatusCreated)
+			})
+		}, placementLabOptions())
+		preferPlacementTarget(t, &lab)
+		lab.source.uds(t, http.MethodPatch, contract.ComputersPath+"/local",
+			contract.PatchLocalComputerRequest{RunAgents: new(false)}).expect(t, 200, "run_agents")
+		var out, stderr bytes.Buffer
+		args := []string{"session", "new", "--computer", "auto", "--workspace", lab.sourceWorkspace,
+			"--agent", computerFixtureAgent, "--name", "Ada's session", "-o", "json"}
+		code := cli.ExecuteContextInHome(t.Context(), lab.source.home, args, &out, &stderr)
+		var failure contract.ErrorPayload
+		if err := json.Unmarshal(stderr.Bytes(), &failure); err != nil || code == 0 || out.Len() != 0 ||
+			failure.Code != "session_create_unconfirmed" || failure.Details["idempotency_key"] == "" {
+			t.Fatalf("first CLI call: exit %d, %s, %s", code, out.String(), stderr.String())
+		}
+		retry, err := shellquote.Split(failure.Details["retry_command"])
+		if err != nil || len(retry) < 2 || retry[0] != "compozy" ||
+			retry[len(retry)-1] != failure.Details["idempotency_key"] {
+			t.Fatalf("retry: %v, %v", retry, err)
+		}
+		stderr.Reset()
+		code = cli.ExecuteContextInHome(t.Context(), lab.source.home, retry[1:], &out, &stderr)
+		var got cli.SessionRecord
+		if err := json.Unmarshal(
+			out.Bytes(),
+			&got,
+		); err != nil || code != 0 || got.ID == "" ||
+			got.Name != "Ada's session" {
+			t.Fatalf("second CLI call: exit %d, %s, %s", code, out.String(), stderr.String())
+		}
+		select {
+		case id := <-first:
+			if got.ID != id || sends.Load() != 2 {
+				t.Fatalf("first session %q, retry %q, sends %d", id, got.ID, sends.Load())
+			}
+		default:
+			t.Fatal("target did not accept the first request")
+		}
+		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
+	})
 	t.Run("Should keep the target across lost replies and a change of transport [IT-002]", func(t *testing.T) {
 		t.Parallel()
 		var drop, offline, reject atomic.Bool
