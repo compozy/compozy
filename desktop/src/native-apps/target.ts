@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 
-import { fields, records, type Call, type Fields, type Reply } from "./mac-service";
+import { fields, records, type Call, type Fields, type Reply } from "./bounded-service";
 import type { App, Command, Snapshot } from "./protocol";
 
 export function stale(): never {
@@ -84,7 +84,7 @@ const securityOwners = new Set([
   "authorizationhost",
 ]);
 
-export async function guard(call: Call, target?: Target) {
+export async function checkWindow(call: Call, target?: Target) {
   const windows = records((await call("list_windows", { on_screen_only: true })).data.windows);
   if (windows.some(row => securityOwners.has(String(row.app_name)))) stale();
   if (
@@ -97,6 +97,10 @@ export async function guard(call: Call, target?: Target) {
     )
   )
     stale();
+}
+
+export async function guard(call: Call, target?: Target) {
+  await checkWindow(call, target);
   const { data } = await call("check_permissions", { prompt: false });
   if (
     data.accessibility !== true ||
@@ -152,10 +156,12 @@ function sensitive(row: Fields) {
   return (
     row.secure === true ||
     row.is_password === true ||
+    row.password === true ||
+    row.protected === true ||
+    row.is_protected === true ||
     row.is_secure === true ||
     [row.role, row.subrole, row.automation_id, row.label, row.title, row.description].some(
-      item =>
-        typeof item === "string" && /securetext|secure text|password|passcode|senha/iu.test(item)
+      item => typeof item === "string" && /secure[ _-]?text|password|passcode|senha/iu.test(item)
     )
   );
 }

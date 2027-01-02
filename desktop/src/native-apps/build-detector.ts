@@ -15,7 +15,7 @@ export function compileDetector(directory: string, proof = false): void {
       ? ["-framework", "ApplicationServices"]
       : platform === "linux"
         ? ["-lXi", "-lX11", "-pthread"]
-        : ["-luser32"];
+        : ["-luser32", "-ladvapi32", "-lwtsapi32", "-lshell32", "-lversion"];
   const compile = (sources: string[], output: string, extra: string[] = []) => {
     execFileSync(
       platform === "win32" ? "clang" : "cc",
@@ -23,7 +23,12 @@ export function compileDetector(directory: string, proof = false): void {
       { cwd: join(import.meta.dir, "input"), stdio: "inherit", timeout: 60_000 }
     );
   };
-  compile(["main.c", platform + ".c"], detectorPath(directory));
+  const guard = platform === "win32" ? ["guard-win32.c"] : [];
+  compile(
+    ["main.c", platform + ".c", ...guard],
+    detectorPath(directory),
+    proof ? ["-DCOMPOZY_PROOF"] : []
+  );
   if (proof) {
     compile(["inject.c"], injectorPath(directory), platform === "linux" ? ["-lXtst"] : []);
   }

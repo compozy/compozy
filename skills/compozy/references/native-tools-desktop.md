@@ -103,9 +103,12 @@ and `compozy__terminal_request_input`. Resolve each descriptor before calling it
 for activation, approval, shared-input, generation, capability, error, and CLI-fallback rules. To wait
 on a command, inside or outside the turn, pair `terminal_exec` with `compozy__monitor_create`.
 
-## Desktop apps on macOS
+## Desktop apps
 
 Use these tools only in an active session on the local computer.
+Use macOS or Windows x64. Windows requires a direct executable in Program Files.
+Use the exact `app_id` from the grant. A path, shortcut or display name cannot replace it.
+Windows has no macOS permission list. Stop on a remote session, elevated app or security prompt.
 Only the operator can enable desktop apps, grant or remove permission, or stop input.
 Full access and remembered approvals cannot replace the permission for this agent and app.
 
