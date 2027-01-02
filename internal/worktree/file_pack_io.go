@@ -220,7 +220,15 @@ func DiscardPackStages(dir, base string) (err error) {
 		if !ok || len(suffix) != 32 || strings.Trim(suffix, "0123456789abcdef") != "" {
 			continue
 		}
-		if err := parent.RemoveAll(name); err != nil {
+		stage, err := parent.OpenDirectoryForMove(name)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrNotDirectory) ||
+			errors.Is(err, fileutil.ErrSymlink) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(stage.RemoveBoundTree(), stage.Close()); err != nil {
 			return err
 		}
 	}

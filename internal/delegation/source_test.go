@@ -36,7 +36,13 @@ func seedSource(t *testing.T, phase string) (*Source, *globaldb.GlobalDB) {
 
 func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Source, *globaldb.GlobalDB) {
 	t.Helper()
+	return seedSourceWithID(t, phase, request, "first")
+}
+
+func seedSourceWithID(t *testing.T, phase string, request *sourceRequest, id string) (*Source, *globaldb.GlobalDB) {
+	t.Helper()
 	target, _, call := testTarget(t)
+	call.ID = id
 	db := target.DB.(*globaldb.GlobalDB)
 	now := time.Now().UTC()
 	ctx := t.Context()
@@ -573,12 +579,14 @@ func TestSourceRecovery(t *testing.T) {
 	t.Parallel()
 	t.Run("Should release only pins without a committed reservation", func(t *testing.T) {
 		t.Parallel()
-		s, _ := seedSource(t, starting)
+		const live = "del-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+		const interrupted = "del-BCDEFGHIJKLMNOPQRSTUVWXYZA"
+		s, _ := seedSourceWithID(t, starting, nil, live)
 		trees, ws, git := pinRepository(t)
 		s.Trees = trees
 		ctx := t.Context()
 		head := git("rev-parse", "HEAD")
-		for _, id := range []string{"interrupted", "first"} {
+		for _, id := range []string{interrupted, live} {
 			if err := s.trackInputPin(id, ws.root); err != nil {
 				t.Fatal(err)
 			}
@@ -593,10 +601,10 @@ func TestSourceRecovery(t *testing.T) {
 			"for-each-ref",
 			"--format=%(refname)",
 			"refs/compozy/",
-		); refs != "refs/compozy/delegations/first/"+head {
+		); refs != "refs/compozy/delegations/"+live+"/"+head {
 			t.Fatal(refs)
 		}
-		if _, err := os.Stat(filepath.Join(s.Home, inputStageRoot, "interrupted")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(s.Home, inputStageRoot, interrupted)); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 	})
