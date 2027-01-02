@@ -27,7 +27,7 @@ import { SettingsGroup } from "./settings-group";
 
 /** A notice moves the focus here. The padding keeps its ring off the text and inside the page. */
 const FOCUS_TARGET_CLASS =
-  "-m-2 flex min-w-0 scroll-mt-4 flex-col rounded-xl p-2 outline-none focus-visible:shadow-focus-ring";
+  "relative -m-2 flex min-w-0 scroll-mt-4 flex-col rounded-xl p-2 outline-none focus-visible:shadow-focus-ring";
 
 export interface RestartReportSectionProps {
   /** The restart that a notice opened. */

@@ -35,7 +35,8 @@ Walk, in an isolated home with two profiles:
 7. Open the page in two windows. Continue a turn in the first one. In the second one, continue the same
    turn. Expect the current state and no error.
 8. Restart again before you continue the last turn. Expect it in the new list, with its date.
-9. Open a restart in **Earlier restarts**. Expect only its own items.
+9. Open a restart in **Earlier restarts** with the keyboard. Expect only its own items. Expect the page
+   to fill the window, without an empty strip below it.
 10. Select **Run again** on the build. Expect **Running**, then the command in its terminal.
 11. Mark a server to start again after a restart. Put a different process on its port during the restart.
     Expect the server in the open list, with the port as the reason and **Run again**. **Continue all**
