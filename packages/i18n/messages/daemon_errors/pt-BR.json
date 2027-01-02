@@ -1,5 +1,5 @@
 {
-    "daemon_errors_computer_requires_worktree": "Um subagent em outro computador precisa de um worktree próprio. Defina isolation como \"worktree\".",
+    "daemon_errors_computer_requires_worktree": "Um subagent em outro computador precisa de uma worktree própria. Defina isolation como \"worktree\".",
     "daemon_errors_computer_not_transitive": "Um subagent em outro computador só pode delegar nesse computador.",
     "daemon_errors_project_no_origin": "Adicione um remote do Git com o nome origin a este projeto.",
     "daemon_errors_computer_not_ready": "Ative os agents locais no outro computador primeiro.",
