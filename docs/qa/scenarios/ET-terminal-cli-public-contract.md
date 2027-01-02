@@ -140,8 +140,13 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 2. Record its terminal ID and run. Restart the lab daemon. Confirm the same ID, next run and port.
 3. Check `relaunch.state` through HTTP and UDS with `include_run=true`. Expect `ready` and no new model turn.
 4. Use `compozy terminal restartable <id> --off`. Restart again and verify that the server remains stopped.
-5. Repeat with `--on` and `terminal.relaunch = false`. Verify that the global setting prevents the start.
-6. Restore the setting. Occupy the port with another process before recovery. Expect `port_in_use` and an intact listener.
+5. Run `compozy terminal restartable <id> --on`. Set `terminal.relaunch = false`.
+   Run `compozy terminal run-again <id>`. Confirm that the server runs. Restart the lab daemon.
+   Verify that the global setting prevents the automatic start.
+6. Set `terminal.relaunch = true`. Run `compozy terminal run-again <id>`. Confirm that the server listens on port 5173.
+   Start a planned daemon restart. After the old daemon stops and before the new daemon starts, bind another process to port 5173.
+   Expect `port_in_use`. Confirm that the other process still listens on the port. Then stop that process.
 7. Repeat with a watcher and `--ready-pattern`. Use an unmatched pattern and confirm `unconfirmed` after 60 seconds.
 8. Make the watcher exit before readiness. Verify the 5-second and 30-second delays, then `attempt_limit`.
-9. Select **Run again**. Confirm that the counter resets and the terminal retains its ID.
+9. Fix the watcher. Run `compozy terminal run-again <id>` with the watcher ID.
+   Confirm that the attempt counter resets and the terminal retains its ID.

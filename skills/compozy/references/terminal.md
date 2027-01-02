@@ -383,6 +383,7 @@ Read the previous output with its run number while the new process runs.
 ### Automatic starts
 
 In `compozy__terminal_exec`, set `restartable: true` only for safe servers or watchers.
+Do not set `restartable` as a remote agent.
 Never mark migrations, deployments, builds or tests.
 Optionally set `ready.port` or `ready.pattern`.
 Use `env` references. Never use inline secrets or stdin credentials.
