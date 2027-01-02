@@ -39,13 +39,24 @@ type pushProvider struct {
 }
 
 func (p *pushProvider) Send(ctx context.Context, message push.Message) push.Result {
+	p.mu.Lock()
+	result := p.result
+	p.mu.Unlock()
+	if result.Code == "access_token_failed" {
+		return result
+	}
+	if message.BeginDispatch != nil {
+		if err := message.BeginDispatch(ctx); err != nil {
+			return push.Result{DispatchError: err}
+		}
+	}
 	if p.beforeSend != nil {
 		p.beforeSend(ctx, message)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, message)
-	return p.result
+	return result
 }
 
 func (p *pushProvider) answer(result push.Result) {
@@ -104,7 +115,7 @@ func newOutboxFixture(t *testing.T) *outboxFixture {
 
 func (f *outboxFixture) newService() *push.Service {
 	return push.New(f.store, push.Config{
-		Now: func() time.Time { return f.now }, APNs: f.provider,
+		Now: func() time.Time { return f.now }, APNs: f.provider, FCM: f.provider,
 		Entitled: func(context.Context, *store.Queries, string, time.Time) (bool, error) { return !f.free, nil },
 	})
 }
@@ -791,6 +802,9 @@ func TestPushNotices(t *testing.T) {
 			t.Fatalf("claim = %d, err = %v", len(rows), err)
 		}
 		// Lose the process after acceptance, before it can record the result.
+		if err := f.store.BeginNoticeDispatch(t.Context(), rows[0].ID, rows[0].Attempts); err != nil {
+			t.Fatal(err)
+		}
 		if !f.provider.Send(t.Context(), push.Message{EventID: rows[0].EventID}).Accepted {
 			t.Fatal("provider refused the notice")
 		}
@@ -807,6 +821,51 @@ func TestPushNotices(t *testing.T) {
 		f.deliver(t)
 		f.expectSent(t, sending.EventID)
 	})
+
+	for _, tc := range []struct {
+		name       string
+		uncertain  bool
+		atDeadline bool
+	}{
+		{name: "Should count a token failure before dispatch after restart"},
+		{name: "Should remember a possible send before a token failure", uncertain: true},
+		{name: "Should count a token failure at the retry deadline", atDeadline: true},
+		{name: "Should remember a possible send at the retry deadline", uncertain: true, atDeadline: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOutboxFixture(t)
+			f.phone.input.Platform = remoteproto.PushPlatformFCM
+			f.phone.input.Prefs = &remoteproto.PushPrefs{Notices: true}
+			f.register(t, f.phone)
+			alert := notice("token", 1)
+			f.relay(t, alert, queued, "")
+			created := f.now
+			want := remoteproto.PushReasonExpired
+			if tc.uncertain {
+				f.provider.answer(push.Result{Retry: true, Code: "network"})
+				f.deliver(t)
+				f.expectSent(t, alert.EventID)
+				f.now = f.now.Add(time.Minute)
+				want = remoteproto.PushReasonDeliveryUnknown
+			}
+			if tc.atDeadline {
+				f.now = created.Add(push.OutboxLifetime - time.Second)
+			}
+			f.provider.answer(push.Result{Retry: true, Code: "access_token_failed"})
+			f.deliver(t)
+			if !tc.atDeadline {
+				f.expectOutcome(t, alert.EventID, queued, "")
+				f.now = created.Add(push.OutboxLifetime + time.Minute)
+				f.service = f.newService()
+				if err := f.service.Sweep(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.expectOutcome(t, alert.EventID, dropped, want)
+			f.relay(t, alert, dropped, want)
+		})
+	}
 
 	t.Run("Should defer a notice across workers until the request enters retry backoff", func(t *testing.T) {
 		t.Parallel()

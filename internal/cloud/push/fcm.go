@@ -128,6 +128,11 @@ func (f *FCM) Send(ctx context.Context, message Message) Result {
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
+	if message.BeginDispatch != nil {
+		if err := message.BeginDispatch(ctx); err != nil {
+			return Result{DispatchError: err}
+		}
+	}
 	response, err := f.config.Client.Do(request)
 	if err != nil {
 		return Result{Retry: true, Code: "network"}
