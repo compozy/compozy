@@ -80,7 +80,7 @@ func nativeCreateKey(scope toolspkg.Scope, id string) sessionCreateKey {
 // PlaceNativeSession keeps the native caller's authority while using the HTTP and UDS placement loop.
 func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Scope,
 	request contract.CreateSessionRequest, profile string, reach func(remoteproto.ComputerID) bool,
-	send func(remoteproto.ComputerID, *contract.CreateSessionRequest) (toolspkg.ToolResult, error),
+	send func(context.Context, remoteproto.ComputerID, *contract.CreateSessionRequest) (toolspkg.ToolResult, error),
 ) (toolspkg.ToolResult, error) {
 	// A generated ID protects the send, but the transport cannot reproduce it.
 	suppliedID := strings.TrimSpace(request.IdempotencyKey) != ""
@@ -90,9 +90,13 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 	key := nativeCreateKey(scope, request.IdempotencyKey)
 	var result toolspkg.ToolResult
 	var failure error
-	err := h.placeAutoSession(ctx, key, autoSessionRequest{request: request, reach: reach}, profile,
-		func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
-			result, failure = send(d.Chosen.ComputerID, placed)
+	err := h.placeAutoSession(
+		ctx,
+		key,
+		autoSessionRequest{request: request, reach: reach},
+		profile,
+		func(ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+			result, failure = send(ctx, d.Chosen.ComputerID, placed)
 			if failure == nil {
 				result.ComputerID = d.Chosen.ComputerID
 				return placementAttempt{outcome: placementAccepted}
@@ -142,7 +146,8 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 			uncertain.Retryable = suppliedID
 			failure = uncertain
 			return placementAttempt{outcome: placementUnconfirmed}
-		})
+		},
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeCreateError(err)
 	}

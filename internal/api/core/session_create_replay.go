@@ -24,7 +24,8 @@ const sessionCreateReplayTTL = 10 * time.Minute
 
 func sessionCreateTTL(forwarded bool) time.Duration {
 	if forwarded {
-		return sessionCreateReplayTTL + worktree.MoveProjectTimeout
+		// Allow a lost reply and one last full send after the caller's retry window.
+		return sessionCreateReplayTTL + 2*worktree.MoveProjectTimeout
 	}
 	return sessionCreateReplayTTL
 }

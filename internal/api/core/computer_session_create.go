@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/uilocale"
-	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (h *BaseHandlers) admitLocalSessionCreation(c *gin.Context) bool {
@@ -64,11 +62,11 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profile.Scope.ProfileID, id: strings.TrimSpace(req.IdempotencyKey)}
-	send := func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+	send := func(ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
 		if d.Chosen.ComputerID == computers.LocalID {
 			return h.createLocalSession(c, *placed, computers.LocalID, replay)
 		}
-		return h.createPlacedRemoteSession(c, d.Chosen, profile.ProfileName, placed, replay)
+		return h.createPlacedRemoteSession(ctx, c, d.Chosen, profile.ProfileName, placed, replay)
 	}
 	err = h.placeAutoSession(ctx, key, autoSessionRequest{request: req}, profile.ProfileName, send)
 	if expired, ok := errors.AsType[*placementReplayExpired](err); ok {
@@ -95,6 +93,7 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 }
 
 func (h *BaseHandlers) createPlacedRemoteSession(
+	ctx context.Context,
 	c *gin.Context,
 	target computers.PlacementCandidate,
 	profile string,
@@ -106,12 +105,6 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 		h.respondError(c, http.StatusInternalServerError, err)
 		return placementAttempt{}
 	}
-	wait := 30 * time.Second
-	if req.NewWorktree != nil {
-		wait = worktree.MoveProjectTimeout
-	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), wait)
-	defer cancel()
 	request, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,

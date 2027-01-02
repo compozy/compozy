@@ -355,6 +355,84 @@ func (s *hostCapacityCache) ListCollection(
 	}, nil
 }
 
+func checkDelayedPlacementRetry(t *testing.T, grant string, wait time.Duration) {
+	t.Helper()
+	sent := time.Unix(8000, 0)
+	controllerNow := sent
+	targetNow := time.Unix(1000, 0)
+	h := BaseHandlers{SessionCreateRegistry: &SessionCreateRegistry{}, Now: func() time.Time { return controllerNow }}
+	key := sessionCreateKey{id: "delayed"}
+	input := autoSessionRequest{request: contract.CreateSessionRequest{IdempotencyKey: key.id}}
+	if wait == worktree.MoveProjectTimeout {
+		input.request.NewWorktree = &contract.NewSessionWorktreeRequest{}
+	}
+	entry, finish, err := h.claimPlacement(t.Context(), key, input.request, h.nowUTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.decision.Chosen = computers.PlacementCandidate{ComputerID: "peer", WorkspaceID: "target"}
+	entry.reservationID = grant
+	var target sessionCreateReplays
+	const firstID = "first-session"
+	sends := 0
+	send := func(ctx context.Context, _ computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+		sends++
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) != wait || placed.ReservationID != grant {
+			t.Fatalf(
+				"send %d: want timeout %v and grant %q, got %v, %q",
+				sends,
+				wait,
+				grant,
+				deadline,
+				placed.ReservationID,
+			)
+		}
+		if !replay {
+			target.reserve(key, *placed, targetNow)
+			target.settle(key, &session.Info{ID: firstID}, "", targetNow, sessionCreateTTL(true))
+			controllerNow = controllerNow.Add(wait) // The first reply times out.
+			return placementAttempt{outcome: placementUnconfirmed}
+		}
+		// Delay the repeat through nearly the full send timeout, independently of the controller clock.
+		arrival := targetNow.Add(controllerNow.Sub(sent) + wait - time.Millisecond)
+		record, owner := target.reserve(key, *placed, arrival)
+		if owner || record.sessionID != firstID {
+			t.Fatalf("duplicate at %v with grant %q and timeout %v", arrival, grant, wait)
+		}
+		return placementAttempt{outcome: placementUnconfirmed}
+	}
+	if _, err := h.sendPlacedSession(
+		t.Context(),
+		send,
+		entry,
+		input.request,
+		computers.Reservation{ID: grant},
+		false,
+	); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	// Stay in the caller window through consecutive lost answers, including a full first timeout.
+	last := sent.Add(sessionCreateTTL(true) - wait)
+	for controllerNow.Before(last) {
+		controllerNow = controllerNow.Add(sessionCreateReplayTTL - time.Second)
+		if controllerNow.After(last) {
+			controllerNow = last
+		}
+		if err := h.placeAutoSession(t.Context(), key, input, "default", send); err != nil {
+			t.Fatalf("safe replay at %v: %v", controllerNow.Sub(sent), err)
+		}
+	}
+	before := sends
+	controllerNow = last.Add(time.Second)
+	err = h.placeAutoSession(t.Context(), key, input, "default", send)
+	_, expired := errors.AsType[*placementReplayExpired](err)
+	if !expired || sends != before || entry.decision.Chosen.ComputerID != "peer" {
+		t.Fatalf("late replay: %v, sends %d, choice %+v", err, sends, entry.decision.Chosen)
+	}
+}
+
 func TestPlacementProtocol(t *testing.T) {
 	t.Parallel()
 	t.Run("Should report a definite HTTP and native refusal after a competing start (UT-051)", func(t *testing.T) {
@@ -465,7 +543,7 @@ func TestPlacementProtocol(t *testing.T) {
 		entry.reservationID = "ended"
 		finish()
 		var sends int
-		send := func(d computers.PlacementDecision, req *contract.CreateSessionRequest, replay bool) placementAttempt {
+		send := func(_ context.Context, d computers.PlacementDecision, req *contract.CreateSessionRequest, replay bool) placementAttempt {
 			sends++
 			if req.PlacementRuntime != nil || req.Workspace != "destination" || req.Computer != "" ||
 				req.IdempotencyKey != key.id || req.Placed == nil {
@@ -526,7 +604,7 @@ func TestPlacementProtocol(t *testing.T) {
 			t.Fatalf("binding expires %v, target %v, want %v", entry.expires, entry.targetUntil, expires)
 		}
 		now = expires.Add(-10 * time.Second)
-		send := func(d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+		send := func(_ context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
 			if !replay || d.Chosen.ComputerID != computers.LocalID {
 				t.Fatal("expected a local replay")
 			}
@@ -548,6 +626,15 @@ func TestPlacementProtocol(t *testing.T) {
 		if !entry.expires.Equal(now.Add(sessionCreateReplayTTL)) || h.sessionCreates.entries[key].heldByPlacement {
 			t.Fatalf("local replay did not refresh and release its record: %+v", entry)
 		}
+	})
+	t.Run("Should fit the whole retry before the target forgets either grant mode [IT-002]", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			for _, grant := range []string{"", "consumed"} {
+				for _, wait := range []time.Duration{30 * time.Second, worktree.MoveProjectTimeout} {
+					checkDelayedPlacementRetry(t, grant, wait)
+				}
+			}
+		})
 	})
 	t.Run("Should extend the target window only after confirmed delivery [IT-002]", func(t *testing.T) {
 		t.Parallel()
@@ -578,7 +665,7 @@ func TestPlacementProtocol(t *testing.T) {
 		}
 		settle(&session.Info{ID: "first"}, "")
 		sends := 0
-		send := func(computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt {
+		send := func(context.Context, computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt {
 			sends++
 			if sends == 1 {
 				info, _, create, err := target.claimCreateResult(
@@ -595,15 +682,16 @@ func TestPlacementProtocol(t *testing.T) {
 			}
 			return placementAttempt{outcome: placementUnconfirmed}
 		}
-		for i, delta := range []time.Duration{8 * time.Minute, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
+		for i := range 5 {
+			delta := 8 * time.Minute
 			controllerNow = controllerNow.Add(delta)
 			targetNow = targetNow.Add(delta)
 			err := h.placeAutoSession(t.Context(), key, input, "default", send)
-			if i < 3 && err != nil {
+			if i < 4 && err != nil {
 				t.Fatal(err)
 			}
-			if i == 3 {
-				if _, ok := errors.AsType[*placementReplayExpired](err); !ok || sends != 3 {
+			if i == 4 {
+				if _, ok := errors.AsType[*placementReplayExpired](err); !ok || sends != 4 {
 					t.Fatalf("expired replay: sends %d, error %v", sends, err)
 				}
 			}
@@ -623,7 +711,7 @@ func TestPlacementProtocol(t *testing.T) {
 			t.Fatal(err)
 		}
 		replays.settle(key, &session.Info{ID: "one"}, "", now, sessionCreateTTL(true))
-		retry := now.Add(worktree.MoveProjectTimeout + 10*time.Minute - time.Second)
+		retry := now.Add(2*worktree.MoveProjectTimeout + 10*time.Minute - time.Second)
 		got, owner, err := replays.claim(t.Context(), key, request, retry)
 		if err != nil || owner || got.sessionID != "one" {
 			t.Fatalf("late replay = %+v, %v", got, err)

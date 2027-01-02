@@ -192,7 +192,9 @@ The `placement_runtime` field specifies the provider and model for selection. Th
 Auto generates a key for `session new` unless you supply `--idempotency-key`.
 If the CLI shows a retry command, use that command within ten minutes. It includes the original key.
 For the API, repeat the same request with the same `idempotency_key` only when `retryable` is true.
-If the key can no longer identify the session, inspect existing sessions before you try again.
+The target keeps a forwarded key for 32 minutes. This covers two worktree requests and the ten-minute retry window.
+If the full request timeout exceeds the remaining time, the controller sends nothing.
+If `session_create_unconfirmed` does not permit a retry, check existing sessions before another attempt.
 The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
 A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
 A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
