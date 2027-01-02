@@ -497,9 +497,7 @@ func CheckReceivedWorktreeRetry(desktop context.Context, t *testing.T) {
 		sessionManagerStub
 		hostSlotLedger
 	}{
-		sessionManagerStub: sessionManagerStub{
-			status: func(context.Context, string) (*session.Info, error) { return created, nil },
-		},
+		status:         func(context.Context, string) (*session.Info, error) { return created, nil },
 		hostSlotLedger: newPlacementManager(t, 2),
 	}
 	h := BaseHandlers{
