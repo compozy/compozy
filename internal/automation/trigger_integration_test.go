@@ -306,7 +306,8 @@ func TestDiscardedJobReplay(t *testing.T) {
 			}
 			if act {
 				job.TargetKind, job.TargetInstanceScope = TargetKindAgentInstance, "global"
-				job.DeliveryMode, job.AuthoredBy, job.AuthorWordsJSON = DeliveryModeAct, "operator", "[]"
+				job.DeliveryMode, job.AuthoredBy = DeliveryModeAct, "operator"
+				job.SetAuthorEvidence("", "[]")
 			}
 			job, err := db.CreateJob(ctx, job)
 			if err != nil {

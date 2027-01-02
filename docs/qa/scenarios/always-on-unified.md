@@ -318,3 +318,12 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 9. Repeat steps 2 and 4 at 390 px in Portuguese with the keyboard only.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
+
+## Limits for a new agent move (US-024)
+
+1. Open **Settings → Automation**. Check the default size of 16 MiB and the timeout of 10 minutes per step.
+2. Set 257 MiB and 59 seconds. Check both errors in English and Brazilian Portuguese. Save must stay disabled.
+3. Start a move. Change the limits to 32 MiB and 5 minutes. Save without a restart.
+4. Check that the current move keeps its original limits. The next move must use the new limits.
+5. Read `/api/settings/always-on`. Expect `move_max_payload_bytes` of 33554432 and `move_phase_timeout` of `5m0s`.
+6. Restore both original limits.

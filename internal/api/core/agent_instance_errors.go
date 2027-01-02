@@ -43,6 +43,8 @@ func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
 		{agentinstance.ErrWorkspaceAccessDenied, http.StatusForbidden},
 		{agentinstance.ErrSessionNotRoot, http.StatusUnprocessableEntity},
 		{agentinstance.ErrScopeMismatch, http.StatusUnprocessableEntity},
+		{agentinstance.ErrInstanceMoving, http.StatusConflict},
+		{agentinstance.ErrInstanceMoved, http.StatusConflict},
 		{agentinstance.ErrPaused, http.StatusConflict},
 		{agentinstance.ErrBudgetHistoryUncertain, http.StatusConflict},
 		{agentinstance.ErrDepth, http.StatusForbidden},

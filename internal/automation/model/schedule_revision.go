@@ -34,7 +34,8 @@ func ScheduleRevision(job *Job, action *ScheduleAction) string {
 		ActionID: job.ActionID, LinkedBy: job.ActionLinkedBy, Action: action,
 		Target: target,
 		Author: job.AuthoredBy, Level: job.AuthorLevel, Grant: job.GrantCeiling,
-		AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON, Prompt: job.Prompt, Reads: job.RequiredReads,
+		AuthorInstance: job.AuthorInstanceID(), Words: job.AuthorWordsJSON(),
+		Prompt: job.Prompt, Reads: job.RequiredReads,
 	}, json.Deterministic(true))
 	if err != nil {
 		return ""

@@ -78,16 +78,8 @@ func (s *Scheduler) claimScheduledJob(
 		Misfire:             misfire,
 		SkipReason:          skipReason,
 	}
-	if job.ActionID != "" && skipReason == "" {
-		d, ok := s.dispatcher.(*Dispatcher)
-		if !ok {
-			return scheduledJobClaimResult{}, ErrActionNotFound
-		}
-		revision, err := d.actionRevision(ctx, &job)
-		if err != nil {
-			return scheduledJobClaimResult{}, err
-		}
-		claim.ActionID, claim.ActionRevision = job.ActionID, revision
+	if err := s.setClaimAction(ctx, &job, &claim); err != nil {
+		return scheduledJobClaimResult{}, err
 	}
 	if s.store != nil {
 		// Claims yield to scheduler backoff; finalization retains its independent persistence budget.
@@ -108,6 +100,22 @@ func (s *Scheduler) claimScheduledJob(
 	state = schedulerStateAfterInMemoryClaim(registration.state, claim, nextRun)
 	// Keep one-shot registrations until dispatch has a durable disposition.
 	return scheduledJobClaimResult{claim: claim, state: state, skipped: skipReason != "", skipReason: skipReason}, nil
+}
+
+func (s *Scheduler) setClaimAction(ctx context.Context, job *Job, claim *SchedulerClaim) error {
+	if job.ActionID == "" || claim.SkipReason != "" {
+		return nil
+	}
+	d, ok := s.dispatcher.(*Dispatcher)
+	if !ok {
+		return ErrActionNotFound
+	}
+	revision, err := d.actionRevision(ctx, job)
+	if err != nil {
+		return err
+	}
+	claim.ActionID, claim.ActionRevision = job.ActionID, revision
+	return nil
 }
 
 // Remember a job whose admission was held so startup does not discard it as a misfire.

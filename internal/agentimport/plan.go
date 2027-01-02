@@ -219,9 +219,9 @@ func (b *Bundle) orderedEntries() []entry {
 	}
 	firstNote := len(entries)
 	// Append-only text stores put the newest undated item last.
-	for i := len(b.entries) - 1; i >= 0; i-- {
-		if b.entries[i].kind == KindNote {
-			entries = append(entries, b.entries[i])
+	for _, item := range slices.Backward(b.entries) {
+		if item.kind == KindNote {
+			entries = append(entries, item)
 		}
 	}
 	slices.SortStableFunc(entries[firstNote:], func(a, b entry) int { return b.date.Compare(a.date) })

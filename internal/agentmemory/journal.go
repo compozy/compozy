@@ -179,8 +179,7 @@ func (d *Delta) reverse(current string) (string, error) {
 			return "", ErrChangedAgain
 		}
 	}
-	for i := len(d.After) - 1; i >= 0; i-- {
-		item := d.After[i]
+	for _, item := range slices.Backward(d.After) {
 		at := item.At
 		if at >= len(rows) || rows[at] != item.Text {
 			at = slices.Index(rows, item.Text)
