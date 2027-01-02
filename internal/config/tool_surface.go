@@ -210,6 +210,7 @@ func RedactedConfigMap(cfg *Config) map[string]any {
 		return map[string]any{}
 	}
 	addQuietCompatibilityView(cfg, values)
+	addWorktreeCloneCompatibilityView(cfg, values)
 	addAutomationTimezoneView(cfg, values)
 	maskLoopInputSecrets(values)
 	return values
@@ -307,6 +308,7 @@ func ClassifyToolConfigPath(path []string) (PathPolicy, error) {
 	if err != nil {
 		return PathPolicy{}, err
 	}
+	clean = CanonicalToolConfigPath(clean)
 	policy := PathPolicy{Segments: clean, Kind: ConfigValueString}
 	if kind, ok := sessionEnvMutationKind(clean); ok {
 		policy.Kind = kind

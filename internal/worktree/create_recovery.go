@@ -84,35 +84,19 @@ func (s *Service) retryCreationArtifacts(
 		// Git mutations start only after the branch phase has been recorded.
 		return nil
 	}
-	if !creationInRepository(item, commonDir) {
-		return errCheckoutReplaced
-	}
-	entries, err := s.readWorktreeList(ctx, workspace.Root, commonDir)
+	targets, err := s.creationRollbackTargets(ctx, workspace.Root, commonDir, item)
 	if err != nil {
 		return err
 	}
-	branchHeld := false
-	for _, entry := range entries {
-		if canonicalComparablePath(entry.Path) != item.Path {
-			branchHeld = branchHeld || entry.Branch == item.Branch
-			continue
-		}
-		if err := s.retryCheckoutRollback(ctx, workspace, commonDir, item, entry); err != nil {
+	if targets.checkout != nil {
+		if err := s.retryCheckoutRollback(ctx, workspace, commonDir, item, *targets.checkout); err != nil {
 			return err
 		}
-	}
-	if item.CreatedBranch && item.CreatedHead != "" && branchHeld {
-		return fmt.Errorf("worktree: retry creation rollback: branch %s is checked out elsewhere", item.Branch)
 	}
 	if err := s.removePartialCheckout(ctx, workspace.Root, commonDir, item); err != nil {
 		return err
 	}
-	if item.CreatedBranch && item.CreatedHead != "" {
-		if err := s.retryCreatedBranchRollback(ctx, workspace.Root, commonDir, item); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.rollbackCreatedBranch(ctx, workspace.Root, commonDir, targets.ref, item.CreatedHead)
 }
 
 func (s *Service) retryCheckoutRollback(
@@ -256,42 +240,6 @@ func (s *Service) cleanCreationGitDir(ctx context.Context, commonDir string, ite
 		return "", ErrDirtyRequiresForce
 	}
 	return identity.adminGitDir, nil
-}
-
-// retryCreatedBranchRollback deletes the minted branch only while it still
-// points at the recorded head. A missing ref is already rolled back.
-func (s *Service) retryCreatedBranchRollback(ctx context.Context, root, commonDir string, item Worktree) error {
-	ref := "refs/heads/" + item.Branch
-	head, stderr, err := s.runner.Run(ctx, root, gitDirFlag, commonDir, "for-each-ref", "--format=%(objectname)", ref)
-	if err != nil {
-		return fmt.Errorf(
-			"worktree: read branch for creation rollback: %s: %w",
-			diagnostics.RedactAndBound(string(stderr), 2048), err,
-		)
-	}
-	switch strings.TrimSpace(string(head)) {
-	case "":
-		return nil
-	case item.CreatedHead:
-	default:
-		return fmt.Errorf("worktree: retry creation rollback: branch %s moved past its recorded head", item.Branch)
-	}
-	if _, stderr, err := s.runner.Run(
-		ctx,
-		root,
-		gitDirFlag,
-		commonDir,
-		"update-ref",
-		"-d",
-		ref,
-		item.CreatedHead,
-	); err != nil {
-		return fmt.Errorf(
-			"worktree: retry branch rollback: %s: %w",
-			diagnostics.RedactAndBound(string(stderr), 2048), err,
-		)
-	}
-	return nil
 }
 
 type interruptedCheckout int

@@ -6464,6 +6464,81 @@ func TestBootConfigOwnsProcessLogging(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should log the old worktree key once across boot reload and tool calls", func(t *testing.T) {
+		// A separate process isolates the first use of the key and the process logger.
+		const helper = "COMPOZY_TEST_WORKTREE_CLONE_WARNING"
+		if os.Getenv(helper) != "1" {
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := execabs.CommandContext(t.Context(), binary, "-test.run="+t.Name())
+			cmd.Env = append(os.Environ(), helper+"=1")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("warning process: %v, %s", err, output)
+			}
+			return
+		}
+
+		t.Setenv("COMPOZY_INTERNAL_LOG_MIRROR_STDERR", "0")
+		home := testHomePaths(t)
+		if err := os.WriteFile(
+			home.ConfigFile,
+			[]byte("[worktrees]\nclone_child_checkouts = false\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		d, err := New(WithHomePaths(home), WithProcessLogger())
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{}
+		if err := d.bootConfig(state, &bootCleanup{}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := state.closeLogger(); err != nil {
+				t.Error(err)
+			}
+		})
+		requireOneWarning := func() {
+			t.Helper()
+			count := 0
+			for _, record := range readLogRecords(t, home.LogFile) {
+				if record["msg"] != "config.deprecated_key" {
+					continue
+				}
+				count++
+				if record["level"] != "WARN" || record["key"] != "worktrees.clone_child_checkouts" ||
+					record["replacement"] != "worktrees.clone_checkouts" {
+					t.Fatalf("unexpected warning: %#v", record)
+				}
+			}
+			if count != 1 {
+				t.Fatalf("got %d warnings in the daemon log, want 1", count)
+			}
+		}
+		requireOneWarning()
+
+		registry, svc, active := newLiveConfig(t, home)
+		if _, err := svc.Reload(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if state.cfg.Worktrees.CloneCheckouts || active().Worktrees.CloneCheckouts {
+			t.Fatal("boot and reload must both apply the old key")
+		}
+		result, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDConfigGet,
+			Input:  json.RawMessage(`{"path":"worktrees.clone_child_checkouts"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"value":false`))
+		requireOneWarning()
+	})
 }
 
 func readLogRecords(t *testing.T, path string) []map[string]any {

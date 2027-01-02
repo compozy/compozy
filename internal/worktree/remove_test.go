@@ -1291,7 +1291,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 		}
 		if !slices.Contains(
 			invocationCommands(fixture.runner.invocations()),
-			"--git-dir "+fixture.commonDir+" update-ref -d refs/heads/run/recover base-head",
+			"--git-dir "+fixture.commonDir+" update-ref --no-deref -d refs/heads/run/recover base-head",
 		) {
 			t.Fatal("branch-phase recovery did not compare-delete the recorded branch")
 		}
@@ -1416,7 +1416,7 @@ func TestServiceRemoveAndRecover(t *testing.T) {
 				t.Fatalf("Lstat(appearing checkout) error = %v, want preserved", err)
 			}
 			for _, command := range invocationCommands(fixture.runner.invocations()) {
-				if strings.Contains(command, "worktree remove") || strings.Contains(command, "update-ref -d ") {
+				if strings.Contains(command, "worktree remove") || strings.Contains(command, "update-ref ") {
 					t.Fatalf("recovery ran %q against a checkout that appeared meanwhile", command)
 				}
 			}
@@ -1819,7 +1819,30 @@ func newRemovalTestFixture(t *testing.T) *removalTestFixture {
 				return gitResponse{err: err}
 			}
 			return gitResponse{}
-		case call.dir == workspace.Root && command == "--git-dir "+commonDir+" update-ref -d refs/heads/run/recover base-head":
+		case command == "--git-dir "+commonDir+" worktree list --porcelain -z":
+			list := worktreeListFixture(workspace.Root, "main")
+			adminRoot := filepath.Join(commonDir, "worktrees")
+			entries, err := os.ReadDir(adminRoot)
+			if err != nil {
+				return gitResponse{err: err}
+			}
+			for _, entry := range entries {
+				backlink, err := os.ReadFile(filepath.Join(adminRoot, entry.Name(), "gitdir"))
+				if err != nil {
+					return gitResponse{err: err}
+				}
+				checkout := filepath.Dir(strings.TrimSpace(string(backlink)))
+				branch := fixture.item.Branch
+				if checkout == fixture.switchedCheckout {
+					branch = "someone-else"
+				}
+				list = append(list, worktreeListFixture(checkout, branch)...)
+			}
+			return gitResponse{stdout: list}
+		case command == "--git-dir "+commonDir+
+			" for-each-ref --format=%(refname) %(objectname) %(symref) refs/heads/run/recover":
+			return gitResponse{stdout: []byte("refs/heads/run/recover base-head \n")}
+		case call.dir == workspace.Root && command == "--git-dir "+commonDir+" update-ref --no-deref -d refs/heads/run/recover base-head":
 			return gitResponse{}
 		case strings.HasPrefix(command, "update-ref -d "):
 			return gitResponse{}
