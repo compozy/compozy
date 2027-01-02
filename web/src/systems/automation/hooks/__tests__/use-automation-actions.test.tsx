@@ -552,7 +552,7 @@ describe("automation mutation hooks", () => {
     const noFilter = { ...removedPricesTrigger, filter: undefined, filter_rules: undefined };
     const path = "*/api/automation/triggers/:id/discarded";
 
-    beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+    beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
     beforeEach(async () => {
       // These cases go through the real adapter to the route of the daemon.
       const adapter = await vi.importActual<

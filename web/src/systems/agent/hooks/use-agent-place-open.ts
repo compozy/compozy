@@ -3,7 +3,10 @@ import { useState } from "react";
 
 import type { SessionListTarget } from "@/systems/session";
 
-import type { AgentPlaceHeld } from "../components/agent-profile/agent-place-card";
+import type {
+  AgentPlaceActions,
+  AgentPlaceHeld,
+} from "../components/agent-profile/agent-place-card";
 import { agentInstanceHeldWithoutMain } from "../lib/agent-instance";
 import type { AgentTeamPlace } from "../lib/agent-team";
 import { useAgentInstanceActions } from "./use-agent-instances";
@@ -12,7 +15,9 @@ import { useAgentInstanceActions } from "./use-agent-instances";
  * **Open** on a place of the agent: its main session, which starts when it is missing. A copy that
  * a move holds cannot start one, so it opens its move.
  */
-export function useAgentPlaceOpen(places: readonly AgentTeamPlace[]) {
+export function useAgentPlaceOpen(
+  places: readonly AgentTeamPlace[]
+): Pick<AgentPlaceActions, "onOpen" | "held"> {
   const navigate = useNavigate();
   const { ensureMain } = useAgentInstanceActions();
   const [heldId, setHeldId] = useState<string | null>(null);

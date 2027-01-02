@@ -124,7 +124,7 @@ function FilterField({
         data-testid={testId}
         list={datalistId}
         onChange={event => onPatch({ field: event.target.value })}
-        placeholder="data.…"
+        placeholder="data.branch"
         value={row.field}
       />
     );

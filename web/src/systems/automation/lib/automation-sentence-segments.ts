@@ -50,16 +50,15 @@ function sentenceConditions(
   filter: Readonly<Record<string, string>> | null | undefined,
   rules: readonly AutomationFilterRule[] | null | undefined
 ): SentenceCondition[] {
-  return [
-    ...Object.entries(filter ?? {}).map(([key, value]) => ({ key, op: "equals", value })),
-    ...(rules ?? []).map(rule => ({
-      key: rule.field,
-      op: rule.op,
-      value: (rule.value ?? []).join(", "),
-    })),
-  ]
-    .map(({ key, op, value }) => ({ key: key.trim(), op, value: value.trim() }))
-    .filter(({ key, value }) => key !== "" && value !== "");
+  const conditions: SentenceCondition[] = [];
+  const add = (field: string, op: string, text: string) => {
+    const key = field.trim();
+    const value = text.trim();
+    if (key !== "" && value !== "") conditions.push({ key, op, value });
+  };
+  for (const [key, value] of Object.entries(filter ?? {})) add(key, "equals", value);
+  for (const rule of rules ?? []) add(rule.field, rule.op, (rule.value ?? []).join(", "));
+  return conditions;
 }
 
 function conditionClause(
@@ -92,9 +91,9 @@ export function conditionSegments(
   const branch = conditions.find(
     ({ key, op }) => op === "equals" && (key === "branch" || key === "data.branch")
   );
-  const clauses = conditions
-    .filter(condition => condition !== branch)
-    .map(condition => conditionClause(condition, locale));
+  const clauses = conditions.flatMap(condition =>
+    condition === branch ? [] : [conditionClause(condition, locale)]
+  );
   if (conditions.length === 0) return [];
   const segments: AutomationSentenceSegment[] = [plain(m.automation_with({}, { locale }))];
   clauses.forEach((clause, index) => {

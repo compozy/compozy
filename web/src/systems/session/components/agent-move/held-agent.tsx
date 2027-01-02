@@ -4,25 +4,22 @@
  */
 import { useLocale } from "@compozy/i18n/react";
 import { MonitorUp } from "@compozy/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "@compozy/ui";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
-import { agentMoveOptions, type AgentInstancePayload } from "@/systems/agent";
+import type { AgentInstancePayload } from "@/systems/agent";
 
 import {
   useAgentMoveOpenThere,
   type AgentPausedThere,
 } from "../../hooks/use-agent-move-open-there";
+import { useHeldAgentRow } from "../../hooks/use-held-agent-row";
 import {
-  agentHeldRow,
   agentMoveActionLabel,
-  agentMoveRow,
   agentMoveSubjectName,
   type AgentMoveAction,
-  type AgentMoveRowView,
 } from "../../lib/agent-move-copy";
 import type { SessionListTarget } from "../../types";
 import { AgentMoveDialog, AgentRestoreDialog } from "./agent-move-dialogs";
@@ -34,23 +31,6 @@ export interface HeldAgentProps {
   computerId?: ComputerId;
   /** Shows a session in the window of the list. */
   onOpenSession: (session: SessionListTarget) => void;
-}
-
-/** What the record of the move says, or the pause reason when nobody can read the record. */
-function useHeldAgentRow({
-  instance,
-  computerId,
-}: Pick<HeldAgentProps, "instance" | "computerId">) {
-  const locale = useLocale();
-  const { data: move, isLoading } = useQuery(agentMoveOptions(instance.move_id ?? "", computerId));
-  const agent = agentMoveSubjectName(instance);
-  const held = agentHeldRow(instance, locale);
-  const row: AgentMoveRowView = (move ? agentMoveRow(move, agent, locale) : null) ?? {
-    ...held,
-    title: agent,
-    line: held.title,
-  };
-  return { move: move ?? null, row, reading: isLoading };
 }
 
 /** The line of the agent in the list, with the one thing that the person can do about its move. */

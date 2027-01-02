@@ -234,7 +234,7 @@ export function useAgentProfile(input: {
   };
   const openSessionById = (id: string) =>
     void navigate({ to: "/agents/$name/sessions/$id", params: { name: agent.name, id } });
-  const { onOpen, held } = useAgentPlaceOpen(places);
+  const placeOpen = useAgentPlaceOpen(places);
   const saveIdentity = useIdentitySave(agent);
   const model = useAgentRuntimeEditor({ agent });
   const autoApprove = useSetAgentInstanceSkillAutoApprove();
@@ -265,8 +265,7 @@ export function useAgentProfile(input: {
       permissions: agentPermissionSummary(agent, locale),
     },
     placeActions: {
-      onOpen,
-      held,
+      ...placeOpen,
       onToggle: (place: AgentTeamPlace) =>
         place.instance.state === "paused"
           ? actions.resume(place.instance)

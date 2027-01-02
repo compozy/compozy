@@ -306,7 +306,7 @@ describe("A check after a change of the computer (US-012)", () => {
     return { computers, queryClient, wrapper };
   }
 
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   beforeEach(() => {
     posts.length = 0;
     vaultReads.length = 0;
