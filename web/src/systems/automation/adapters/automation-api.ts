@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/automation";
 import {
   apiClient,
   apiClientFor,
+  apiErrorCode,
   apiRequestFailed,
   defaultApiErrorMessage,
   requireResponseData,
@@ -149,7 +150,8 @@ export async function createAutomationJob(
         response,
         error
       ),
-      response.status
+      response.status,
+      apiErrorCode(error)
     );
   }
 
@@ -190,7 +192,8 @@ export async function updateAutomationJob(
         response,
         error
       ),
-      response.status
+      response.status,
+      apiErrorCode(error)
     );
   }
 

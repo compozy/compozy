@@ -234,6 +234,27 @@ describe("useAutomationEditor", () => {
     expect(result.current.editorDialogProps.editor?.draft.name).toBe(job.name);
   });
 
+  it("UT-093 says what to do when the linked action is gone at the save", async () => {
+    const job = { ...automationJobFixtures[0], profile_name: "default" };
+    updateAutomationJobMock.mockRejectedValue(
+      new AutomationApiError("action_not_found", 422, "action_not_found")
+    );
+    const { result } = renderHook(() =>
+      useAutomationEditor({ activeWorkspaceId: job.workspace_id })
+    );
+
+    act(() => result.current.openEdit(job));
+    act(() => result.current.editorDialogProps.editor?.onSubmit());
+
+    await waitFor(() =>
+      expect(result.current.editorDialogProps.editor).toMatchObject({
+        submitError:
+          "This action is not in HEARTBEAT.md anymore. Choose another action or No action, then save.",
+        submitErrorField: null,
+      })
+    );
+  });
+
   it("preserves the job owner when saving an edit from an aggregate catalog", async () => {
     const job = { ...automationJobFixtures[0], profile_name: "marketing" };
     updateAutomationJobMock.mockResolvedValue(job);

@@ -127,6 +127,7 @@ Escolha `--delivery-mode` para agendamentos com `agent_instance`. No app, seleci
 | `check`         | **Verificar em silêncio**      | Informa só o que encontrar. A verificação pode usar gravações aprovadas e ações aprovadas com aceitação automática. |
 | `report_always` | **Sempre enviar um relatório** | Envia um resumo somente leitura mesmo sem resultados. A verificação não seleciona ações automaticamente.            |
 
+No app, escolha a ação em **Depois, executar**. Ela aparece só em **Verificar em silêncio**.
 Para vincular uma ação aprovada do `HEARTBEAT.md`, use `--delivery-mode check --action label-new-bugs`.
 Na API e nas ferramentas, use `"action_id": "label-new-bugs"`. Só agendamentos de agentes sempre ativos aceitam esse campo.
 O PATCH preserva o vínculo quando você omite o campo. Use `"action_id": ""` ou `--action ""` para removê-lo.

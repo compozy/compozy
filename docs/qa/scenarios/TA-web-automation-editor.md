@@ -98,8 +98,12 @@ Then run only in Check quietly.
 3. Let an agent create the schedule with an action that has no automatic approval. Open Edit. The action
    says Needs permission and the sentence bar says Only reports. Open HEARTBEAT.md, turn on automatic
    approval and approve it. The editor then says Ready.
+   Repeat without automatic approval: choose No action and save, then choose the action again and save.
+   The editor says Ready, because you chose it.
 4. Change HEARTBEAT.md and do not approve it. Each action says Needs permission.
 5. Rename the action in HEARTBEAT.md. The editor shows the old ID with Not found and says Needs a fix.
    Choose another action or No action, then save.
+   Repeat and rename the action while the editor is open. The save fails and says that the action is
+   not in HEARTBEAT.md anymore. The draft stays.
 6. Use an agent without actions. Then run explains what an action is and opens HEARTBEAT.md.
 7. At 390px and in Portuguese, the action cards, their pills and the notices wrap inside the window.

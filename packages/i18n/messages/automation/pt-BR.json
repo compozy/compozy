@@ -879,7 +879,7 @@
     "automation_action_gone_detail": "Ação não encontrada. Ela foi renomeada ou removida do HEARTBEAT.md, então o agendamento só avisa.",
     "automation_action_blocked_detail": "O agendamento só avisa até você permitir esta ação no HEARTBEAT.md.",
     "automation_action_consent": "Você não escolheu esta ação, então precisa permitir",
-    "automation_action_consent_hint": "Ligue a aprovação automática dela no HEARTBEAT.md. Até lá, o agendamento só avisa.",
+    "automation_action_consent_hint": "Ligue a aprovação automática dela no HEARTBEAT.md. Para permitir só neste agendamento, escolha Nenhuma ação e salve, depois escolha a ação de novo. Até lá, o agendamento só avisa.",
     "automation_action_approval": "As ações de {agent} esperam a sua aprovação",
     "automation_action_approval_hint": "Aprove as ações no HEARTBEAT.md. Até lá, o agendamento só avisa.",
     "automation_actions_reading": "Lendo as ações…",
@@ -896,5 +896,6 @@
     "automation_run_linked_missing": "Ação não encontrada: {action}. Ela foi renomeada ou removida do HEARTBEAT.md.",
     "automation_run_linked_changed": "A ação {action} não foi executada. O agendamento ou a ação mudou durante a verificação.",
     "automation_run_linked_refused": "A ação {action} não foi executada.",
-    "automation_run_linked_unknown": "Ação {action}: esta versão não consegue ler o resultado."
+    "automation_run_linked_unknown": "Ação {action}: esta versão não consegue ler o resultado.",
+    "automation_save_action_gone": "Esta ação não está mais no HEARTBEAT.md. Escolha outra ação ou Nenhuma ação e salve."
 }

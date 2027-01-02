@@ -879,7 +879,7 @@
     "automation_action_gone_detail": "Action not found. It was renamed or removed from HEARTBEAT.md, so the schedule only reports.",
     "automation_action_blocked_detail": "The schedule only reports until you allow this action in HEARTBEAT.md.",
     "automation_action_consent": "You did not choose this action, so you must allow it",
-    "automation_action_consent_hint": "Turn on automatic approval for it in HEARTBEAT.md. Until then, the schedule only reports.",
+    "automation_action_consent_hint": "Turn on automatic approval for it in HEARTBEAT.md. To allow it only in this schedule, choose No action and save, then choose it again. Until then, the schedule only reports.",
     "automation_action_approval": "The actions of {agent} wait for your approval",
     "automation_action_approval_hint": "Approve them in HEARTBEAT.md. Until then, the schedule only reports.",
     "automation_actions_reading": "Reading the actions…",
@@ -896,5 +896,6 @@
     "automation_run_linked_missing": "Action not found: {action}. It was renamed or removed from HEARTBEAT.md.",
     "automation_run_linked_changed": "Action {action} did not run. The schedule or the action changed during the check.",
     "automation_run_linked_refused": "Action {action} did not run.",
-    "automation_run_linked_unknown": "Action {action}: this version cannot read the result."
+    "automation_run_linked_unknown": "Action {action}: this version cannot read the result.",
+    "automation_save_action_gone": "This action is not in HEARTBEAT.md anymore. Choose another action or No action, then save."
 }
