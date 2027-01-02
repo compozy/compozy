@@ -20,6 +20,7 @@ export const meta = definePrototype({
     { id: "day-incomplete", label: "Today · A source did not answer" },
     { id: "day-unread", label: "Today · No complete check yet" },
     { id: "day-quiet", label: "Today · Nothing found" },
+    { id: "day-limit", label: "Today · Daily limit of notices reached" },
     { id: "day-unavailable", label: "Today · Could not load" },
     { id: "partial", label: "Reports unavailable" },
     { id: "loading", label: "Loading reports" },
