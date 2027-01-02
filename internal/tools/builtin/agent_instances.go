@@ -97,11 +97,13 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},` +
 			`"offset":{"type":"integer","minimum":0,"default":0}},"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceMovePropose:
-		return instanceInputStart + `"id":{"type":"string","minLength":1},"target_computer_id":{"type":"string","minLength":1},` +
+		return instanceInputStart + `"id":{"type":"string","minLength":1},` +
+			`"target_computer_id":{"type":"string","minLength":1},` +
 			`"target_profile_id":{"type":"string"},"target_workspace_id":{"type":"string"}},` +
 			`"required":["id","target_computer_id"],"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceMoveStatus:
-		return instanceInputStart + `"move_id":{"type":"string","minLength":1}},"required":["move_id"],"additionalProperties":false}`
+		return instanceInputStart + `"move_id":{"type":"string","minLength":1}},` +
+			`"required":["move_id"],"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceDayCards:
 		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":90,"default":14}},"additionalProperties":false}`
