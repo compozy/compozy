@@ -361,8 +361,10 @@ type AgentInstanceMonthlyBudgetInput struct {
 
 // AgentInstanceMoveDefinition is a daemon API value.
 type AgentInstanceMoveDefinition struct {
-	Digest string            `json:"digest"`
-	Files  map[string]string `json:"files,omitempty"`
+	VaultNames []string          `json:"vault_names,omitempty"`
+	MCPLogins  []string          `json:"mcp_logins,omitempty"`
+	Digest     string            `json:"digest"`
+	Files      map[string]string `json:"files,omitempty"`
 }
 
 // AgentInstanceMoveEndpoint is a daemon API value.

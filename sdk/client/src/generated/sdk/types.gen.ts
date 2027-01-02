@@ -717,6 +717,8 @@ export type AgentInstanceMoveDefinition = {
   files?: {
     [key: string]: string;
   };
+  mcp_logins?: Array<string>;
+  vault_names?: Array<string>;
 };
 
 export type AgentInstanceMoveEndpoint = {

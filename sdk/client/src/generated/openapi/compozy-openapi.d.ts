@@ -13139,6 +13139,8 @@ export interface components {
       files?: {
         [key: string]: string;
       };
+      mcp_logins?: string[];
+      vault_names?: string[];
     };
     AgentInstanceMoveEndpoint: {
       computer_id: string;
