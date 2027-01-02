@@ -490,6 +490,11 @@ describe("Always-on controls", () => {
         alwaysOnPatch("agents", { ...draft, tokens: "-2", usd: "-1", expiry: "0s" }, "en").errors
       )
     ).toEqual(["tokens", "usd", "expiry"]);
+    for (const members of ["", "0", "17", "2.5"]) {
+      expect(Object.keys(alwaysOnPatch("agents", { ...draft, members }, "en").errors)).toEqual([
+        "members",
+      ]);
+    }
     expect(
       alwaysOnPatch("agents", { ...draft, usd: "1,25" }, "pt-BR").config.monthly_usd_limit
     ).toBe(1.25);
@@ -510,6 +515,8 @@ describe("Always-on controls", () => {
       delivery_check: true,
       routine_suggestions: true,
       memory_tidy: true,
+      swarm_enabled: true,
+      swarm_max_live_members: 4,
     });
   });
 });

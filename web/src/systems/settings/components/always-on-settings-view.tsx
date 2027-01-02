@@ -2,7 +2,12 @@ import { createClientId } from "@/lib/client-id";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/settings_forms";
 import { Button, Input, Switch } from "@compozy/ui";
-import type { AlwaysOnConfig, AlwaysOnDraft, AlwaysOnPanel } from "../lib/always-on-settings";
+import {
+  MAX_TEAM_MEMBERS,
+  type AlwaysOnConfig,
+  type AlwaysOnDraft,
+  type AlwaysOnPanel,
+} from "../lib/always-on-settings";
 import { SettingsGroup } from "./settings-group";
 import { SettingRow } from "./setting-row";
 import { SettingsAdvancedFold } from "./settings-advanced-fold";
@@ -205,9 +210,20 @@ function ReminderSettings({ config, draft, errors, disabled, onChange }: Props) 
   );
 }
 
+const INPUT_MODE = {
+  tokens: "numeric",
+  usd: "decimal",
+  expiry: "text",
+  members: "numeric",
+} as const;
+
 function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Props) {
   const locale = useLocale();
-  const field = (name: "tokens" | "usd" | "expiry", label: string, description: string) => (
+  const field = (
+    name: "tokens" | "usd" | "expiry" | "members",
+    label: string,
+    description: string
+  ) => (
     <SettingRow
       label={label}
       description={description}
@@ -217,8 +233,25 @@ function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Prop
           className="w-40"
           disabled={disabled}
           value={draft[name]}
-          inputMode={name === "tokens" ? "numeric" : name === "usd" ? "decimal" : "text"}
+          inputMode={INPUT_MODE[name]}
           onChange={e => onChange({ ...draft, [name]: e.target.value })}
+        />
+      }
+    />
+  );
+  const toggle = (
+    name: "swarm" | "delivery" | "suggestions" | "tidy",
+    label: string,
+    description: string
+  ) => (
+    <SettingRow
+      label={label}
+      description={description}
+      control={
+        <Switch
+          checked={draft[name]}
+          disabled={disabled}
+          onCheckedChange={checked => onChange({ ...draft, [name]: checked })}
         />
       }
     />
@@ -243,39 +276,31 @@ function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Prop
         m.settings_forms_ao_expiry({}, { locale }),
         m.settings_forms_ao_expiry_help({}, { locale })
       )}
-      <SettingRow
-        label={m.settings_forms_ao_delivery({}, { locale })}
-        description={m.settings_forms_ao_delivery_help({}, { locale })}
-        control={
-          <Switch
-            checked={draft.delivery}
-            disabled={disabled}
-            onCheckedChange={delivery => onChange({ ...draft, delivery })}
-          />
-        }
-      />
-      <SettingRow
-        label={m.settings_forms_ao_suggest({}, { locale })}
-        description={m.settings_forms_ao_suggest_help({}, { locale })}
-        control={
-          <Switch
-            checked={draft.suggestions}
-            disabled={disabled}
-            onCheckedChange={suggestions => onChange({ ...draft, suggestions })}
-          />
-        }
-      />
-      <SettingRow
-        label={m.settings_forms_ao_tidy({}, { locale })}
-        description={m.settings_forms_ao_tidy_help({}, { locale })}
-        control={
-          <Switch
-            checked={draft.tidy}
-            disabled={disabled}
-            onCheckedChange={tidy => onChange({ ...draft, tidy })}
-          />
-        }
-      />
+      {toggle(
+        "delivery",
+        m.settings_forms_ao_delivery({}, { locale }),
+        m.settings_forms_ao_delivery_help({}, { locale })
+      )}
+      {toggle(
+        "suggestions",
+        m.settings_forms_ao_suggest({}, { locale }),
+        m.settings_forms_ao_suggest_help({}, { locale })
+      )}
+      {toggle(
+        "tidy",
+        m.settings_forms_ao_tidy({}, { locale }),
+        m.settings_forms_ao_tidy_help({}, { locale })
+      )}
+      {toggle(
+        "swarm",
+        m.settings_forms_ao_swarm({}, { locale }),
+        m.settings_forms_ao_swarm_help({}, { locale })
+      )}
+      {field(
+        "members",
+        m.settings_forms_ao_members({}, { locale }),
+        m.settings_forms_ao_members_help({ max: MAX_TEAM_MEMBERS }, { locale })
+      )}
     </SettingsGroup>
   );
 }

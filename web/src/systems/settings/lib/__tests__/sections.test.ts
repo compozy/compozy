@@ -87,7 +87,11 @@ describe("settings sections metadata", () => {
   it("Should find Terminal by the keys an administrator would search", () => {
     expect(filterSettingsSections("terminal").map(section => section.slug)).toContain("terminal");
     expect(filterSettingsSections("scrollback").map(section => section.slug)).toEqual(["terminal"]);
-    expect(filterSettingsSections("recording").map(section => section.slug)).toEqual(["terminal"]);
+    // The desktop apps page holds the screen recording permission.
+    expect(filterSettingsSections("recording").map(section => section.slug)).toEqual([
+      "terminal",
+      "desktop-apps",
+    ]);
   });
 
   it("Should land every session-defaults search on General", () => {
