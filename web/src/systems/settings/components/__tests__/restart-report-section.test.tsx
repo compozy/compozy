@@ -194,7 +194,7 @@ describe("restart report", () => {
     async replyTime => {
       const user = userEvent.setup();
       const mine = restartOpenTurnFixture("mine", "Import orders from CSV");
-      const other = restartOpenTurnFixture("other", "Spring campaign", {
+      let other = restartOpenTurnFixture("other", "Spring campaign", {
         profile_id: marketingProfileFixture.id,
       });
       const reportFor = (scope: RestartScope) =>
@@ -211,7 +211,10 @@ describe("restart report", () => {
       vi.mocked(continueInterruptedSession).mockImplementation(
         () =>
           new Promise(resolve => {
-            reply = resolve;
+            reply = result => {
+              other = { ...other, outcome: "continued", can_continue: false };
+              resolve(result);
+            };
           })
       );
       const earlier = () => screen.getByRole("button", { name: /The system stopped CompozyOS/u });
