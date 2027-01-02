@@ -50,6 +50,39 @@ func TestSessionMoveWriters(t *testing.T) {
 // IT-018. Admission compares names through metadata. The message and journal exclude credentials.
 func TestInstanceMoveAccess(t *testing.T) {
 	t.Parallel()
+	t.Run("Should include only shared servers admitted to the main session", func(t *testing.T) {
+		t.Parallel()
+		manager := new(session.Manager)
+		manager.SetMCPAuthorityResolver(sessionMCPAuthorityStub{servers: []string{"shared"}})
+		auth := &nativeMCPAuthStatusProvider{status: tools.MCPAuthStatus{Status: "authenticated"}}
+		boot := &bootState{sessions: manager, mcpAuthStatus: auth}
+		boot.cfg.MCPServers = []config.MCPServer{
+			{Name: "shared", SecretEnv: map[string]string{"TOKEN": "vault:mcp/shared/token"}},
+			{Name: "other", SecretEnv: map[string]string{"TOKEN": "vault:mcp/other/token"}},
+		}
+		state := instanceMoveState{state: boot}
+		res := globaldb.MoveResources{Main: "main"}
+		var plan instancemove.Plan
+		state.moveAccessNames(t.Context(), instancemove.Endpoint{}, &config.AgentDef{}, &res, &plan)
+		if !slices.Equal(plan.Definition.MCPLogins, []string{"shared"}) ||
+			!slices.Equal(plan.Definition.VaultNames, []string{"mcp/shared/token"}) || len(plan.Missing) != 0 {
+			t.Fatalf("shared server plan = %+v", plan)
+		}
+	})
+	t.Run("Should keep declared connections when the main session authority is unavailable", func(t *testing.T) {
+		t.Parallel()
+		state := instanceMoveState{
+			state: &bootState{sessions: new(session.Manager), mcpAuthStatus: &nativeMCPAuthStatusProvider{}},
+		}
+		agent := config.AgentDef{MCPServers: []config.MCPServer{{Name: "declared"}}}
+		res := globaldb.MoveResources{Main: "main"}
+		var plan instancemove.Plan
+		state.moveAccessNames(t.Context(), instancemove.Endpoint{}, &agent, &res, &plan)
+		want := []instancemove.Item{{Code: "mcp_logins", Detail: "check_on_target"}}
+		if !slices.Equal(plan.Definition.MCPLogins, []string{"declared"}) || !slices.Equal(plan.Missing, want) {
+			t.Fatalf("incomplete authority plan = %+v", plan)
+		}
+	})
 	ctx := t.Context()
 	target := instancemove.Endpoint{ProfileID: "personal", WorkspaceID: "target"}
 	auth := &nativeMCPAuthStatusProvider{status: tools.MCPAuthStatus{Status: "authenticated"}}
@@ -63,7 +96,9 @@ func TestInstanceMoveAccess(t *testing.T) {
 	}
 	res := globaldb.MoveResources{VaultRefs: []string{"vault:automation/missing", "env:HOME"}}
 	m := instancemove.Message{Operation: "admit"}
-	state.moveAccessNames(ctx, instancemove.Endpoint{}, &agent, &res, &m.Definition)
+	var plan instancemove.Plan
+	state.moveAccessNames(ctx, instancemove.Endpoint{}, &agent, &res, &plan)
+	m.Definition = plan.Definition
 	if !slices.Equal(m.Definition.VaultNames, []string{"automation/missing", "sessions/present"}) ||
 		!slices.Equal(m.Definition.MCPLogins, []string{"linear"}) {
 		t.Fatal("The request must contain only the referenced names.")
