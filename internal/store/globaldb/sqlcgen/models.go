@@ -999,6 +999,7 @@ type AutomationChangeEffect struct {
 	State        string `json:"state"`
 	ResultJson   string `json:"result_json"`
 	At           string `json:"at"`
+	Attempt      int64  `json:"attempt"`
 }
 
 type AutomationDiscardedEvent struct {
