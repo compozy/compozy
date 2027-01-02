@@ -297,6 +297,7 @@ export type SettingsSectionSlug =
   | "mcp"
   | "automation"
   | "computers"
+  | "desktop-apps"
   | "gateway"
   | "attention"
   | "observability"

@@ -12,6 +12,7 @@ import {
   PRODUCT_METHOD_VALUES,
   type ProductMethod,
 } from "../product-contract";
+import { createPermissionSettings } from "../../native-apps/permission-settings";
 import type { GlobalShortcutPolicy } from "../../shortcuts/global-shortcut-policy";
 
 const ORIGIN = "http://127.0.0.1:2123";
@@ -29,6 +30,7 @@ const VALID_PARAMS: Record<ProductMethod, unknown> = {
   "files.open_with": { ...PARAMS, target: "cursor" },
   "attention.set_badge": { count: 1 },
   "attention.reveal": {},
+  "native_apps.open_permission": { permission: "accessibility" },
 };
 
 type Handler = (event: IpcMainInvokeEvent, method: unknown, params: unknown) => Promise<unknown>;
@@ -68,6 +70,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
   const tray = vi.fn();
   const badge = new AttentionBadge({ setBadgeCount }, platform, { createFromBitmap }, tray);
   const reveal = vi.fn();
+  const openExternal = vi.fn(async () => undefined);
   const locale = { preference: "system" as const, set: vi.fn() };
   const controller = new ProductBridgeController({
     ipcMain: {
@@ -88,6 +91,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
     },
     badge,
     reveal,
+    openPermission: createPermissionSettings({ platform, open: openExternal }),
     productTarget: () => target,
   });
   controller.register();
@@ -104,6 +108,7 @@ function harness(platform: NodeJS.Platform = "darwin") {
     tray,
     setBadgeCount,
     reveal,
+    openExternal,
     listOpenTargets,
     openWith,
     open,
@@ -310,6 +315,38 @@ describe("product bridge controller", () => {
       "not allowed from this frame"
     );
     expect(run.reveal).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["accessibility", "Privacy_Accessibility"],
+    ["screen_recording", "Privacy_ScreenCapture"],
+    ["input_monitoring", "Privacy_ListenEvent"],
+  ])("Should open only the fixed settings page of the %s permission", async (permission, pane) => {
+    const run = harness();
+    const method = "native_apps.open_permission";
+    expect(await run.invoke(run.productEvent, { permission }, method)).toBeNull();
+    expect(run.openExternal).toHaveBeenCalledExactlyOnceWith(
+      `x-apple.systempreferences:com.apple.preference.security?${pane}`
+    );
+  });
+
+  it("Should open no settings page for an address, an unknown name, or another system", async () => {
+    const method = "native_apps.open_permission";
+    const run = harness();
+    for (const params of [
+      { permission: "https://example.com" },
+      { permission: "toString" },
+      { permission: "accessibility", url: "https://example.com" },
+      {},
+    ]) {
+      await expect(run.invoke(run.productEvent, params, method)).rejects.toThrow("are invalid");
+    }
+    const other = harness("win32");
+    await expect(
+      other.invoke(other.productEvent, { permission: "accessibility" }, method)
+    ).rejects.toThrow("not available on this system");
+    expect(run.openExternal).not.toHaveBeenCalled();
+    expect(other.openExternal).not.toHaveBeenCalled();
   });
 
   it("Should show the count on the Windows taskbar button with a text for screen readers", async () => {

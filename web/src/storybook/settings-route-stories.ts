@@ -73,6 +73,13 @@ export const settingsRouteStories = [
   },
   {
     system: "settings",
+    routePath: "/settings/desktop-apps",
+    storybookPath: "/settings/desktop-apps",
+    title: "systems/settings/routes/SettingsDesktopApps",
+    storyName: "Default",
+  },
+  {
+    system: "settings",
     routePath: "/settings/account",
     storybookPath: "/settings/account",
     title: "systems/settings/routes/SettingsAccount",

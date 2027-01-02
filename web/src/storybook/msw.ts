@@ -12,6 +12,7 @@ import { handlers as filesHandlers } from "@/systems/files/mocks";
 import { handlers as loopsHandlers } from "@/systems/loops/mocks";
 import { handlers as marketplaceHandlers } from "@/systems/marketplace/mocks";
 import { handlers as modelCatalogHandlers } from "@/systems/model-catalog/mocks";
+import { handlers as nativeAppsHandlers } from "@/systems/native-apps/mocks";
 import { handlers as onboardingHandlers } from "@/systems/onboarding/mocks";
 import { handlers as osHandlers } from "@/systems/os/mocks";
 import { browserHandlers } from "@/systems/os/apps/browser/stories/browser-handlers";
@@ -73,7 +74,7 @@ export const storybookSystemHandlerGroups: StorybookHandlerGroups = {
   profiles: profileHandlers,
   "provider-usage": providerUsageHandlers,
   session: sessionHandlers,
-  settings: [...settingsHandlers, ...accountHandlers, ...computersHandlers],
+  settings: [...settingsHandlers, ...accountHandlers, ...computersHandlers, ...nativeAppsHandlers],
   skill: skillHandlers,
   terminal: terminalHandlers,
   "tool-approvals": toolApprovalsHandlers,

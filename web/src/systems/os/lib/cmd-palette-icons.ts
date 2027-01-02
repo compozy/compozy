@@ -1,5 +1,6 @@
 import {
   Activity,
+  AppWindow,
   Archive,
   ArchiveRestore,
   ArrowDown,
@@ -92,6 +93,7 @@ export const CMD_PALETTE_ICON_FALLBACK: LucideIcon = CommandGlyph;
 
 export const cmdPaletteIconRegistry: Record<string, LucideIcon> = {
   activity: Activity,
+  "app-window": AppWindow,
   archive: Archive,
   "archive-restore": ArchiveRestore,
   "arrow-down": ArrowDown,

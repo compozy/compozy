@@ -9,7 +9,17 @@ Linked computers, Windows and Linux cannot use this feature.
 ## Give an agent access
 
 Only the operator can enable access or change a permission.
-Use the app's bundle ID. This example permits the assistant in the site project to use TextEdit.
+
+1. In the CompozyOS desktop app, open **Settings → Desktop apps**.
+2. Turn on **Let agents use desktop apps**.
+3. If a macOS permission is missing, select **Open system settings** and allow CompozyOS.
+4. Select **Add an app**. Choose the project, the agent and the app.
+5. Keep **Read**, or select **Control**. The change applies at once.
+
+Each block shows one agent in one project. Select **Remove** next to an app to remove its permission.
+In a browser, the page says that the desktop app is required. It cannot open the macOS settings.
+
+You can also use the CLI with the app's bundle ID. This example permits the assistant in the site project to use TextEdit.
 
 ```sh
 compozy config set native_apps.enabled true
@@ -44,6 +54,10 @@ Check each permission that has `granted: false`.
 If the desktop app is closed or out of date, start or update it before you continue.
 
 ## Stop input or remove access
+
+While an agent uses an app, a strip above all CompozyOS windows shows the agent and the app.
+Select **Stop** in the strip to stop every agent that uses an app. The strip never shows the contents of a window.
+The settings page then shows each stopped agent with a link to its session. Send a message there to let it continue.
 
 Move the mouse or press a key to interrupt input. You can also stop all queued actions from the CLI.
 Stop blocks further input from each affected session until its next run. A new snapshot cannot override Stop.

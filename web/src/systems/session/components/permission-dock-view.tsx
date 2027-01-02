@@ -39,6 +39,8 @@ import type { PermissionDecision } from "../adapters/session-api";
 export interface PermissionDockViewProps {
   onActivate?: () => void;
   agentName: string;
+  /** What the agent asks to do with a desktop app, with the name of the app. */
+  appAction?: string | null;
   catalogTitle?: string;
   /** "1/N" when more decisions wait behind this one. */
   countLabel: string | null;
@@ -60,6 +62,7 @@ export interface PermissionDockViewProps {
 export function PermissionDockView({
   onActivate,
   agentName,
+  appAction,
   asker,
   catalogTitle,
   countLabel,
@@ -87,6 +90,7 @@ export function PermissionDockView({
     >
       <PermissionDockHead
         agentName={agentName}
+        appAction={appAction}
         asker={asker}
         catalogTitle={catalogTitle}
         countLabel={countLabel}
@@ -120,6 +124,7 @@ export function PermissionDockView({
 
 function PermissionDockHead({
   agentName,
+  appAction,
   asker,
   catalogTitle,
   countLabel,
@@ -127,7 +132,10 @@ function PermissionDockHead({
   permission,
   place,
   terminalDetail,
-}: Pick<PermissionDockViewProps, "asker" | "countLabel" | "origin" | "permission" | "place"> & {
+}: Pick<
+  PermissionDockViewProps,
+  "appAction" | "asker" | "countLabel" | "origin" | "permission" | "place"
+> & {
   agentName: string;
   catalogTitle?: string;
   terminalDetail: ReturnType<typeof terminalPermissionDetail>;
@@ -156,7 +164,7 @@ function PermissionDockHead({
             ? m.transcript_cards_reach_title({ agent: agentName, place }, { locale })
             : terminalDetail
               ? terminalAskTitle(terminalDetail, agentName, catalogTitle, locale)
-              : genericAskTitle(permission.toolName, agentName, locale)}
+              : genericAskTitle(permission.toolName, agentName, locale, appAction)}
         </Dock.Title>
         {origin}
       </span>
@@ -170,8 +178,13 @@ function PermissionDockHead({
 }
 
 /** "Allow Claude to edit file?" for known or raw tool ids; a readable runtime title leads as is. */
-function genericAskTitle(toolName: string, agentName: string, locale: Locale): string {
-  const phrase = toolAskPhrase(toolName, locale);
+function genericAskTitle(
+  toolName: string,
+  agentName: string,
+  locale: Locale,
+  appAction?: string | null
+): string {
+  const phrase = appAction ?? toolAskPhrase(toolName, locale);
   if (phrase === null) return toolName;
   const subject =
     agentName === "The agent" ? m.transcript_cards_the_agent({}, { locale }) : agentName;

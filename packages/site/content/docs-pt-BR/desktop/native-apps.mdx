@@ -9,7 +9,17 @@ O recurso não está disponível em computadores vinculados, no Windows ou no Li
 ## Permita o acesso de um agente
 
 Só o operador pode ativar o acesso ou alterar uma permissão.
-Use o identificador do pacote do app. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
+
+1. No aplicativo CompozyOS, abra **Configurações → Apps do computador**.
+2. Ative **Permitir que agentes usem apps do computador**.
+3. Se faltar uma permissão do macOS, selecione **Abrir ajustes do sistema** e permita o CompozyOS.
+4. Selecione **Adicionar app**. Escolha o projeto, o agente e o app.
+5. Mantenha **Ler** ou selecione **Controlar**. A mudança tem efeito imediato.
+
+Cada bloco mostra um agente em um projeto. Selecione **Remover** ao lado de um app para remover a permissão.
+Em um navegador, a página informa que o aplicativo é necessário. Ela não consegue abrir os ajustes do macOS.
+
+Você também pode usar a CLI com o identificador do pacote do app. Neste exemplo, o agente assistant pode usar o TextEdit no projeto site.
 
 ```sh
 compozy config set native_apps.enabled true
@@ -44,6 +54,10 @@ Confira cada permissão com `granted: false`.
 Se o aplicativo estiver fechado ou desatualizado, abra ou atualize o aplicativo antes de continuar.
 
 ## Interrompa uma ação ou remova o acesso
+
+Enquanto um agente usa um app, uma faixa acima de todas as janelas do CompozyOS mostra o agente e o app.
+Selecione **Parar** na faixa para parar todos os agentes que usam um app. A faixa nunca mostra o conteúdo de uma janela.
+Depois, a página de configurações mostra cada agente parado com um link para a sessão. Envie uma mensagem nela para o agente continuar.
 
 Mova o mouse ou pressione uma tecla para interromper a ação. Você também pode cancelar a fila pela CLI.
 O comando de parada bloqueia ações até a próxima execução de cada sessão afetada. Um novo snapshot mantém esse bloqueio.

@@ -7,6 +7,7 @@ import {
   useKnownTerminalTitle,
 } from "@/systems/terminal/parts";
 
+import { useNativeAppAsk } from "../hooks/use-native-app-ask";
 import { usePermissionAsk } from "../hooks/use-permission-ask";
 import { usePermissionAsker } from "../hooks/use-permission-asker";
 import { usePermissionDock } from "../hooks/use-permission-dock";
@@ -61,6 +62,7 @@ export function PermissionDock({
       blockedDecisions,
     });
   const { computerId, profile, sessionAgentName } = usePermissionAsker(sessionId, workspaceId);
+  const appAction = useNativeAppAsk(permission, profile, computerId);
   const agentName =
     sessionAgentName ?? reachAgent ?? m.transcript_cards_the_agent_2({}, { locale });
   const catalogTitle = useKnownTerminalTitle(
@@ -78,6 +80,7 @@ export function PermissionDock({
     <PermissionDockView
       onActivate={onActivate}
       agentName={agentName}
+      appAction={appAction}
       catalogTitle={catalogTitle}
       countLabel={countLabel}
       decide={decide}

@@ -8,6 +8,7 @@ import {
   migrationNoticesOptions,
   remoteStatusOptions,
 } from "@/systems/computers";
+import { nativeAppGrantsOptions, nativeAppSettingsStatusOptions } from "@/systems/native-apps";
 import { readActingProfile } from "@/systems/profiles";
 import {
   settingsApplyRecordsOptions,
@@ -105,6 +106,15 @@ export async function preloadSettingsComputersRoute(queryClient: QueryClient): P
     queryClient.ensureQueryData(computersListOptions()),
     queryClient.ensureQueryData(remoteStatusOptions()),
     queryClient.ensureQueryData(migrationNoticesOptions()),
+  ]);
+}
+
+export function preloadSettingsDesktopAppsRoute(queryClient: QueryClient): Promise<void> {
+  const profile = readActingProfile(queryClient);
+  return settleRouteQueries([
+    queryClient.ensureQueryData(settingsGeneralOptions()),
+    queryClient.ensureQueryData(nativeAppSettingsStatusOptions(profile)),
+    queryClient.ensureQueryData(nativeAppGrantsOptions(profile)),
   ]);
 }
 
