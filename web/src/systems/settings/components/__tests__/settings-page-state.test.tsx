@@ -16,6 +16,7 @@ import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storyAgentNames, storyWorkspaceIds } from "@/storybook/fintech-scenario";
+import { AgentIdentityProvider } from "@/systems/agent";
 import { handlers as agentHandlers } from "@/systems/agent/mocks";
 import {
   NativeAppsSettings,
@@ -165,7 +166,9 @@ describe("The desktop apps page shows the real state", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <AgentIdentityProvider>
+          <RouterProvider router={router} />
+        </AgentIdentityProvider>
       </QueryClientProvider>
     );
   }
