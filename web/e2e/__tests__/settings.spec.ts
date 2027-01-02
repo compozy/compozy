@@ -79,6 +79,7 @@ test("operator can navigate the settings shell and complete a restart-aware gene
       "MCP servers",
       "Automation",
       "Computers",
+      "Desktop apps",
       "Hooks",
       "Extensions",
       "Marketplace",
