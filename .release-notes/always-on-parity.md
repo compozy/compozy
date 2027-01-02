@@ -25,6 +25,10 @@ Add **Reserve models** to an agent. At a long provider limit, the session contin
 In **Memory**, each change has its author and an **Undo**. A follow-up names the answer that it expects and quotes an answer that is not sufficient.
 If a check cannot read a source, the report names the read that failed.
 
+**Move an agent to another computer.** Open the agent menu and select **Move to another computer**. The plan shows what moves, what stays and what to finish first.
+The agent keeps its memory, schedules and pending work, and its usage limits continue. Sign in and add secrets again on the other computer.
+If that computer is lost, remove it from your account and use **Restore here**. This needs Compozy Pro and the current version on both computers.
+
 **Desktop apps, off by default.** You can permit one agent to read or control one app on the same computer. Turn on the access in **Settings → Desktop apps**.
 You can stop the agent at any time. The access needs macOS, Windows x64 or Linux x64 with X11, and a current CompozyOS desktop app.
 On a Mac, app control comes only after the desktop release that accepts both Apple teams. Install that release before this one.

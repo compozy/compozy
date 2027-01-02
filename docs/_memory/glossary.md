@@ -1151,6 +1151,17 @@ A copy of an agent from Hermes, OpenClaw or OpenBot into a global definition. On
 The preview separates what enters from what stays out, with a reason for each item. Imported routines stay paused.
 **UI label:** "Enters" / "Entra" and "Stays out" / "Fica de fora". Do not confuse it with a [moved session](#moved-session).
 
+### Agent move
+
+The change of an always-on agent to another linked computer (`agent instance move-to-computer`, `move_id`). Only one computer runs the agent at a time.
+The agent keeps its instance ID, memory, schedules and pending work. Logins, approvals and the old conversation stay. Only a person can start, cancel or restore it.
+- The **source** is the computer that the agent leaves. The **destination** is the computer that receives it (`target` in the API).
+- The **owner generation** (`owner_generation`) tells which copy is current. Compozy Cloud keeps it. A copy with an older number stops.
+- **Restore here** starts a local copy after the other computer leaves the account. It does not include later work.
+
+**UI label:** "Move to another computer" / "Mover para outro computador", and "Restore here" / "Restaurar aqui". In Portuguese, the noun is "transferência".
+Do not confuse it with a [moved session](#moved-session), which moves one conversation and its code, or with an [agent import](#agent-import).
+
 ### Agent delivery
 
 A file, a report file or a pull request that an agent produced (`kind`). The `proof` field gives the strength of the evidence.
