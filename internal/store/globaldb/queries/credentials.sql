@@ -74,11 +74,16 @@ SELECT * FROM credential_requests WHERE session_id=sqlc.arg(session_id) AND use_
  AND (status='pending' OR (status='denied' AND decided_at>sqlc.arg(since)))
 ORDER BY status DESC, decided_at DESC LIMIT 1;
 
+-- name: SetPendingCredentialWake :exec
+-- A pending operator request has no agent to wake until an agent joins it.
+UPDATE credential_requests SET wake_state=? WHERE request_id=? AND status='pending';
+
 -- name: SettleCredentialRequest :one
 UPDATE credential_requests SET
  status=CASE WHEN sqlc.arg(now)>=expires_at THEN 'expired' ELSE sqlc.arg(wanted) END,
  reason=CASE WHEN sqlc.arg(now)>=expires_at THEN '' ELSE sqlc.arg(reason) END,
  wake_state=CASE WHEN sqlc.arg(reason)='session_ended' THEN 'none'
+ WHEN wake_state='dropped' THEN 'none'
  WHEN sqlc.arg(now)>=expires_at OR sqlc.arg(reason)<>'agent' THEN 'due' ELSE 'none' END,
  decided_at=sqlc.arg(now), decided_by=CASE WHEN sqlc.arg(now)>=expires_at THEN 'system' ELSE sqlc.arg(actor) END,
  decision_jti=CASE WHEN sqlc.arg(now)>=expires_at THEN '' ELSE sqlc.arg(jti) END

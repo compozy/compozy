@@ -80,33 +80,35 @@ func subject(r Request, s Session, u Use, p Prompt, input RequestInput, computer
 			"bind":       bind,
 		}
 	}
-	return json.Marshal(
-		map[string]any{
-			"v":            1,
-			"type":         "request",
-			"authority_id": authority,
-			"request_id":   r.RequestID,
-			"computer":     computer,
-			"profile": map[string]string{
-				"id":        r.ProfileID,
-				subjectName: r.Profile,
-			},
-			"workspace": map[string]string{"id": r.WorkspaceID, subjectName: s.Workspace},
-			"session": map[string]string{
-				"id":        r.SessionID,
-				subjectName: s.Name,
-			},
-			"agent":         r.Agent,
-			"fields":        fields,
-			"use":           destination(u, p),
-			"purpose":       input.Purpose,
-			"asked_seconds": int64(input.Duration / time.Second),
-			"created_at":    r.CreatedAt.Unix(),
-			"expires_at":    r.ExpiresAt.Unix(),
+	payload := map[string]any{
+		"v":            1,
+		"type":         "request",
+		"authority_id": authority,
+		"request_id":   r.RequestID,
+		"computer":     computer,
+		"profile": map[string]string{
+			"id":        r.ProfileID,
+			subjectName: r.Profile,
 		},
-	)
+		"workspace": map[string]string{"id": r.WorkspaceID, subjectName: s.Workspace},
+		"session": map[string]string{
+			"id":        r.SessionID,
+			subjectName: s.Name,
+		},
+		"agent":         r.Agent,
+		"fields":        fields,
+		"use":           destination(u, p),
+		"purpose":       input.Purpose,
+		"asked_seconds": int64(input.Duration / time.Second),
+		"created_at":    r.CreatedAt.Unix(),
+		"expires_at":    r.ExpiresAt.Unix(),
+	}
+	if input.Use.savedCommand {
+		payload["requested_by"] = ActorOperator
+	}
+	return json.Marshal(payload)
 }
-func existingAccess(tx Transaction, c Caller, u Use, digest string) (Request, bool, error) {
+func existingAccess(tx Transaction, c Caller, u Use, digest string, agent bool) (Request, bool, error) {
 	grants, err := tx.Active(c.SessionID, c.ProfileID)
 	if err != nil {
 		return Request{}, false, err
@@ -114,7 +116,7 @@ func existingAccess(tx Transaction, c Caller, u Use, digest string) (Request, bo
 	if g, _, err := selectGrant(grants, u, digest); err == nil {
 		return Request{Status: RequestApproved, Grant: &g}, true, nil
 	}
-	prior, err := tx.Repeat(c.SessionID, digest)
+	prior, err := tx.Repeat(c.SessionID, digest, agent)
 	if err != nil {
 		return Request{}, false, err
 	}
@@ -143,9 +145,9 @@ func (e *Engine) requireApprover(ctx context.Context, tx Transaction) error {
 	return ErrApproverMissing
 }
 
-func requestSession(tx Transaction, c Caller, u Use) (Session, error) {
+func requestSession(tx Transaction, c Caller, u Use, d Destination) (Session, error) {
 	s, err := tx.Session(c.SessionID)
-	if err != nil || !s.Active || s.Ended || s.Caller != c {
+	if err != nil || !d.permits(s, c) {
 		return Session{}, ErrSessionRequired
 	}
 	rev, err := tx.SourceID(c.ProfileID)
@@ -192,11 +194,11 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 	var r Request
 	computer := e.opts.ComputerName()
 	err = e.transact(ctx, func(tx Transaction, now time.Time) error {
-		s, err := requestSession(tx, c, u)
+		s, err := requestSession(tx, c, u, in.Use)
 		if err != nil {
 			return err
 		}
-		prior, found, err := existingAccess(tx, c, u, digest)
+		prior, found, err := existingAccess(tx, c, u, digest, !in.Use.savedCommand)
 		if err != nil || found {
 			r = prior
 			return err
@@ -228,6 +230,10 @@ func (e *Engine) Request(ctx context.Context, c Caller, in RequestInput) (Reques
 			UseDigest:       digest,
 			InputRequestID:  u.Input,
 			Created:         true,
+		}
+		if in.Use.savedCommand {
+			// Only a later agent request for the same use can enable a wake.
+			r.WakeState = WakeDropped
 		}
 		r.Subject, err = subject(r, s, u, p, in, computer, a.AuthorityID)
 		if err != nil {

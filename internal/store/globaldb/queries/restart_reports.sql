@@ -94,7 +94,13 @@ FROM daemon_restarts r ORDER BY r.rowid DESC LIMIT 1;
 -- Read labels and launch state only for the selected page, including earlier open interruptions.
 SELECT COALESCE(s.name,'') AS session_name, COALESCE(w.name,'') AS workspace_name,
     COALESCE(t.run,0) AS terminal_run, COALESCE(t.seq_limit,0) AS seq_limit,
-    COALESCE(t.not_runnable_reason,'') AS not_runnable_reason, COALESCE(t.state,'') AS terminal_state,
+    CAST(CASE WHEN t.not_runnable_reason <> '' OR NOT json_valid(t.launch_json) THEN COALESCE(t.not_runnable_reason,'')
+        WHEN json_array_length(t.launch_json, '$.credentials') > 0 AND (
+            s.id IS NULL OR s.archived_at IS NOT NULL OR
+            (s.state = 'stopped' AND COALESCE(s.stop_reason,'') NOT IN ('shutdown','agent_crashed')) OR
+            EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = s.id)
+        ) THEN 'credential_owner_unavailable' ELSE '' END AS TEXT) AS not_runnable_reason,
+    COALESCE(t.state,'') AS terminal_state,
     COALESCE(t.relaunch,'') AS relaunch,
     CAST(COALESCE(CASE json_extract(k.value,'$.kind')
         WHEN 'terminal' THEN COALESCE(NULLIF(t.command,''),t.title)

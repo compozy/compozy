@@ -110,9 +110,11 @@ A barra abaixo dela informa o que encerrou o terminal e quando.
 - **Fechar** apaga o registro e a saída salva.
 
 O CompozyOS não salva a saída depois de uma falha, quando o desligamento demora demais ou quando você desativa o salvamento. O comando e **Executar de novo** continuam disponíveis. Se detectar um segredo nos argumentos ou no ambiente, o CompozyOS omite **Executar de novo**.
-Se o comando usa uma referência do 1Password em uma variável de ambiente, o CompozyOS verifica o acesso na sessão original.
-A sessão precisa estar ativa no mesmo projeto e perfil. O CompozyOS lê o valor atual a cada execução.
-Se aparecer um pedido de senha, confira o pedido. Após a aprovação, selecione **Executar de novo**. O comando também pode exigir uma permissão separada.
+Se as permissões da sessão mudaram, a barra pede a sua aprovação. **Executar de novo** dá essa aprovação.
+
+Para uma referência do 1Password em uma variável de ambiente, o CompozyOS verifica o acesso na sessão, no projeto e no perfil originais.
+Ele lê o valor atual a cada execução. Se aparecer um pedido de senha, confira o pedido. Após a aprovação, selecione **Executar de novo**.
+A aprovação por si só não inicia o comando nem acorda o agente. Se você excluir a sessão, **Executar de novo** fica indisponível para esse comando.
 
 No limite de terminais do projeto, feche um terminal e selecione **Executar de novo**.
 
@@ -141,7 +143,7 @@ Quando um comando marcado não volta, a janela dele mostra o motivo:
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | A porta 5173 está em uso por node.                  | Encerre o outro processo e selecione **Executar de novo**.                                      |
 | O processo … ainda pode estar em execução.          | Encerre o processo de antes da reinicialização e selecione **Executar de novo**.                |
-| Precisa da sua aprovação                            | Selecione **Executar de novo**. Confira se há um pedido de permissão ou de senha.              |
+| Precisa da sua aprovação                            | As permissões da sessão mudaram. **Executar de novo** aprova o comando.                         |
 | O CompozyOS tentou 3 vezes.                         | Leia a última saída. Corrija a causa e selecione **Executar de novo**.                          |
 | Em execução, mas sem confirmação de que está pronto | O comando está em execução, mas não ficou pronto em 60 segundos. O CompozyOS mantém o processo. |
 
@@ -174,6 +176,7 @@ Uma parada explícita do daemon ou uma pausa por falhas consecutivas impede o in
 O CompozyOS só reutiliza a aprovação se a solicitação e a política permanecerem iguais. O início automático nunca solicita aprovação.
 
 O CompozyOS verifica o processo anterior antes de cada tentativa.
+Se uma falha impediu o CompozyOS de salvar o ID do processo, o comando aguarda o início manual.
 Ele só encerra um processo na porta se a identidade registrada comprovar que ele pertence à execução anterior.
 Se outro processo ocupar a porta ou houver dúvida sobre a identidade, examine o terminal antes de selecionar **Executar de novo**.
 

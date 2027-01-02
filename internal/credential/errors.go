@@ -83,7 +83,7 @@ var messages = map[string]string{
 		"Use the CompozyOS app, the phone or a key that stays on this device.",
 	ErrApprovalRequired.Code: "No active access covers this use. The agent must ask for approval.",
 	ErrApprovalPending.Code:  "Review the credential request. After approval, run the command again.",
-	ErrOwnerUnavailable.Code: "The original session cannot use this credential. Start a new command in an active session.",
+	ErrOwnerUnavailable.Code: "The original session cannot use this credential. Start a new command in another session.",
 	ErrUseMismatch.Code:      "The approval is for one exact command. This command is different.",
 	ErrRecentlyDenied.Code: "You denied this request a short time ago. " +
 		"The agent must wait before it asks again.",

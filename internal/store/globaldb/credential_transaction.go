@@ -93,6 +93,7 @@ func (t *credentialTx) Session(id string) (credential.Session, error) {
 		ParentSessionID: r.ParentSessionID.String,
 		Pending:         r.PendingCredentialCount,
 		Active:          r.State == globalDBSessionStateActive,
+		Resting:         r.State == globalDBSessionStateStopped,
 		Ended: r.ArchivedAt.Valid ||
 			(r.State == globalDBSessionStateStopped &&
 				r.StopReason.String != "shutdown" && r.StopReason.String != "agent_crashed"),

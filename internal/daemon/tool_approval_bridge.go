@@ -223,8 +223,7 @@ func terminalApprovalPromptPolicy(
 			toolspkg.ReasonPolicyDenied,
 		)
 	}
-	if terminalApprovalMustBeForced(classification) ||
-		(call.ActorKind == string(terminalpkg.ActorKindHuman) && call.SessionID != "") {
+	if terminalApprovalMustBeForced(classification) {
 		return toolApprovalPromptPolicy{force: true}, nil
 	}
 	return toolApprovalPromptPolicy{remember: true}, nil

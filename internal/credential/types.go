@@ -127,9 +127,20 @@ type Command struct {
 	Visible bool
 }
 type Destination struct {
-	Command    *Command
-	TerminalID string
+	Command      *Command
+	TerminalID   string
+	savedCommand bool
 }
+
+// SavedCommand identifies a command that the terminal service read from a stored run.
+func SavedCommand(command *Command) Destination {
+	return Destination{Command: command, savedCommand: true}
+}
+
+func (d Destination) permits(s Session, caller Caller) bool {
+	return s.Caller == caller && !s.Ended && (s.Active || d.savedCommand && d.Command != nil && s.Resting)
+}
+
 type Prompt struct{ InputRequestID, Program, Excerpt string }
 type Caller struct{ SessionID, WorkspaceID, ProfileID string }
 type Actor struct {

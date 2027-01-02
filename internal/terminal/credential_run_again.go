@@ -73,13 +73,17 @@ func credentialOwnerError(err error) error {
 }
 
 func (r ExecRequest) credentialDestination(cwd string) credential.Destination {
-	return credential.Destination{Command: &credential.Command{
+	command := &credential.Command{
 		Command: strings.TrimSpace(r.Command), Args: r.Args, Cwd: cwd, Env: r.Env, Visible: r.Visible,
-	}}
+	}
+	if r.previous != nil && (r.automatic || r.operatorCredentialRun()) {
+		return credential.SavedCommand(command)
+	}
+	return credential.Destination{Command: command}
 }
 
 func (m *Service) authorizeCredentialRun(
-	ctx context.Context, req *ExecRequest, authority RelaunchAuthority, classification CommandClassification, ask bool,
+	ctx context.Context, req *ExecRequest, authority RelaunchAuthority,
 ) error {
 	caller, err := req.commandCredentialCaller()
 	if err != nil {
@@ -107,21 +111,6 @@ func (m *Service) authorizeCredentialRun(
 	}
 	if access.Status != credential.RequestApproved || access.Grant == nil {
 		return credential.ErrApprovalRequired
-	}
-	if ask {
-		if m.execApprovals == nil {
-			return ErrApprovalRequired
-		}
-		prompt := *req
-		prompt.Actor.SessionID = caller.SessionID
-		approval, err := m.execApprovals.AuthorizeTerminalExec(ctx, prompt, classification)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(approval) == "" || approval == ApprovalInspection {
-			return ErrApprovalRequired
-		}
-		req.Approval = approval
 	}
 	current, err := m.authority(ctx, *req)
 	if err != nil {

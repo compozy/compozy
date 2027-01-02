@@ -8098,6 +8098,7 @@ func (db *relaunchTestStore) EndTerminalRuns(context.Context, string, EndReason,
 func pendingTerminal(now time.Time) Record {
 	return Record{
 		ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1,
+		PID:         1234,
 		OwnerKind:   "operator",
 		State:       EndedState,
 		Restartable: true,
@@ -8304,13 +8305,14 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		now := time.Now()
 		row := pendingTerminal(now)
 		for i, delay := range []time.Duration{5 * time.Second, 30 * time.Second, 0} {
-			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute)}
+			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute), EndReason: DidNotStart}
 			next.startAttempt(row)
 			next.EndedAt = next.StartedAt.Add(time.Second)
 			if next.Window.Attempts != i+1 || !next.Window.LostAt.Equal(now) || !next.Window.FirstAttempt.Equal(now) {
 				t.Fatalf("attempt %d: %+v", i+1, next.Window)
 			}
-			if delay > 0 && next.retryAt().Sub(next.EndedAt) != delay ||
+			if delay > 0 &&
+				(next.retryAt().Sub(next.EndedAt) != delay || next.blockedBy(RelaunchBoot{}, next.EndedAt) != "") ||
 				delay == 0 && next.blockedBy(RelaunchBoot{}, next.EndedAt) != "attempt_limit" {
 				t.Fatalf("unexpected retry at %v", next.retryAt())
 			}

@@ -100,11 +100,10 @@ func (m *Service) authorizeRelaunch(
 	if classification.Verdict == CommandVerdictDenied {
 		return ErrPolicyDenied
 	}
-	needsApproval := authority.needsApproval(classification) && digest != req.previous.ApprovedDigest
 	if operator {
-		return m.authorizeCredentialRun(ctx, req, authority, classification, needsApproval)
+		return m.authorizeCredentialRun(ctx, req, authority)
 	}
-	if needsApproval {
+	if authority.needsApproval(classification) && digest != req.previous.ApprovedDigest {
 		return ErrApprovalRequired
 	}
 	if classification.Reason == ApprovalInspection {

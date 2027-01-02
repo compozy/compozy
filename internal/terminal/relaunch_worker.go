@@ -120,6 +120,9 @@ func (r Record) blockedBy(boot RelaunchBoot, now time.Time) string {
 		return "attempt_limit"
 	case r.SeqLimit >= SequenceLimit:
 		return sequenceExhausted
+	case r.PID <= 0 && r.EndReason != DidNotStart:
+		// A crash can occur between process creation and persistence of its identity.
+		return previousUncertain
 	}
 	return r.NotRunnableReason
 }
@@ -260,9 +263,13 @@ func relaunchFailureReason(failure *Error) string {
 	case ErrorCodeInvalidCwd, ErrorCodeWorktreeMissing, ErrorCodeWorktreeNotFound, ErrorCodeWorktreeNotReady:
 		return scopeChangedReason
 	case ErrorCodeRunAgainUnavailable:
+		if failure.Reason == credential.ErrOwnerUnavailable.Code {
+			return "session_unavailable"
+		}
 		switch failure.Reason {
 		case "operator_stop",
 			"crash_loop",
+			previousUncertain,
 			expiredRestartReason,
 			disabledRestartReason,
 			"attempt_limit",
