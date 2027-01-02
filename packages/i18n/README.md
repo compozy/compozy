@@ -163,5 +163,6 @@ Use a small `_core` domain for new shell labels and fallback errors.
 The web build also extracts the shared functions from large feature catalogs.
 The compiler keeps one definition for each key and both translations together.
 The routes, adapters, skeletons and shell modules in `scripts/shell-catalogs.ts` select the shared keys.
+A shell module outside that list loads the full domain with the shell. Add the module to the list, or move the code that only one screen needs to its own module.
 Keep the feature import when a label already exists there.
 Inspect `web/.artifacts/i18n-bundle.json` for the entry and application route sizes.

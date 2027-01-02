@@ -343,3 +343,47 @@ func TestAutomationPrecheckMigration(t *testing.T) {
 		)
 	}
 }
+
+func TestAutomationReceiptAttemptMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain earlier confirmations and uncertain writes as attempt one", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		previous, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00310_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := globalMigrationTestContext(t)
+		_, seedErr := previous.ExecContext(ctx, `INSERT INTO automation_change_effects
+			(job_id,change_key,effect_digest,run_id,tool_id,target,state,result_json,at) VALUES
+			('job','one','comment','run','comment','issue','confirmed','{"id":1}','2026-12-31'),
+			('job','one','post','run','post','issue','sent','','2026-12-31')`)
+		if seedErr == nil {
+			seedErr = bindGlobalMigrationFixtureTelemetry(ctx, previous, path)
+		}
+		if err := errors.Join(seedErr, previous.Close()); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		var count int
+		err = db.db.QueryRowContext(ctx, `SELECT count(*) FROM automation_change_effects
+			WHERE run_id='run' AND attempt=1 AND ((state='sent' AND result_json='')
+			OR (state='confirmed' AND result_json='{"id":1}'))`).Scan(&count)
+		if err != nil || count != 2 {
+			t.Fatalf("preserved receipts=%d err=%v", count, err)
+		}
+	})
+}

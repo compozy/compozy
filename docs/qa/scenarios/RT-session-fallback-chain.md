@@ -25,6 +25,9 @@ overlaps: MS-background-role-fallback
 5. Send a new prompt after reset. Confirm one change marker and one return marker, each with a reason and time.
 6. Repeat without tool calls. Confirm one replay and one user message. Repeat with a personal model and confirm no switch.
 7. Change the model during the episode. Verify that the timer cannot replace the new choice.
+8. Stop the daemon after a silent turn saves a replay and a late tool result. Restart with a free reserve.
+9. For a completed turn, expect no prompt. For partial work, expect one continuation without the original messages.
+10. Repeat with a write that has no result. Expect the session to wait for the operator.
 
 Planning 2026-09-28 (fallback-account task_02): new behavior. Walk with a seat that refuses
 `session/new` (rate limit, missing login, or a missing CLI):

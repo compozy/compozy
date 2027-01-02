@@ -173,6 +173,9 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 	for col := range strings.SplitSeq(t.columns, ",") {
 		expr := "json_extract(?9,'$." + col + "')"
 		switch col {
+		case "attempt":
+			// Earlier exports of automation receipts predate attempt tracking.
+			expr = "coalesce(" + expr + ",1)"
 		case moveInstanceIDColumn:
 			expr = "?1"
 		case "profile_id":

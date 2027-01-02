@@ -23,6 +23,7 @@ type PickAdmission struct {
 }
 
 type pickProof struct {
+	queuedText      string
 	Schedule        *agentinstance.PickSchedule `json:"schedule"`
 	AuthorityDigest string                      `json:"authority_digest"`
 }
@@ -95,6 +96,7 @@ func readPickProof(row *sqlcgen.SessionInputQueue) (pickProof, error) {
 		Metadata pickProof `json:"metadata"`
 	}
 	err := json.Unmarshal([]byte(row.SyntheticPromptJson.String), &input)
+	input.Metadata.queuedText = row.Text
 	return input.Metadata, err
 }
 
@@ -123,7 +125,18 @@ func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sq
 	if reason != "" || err != nil {
 		return reason, err
 	}
-	if proof.AuthorityDigest != "" && proof.AuthorityDigest != digest {
+	if proof.AuthorityDigest == "" {
+		if proof.Schedule != nil || pick.EventID != "" {
+			return pickReasonUnapproved, nil
+		}
+		matches, err := matchesLegacyPick(ctx, q, pick, actions[index], proof.queuedText)
+		if err != nil {
+			return "", err
+		}
+		if !matches {
+			return pickReasonUnapproved, nil
+		}
+	} else if proof.AuthorityDigest != digest {
 		return pickReasonUnapproved, nil
 	}
 	approved, err := autoPickAuthorityDigest(ctx, q, &heartbeat.FinishRequest{
@@ -136,6 +149,35 @@ func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sq
 		return pickReasonUnapproved, nil
 	}
 	return "", nil
+}
+
+// Older queue entries contain the complete prompt but no authority digest.
+func matchesLegacyPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.AgentInstanceProposalPick,
+	action heartbeat.ActionDecl, queued string) (bool, error) {
+	report, err := q.GetInstanceReportForPick(ctx, sqlcgen.GetInstanceReportForPickParams{
+		ID: pick.ReportID, InstanceID: pick.InstanceID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if report.Kind != instanceReportProposal {
+		return false, nil
+	}
+	proposals, err := pickProposals(
+		[]byte(report.Payload), []agentinstance.ActionSnapshot{agentinstance.ActionSnapshot(action)},
+	)
+	if err != nil || pick.ProposalIndex < 0 || pick.ProposalIndex >= int64(len(proposals)) {
+		return false, nil
+	}
+	proposal := proposals[pick.ProposalIndex]
+	if proposal.Action == nil {
+		return false, nil
+	}
+	prompt, err := agentinstance.PickPromptText(proposal, proposal.Action)
+	return err == nil && store.NormalizeSessionInputText(prompt, nil) == queued, nil
 }
 
 func (a PickAdmission) checkLimits(ctx context.Context, q *sqlcgen.Queries, now time.Time,

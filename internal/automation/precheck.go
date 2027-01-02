@@ -43,6 +43,7 @@ type PrecheckResult struct {
 
 type Prechecker interface {
 	Poll(context.Context, PrecheckOwner, string) (PrecheckResult, error)
+	RetryContinuation(context.Context, string, string, int64) (string, error)
 	Commit(context.Context, PrecheckOwner, string) error
 	Drop(context.Context, PrecheckOwner, string) error
 }

@@ -11,7 +11,7 @@ import (
 )
 
 const activeAutomationChange = `-- name: ActiveAutomationChange :one
-SELECT p.owner_id, p.change_key, p.pending_run_id FROM automation_prechecks p
+SELECT p.owner_id, p.change_key, p.pending_run_id, r.attempt FROM automation_prechecks p
 JOIN automation_runs r ON r.id=p.pending_run_id AND r.job_id=p.owner_id
 WHERE p.owner_kind='job' AND p.change_key<>'' AND r.status='running' AND r.session_id=?1
  AND (r.queue_session_id IS NULL OR r.turn_id=?2) LIMIT 1
@@ -26,12 +26,18 @@ type ActiveAutomationChangeRow struct {
 	OwnerID      string `json:"owner_id"`
 	ChangeKey    string `json:"change_key"`
 	PendingRunID string `json:"pending_run_id"`
+	Attempt      int64  `json:"attempt"`
 }
 
 func (q *Queries) ActiveAutomationChange(ctx context.Context, arg ActiveAutomationChangeParams) (ActiveAutomationChangeRow, error) {
 	row := q.db.QueryRowContext(ctx, activeAutomationChange, arg.SessionID, arg.TurnID)
 	var i ActiveAutomationChangeRow
-	err := row.Scan(&i.OwnerID, &i.ChangeKey, &i.PendingRunID)
+	err := row.Scan(
+		&i.OwnerID,
+		&i.ChangeKey,
+		&i.PendingRunID,
+		&i.Attempt,
+	)
 	return i, err
 }
 
@@ -46,6 +52,33 @@ type AssignAutomationReplayParams struct {
 
 func (q *Queries) AssignAutomationReplay(ctx context.Context, arg AssignAutomationReplayParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, assignAutomationReplay, arg.ReplayRunID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const claimAutomationReceipt = `-- name: ClaimAutomationReceipt :execrows
+UPDATE automation_change_effects SET run_id=?,attempt=?
+WHERE job_id=? AND change_key=? AND effect_digest=? AND state='confirmed'
+`
+
+type ClaimAutomationReceiptParams struct {
+	RunID        string `json:"run_id"`
+	Attempt      int64  `json:"attempt"`
+	JobID        string `json:"job_id"`
+	ChangeKey    string `json:"change_key"`
+	EffectDigest string `json:"effect_digest"`
+}
+
+func (q *Queries) ClaimAutomationReceipt(ctx context.Context, arg ClaimAutomationReceiptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimAutomationReceipt,
+		arg.RunID,
+		arg.Attempt,
+		arg.JobID,
+		arg.ChangeKey,
+		arg.EffectDigest,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -68,7 +101,7 @@ func (q *Queries) ClearAutomationEffects(ctx context.Context, arg ClearAutomatio
 
 const confirmAutomationEffect = `-- name: ConfirmAutomationEffect :execrows
 UPDATE automation_change_effects SET state='confirmed',result_json=?,at=?
-WHERE job_id=? AND change_key=? AND effect_digest=? AND run_id=? AND state='sent'
+WHERE job_id=? AND change_key=? AND effect_digest=? AND run_id=? AND attempt=? AND state='sent'
 `
 
 type ConfirmAutomationEffectParams struct {
@@ -78,6 +111,7 @@ type ConfirmAutomationEffectParams struct {
 	ChangeKey    string `json:"change_key"`
 	EffectDigest string `json:"effect_digest"`
 	RunID        string `json:"run_id"`
+	Attempt      int64  `json:"attempt"`
 }
 
 func (q *Queries) ConfirmAutomationEffect(ctx context.Context, arg ConfirmAutomationEffectParams) (int64, error) {
@@ -88,6 +122,7 @@ func (q *Queries) ConfirmAutomationEffect(ctx context.Context, arg ConfirmAutoma
 		arg.ChangeKey,
 		arg.EffectDigest,
 		arg.RunID,
+		arg.Attempt,
 	)
 	if err != nil {
 		return 0, err
@@ -145,7 +180,7 @@ func (q *Queries) GetAutomationDiscard(ctx context.Context, arg GetAutomationDis
 }
 
 const getAutomationEffect = `-- name: GetAutomationEffect :one
-SELECT job_id, change_key, effect_digest, run_id, tool_id, target, state, result_json, at FROM automation_change_effects WHERE job_id=? AND change_key=? AND effect_digest=?
+SELECT job_id, change_key, effect_digest, run_id, tool_id, target, state, result_json, at, attempt FROM automation_change_effects WHERE job_id=? AND change_key=? AND effect_digest=?
 `
 
 type GetAutomationEffectParams struct {
@@ -167,6 +202,7 @@ func (q *Queries) GetAutomationEffect(ctx context.Context, arg GetAutomationEffe
 		&i.State,
 		&i.ResultJson,
 		&i.At,
+		&i.Attempt,
 	)
 	return i, err
 }
@@ -449,8 +485,8 @@ func (q *Queries) SaveAutomationPosition(ctx context.Context, arg SaveAutomation
 }
 
 const sendAutomationEffect = `-- name: SendAutomationEffect :exec
-INSERT INTO automation_change_effects (job_id,change_key,effect_digest,run_id,tool_id,target,state,at)
-VALUES (?,?,?,?,?,?,'sent',?)
+INSERT INTO automation_change_effects (job_id,change_key,effect_digest,run_id,tool_id,target,state,at,attempt)
+VALUES (?,?,?,?,?,?,'sent',?,?)
 `
 
 type SendAutomationEffectParams struct {
@@ -461,6 +497,7 @@ type SendAutomationEffectParams struct {
 	ToolID       string `json:"tool_id"`
 	Target       string `json:"target"`
 	At           string `json:"at"`
+	Attempt      int64  `json:"attempt"`
 }
 
 func (q *Queries) SendAutomationEffect(ctx context.Context, arg SendAutomationEffectParams) error {
@@ -472,6 +509,7 @@ func (q *Queries) SendAutomationEffect(ctx context.Context, arg SendAutomationEf
 		arg.ToolID,
 		arg.Target,
 		arg.At,
+		arg.Attempt,
 	)
 	return err
 }

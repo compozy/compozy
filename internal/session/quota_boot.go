@@ -160,13 +160,13 @@ func (m *Manager) QuotaWaitForSession(ctx context.Context, sessionID string) (*Q
 			}
 			state, until := m.quotaWaitStateFor(targetID, w)
 			var next *time.Time
-			if limitSelectionPending(w) {
+			if limitSelectionPending(w) && !w.UnconfirmedWrite {
 				next = cloneTimePtr(&w.LimitFallback.NextSelectionAt)
 				until = cloneTimePtr(next)
 				state = QuotaWaitStateWaiting
 			}
 			return &QuotaWaitInfo{
-				AllLimited: limitSelectionPending(w), NextSelectionAt: next,
+				AllLimited: limitSelectionPending(w) && !w.UnconfirmedWrite, NextSelectionAt: next,
 				Provider:       w.Provider,
 				Since:          w.WaitStartedAt.UTC(),
 				Until:          until,
@@ -207,6 +207,8 @@ func (m *Manager) quotaWaitStateFor(
 ) (QuotaWaitState, *time.Time) {
 	until, pool, routed := m.quotaWaitUntilFor(w)
 	switch {
+	case w.UnconfirmedWrite:
+		return QuotaWaitStateResumeOff, nil
 	case w.Attempt >= quotaGateMaxRefusals || m.quotaGateIsReopenPaused(sessionID):
 		return QuotaWaitStateAttemptsEnded, nil
 	case m.quotaGateHasContinuingPermit(sessionID):
@@ -227,7 +229,7 @@ func (m *Manager) hasPendingQuotaWait(ctx context.Context, sessionID string) (bo
 		return false, err
 	}
 	for i := range waits {
-		if waits[i].QuotaWait != nil && waits[i].QuotaWait.Attempt < quotaGateMaxRefusals {
+		if wait := waits[i].QuotaWait; wait != nil && !wait.UnconfirmedWrite && wait.Attempt < quotaGateMaxRefusals {
 			return true, nil
 		}
 	}

@@ -11511,6 +11511,9 @@ func TestFirstTaskHandlers(t *testing.T) {
 		h := fixture.Handlers
 		h.Config.Defaults.Provider = "claude"
 		h.Config.Defaults.Model = "claude-sonnet-5"
+		h.Config.Providers = map[string]compozyconfig.ProviderConfig{
+			"codex": {Command: "codex-acp @agentclientprotocol/claude-agent-acp"},
+		}
 		h.Config.Automation.Enabled = true
 		runner := &firstTaskRunner{release: make(chan struct{}), model: make(chan string, 1)}
 		repo := &firstTaskStore{Store: db.FirstTasks(), finished: make(chan error, 1)}
@@ -11552,6 +11555,9 @@ func TestFirstTaskHandlers(t *testing.T) {
 		}
 		var preview contract.FirstTaskCatalog
 		request("GET", query+"&locale=pt-BR", nil, 200, &preview)
+		if slices.Contains(preview.AlternateProviders, "codex") {
+			t.Fatal("the catalog offered a different bridge with a Claude package argument")
+		}
 		if preview.Workspace != ref || !preview.ReadOnlySupported || preview.Model != "claude-sonnet-5" ||
 			len(preview.Tasks) != 6 ||
 			preview.Tasks[1].Title != "Resumir texto" {
