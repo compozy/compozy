@@ -103,12 +103,18 @@ compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 
 To retry an addition, specify `--request-id` on the first attempt.
+The CLI checks `GET /api/status/identity` before it sends a request with this ID.
+If the daemon does not report `follow_up_request_id.v1`, the CLI stops before creation.
+Update the daemon before you retry. Keep the same ID.
+You can still create a new follow-up without a request ID.
 Use `request_id` with HTTP, UDS and `compozy__follow_up_add`.
 Repeat the original input and ID to get the current follow-up, even after a restart.
 Different input with the same ID on that instance returns a conflict (HTTP 409).
 
 Set `FOLLOW_UP_ID` to the ID from the list. Choose the command for the change you need.
 Use `reschedule` with `--due`, `--expects` or both. With only `--expects`, the follow-up keeps its ID, source and deadline.
+If the daemon does not confirm the expected answer, the CLI returns an error.
+The error shows the saved deadline if the daemon reports one.
 A date without a time uses `YYYY-MM-DD`. The CLI also accepts a local time or an RFC 3339 timestamp.
 
 ```bash

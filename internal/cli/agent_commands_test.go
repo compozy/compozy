@@ -1574,23 +1574,71 @@ func TestAgentInstanceCommands(t *testing.T) {
 		}
 	})
 
+	// N1. An older daemon silently discards request_id on POST.
+	t.Run("Should refuse a keyed addition before an older daemon can create it", func(t *testing.T) {
+		t.Parallel()
+		var reads, posts atomic.Int32
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				res := httptest.NewRecorder()
+				res.Header().Set("Content-Type", "application/json")
+				switch req.Method + " " + req.URL.Path {
+				case "GET /api/profiles":
+					res.Body.WriteString(`[{"name":"default","state":"active"}]`)
+				case "GET /api/agent-instances/ainst-test":
+					res.Body.WriteString(`{"instance":{"id":"ainst-test","scope":"Global"}}`)
+				case "GET /api/status/identity":
+					reads.Add(1)
+					res.Body.WriteString(`{"capabilities":["credentials.v1","session_rows.v1","tool_details.v1"]}`)
+				case "POST /api/agent-instances/ainst-test/follow-ups":
+					posts.Add(1)
+					res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"open"}}`)
+				default:
+					t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+				}
+				return res.Result(), nil
+			})},
+		}
+		args := []string{"agent", "instance", "follow-ups", "add", "ainst-test", "--global", "--title", "Budget"}
+		deps := newWorkspaceTestDeps(t, client)
+		_, _, err := executeRootCommand(t, deps, append(args, "--request-id", "retry-1")...)
+		assertErrorContains(t, err, "--request-id")
+		if reads.Load() != 1 || posts.Load() != 0 {
+			t.Fatalf("keyed add: reads=%d posts=%d", reads.Load(), posts.Load())
+		}
+		_, _, err = executeRootCommand(t, deps, args...)
+		if err != nil || reads.Load() != 1 || posts.Load() != 1 {
+			t.Fatalf("unkeyed add: reads=%d posts=%d error=%v", reads.Load(), posts.Load(), err)
+		}
+	})
+
+	// N2. A successful PATCH can contain an unchanged expectation.
 	t.Run("Should send only the requested follow-up changes", func(t *testing.T) {
 		t.Parallel()
 		due := time.Date(2027, time.January, 6, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
 		zone := time.Local.String()
+		changeBoth := []string{"--due", "2027-01-06", "--expects", "approval"}
+		both := map[string]any{"due_at": due, "due_date_only": true, "timezone": zone, "expects": "approval"}
+		const saved = `"due_at":"2027-01-06T15:00:00Z","due_date_only":true,"timezone":"Asia/Tokyo"`
 		for _, tc := range []struct {
-			name  string
-			flags []string
-			want  map[string]any
+			name      string
+			flags     []string
+			want      map[string]any
+			response  string
+			wantError string
 		}{
-			{"expectation only", []string{"--expects", "approval"}, map[string]any{"expects": "approval"}},
+			{"expectation only", []string{"--expects", "approval"}, map[string]any{"expects": "approval"},
+				`{"expects":"approval"}`, ""},
 			{"date only", []string{"--due", "2027-01-06"}, map[string]any{
 				"due_at": due, "due_date_only": true, "timezone": zone,
-			}},
-			{"both", []string{"--due", "2027-01-06", "--expects", "item"}, map[string]any{
-				"due_at": due, "due_date_only": true, "timezone": zone, "expects": "item",
-			}},
-			{"no change", nil, nil},
+			}, `{}`, ""},
+			{"both", changeBoth, both, `{"expects":"approval"}`, ""},
+			{"missing expectation", changeBoth, both, `{` + saved + `}`, "2027-01-07"},
+			{"different expectation", changeBoth, both, `{"expects":"reply",` + saved + `}`, "2027-01-07"},
+			{"no deadline", []string{"--expects", "approval"}, map[string]any{"expects": "approval"}, `{}`, "approval"},
+			{"empty expectation", []string{"--due", "2027-01-06", "--expects", " "}, nil, "", ""},
+			{"no change", nil, nil, "", ""},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -1611,7 +1659,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 								if req.Method != http.MethodPatch || err != nil || !reflect.DeepEqual(got, tc.want) {
 									t.Errorf("%s %v, want PATCH %v, decode error %v", req.Method, got, tc.want, err)
 								}
-								res.Body.WriteString(`{"follow_up":{"id":"fup_12","state":"open"}}`)
+								res.Body.WriteString(`{"follow_up":` + tc.response + `}`)
 							default:
 								t.Errorf("unexpected request: %s", req.URL.Path)
 							}
@@ -1620,10 +1668,16 @@ func TestAgentInstanceCommands(t *testing.T) {
 					},
 				}
 				args := []string{"agent", "instance", "follow-ups", "reschedule", "fup_12", "--json"}
-				_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), append(args, tc.flags...)...)
+				out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), append(args, tc.flags...)...)
 				if tc.want == nil {
 					if err == nil || patches.Load() != 0 {
 						t.Fatalf("empty change: patches=%d error=%v", patches.Load(), err)
+					}
+				} else if tc.wantError != "" {
+					assertErrorContains(t, err, tc.wantError)
+					assertErrorContains(t, err, "approval")
+					if patches.Load() != 1 || out != "" {
+						t.Fatalf("unconfirmed change: patches=%d output=%q", patches.Load(), out)
 					}
 				} else if err != nil || patches.Load() != 1 {
 					t.Fatalf("reschedule: patches=%d error=%v", patches.Load(), err)
@@ -1770,6 +1824,11 @@ func TestAgentInstanceCommands(t *testing.T) {
 				switch r.URL.Path {
 				case "/api/profiles":
 					body = `[{"name":"default","state":"active"}]`
+				case "/api/status/identity":
+					if tc.name != "add approval" || r.Method != http.MethodGet {
+						t.Errorf("unexpected identity request for %s: %s", tc.name, r.Method)
+					}
+					body = `{"capabilities":["follow_up_request_id.v1"]}`
 				case "/api/workspaces/work":
 					body = `{"workspace":{"id":"ws-work","name":"work"}}`
 				case "/api/agent-instances",
@@ -3306,10 +3365,11 @@ func TestAgentImportCommand(t *testing.T) {
 			if flag == "--dry-run" {
 				return
 			}
-			// The second import creates the agent. The third one adds items to an agent that was already here.
+			// N5. Only the third response reports an existing agent.
 			for _, kept := range []bool{false, true} {
 				out, _, err = executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag)
-				if err != nil || strings.Contains(out, "Its heartbeat and its settings did not change.") != kept {
+				const repeat = "This agent was already here. The import added the selected items."
+				if err != nil || strings.Contains(out, repeat) != kept || strings.Contains(out, "heartbeat") {
 					t.Fatalf("kept = %t, output = %q, err = %v", kept, out, err)
 				}
 			}
