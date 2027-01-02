@@ -53,6 +53,8 @@ func (l *locks) acquire(ctx context.Context, key string) (func(), error) {
 }
 
 type Target struct {
+	RunSpawnHook  func(func(context.Context)) bool
+	spawnRuns     sync.Map
 	AccountLink   func(context.Context, string) error
 	retry         retries
 	DB            Journals
@@ -81,6 +83,7 @@ type progress struct {
 	Checkout, Setup, Files, Checked, Child, Prompt bool
 }
 type entry struct {
+	spawn       *spawnEvaluation
 	afterUnlock func()
 	row         store.TargetDelegation
 	admission   Admission
@@ -140,6 +143,9 @@ func (t *Target) save(ctx context.Context, e *entry, phase string, contact bool)
 		return err
 	}
 	e.row = row
+	if phase == closed {
+		t.spawnRuns.Delete(row.SourceComputerID + "/" + row.DelegationID)
+	}
 	return nil
 }
 
@@ -165,7 +171,11 @@ func (t *Target) Handle(
 		return Answer{}, err
 	}
 	e, err := t.load(ctx, source, c.ID)
-	defer e.unlock(unlock)
+	defer func() {
+		if unlock != nil {
+			e.unlock(unlock)
+		}
+	}()
 	if errors.Is(err, store.ErrDelegationNotFound) {
 		switch op {
 		case admit:
@@ -177,7 +187,13 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
-	return t.handleExisting(ctx, e, op, c, body)
+	answer, err := t.handleExisting(ctx, e, op, c, body)
+	if e.spawn == nil {
+		return answer, err
+	}
+	e.unlock(unlock)
+	unlock = nil
+	return e.spawn.wait(ctx)
 }
 
 // The caller holds the lock for this computer and delegation.
@@ -364,6 +380,10 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 		len(e.admission.Request.Pack.Files) > 0 && e.parts[filesPart].Digest == "" {
 		return Answer{}, errMissing
 	}
+	key := e.row.SourceComputerID + "/" + e.row.DelegationID
+	if pending, ok := t.spawnRuns.Load(key); ok {
+		return t.joinSpawn(ctx, e, pending.(*spawnEvaluation))
+	}
 	if err := e.admission.Grant.narrow(g); err != nil {
 		return Answer{}, err
 	}
@@ -374,9 +394,8 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	if check.WorkspaceID != e.row.WorkspaceID || check.ProfileID != e.progress.ProfileID {
 		return Answer{}, errDenied
 	}
-	if policy, ok := t.Children.(interface {
-		preCreate(context.Context, *Child, string) error
-	}); ok {
+	e.progress.Limit = check.Limit
+	if policy, ok := t.Children.(spawnPolicy); ok {
 		var root string
 		if t.Trees != nil {
 			ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
@@ -385,23 +404,13 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 			}
 			root = ws.Root
 		}
-		err = policy.preCreate(ctx, e.child(), root)
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return Answer{}, ctx.Err()
-		}
-		// A disconnected caller can retry the start. Persist the decision before returning it.
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if err != nil {
-			e.state.Failure = failure{code: spawnHookDenied}.payload()
-			if err := t.release(e); err != nil {
-				return Answer{}, err
-			}
-			return Answer{Refusal: spawnHookDenied}, t.save(ctx, e, e.row.Phase, true)
-		}
+		return t.beginSpawn(e, key, policy, root)
 	}
-	e.progress.Limit = check.Limit
+	return t.acceptStart(ctx, e)
+}
+
+func (t *Target) acceptStart(ctx context.Context, e *entry) (Answer, error) {
+	var err error
 	e.row.RequestJSON, err = encode(&e.admission)
 	if err != nil {
 		return Answer{}, err

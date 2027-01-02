@@ -359,6 +359,146 @@ func (h *peerSpawnPolicy) DispatchSpawnPreCreate(
 	return p, nil
 }
 
+func bindPeerSpawnWorker(t *testing.T, link *peerLink, manager *session.Manager) *sync.WaitGroup {
+	t.Helper()
+	var workers sync.WaitGroup
+	t.Cleanup(workers.Wait)
+	link.target.Children = delegation.ManagerChildren{Manager: manager}
+	link.target.RunSpawnHook = func(run func(context.Context)) bool {
+		workers.Go(func() { run(t.Context()) })
+		return true
+	}
+	return &workers
+}
+
+type peerHookGates struct {
+	calls                   atomic.Int32
+	resume, waiting, finish chan struct{}
+}
+
+func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookGates) *hooks.Hooks {
+	t.Helper()
+	exec := hooks.NewTypedNativeExecutor(
+		func(ctx context.Context, _ hooks.RegisteredHook, _ hooks.SpawnPreCreatePayload) (hooks.SpawnCreatePatch, error) {
+			deadline, ok := ctx.Deadline()
+			if !ok || time.Until(deadline) <= 6*time.Second {
+				return hooks.SpawnCreatePatch{}, errors.New("hook inherited the peer request deadline")
+			}
+			var gate <-chan struct{}
+			switch gates.calls.Add(1) {
+			case 1:
+				disconnect()
+				gate = gates.resume
+			case 2:
+				close(gates.waiting)
+				gate = gates.finish
+			default:
+				return hooks.SpawnCreatePatch{}, errors.New("spawn hook ran twice")
+			}
+			select {
+			case <-gate:
+				return hooks.SpawnCreatePatch{}, nil
+			case <-ctx.Done():
+				return hooks.SpawnCreatePatch{}, ctx.Err()
+			}
+		},
+	)
+	var declarations []hooks.HookDecl
+	for _, name := range []string{"first-spawn", "second-spawn"} {
+		declarations = append(declarations, hooks.HookDecl{
+			Name: name, Event: hooks.HookSpawnPreCreate, Mode: hooks.HookModeSync,
+			Required: true, Timeout: 20 * time.Second, ExecutorKind: hooks.HookExecutorNative,
+		})
+	}
+	policy := hooks.NewHooks(hooks.WithNativeDeclarations(declarations),
+		hooks.WithExecutorResolver(func(hooks.HookDecl) (hooks.Executor, error) { return exec, nil }))
+	t.Cleanup(policy.Close)
+	if err := policy.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return policy
+}
+
+func assertPeerSpawnOutcome(
+	t *testing.T,
+	link *peerLink,
+	client *delegation.Client,
+	call *delegation.Call,
+	outcome string,
+	calls int32,
+) {
+	t.Helper()
+	answer, err := client.Send(t.Context(), "target", "start", call, "")
+	if err != nil || calls != 2 {
+		t.Fatal(answer, err, calls)
+	}
+	row, err := link.db.TargetDelegation(t.Context(), "source", call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome == "allow" {
+		if row.RequestJSON == "" || answer.State == nil || answer.State.Phase != "starting" {
+			t.Fatal(answer, row)
+		}
+	} else if row.RequestJSON != "" || row.Phase != "closed" || answer.Refusal != "canceled" {
+		t.Fatal(answer, row)
+	}
+}
+
+func peerSlowSpawn(t *testing.T) {
+	for _, outcome := range []string{"allow", "stop", "expire"} {
+		t.Run(outcome, func(t *testing.T) {
+			link, client := newPeerLink(t)
+			live := link.ctx
+			disconnected, disconnect := context.WithCancel(live)
+			defer disconnect()
+			link.ctx = disconnected
+			link.input = &delegation.Request{
+				Choice:  delegation.Named,
+				Task:    "Inspect",
+				Runtime: session.SubagentTarget{Agent: "worker"},
+			}
+			call := link.seed(t, "slow-spawn", nil)
+			gates := &peerHookGates{
+				resume:  make(chan struct{}),
+				waiting: make(chan struct{}),
+				finish:  make(chan struct{}),
+			}
+			policy := slowPeerHooks(t, disconnect, gates)
+			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
+			workers := bindPeerSpawnWorker(t, link, manager)
+			_, err := client.Send(t.Context(), "target", "start", call, "")
+			if !errors.Is(err, computers.ErrRequestFailed) {
+				t.Fatalf("expected a retryable disconnect, got %v", err)
+			}
+			link.ctx = live
+			close(gates.resume)
+			select {
+			case <-gates.waiting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the second hook did not start after disconnect")
+			}
+			switch outcome {
+			case "stop":
+				answer, err := client.Send(t.Context(), "target", "cancel", call, "")
+				if err != nil || answer.State == nil || answer.State.Phase != "closed" {
+					t.Fatal(answer, err)
+				}
+			case "expire":
+				link.target.Now = func() time.Time { return time.Now().Add(25 * time.Hour) }
+			default:
+				_, err := client.Send(t.Context(), "target", "start", call, "")
+				if !errors.Is(err, computers.ErrRequestFailed) {
+					t.Fatalf("expected a retryable response during the second hook, got %v", err)
+				}
+			}
+			close(gates.finish)
+			workers.Wait()
+			assertPeerSpawnOutcome(t, link, client, call, outcome, gates.calls.Load())
+		})
+	}
+}
+
 func peerSpawnDecision(t *testing.T) {
 	for _, deny := range []bool{true, false} {
 		t.Run(fmt.Sprintf("Should retain the decision when deny is %t", deny), func(t *testing.T) {
@@ -366,7 +506,7 @@ func peerSpawnDecision(t *testing.T) {
 			link, client := newPeerLink(t)
 			policy := &peerSpawnPolicy{deny: deny}
 			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
-			link.target.Children = delegation.ManagerChildren{Manager: manager}
+			bindPeerSpawnWorker(t, link, manager)
 			grant := delegation.Grant{
 				SessionID:   "parent",
 				WorkspaceID: "source-project",
@@ -461,6 +601,7 @@ func peerSpawnDecision(t *testing.T) {
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should keep a slow hook chain independent of the start request", peerSlowSpawn)
 	t.Run("Should name a nested setup conflict without creating a child (UT-035, IT-005)", peerSetupConflict)
 	t.Run("Should recheck authority before the first send after a crash (IT-007)", func(t *testing.T) {
 		t.Parallel()
