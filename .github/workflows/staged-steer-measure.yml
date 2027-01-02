@@ -1,0 +1,176 @@
+name: Measure staged steer dispatch
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: [".github/workflows/staged-steer-measure.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.head_ref == 'swarm/roekh/staged-steer-measure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CGO_ENABLED: "1"
+      GOMAXPROCS: "4"
+      ROUNDS: "15"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: cfec472fd5f86c02e5ce4b312bf16b19b58179bb
+          path: A
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 35810a6ea6f28bea4f03ca888b842bca5e4473fc
+          path: B
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 7cb85948109a134a2ef777fd84707a60f668a864
+          path: C
+          persist-credentials: false
+      - uses: ./A/.github/actions/setup-go
+        with:
+          build-cache-job: go-race
+
+      - name: Instrument the two cases in each runner directory
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          for rev in "ABC":
+              path = Path(rev, "internal/session/manager_busy_input_test.go")
+              source = path.read_text()
+              start = source.index("func TestManagerBusyInputPromptAdmissionReplay(")
+              end = source.index("\nfunc ", start + 1)
+              test = source[start:end]
+
+              def patch(old, new):
+                  global test
+                  if test.count(old) != 1:
+                      raise RuntimeError(f"{rev}: expected one occurrence of {old!r}")
+                  test = test.replace(old, new)
+
+              # Reuse each binary's database seed. Only the selected revision can start a round.
+              patch("func TestManagerBusyInputPromptAdmissionReplay(t *testing.T) {", """
+              func TestManagerBusyInputPromptAdmissionReplay(t *testing.T) {
+                  fmt.Println("ROUND_READY")
+                  var round int
+                  if _, err := fmt.Fscanln(os.Stdin, &round); err != nil { t.Fatal(err) }
+              """)
+              patch("dispatched := make(chan struct{})", "dispatched := make(chan struct{}); var dispatchedAt time.Time")
+              patch("close(dispatched)", "dispatchedAt = time.Now(); close(dispatched)")
+              patch("releaseActiveOnce.Do(func() { close(releaseActive) })\n\t\t\tcollectEvents(t, active.Events)",
+                    """released := time.Now()
+                      releaseActiveOnce.Do(func() { close(releaseActive) })
+                      collectEvents(t, active.Events)
+                      drained := time.Now()""")
+              patch("case <-dispatched:\n\t\t\tcase <-time.After(time.Second):",
+                    """case <-dispatched:
+                          fmt.Printf("SAMPLE %s %d %d\\n", tc.mode, dispatchedAt.Sub(released).Nanoseconds(),
+                              max(0, dispatchedAt.Sub(drained).Nanoseconds()))
+                      case <-time.After(time.Until(released.Add(10*time.Second))):""")
+              path.write_text(source[:start] + test + source[end:])
+          PY
+
+      - name: Build the three session race binaries
+        run: |
+          set -euo pipefail
+          for rev in A B C; do
+            (cd "$rev" && git rev-parse HEAD && go test -c -race -p 4 -gcflags=modernc.org/...=-d=checkptr=0 \
+              -o "$RUNNER_TEMP/$rev.test" ./internal/session)
+          done
+
+      - name: Alternate main, restart continuity and the quota change
+        run: |
+          python3 -u - <<'PY'
+          from collections import defaultdict, deque
+          from contextlib import ExitStack
+          from math import ceil
+          from pathlib import Path
+          from subprocess import PIPE, STDOUT, Popen
+          from threading import Thread
+          import os
+
+          rounds = int(os.environ["ROUNDS"])
+          target = "^TestManagerBusyInputPromptAdmissionReplay$/^Should_dispatch_one_identity-bearing_(queued_prompt|staged_steer)_after_an_exact_retry$"
+          load = "^TestManagerBusyInputPromptAdmissionIdentityConflicts$/^Should_reject_a_changed_resolved_runtime_(model|provider|speed)_with_the_same_identity$"
+          samples = defaultdict(list)
+
+          def stop(proc):
+              if proc.poll() is None:
+                  proc.terminate()
+                  proc.wait(timeout=10)
+
+          def launch(rev, pattern, count, parallel):
+              cmd = [Path(os.environ["RUNNER_TEMP"], rev + ".test"), "-test.v", "-test.failfast",
+                     "-test.timeout=35m", f"-test.count={count}", f"-test.parallel={parallel}", "-test.run=" + pattern]
+              proc = Popen(cmd, cwd=Path(rev, "internal/session"), stdin=PIPE, stdout=PIPE, stderr=STDOUT, text=True)
+              stack.callback(stop, proc)
+              return proc
+
+          def receive(proc, last=False):
+              result = {}
+              for line in proc.stdout:
+                  if line.strip() == "ROUND_READY":
+                      if last:
+                          raise RuntimeError("Extra round")
+                      return result
+                  if line.startswith("SAMPLE "):
+                      _, mode, total, after = line.split()
+                      if mode in result:
+                          raise RuntimeError("Duplicate sample")
+                      result[mode] = (int(total), int(after))
+                  elif not line.startswith(("===", "--- PASS", "    --- PASS")):
+                      print(line.rstrip())
+              if proc.wait() or not last:
+                  raise RuntimeError("Unexpected exit of the measured binary")
+              return result
+
+          def report(group):
+              print("set interval revision mode n p50_ms p90_ms max_ms above_1s")
+              for key, values in sorted(samples.items()):
+                  if key[0] != group:
+                      continue
+                  if len(values) != rounds:
+                      raise RuntimeError(f"Missing samples for {key}")
+                  ordered = sorted(values)
+                  stats = [ordered[ceil(len(values)*p)-1] / 1e6 for p in (0.5, 0.9, 1)]
+                  print(*key, len(values), *(f"{x:.3f}" for x in stats), sum(x > 10**9 for x in values))
+
+          with ExitStack() as stack:
+              runners = {rev: launch(rev, target, 2*rounds, 1) for rev in "ABC"}
+              for proc in runners.values():
+                  if receive(proc):
+                      raise RuntimeError("Sample before the first round")
+              for group in ("idle", "loaded"):
+                  if group == "loaded":
+                      background = launch("A", load, 500, 3)
+                      for line in background.stdout:
+                          if line.startswith("=== CONT"):
+                              break
+                      else:
+                          raise RuntimeError("Background cases did not start")
+                      tail = deque(maxlen=25)
+                      reader = Thread(target=tail.extend, args=(background.stdout,), daemon=True)
+                      reader.start()
+                  for i in range(1, rounds + 1):
+                      for rev, proc in runners.items():
+                          print(i, file=proc.stdin, flush=True)
+                          result = receive(proc, last=group == "loaded" and i == rounds)
+                          if set(result) != {"queue", "steer"}:
+                              raise RuntimeError(f"Invalid samples: {result}")
+                          if group == "loaded" and background.poll() is not None:
+                              raise RuntimeError("Background cases stopped: " + "".join(tail))
+                          for mode, (total, after) in result.items():
+                              print(group, i, rev, mode, "release_ns", total, "after_drain_ns", after)
+                              samples[group, "release", rev, mode].append(total)
+                              samples[group, "after_drain", rev, mode].append(after)
+                  report(group)
+              stop(background)
+              reader.join(timeout=10)
+          PY
