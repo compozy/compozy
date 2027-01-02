@@ -15996,6 +15996,7 @@ export interface components {
       status?: string;
     };
     CreateJobRequest: {
+      action_id?: string;
       agent_name: string;
       delivery_mode?: string;
       enabled?: boolean | null;
@@ -16045,6 +16046,7 @@ export interface components {
       yes: boolean;
     };
     CreateTriggerRequest: {
+      action_id?: string;
       agent_name: string;
       delivery_mode?: string;
       enabled?: boolean | null;
@@ -18816,6 +18818,8 @@ export interface components {
       title: string;
     };
     JobPayload: {
+      action_id?: string;
+      action_linked_by?: string;
       agent_name: string;
       author_level?: string;
       authored_by?: string;
@@ -30776,6 +30780,7 @@ export interface components {
       timezone?: string;
     };
     UpdateJobRequest: {
+      action_id?: string | null;
       clear_expires_at?: boolean;
       clear_precheck?: boolean;
       delivery_mode?: string | null;
@@ -30884,6 +30889,7 @@ export interface components {
       pinned?: boolean | null;
     };
     UpdateTriggerRequest: {
+      action_id?: string | null;
       delivery_mode?: string | null;
       enabled?: boolean | null;
       endpoint_slug?: string | null;

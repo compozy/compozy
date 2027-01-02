@@ -2361,7 +2361,7 @@ func (q *Queries) ListCasePullRequestSessions(ctx context.Context, arg ListCaseP
 }
 
 const listCaseReportPicks = `-- name: ListCaseReportPicks :many
-SELECT report_id, proposal_index, instance_id, action_id, actor, target_session_id, queue_entry_id, picked_at FROM agent_instance_proposal_picks WHERE report_id = ? ORDER BY proposal_index
+SELECT report_id, proposal_index, instance_id, action_id, actor, target_session_id, queue_entry_id, picked_at, event_id FROM agent_instance_proposal_picks WHERE report_id = ? ORDER BY proposal_index
 `
 
 func (q *Queries) ListCaseReportPicks(ctx context.Context, reportID string) ([]AgentInstanceProposalPick, error) {
@@ -2382,6 +2382,7 @@ func (q *Queries) ListCaseReportPicks(ctx context.Context, reportID string) ([]A
 			&i.TargetSessionID,
 			&i.QueueEntryID,
 			&i.PickedAt,
+			&i.EventID,
 		); err != nil {
 			return nil, err
 		}

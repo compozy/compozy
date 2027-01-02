@@ -322,6 +322,9 @@ type AgentInstanceEvent struct {
 	RespectQuietWindow int64          `json:"respect_quiet_window"`
 	RequiredReads      string         `json:"required_reads"`
 	AttemptCount       int64          `json:"attempt_count"`
+	ActionID           string         `json:"action_id"`
+	ActionLinkedBy     string         `json:"action_linked_by"`
+	ActionRevision     string         `json:"action_revision"`
 }
 
 type AgentInstanceGoal struct {
@@ -381,6 +384,7 @@ type AgentInstanceProposalPick struct {
 	TargetSessionID string         `json:"target_session_id"`
 	QueueEntryID    sql.NullString `json:"queue_entry_id"`
 	PickedAt        string         `json:"picked_at"`
+	EventID         string         `json:"event_id"`
 }
 
 type AgentInstanceProposalSeen struct {
@@ -980,6 +984,8 @@ type AutomationJob struct {
 	AuthorWordsJson     string         `json:"author_words_json"`
 	AuthorInstanceID    string         `json:"author_instance_id"`
 	PrecheckJson        string         `json:"precheck_json"`
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
 }
 
 type AutomationJobCatalogEntry struct {

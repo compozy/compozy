@@ -78,7 +78,7 @@ const hydrateAutomationJobCatalog = `-- name: HydrateAutomationJobCatalog :many
 WITH requested(job_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(?1)
 )
-SELECT j.precheck_json, j.target_instance_scope, j.expires_at, j.delivery_mode, j.authored_by, j.author_level, j.author_words_json, j.author_instance_id, j.respect_quiet_window, j.required_reads, j.failure_limit, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
+SELECT j.action_id, j.action_linked_by, j.precheck_json, j.target_instance_scope, j.expires_at, j.delivery_mode, j.authored_by, j.author_level, j.author_words_json, j.author_instance_id, j.respect_quiet_window, j.required_reads, j.failure_limit, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
   CASE WHEN j.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE j.enabled END AS enabled,
   j.retry, j.fire_limit, j.source, j.target_kind, j.loop_workspace_id,
@@ -90,6 +90,8 @@ ORDER BY requested.ordinal
 `
 
 type HydrateAutomationJobCatalogRow struct {
+	ActionID            string         `json:"action_id"`
+	ActionLinkedBy      string         `json:"action_linked_by"`
 	PrecheckJson        string         `json:"precheck_json"`
 	TargetInstanceScope string         `json:"target_instance_scope"`
 	ExpiresAt           sql.NullString `json:"expires_at"`
@@ -135,6 +137,8 @@ func (q *Queries) HydrateAutomationJobCatalog(ctx context.Context, idsJson any) 
 	for rows.Next() {
 		var i HydrateAutomationJobCatalogRow
 		if err := rows.Scan(
+			&i.ActionID,
+			&i.ActionLinkedBy,
 			&i.PrecheckJson,
 			&i.TargetInstanceScope,
 			&i.ExpiresAt,

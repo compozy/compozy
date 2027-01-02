@@ -14549,6 +14549,9 @@
       },
       "CreateJobRequest": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
           "agent_name": {
             "maxLength": 106,
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
@@ -14786,6 +14789,9 @@
       },
       "CreateTriggerRequest": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
           "agent_name": {
             "maxLength": 106,
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
@@ -24267,6 +24273,12 @@
       },
       "JobPayload": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "action_linked_by": {
+            "type": "string"
+          },
           "agent_name": {
             "type": "string"
           },
@@ -65563,6 +65575,10 @@
       },
       "UpdateJobRequest": {
         "properties": {
+          "action_id": {
+            "nullable": true,
+            "type": "string"
+          },
           "clear_expires_at": {
             "type": "boolean"
           },
@@ -66018,6 +66034,10 @@
       },
       "UpdateTriggerRequest": {
         "properties": {
+          "action_id": {
+            "nullable": true,
+            "type": "string"
+          },
           "delivery_mode": {
             "nullable": true,
             "type": "string"
