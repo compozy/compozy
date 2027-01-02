@@ -226,6 +226,9 @@ func (s *Service) record(
 		next := now.Add(retryBase << min(max(entry.Attempts-1, 0), 8))
 		if next.Sub(entry.CreatedAt) > OutboxLifetime {
 			s.countSend(target.Platform, "expired")
+			if entry.Kind == remoteproto.PushKindNotice {
+				return s.drop(ctx, entry, remoteproto.PushReasonDeliveryUnknown)
+			}
 			return s.drop(ctx, entry, remoteproto.PushReasonExpired)
 		}
 		s.countSend(target.Platform, "retry")

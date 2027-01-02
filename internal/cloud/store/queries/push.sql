@@ -114,9 +114,15 @@ SET state = 'sending', attempts = outbox.attempts + 1, next_attempt_at = sqlc.ar
 FROM (
     SELECT candidate.id FROM push_outbox AS candidate
     WHERE candidate.state IN ('queued', 'sending') AND candidate.next_attempt_at <= sqlc.arg(now)
+        AND (candidate.kind <> 'notice' OR NOT EXISTS (
+            SELECT 1 FROM push_outbox AS priority
+            WHERE priority.device_id = candidate.device_id AND priority.kind = 'needs_you'
+                AND (priority.state = 'sending'
+                    OR (priority.state = 'queued' AND priority.next_attempt_at <= sqlc.arg(now)))
+        ))
     ORDER BY candidate.next_attempt_at, candidate.id
     LIMIT sqlc.arg(batch_size)
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF candidate SKIP LOCKED
 ) AS due
 WHERE outbox.id = due.id
 RETURNING outbox.id, outbox.event_id, outbox.device_id, outbox.account_id, outbox.computer_id, outbox.session_id,
@@ -141,7 +147,9 @@ UPDATE push_outbox SET state = 'queued', next_attempt_at = sqlc.arg(next_attempt
 WHERE id = sqlc.arg(id) AND state = 'sending';
 
 -- name: ExpirePushOutbox :execrows
-UPDATE push_outbox SET state = 'dropped', reason = 'expired', payload = NULL, terminal_at = sqlc.arg(now)
+UPDATE push_outbox SET state = 'dropped',
+    reason = CASE WHEN kind = 'notice' AND state = 'sending' THEN 'delivery_unknown' ELSE 'expired' END,
+    payload = NULL, terminal_at = sqlc.arg(now)
 WHERE state IN ('queued', 'sending') AND created_at <= sqlc.arg(cutoff);
 
 -- name: PurgePushOutbox :execrows
@@ -153,7 +161,7 @@ WHERE (kind <> 'notice' AND terminal_at <= sqlc.arg(cutoff))
 DELETE FROM push_resolved_markers WHERE expires_at <= $1;
 
 -- name: PushOutcome :many
-SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code,
+SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.kind, outbox.attempts,
     COALESCE(registration.platform, '')::text AS platform
 FROM push_outbox AS outbox
 LEFT JOIN push_registrations AS registration ON registration.device_id = outbox.device_id
