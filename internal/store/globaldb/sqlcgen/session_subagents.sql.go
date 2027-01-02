@@ -1974,6 +1974,52 @@ func (q *Queries) ListUnfinalizedNativeSubagents(ctx context.Context) ([]Session
 	return items, nil
 }
 
+const listWaitingSubagentParents = `-- name: ListWaitingSubagentParents :many
+SELECT parent_session_id FROM session_subagents
+WHERE origin = 'delegated' AND status IN ('queued','running','waiting')
+  AND parent_session_id IN (SELECT value FROM json_each(?1))
+  -- The Goal executor restores its waiting binding after boot. A queued wake
+  -- still qualifies independently if the child finishes before that handoff.
+  AND NOT EXISTS (
+      SELECT 1 FROM loop_runs AS runs
+      JOIN loop_goal_checkpoints AS checkpoint
+        ON checkpoint.loop_run_id = runs.id AND checkpoint.generation = runs.generation
+      WHERE runs.origin_kind = 'session' AND runs.historical = 0
+        AND runs.origin_session_id = session_subagents.parent_session_id
+        AND runs.status IN ('queued','running','watching','needs-approval','paused')
+        AND runs.goal_cleared_at IS NULL
+        AND checkpoint.session_id = session_subagents.parent_session_id
+        AND checkpoint.phase = 'waiting'
+  )
+UNION
+SELECT parent_session_id FROM session_subagent_wakes
+WHERE state IN ('open','dispatched')
+  AND parent_session_id IN (SELECT value FROM json_each(?1))
+`
+
+func (q *Queries) ListWaitingSubagentParents(ctx context.Context, parentIds any) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listWaitingSubagentParents, parentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var parent_session_id string
+		if err := rows.Scan(&parent_session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, parent_session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markSubagentFirstPromptAdmitted = `-- name: MarkSubagentFirstPromptAdmitted :execrows
 UPDATE session_subagents SET pending_task = NULL, updated_at = ? WHERE id = ?
 `

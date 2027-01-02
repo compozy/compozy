@@ -259,6 +259,26 @@ func (g *SessionRepo) ListStaleReserved(ctx context.Context, olderThan time.Time
 	}
 	return subagentsFromSQL(rows)
 }
+func (g *SessionRepo) ListWaitingSubagentParents(ctx context.Context, parentIDs []string) ([]string, error) {
+	if err := g.checkReady(ctx, "list parents waiting for subagents"); err != nil {
+		return nil, err
+	}
+	var waiting []string
+	const batchSize = 500
+	for batch := range slices.Chunk(parentIDs, batchSize) {
+		ids, err := subagentIDsJSON(batch)
+		if err != nil {
+			return nil, err
+		}
+		parents, err := g.readQueries.ListWaitingSubagentParents(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		waiting = append(waiting, parents...)
+	}
+	return waiting, nil
+}
+
 func (g *SessionRepo) ListUnfinalizedDelegated(ctx context.Context) ([]store.SessionSubagent, error) {
 	if err := g.checkReady(ctx, "list unfinalized subagents"); err != nil {
 		return nil, err

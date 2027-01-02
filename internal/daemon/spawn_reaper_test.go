@@ -840,6 +840,45 @@ func (m *swappingReaperManager) List() []*session.Info {
 func TestSpawnReaperParentStopCommit(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should defer a shutdown parent stop until boot decides and still enforce TTL", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+		parent := rootReaperInfo("parent", session.StateStopped)
+		parent.StopReason = store.StopShutdown
+		child := spawnedReaperInfo("child", parent.ID, now.Add(time.Hour), true)
+		expired := spawnedReaperInfo("expired", parent.ID, now.Add(-time.Minute), true)
+		var sequence []string
+		sessions := &conditionalStopReaperManager{
+			fakeSessionManager: &fakeSessionManager{
+				infos:  []*session.Info{parent, child, expired},
+				onStop: func(string) {},
+			},
+			sequence: &sequence,
+		}
+		hooks := &recordingSpawnHooks{}
+		reaper, err := newSpawnReaper(ctx, sessions, &fakeSpawnLeaseReleaser{}, hooks,
+			discardLogger(), func() time.Time { return now }, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reaper.recoveringParents.Store(true)
+		report, err := reaper.Sweep(ctx)
+		if err != nil || report.TTLExpired != 1 || report.ParentStopped != 0 || len(sequence) != 0 ||
+			len(hooks.parentStopped) != 0 {
+			t.Fatalf("during boot: report = %+v, effects = %v, error = %v", report, sequence, err)
+		}
+		state := &bootState{sessions: sessions, spawnReaper: reaper}
+		if err := resumeBootSessionsAndEnableWakes(ctx, state, session.NewCheckpointResumeFilter(), nil); err != nil {
+			t.Fatal(err)
+		}
+		report, err = reaper.Sweep(ctx)
+		if err != nil || report.ParentStopped != 1 || len(hooks.parentStopped) != 1 ||
+			!slices.Equal(sequence, []string{"commit:child", "stopped:child"}) {
+			t.Fatalf("after refusal: report = %+v, effects = %v, error = %v", report, sequence, err)
+		}
+	})
+
 	failure := errors.New("parent read failed")
 	for _, tc := range []struct {
 		name         string

@@ -55,6 +55,13 @@ A continuação automática pausa se houver uma pergunta aberta que bloqueia o t
 Se o CompozyOS não conseguir resolver o workspace ou a rota de uma ação interrompida de um Loop, o nó pausa para revisão.
 O daemon continua a inicialização.
 
+O CompozyOS reabre uma sessão pai ociosa elegível se um subagente delegado ainda trabalha ou tem uma notificação pendente.
+Um resultado que chega depois também pode reabrir a sessão pai. Ela recebe cada notificação uma vez.
+Se o operador parar, arquivar ou pausar a sessão pai, ela permanece parada.
+
+O daemon aguarda a recuperação da sessão pai antes de parar um worker por causa da parada do daemon.
+O TTL do worker continua válido durante a recuperação.
+
 Workers criados com `compozy__session_spawn` também retomam o trabalho interrompido e recuperam os monitores. O TTL, os limites de criação, o estado de arquivamento e `auto_stop_on_parent` continuam valendo. Um worker expirado ou cuja sessão pai obrigatória não possa ser retomada permanece parado. Com `notify_creator`, o daemon aguarda a decisão de retomada. Se a sessão filha retomar o trabalho, a sessão pai não recebe aviso de encerramento. Caso contrário, o aviso informa o motivo da recusa ou confirma que nenhum turno precisava de retomada. O registro de parada persiste mesmo se houver outra reinicialização antes da decisão. Avisos já aceitos não reabrem uma sessão pai ociosa. Sessões filhas arquivadas ou expiradas não repetem avisos. Se não puder ler o comprovante da filha, o daemon registra o problema e continua a recuperação das demais sessões.
 
 Uma sessão que mudou para outro checkout não bloqueia a recuperação das sessões que ficaram. Se o CompozyOS não conseguir recuperar um checkpoint de arquivos de um checkout, só as sessões desse checkout ficam paradas. O log do daemon tem uma linha com o motivo e os IDs delas.

@@ -104,11 +104,12 @@ func restartResumeOwns(sessionType Type, lineage *store.SessionLineage) bool {
 }
 
 // Waiting sessions reopen their captured binding without continuing a completed turn.
-// Include a creator only when its child qualifies for restart.
+// Delegates have their own recovery path and can settle before their parent resumes.
 func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map[string]bool {
 	waiting := make(map[string]bool)
+	var parents []string
 	for _, info := range infos {
-		if info == nil || info.StopReason != store.StopShutdown {
+		if info == nil || info.StopReason != store.StopShutdown || m.restartBoot.stopped(info.UpdatedAt) {
 			continue
 		}
 		if info.Type == SessionTypeUser && info.InstanceID != "" {
@@ -132,6 +133,9 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 				waiting[info.ID] = true
 			}
 		}
+		if !waiting[info.ID] {
+			parents = append(parents, info.ID)
+		}
 		parent := restartResumeParent(info)
 		if parent == "" {
 			continue
@@ -149,7 +153,23 @@ func (m *Manager) restartWaitingSessions(ctx context.Context, infos []*Info) map
 			waiting[parent] = true
 		}
 	}
+	m.markWaitingSubagentParents(ctx, parents, waiting)
 	return waiting
+}
+
+func (m *Manager) markWaitingSubagentParents(ctx context.Context, parents []string, waiting map[string]bool) {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || len(parents) == 0 {
+		return
+	}
+	ids, err := service.store.ListWaitingSubagentParents(ctx, parents)
+	if err != nil {
+		m.logger.WarnContext(ctx, "session: cannot identify parents waiting for subagents", "error", err)
+		return
+	}
+	for _, id := range ids {
+		waiting[id] = true
+	}
 }
 
 func (m *Manager) restartWaitingChild(ctx context.Context, info *Info) (child, creator bool, err error) {
