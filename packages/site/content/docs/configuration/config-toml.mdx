@@ -40,6 +40,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[http]`                                                     | HTTP and SSE bind address.                                                                | `enabled = true`, `host = "localhost"`, `port = 2123`                                                 |
 | `[app]`                                                      | Desktop app update-check policy.                                                          | checks enabled every 15 minutes                                                                       |
 | `[desktop]`                                                  | Editor command behind the desktop app's Configured editor Open in target.                 | `editor_command = ""` (the system text editor)                                                        |
+| `[native_apps]`                                              | Access of agents to [desktop apps](/docs/desktop/native-apps) on this computer.           | off, 3-second quiet interval, 30-second action limit                                                  |
 | `[attention]`                                                | Live operator notification delivery and per-workspace mute policy.                        | toasts and sound on, system notifications off, no muted workspaces                                    |
 | `[terminal]`                                                 | Live terminal process, retention, recording, and capacity policy.                         | user shell, 1 MiB scrollback, 24h idle TTL, recording off, caps 8/32/16                               |
 | [`[browser]` and `[browser.remote]`](/docs/browser/settings) | Browser runtime, workspace preferences, Vault restrictions and remote streams.            | Enabled, auto runtime, 16 tabs per workspace, 32 per daemon                                           |
@@ -101,6 +102,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[extensions.dev]`                                           | CLI-side extension dev-loop poll cadence.                                                 | `watch_interval = "2s"`                                                                               |
 | `[extensions.resources]`                                     | Resource kinds, scope ceiling, and rate limits for extension-published resources.         | unrestricted kinds and scope, rate limits off                                                         |
 | `[automation]`                                               | Automation scheduler defaults.                                                            | enabled, schedules in `defaults.timezone` unless overridden, 5 concurrent jobs                        |
+| `[automation.prechecks]`                                     | Limits of the source checks of jobs and triggers.                                         | enabled, 30-second timeout, 4 at a time, 1-minute minimum interval                                    |
 | `[[automation.jobs]]`                                        | Scheduled automation jobs.                                                                | empty list                                                                                            |
 | `[[automation.triggers]]`                                    | Event-driven automation triggers.                                                         | empty list                                                                                            |
 | `[loops]`                                                    | Active workspace execution cap and daemon reconciliation cadence for Loop executions.     | `max_active_executions_per_workspace = 16`, `reconcile_interval = "1m"`                               |
@@ -720,12 +722,24 @@ watch_interval = "2s"
 allowed_kinds = ["window_layout"]
 max_scope = "workspace"
 
+[native_apps]
+enabled = false
+operator_quiet = "3s"
+action_timeout = "30s"
+
 [automation]
 enabled = true
 # Optional: run schedules in a zone other than defaults.timezone.
 # timezone = "UTC"
 max_concurrent_jobs = 5
 default_fire_limit = { max = 12, window = "1h" }
+
+[automation.prechecks]
+enabled = true
+timeout = "30s"
+max_concurrent = 4
+min_interval = "1m"
+failure_threshold = 3
 
 [automation.suggestions]
 pending_cap = 5
@@ -1120,6 +1134,19 @@ two seconds, the app uses the last value that it read from that daemon. Operator
 `PATCH /api/settings/general` (`config.desktop.editor_command`). Agents can read it with
 `compozy__config_get`, but `compozy__config_set` refuses the path, so an agent limited to native
 tools cannot change which program the desktop app runs.
+
+## `[native_apps]`
+
+Controls the access of agents to [desktop apps](/docs/desktop/native-apps) on this computer. The access is off by default.
+CompozyOS accepts this section only in `$COMPOZY_HOME/config.toml`. Changes apply immediately.
+
+| Field            | Type     | Default | Validation        | Description                                                        |
+| ---------------- | -------- | ------- | ----------------- | ------------------------------------------------------------------ |
+| `enabled`        | boolean  | `false` | `true` or `false` | Let agents use the apps that you permit.                           |
+| `operator_quiet` | duration | `3s`    | `1s` to `60s`     | Time without mouse or keyboard use before an agent can send input. |
+| `action_timeout` | duration | `30s`   | `5s` to `120s`    | Longest time for one action.                                       |
+
+The switch grants no permission. Permit each app for one agent in **Settings → Desktop apps** or with `compozy native-apps allow`.
 
 ## `[attention]`
 
@@ -3098,34 +3125,34 @@ restart action through structured config apply history.
 Overlays append jobs. Use a unique name for each job in its scope.
 See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent) for a CLI example.
 
-| Field                            | Type    | Default                                                            | Valid values                                                                        | Description                                                                                   |
-| -------------------------------- | ------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `scope`                          | string  | required                                                           | `global` or `workspace`                                                             | Binding scope.                                                                                |
-| `name`                           | string  | required                                                           | Non-empty.                                                                          | Job name.                                                                                     |
-| `agent`                          | string  | required for `agent` and `agent_instance`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                | Agent that handles the scheduled prompt.                                                      |
-| `workspace`                      | string  | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                           | Workspace binding.                                                                            |
-| `target_kind`                    | string  | `agent`                                                            | `agent`, `agent_instance`, `loop`                                                   | Execution target.                                                                             |
-| `target_instance_scope`          | string  | inherited                                                          | `global` or the job workspace                                                       | Optional scope for an instance.                                                               |
-| `prompt`                         | string  | required for `agent`                                               | Text                                                                                | For `agent_instance`, `act` requires an instruction.                                          |
-| `action_id`                      | string  | —                                                                  | `agent_instance`, `check`                                                           | ID of an approved action in `HEARTBEAT.md` with `auto_accept: true`. Triage can only read.    |
-| `delivery_mode`                  | string  | `check`                                                            | `act`, `check` or `report_always`                                                   | `act` runs the instruction at the agent's permission level. `report_always` sends a briefing. |
-| `respect_quiet_window`           | boolean | `true`                                                             | `true` or `false`                                                                   | Set to `false` to override inactive weekdays and quiet hours.                                 |
-| `expires_at`                     | string  | none                                                               | RFC3339                                                                             | Stop new fires and pending checks at this time.                                               |
-| `schedule.timezone`              | string  | inherited                                                          | IANA time zone                                                                      | Local time zone for this job's cron expression.                                               |
-| `schedule.mode`                  | string  | required                                                           | `cron`, `every`, `at`                                                               | Schedule mode.                                                                                |
-| `schedule.expr`                  | string  | empty                                                              | Required only for `cron`; standard five-field cron.                                 | Cron expression.                                                                              |
-| `schedule.interval`              | string  | empty                                                              | Required only for `every`; positive Go duration.                                    | Repeating interval.                                                                           |
-| `schedule.time`                  | string  | empty                                                              | Required only for `at`; RFC3339 timestamp.                                          | One-shot fire time.                                                                           |
-| `schedule.catch_up_policy`       | string  | `skip_missed`; `coalesce` for a Loop with a `watch-source` node    | `skip_missed`, `coalesce`, `replay`, `run_once_on_catchup`                          | What to do with fires missed while the daemon was down.                                       |
-| `schedule.misfire_grace_seconds` | integer | `0`                                                                | Zero or positive; `cron` and `every` only.                                          | Maximum lateness that still dispatches one missed fire.                                       |
-| `loop_target`                    | object  | empty                                                              | `workspace_id`, `loop_name`, `inputs`, `input_command`; required for a Loop target. | Loop that the job starts.                                                                     |
-| `required_reads`                 | array   | empty                                                              | Up to 64 rules with `id`, `tool`, `expected_args`, `require_complete`.              | Reads that must succeed before the job can report an absence.                                 |
-| `enabled`                        | boolean | `true`                                                             | `true` or `false`                                                                   | Enables this job.                                                                             |
-| `retry.strategy`                 | string  | `none`                                                             | `none` or `backoff`                                                                 | Retry behavior.                                                                               |
-| `retry.max_retries`              | integer | `0`                                                                | `0` for `none`; positive for `backoff`.                                             | Maximum retry count.                                                                          |
-| `retry.base_delay`               | string  | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                               | Base backoff delay.                                                                           |
-| `fire_limit`                     | object  | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                      | Per-job fire limit.                                                                           |
-| `failure_limit`                  | integer | `0`                                                                | `0` to `1000`                                                                       | Failed scheduled runs in a row that pause this job. `0` never pauses it.                      |
+| Field                            | Type    | Default                                                            | Valid values                                                                        | Description                                                                                                           |
+| -------------------------------- | ------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `scope`                          | string  | required                                                           | `global` or `workspace`                                                             | Binding scope.                                                                                                        |
+| `name`                           | string  | required                                                           | Non-empty.                                                                          | Job name.                                                                                                             |
+| `agent`                          | string  | required for `agent` and `agent_instance`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                | Agent that handles the scheduled prompt.                                                                              |
+| `workspace`                      | string  | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                           | Workspace binding.                                                                                                    |
+| `target_kind`                    | string  | `agent`                                                            | `agent`, `agent_instance`, `loop`                                                   | Execution target.                                                                                                     |
+| `target_instance_scope`          | string  | inherited                                                          | `global` or the job workspace                                                       | Optional scope for an instance.                                                                                       |
+| `prompt`                         | string  | required for `agent`                                               | Text                                                                                | For `agent_instance`, `act` requires an instruction.                                                                  |
+| `action_id`                      | string  | —                                                                  | `agent_instance`, `check`                                                           | ID of an approved action in `HEARTBEAT.md`. Only an operator link can omit `auto_accept: true`. Triage can only read. |
+| `delivery_mode`                  | string  | `check`                                                            | `act`, `check` or `report_always`                                                   | `act` runs the instruction at the agent's permission level. `report_always` sends a briefing.                         |
+| `respect_quiet_window`           | boolean | `true`                                                             | `true` or `false`                                                                   | Set to `false` to override inactive weekdays and quiet hours.                                                         |
+| `expires_at`                     | string  | none                                                               | RFC3339                                                                             | Stop new fires and pending checks at this time.                                                                       |
+| `schedule.timezone`              | string  | inherited                                                          | IANA time zone                                                                      | Local time zone for this job's cron expression.                                                                       |
+| `schedule.mode`                  | string  | required                                                           | `cron`, `every`, `at`                                                               | Schedule mode.                                                                                                        |
+| `schedule.expr`                  | string  | empty                                                              | Required only for `cron`; standard five-field cron.                                 | Cron expression.                                                                                                      |
+| `schedule.interval`              | string  | empty                                                              | Required only for `every`; positive Go duration.                                    | Repeating interval.                                                                                                   |
+| `schedule.time`                  | string  | empty                                                              | Required only for `at`; RFC3339 timestamp.                                          | One-shot fire time.                                                                                                   |
+| `schedule.catch_up_policy`       | string  | `skip_missed`; `coalesce` for a Loop with a `watch-source` node    | `skip_missed`, `coalesce`, `replay`, `run_once_on_catchup`                          | What to do with fires missed while the daemon was down.                                                               |
+| `schedule.misfire_grace_seconds` | integer | `0`                                                                | Zero or positive; `cron` and `every` only.                                          | Maximum lateness that still dispatches one missed fire.                                                               |
+| `loop_target`                    | object  | empty                                                              | `workspace_id`, `loop_name`, `inputs`, `input_command`; required for a Loop target. | Loop that the job starts.                                                                                             |
+| `required_reads`                 | array   | empty                                                              | Up to 64 rules with `id`, `tool`, `expected_args`, `require_complete`.              | Reads that must succeed before the job can report an absence.                                                         |
+| `enabled`                        | boolean | `true`                                                             | `true` or `false`                                                                   | Enables this job.                                                                                                     |
+| `retry.strategy`                 | string  | `none`                                                             | `none` or `backoff`                                                                 | Retry behavior.                                                                                                       |
+| `retry.max_retries`              | integer | `0`                                                                | `0` for `none`; positive for `backoff`.                                             | Maximum retry count.                                                                                                  |
+| `retry.base_delay`               | string  | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                               | Base backoff delay.                                                                                                   |
+| `fire_limit`                     | object  | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                      | Per-job fire limit.                                                                                                   |
+| `failure_limit`                  | integer | `0`                                                                | `0` to `1000`                                                                       | Failed scheduled runs in a row that pause this job. `0` never pauses it.                                              |
 
 ## `[[automation.triggers]]`
 
@@ -3583,7 +3610,7 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `monthly_token_limit`      | `0`         | Nonnegative integer. All agents in the profile share this token limit. Zero disables it.                              |
 | `monthly_usd_limit`        | `0`         | Finite, nonnegative USD amount for all agents in the profile. Zero disables it.                                       |
 | `memory_tidy`              | `true`      | Let the background model suggest similar notes. The daemon still joins equal notes when this setting is off.          |
-| `notices_per_day`          | `6`         | Daily notice limit per agent in its local time zone. Use 0 to 50. Set 0 for no limit. |
+| `notices_per_day`          | `6`         | Daily notice limit per agent in its local time zone. Use 0 to 50. Set 0 for no limit.                                 |
 | `routine_suggestions`      | `true`      | Suggest schedules for repeated requests. The operator decides whether to create each schedule.                        |
 | `delivery_check`           | `true`      | Check whether the main turn delivered the requested result.                                                           |
 | `repeat_limit`             | `4`         | Refuse this consecutive identical tool call if the previous results match. Use 2–20 or `0` to disable.                |
