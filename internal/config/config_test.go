@@ -3963,6 +3963,29 @@ func TestAlwaysOnApprovalTimeout(t *testing.T) {
 }
 
 func TestAlwaysOnTriageConfiguration(t *testing.T) {
+	t.Run("Should bound each move setting and keep the other setting", func(t *testing.T) {
+		t.Parallel()
+		cfg := DefaultWithHome(HomePaths{})
+		move := &cfg.Agents.AlwaysOn.Move
+		if move.MaxPayloadBytes != 16<<20 || move.PhaseTimeout != 10*time.Minute {
+			t.Fatalf("move defaults = %+v", move)
+		}
+		for _, limit := range []int64{0, 1<<20 - 1, 1 << 20, 256 << 20, 256<<20 + 1} {
+			AlwaysOnOverlay{Move: AlwaysOnMoveOverlay{MaxPayloadBytes: &limit}}.Apply(&cfg.Agents.AlwaysOn)
+			err := cfg.Agents.Validate()
+			if move.PhaseTimeout != 10*time.Minute || (err == nil) != (limit >= 1<<20 && limit <= 256<<20) {
+				t.Fatalf("move size %d: %+v, %v", limit, move, err)
+			}
+		}
+		move.MaxPayloadBytes = 32 << 20
+		for _, wait := range []time.Duration{0, time.Minute - 1, time.Minute, 15 * time.Minute, 15*time.Minute + 1} {
+			AlwaysOnOverlay{Move: AlwaysOnMoveOverlay{PhaseTimeout: &wait}}.Apply(&cfg.Agents.AlwaysOn)
+			err := cfg.Agents.Validate()
+			if move.MaxPayloadBytes != 32<<20 || (err == nil) != (wait >= time.Minute && wait <= 15*time.Minute) {
+				t.Fatalf("move timeout %v: %+v, %v", wait, move, err)
+			}
+		}
+	})
 	t.Run("Should permit one to sixteen live members and preserve an explicit disable", func(t *testing.T) {
 		t.Parallel()
 		cfg := DefaultWithHome(HomePaths{})
