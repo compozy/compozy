@@ -58736,6 +58736,19 @@
           "connection": {
             "type": "string"
           },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -58767,6 +58780,20 @@
           "name",
           "start",
           "waiting_for"
+        ],
+        "type": "object"
+      },
+      "SubagentFailurePayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },

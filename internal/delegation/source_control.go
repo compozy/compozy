@@ -111,7 +111,7 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 			if answer.State.Phase == settled {
 				return s.apply(ctx, e, answer.State)
 			}
-			return s.finish(ctx, e, store.SubagentStatusCanceled, "")
+			return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
 		}
 	}
 	if e.pending() {

@@ -162,7 +162,6 @@ func newPeerLink(t *testing.T) (*peerLink, *delegation.Client) {
 	peer := &delegation.Peer{
 		Host:   link,
 		Target: target,
-		Linked: func(context.Context, remoteproto.ComputerID) error { return nil },
 	}
 	link.router = httpapi.NewRemoteOperatorHandler(false, httpapi.WithDelegationPeer(peer))
 	return link, &delegation.Client{Host: link, Links: link, Timeout: time.Minute}
@@ -223,7 +222,66 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 	return &delegation.Call{ID: id, Grant: &grant}
 }
 
+type callerVerifier struct {
+	delegation.Verifier
+	caller remotehost.VerifiedCaller
+	err    error
+}
+
+func (v callerVerifier) VerifyDelegation(
+	context.Context, remotehost.Principal, string, string, string, []byte,
+) (remotehost.VerifiedCaller, error) {
+	return v.caller, v.err
+}
+
+func peerCallerFailures(t *testing.T) {
+	t.Parallel()
+	device := remotehost.VerifiedCaller{Kind: remotehost.CallerDevice, ComputerID: "source"}
+	empty := remotehost.VerifiedCaller{Kind: remotehost.CallerComputer}
+	for _, tc := range []struct {
+		name    string
+		caller  remotehost.VerifiedCaller
+		err     error
+		status  int
+		refusal string
+	}{
+		{"device", device, nil, http.StatusForbidden, "computer_not_ready"},
+		{"missing ID", empty, nil, http.StatusForbidden, "computer_not_ready"},
+		{"bad proof", empty, remotehost.ErrCallerInvalid, http.StatusForbidden, "remote_caller_invalid"},
+		{"stale nonce", empty, remotehost.ErrCallerStale, http.StatusConflict, "remote_caller_stale"},
+		{"directory offline", empty, remotehost.ErrCallerUnavailable, http.StatusServiceUnavailable, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			link, client := newPeerLink(t)
+			peer := &delegation.Peer{Host: callerVerifier{link, tc.caller, tc.err}, Target: link.target}
+			link.router = httpapi.NewRemoteOperatorHandler(false, httpapi.WithDelegationPeer(peer))
+			req := httptest.NewRequestWithContext(
+				link.ctx,
+				http.MethodPost,
+				delegation.PeerPath+"admit",
+				strings.NewReader("{}"),
+			)
+			req.Header.Set("X-Compozy-Delegation-Proof", "proof")
+			rec := httptest.NewRecorder()
+			link.router.ServeHTTP(rec, req)
+			var answer delegation.Answer
+			if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil ||
+				rec.Code != tc.status || answer.Refusal != tc.refusal {
+				t.Fatalf("status %d, answer %+v, error %v", rec.Code, answer, err)
+			}
+			if tc.status == http.StatusServiceUnavailable {
+				got, err := client.Send(t.Context(), "target", "admit", &delegation.Call{ID: "retry"}, "")
+				if !errors.Is(err, computers.ErrRequestFailed) || got.Refusal != "" {
+					t.Fatalf("expected a retryable failure, got %+v, %v", got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
 	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
 	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)
 
@@ -351,7 +409,7 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		RequestFingerprint: "original",
 		IdempotencyKey:     "same",
 		PendingTask:        new("task"),
-		RemoteJSON:         `{"start":"unknown"}`,
+		RemoteJSON:         `{"start":"unknown","computer_id":"target","name":"lab"}`,
 	}
 	grant, err := json.Marshal(call.Grant)
 	if err != nil {

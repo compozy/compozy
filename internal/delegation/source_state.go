@@ -11,6 +11,7 @@ import (
 )
 
 type RemoteFacts struct {
+	Failure          *hooks.SubagentFailurePayload    `json:"failure,omitempty"`
 	Code             *hooks.SubagentCodeReturnPayload `json:"code_return,omitempty"`
 	Tree             *store.SubagentWorktreeState     `json:"worktree,omitempty"`
 	ComputerID       string                           `json:"computer_id"`
@@ -113,7 +114,7 @@ func (s *Source) save(
 	return nil
 }
 
-func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string) error {
+func (s *Source) finish(ctx context.Context, e *sendEntry, status string, reason failure) error {
 	now := s.Now().UTC()
 	next := e.row
 	next.Phase = closed
@@ -125,9 +126,6 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 		r.Status = status
 		r.SettledAt = &now
 		r.WorkState = store.SubagentWorkStateResultAvailable
-		if reason != "" {
-			r.Error = &reason
-		}
 		if r.Delivery == store.SubagentDeliveryNone {
 			r.Delivery = store.SubagentDeliveryPending
 		}
@@ -138,7 +136,8 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 			if f.Code != nil && f.Code.State == filePending {
 				f.Code.State = fileFailed
 			}
-			if reason == removed {
+			reason.record(r, f)
+			if reason.code == removed {
 				f.Connection = removed
 			}
 			if status == store.SubagentStatusCanceled {
@@ -163,13 +162,13 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 		return errInvalid
 	}
 	if state.Phase == "missing" {
-		return s.finish(ctx, e, store.SubagentStatusInterrupted, missingRecord)
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: missingRecord})
 	}
 	if state.Revision <= e.row.Revision {
 		return nil
 	}
 	if state.Phase == closed {
-		return s.finish(ctx, e, store.SubagentStatusCanceled, "")
+		return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
 	}
 	if state.Phase != running && state.Phase != starting && state.Phase != settled {
 		return errInvalid
@@ -221,10 +220,10 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 
 func (s *Source) recordContact(ctx context.Context, e *sendEntry, err error) error {
 	if errors.Is(err, computers.ErrNotFound) {
-		return s.finish(ctx, e, store.SubagentStatusInterrupted, removed)
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: removed})
 	}
 	if errors.Is(err, store.ErrDelegationNotFound) {
-		return s.finish(ctx, e, store.SubagentStatusInterrupted, missingRecord)
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, failure{code: missingRecord})
 	}
 	next := e.row
 	if err == nil {

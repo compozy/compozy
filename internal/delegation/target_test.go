@@ -444,6 +444,20 @@ func TestTargetRecoveryIsolation(t *testing.T) {
 
 func TestPeerRefusals(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain the missing item after a target worker failure", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		ctx := t.Context()
+		if err := target.fail(ctx, e, &Refusal{Code: "skill_unavailable", Name: "review"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.state.Error != "" || got.state.Failure == nil ||
+			got.state.Failure.Code != "skill_unavailable" || got.state.Failure.Name != "review" {
+			t.Fatalf("target failure = %+v, error %v", got, err)
+		}
+	})
 	if answer := refusal(errors.New("cannot write /private/workspace")); answer.Refusal != "" || answer.Name != "" {
 		t.Fatalf("leaked local error: %+v", answer)
 	}
@@ -473,7 +487,7 @@ func TestRemovedRemoteChild(t *testing.T) {
 	}
 	got, err := target.load(ctx, "source", call.ID)
 	if err != nil || got.row.Phase != settled || got.state.Status != store.SubagentStatusFailed ||
-		got.state.Error == "" {
+		got.state.Error != "The remote child session was deleted." || got.state.Failure != nil {
 		t.Fatalf("missing child: %+v %v", got, err)
 	}
 }

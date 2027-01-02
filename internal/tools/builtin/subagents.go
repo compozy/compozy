@@ -7,6 +7,10 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+const subagentFailureDescription = "For a remote failure, read error for the message. " +
+	"Use computer.failure.code to identify the cause. " +
+	"computer.failure.name can identify a missing skill, agent, model or MCP server."
+
 const subagentDelegateDescription = "Delegate a self-contained task to a new agent session. " +
 	"Choose any available provider/model. The child receives the task and optional handoff. " +
 	"Prefer mode=\"async\" for long work. When the subagent finishes, " +
@@ -24,7 +28,7 @@ const subagentDelegateDescription = "Delegate a self-contained task to a new age
 	"handoff.files sends names only. Check file_return for the folder and skipped paths. " +
 	"Commit any changes the new worktree should include. A subagent waiting for approval does not wake you. " +
 	"The operator approves it, or you call compozy__session_approve on child_session_id after " +
-	"compozy__subagent_status reports status \"waiting\"."
+	"compozy__subagent_status reports status \"waiting\". " + subagentFailureDescription
 
 func subagentDescriptors() []toolspkg.Descriptor {
 	base := []toolspkg.Descriptor{
@@ -61,7 +65,8 @@ func subagentDescriptors() []toolspkg.Descriptor {
 			"Subagent Status",
 			"Read one subagent owned by this session. Reading a terminal result acknowledges its "+
 				"delivery (idempotent, not read-only). End your turn instead of polling: completion wakes "+
-				"this session. Use session_history on child_session_id with type=agent_message and limit=1 for the full answer.",
+				"this session. Use session_history on child_session_id with type=agent_message and limit=1 for the full answer. "+
+				subagentFailureDescription,
 			subagentStatusInputSchema,
 			subagentOutputSchema,
 			toolspkg.RiskMutating,

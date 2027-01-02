@@ -2130,12 +2130,25 @@ func TestRemoteSubagentPayload(t *testing.T) {
 	}
 	p := contract.SubagentFromDomain(&row)
 	if p.ChildSessionID != nil || p.CodeReturn == nil || p.Computer == nil || p.Computer.WaitingFor != nil ||
+		p.Computer.Failure != nil ||
 		p.Placement == nil ||
 		!strings.Contains(p.Placement.Message, "3 of 3") ||
 		!strings.Contains(p.Hint, "child, workspace=project, computer=lab") ||
 		len(p.Hints) != 2 {
 		t.Fatalf("UT-055: %+v", p)
 	}
+	t.Run("Should include the missing item with the remote failure code", func(t *testing.T) {
+		failed := session.Subagent{
+			Status:     store.SubagentStatusFailed,
+			RemoteJSON: `{"computer_id":"B","name":"lab","failure":{"code":"skill_unavailable","name":"review"}}`,
+			Error:      new("The requested skill review is unavailable on lab."),
+		}
+		got := contract.SubagentFromDomain(&failed)
+		if got.Computer == nil || got.Computer.Failure == nil || got.Computer.Failure.Code != "skill_unavailable" ||
+			got.Computer.Failure.Name != "review" || got.Error == nil || *got.Error != *failed.Error {
+			t.Fatalf("failed subagent: %+v", got)
+		}
+	})
 	for _, tc := range []struct {
 		count string
 		hint  string

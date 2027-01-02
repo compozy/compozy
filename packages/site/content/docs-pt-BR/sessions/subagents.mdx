@@ -131,6 +131,8 @@ compozy session list --subagents exclude
   Se as sessões pai em espera ocuparem todas as vagas, a última recebe `queued` mesmo no modo de espera. O resultado reativa a sessão pai.
   O daemon informa uma falha se a fila estiver cheia. Uma reinicialização interrompe solicitações locais que ainda não têm sessão filha.
   Para um início remoto, consulte `computer.start` antes de enviar outro pedido. Os dois computadores preservam o registro após reiniciar.
+- **Falhas remotas.** Leia a mensagem em `error`. Nas respostas HTTP, nos resultados de ferramentas nativas e no JSON da CLI, consulte `computer.failure.code` para identificar a causa.
+  Quando disponível, `computer.failure.name` identifica a skill, o agente, o modelo ou o servidor MCP que falta. Sem código, o resultado omite `failure`.
 - **Carga da CPU.** Com o [monitor de carga](/docs/configuration/config-toml#daemonload), a delegação também aguarda quando o número de agentes em atividade atinge o de CPUs lógicas.
   Esse limite tem um mínimo de dois. Um [limite configurado](/docs/configuration/config-toml#limits) menor continua em vigor.
   Se a carga exceder o limite, as inicializações aguardam a queda da carga. Após `admission_max_wait`, o daemon admite até uma inicialização por amostra se houver capacidade.

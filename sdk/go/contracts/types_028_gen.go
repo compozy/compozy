@@ -28,17 +28,23 @@ type SubagentCodeReturnPayload struct {
 }
 
 type SubagentComputerPayload struct {
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	SessionID     string                 `json:"session_id,omitempty"`
-	WorkspaceID   string                 `json:"workspace_id,omitempty"`
-	Connection    string                 `json:"connection"`
-	Start         string                 `json:"start"`
-	Cancel        string                 `json:"cancel"`
-	WaitingFor    *string                `json:"waiting_for"`
-	AccountLabel  string                 `json:"account_label,omitempty"`
-	LastContactAt string                 `json:"last_contact_at"`
-	Absent        *SubagentAbsentPayload `json:"absent,omitempty"`
+	Failure       *SubagentFailurePayload `json:"failure,omitempty"`
+	ID            string                  `json:"id"`
+	Name          string                  `json:"name"`
+	SessionID     string                  `json:"session_id,omitempty"`
+	WorkspaceID   string                  `json:"workspace_id,omitempty"`
+	Connection    string                  `json:"connection"`
+	Start         string                  `json:"start"`
+	Cancel        string                  `json:"cancel"`
+	WaitingFor    *string                 `json:"waiting_for"`
+	AccountLabel  string                  `json:"account_label,omitempty"`
+	LastContactAt string                  `json:"last_contact_at"`
+	Absent        *SubagentAbsentPayload  `json:"absent,omitempty"`
+}
+
+type SubagentFailurePayload struct {
+	Code string `json:"code"`
+	Name string `json:"name,omitempty"`
 }
 
 type SubagentFileReturnPayload struct {
@@ -236,9 +242,4 @@ type TaskNeedsAttentionPayload struct {
 	Reason         string    `json:"reason,omitempty"`
 	Note           string    `json:"note,omitempty"`
 	At             time.Time `json:"at,omitzero"`
-}
-
-// TaskObservationPatch captures optional labels for committed autonomy lifecycle events.
-type TaskObservationPatch struct {
-	Labels map[string]string `json:"labels,omitempty"`
 }

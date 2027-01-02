@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -143,6 +144,7 @@ type Call struct {
 	Cursors   map[string]int64
 }
 type State struct {
+	Failure                                                      *hooks.SubagentFailurePayload `json:",omitempty"`
 	ID, Phase, SessionID, WorkspaceID, WaitingFor, Status, Error string
 	Revision                                                     int64
 	AccountLabel                                                 string
