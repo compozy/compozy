@@ -48,6 +48,7 @@ type loopManagedSessionManager interface {
 	session.IdempotentSessionCreator
 	ApplyOriginLimits(
 		context.Context, string, *session.CreateOpts, *workspacepkg.ResolvedWorkspace, *compozyconfig.ResolvedAgent,
+		[]acp.SessionConfigOptionSelection,
 	) error
 	ResolveCreationProfile(context.Context, *session.CreateOpts) (store.SessionCreationProfile, error)
 }
