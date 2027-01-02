@@ -47,6 +47,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
    - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
    - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Upgrade with a queued automatic pick. Expect execution only if current approval covers the exact stored prompt.
+   - Approve different instructions before the upgrade. Expect cancellation and one failure report.
    - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
    - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
    - Inspect the tool audit and the evidence for each required read.
@@ -220,6 +222,8 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 1. In an isolated home, prepare synthetic Hermes, OpenClaw and OpenBot agents with notes, instructions and routines.
    Make one database unreadable. Check that `unreadable` identifies only that app and the CLI lists agents from other apps. Restore the fixture.
 2. Include a fake secret, a linked file, a scripted routine, a critical skill and an ordinary note with `[rule]`.
+   Test hard links and symbolic links separately. Expect the preview to omit linked text files.
+   Replace the database or its WAL with a hard link. Expect the app in `unreadable`. Restore the files.
 3. Compare `compozy agent import --from hermes --dry-run -o json` with the HTTP and UDS previews. Repeat for both other apps.
 4. Check the exclusion reasons, selection, omitted line count and redacted text in English and Brazilian Portuguese.
 5. Discard the plan. Verify that no agent, note, instance or routine appeared.
@@ -227,6 +231,7 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 7. Apply selected items. Confirm the note has no rule authority, Heartbeat is off and no instance exists.
 8. Restart the daemon. Verify that all imported routines remain paused and have no runs.
 9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
+   Add a source skill. Save a local edit during publication. Expect a conflict and the original edit.
 10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
 11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
 
@@ -302,7 +307,10 @@ The weekly limit is one false new item per agent. Do not average across agents.
 5. Select **Return to normal pace**. Repeat with a pick. Each action ends both waits.
 6. In Always-on settings, set the daily notice limit to 1. Check both languages and save without a restart.
 7. Send a report and a direct notice concurrently. Expect one alert and one quiet item in the day card.
+   Repeat a direct reservation with the same ID. Expect the same decision, count, card and push queue.
+   Hold a proposal before the first briefing. Verify that the briefing contains the first snapshot.
 8. Compare the counts for two agents. Confirm that a new local day starts a separate count.
+   Repeat in another profile. Expect the local count and no phone alert.
 9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
 
 ## Read the day in the companion panel (always-on-parity S26)

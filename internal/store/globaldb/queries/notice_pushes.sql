@@ -44,4 +44,6 @@ AND (notice_pushes.session_id = sqlc.arg(session_id) OR (notice_pushes.session_i
 )));
 
 -- name: PruneNoticePushes :exec
-DELETE FROM notice_pushes WHERE state IN ('sent', 'canceled') AND updated_at < ?;
+DELETE FROM notice_pushes
+WHERE profile_id <> sqlc.arg(profile_id)
+   OR (state IN ('sent', 'canceled') AND updated_at < sqlc.arg(cutoff));

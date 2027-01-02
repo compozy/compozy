@@ -1887,9 +1887,29 @@ func TestFirstTaskPermissions(t *testing.T) {
 	})
 	t.Run("Should reject an adapter that can bypass the file callback", func(t *testing.T) {
 		t.Parallel()
-		opts := StartOpts{ProviderName: "codex", PreferredModel: "model", Command: "codex-acp"}
-		if err := opts.RestrictFirstTask(&FirstTaskScope{}); !errors.Is(err, ErrTriageUnsupported) {
-			t.Fatalf("unsafe adapter: %v", err)
+		const pkg = "@agentclientprotocol/claude-agent-acp"
+		for _, command := range []string{
+			"codex-acp", "wrapper " + pkg, "codex-acp " + pkg, "node wrapper.js " + pkg,
+			"npx -y @agentclientprotocol/codex-acp " + pkg, "bunx other " + pkg,
+			"node /npm/@agentclientprotocol/codex-acp/dist/index.js " + pkg,
+			"claude-agent-acp @agentclientprotocol/codex-acp",
+		} {
+			opts := StartOpts{ProviderName: "claude", PreferredModel: "model", Command: command}
+			if err := opts.RestrictFirstTask(&FirstTaskScope{}); !errors.Is(err, ErrTriageUnsupported) {
+				t.Fatalf("unsafe adapter %q: %v", command, err)
+			}
+		}
+	})
+	t.Run("Should accept each direct Claude entry point", func(t *testing.T) {
+		t.Parallel()
+		for _, command := range []string{
+			"/bin/claude-agent-acp", "bunx @agentclientprotocol/claude-agent-acp@latest",
+			"npx --yes @agentclientprotocol/claude-agent-acp", "node /npm/@agentclientprotocol/claude-agent-acp/dist/index.js",
+		} {
+			opts := StartOpts{PreferredModel: "model", Command: command}
+			if err := opts.RestrictFirstTask(&FirstTaskScope{}); err != nil {
+				t.Fatalf("direct adapter %q: %v", command, err)
+			}
 		}
 	})
 }
