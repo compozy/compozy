@@ -911,16 +911,20 @@ describe("Bring an agent from another app [UT-036]", () => {
   it.each([
     {
       locale: "en" as const,
-      entered: "1 item entered.",
-      kept: "This agent was already here. Its heartbeat and its settings did not change.",
+      entered: "2 items entered.",
+      added: "This agent was already here. The import added the selected items.",
     },
     {
       locale: "pt-BR" as const,
-      entered: "1 item entrou.",
-      kept: "Este agente já estava aqui. O heartbeat e as configurações dele não mudaram.",
+      entered: "2 itens entraram.",
+      added: "Este agente já estava aqui. A importação adicionou os itens selecionados.",
     },
-  ])("Should say that an agent that existed keeps its settings ($locale)", async copy => {
-    serveImport([importItemFixture({ id: "note-9", title: "New note" })], () =>
+  ])("Should say that the items entered an agent that existed ($locale)", async copy => {
+    const items = [
+      importItemFixture({ id: "heartbeat", kind: "heartbeat", title: "HEARTBEAT.md" }),
+      importItemFixture({ id: "note-9", title: "New note" }),
+    ];
+    serveImport(items, () =>
       HttpResponse.json({
         ...importResultFixture,
         created: false,
@@ -935,7 +939,7 @@ describe("Bring an agent from another app [UT-036]", () => {
       await user.click(importButton());
 
       expect(await screen.findByText(copy.entered)).toBeVisible();
-      expect(screen.getByText(copy.kept)).toBeVisible();
+      expect(screen.getByText(copy.added)).toBeVisible();
       for (const locale of ["en", "pt-BR"] as const) {
         expect(
           screen.queryByText(m.agent_import_heartbeat_off({}, { locale }))
@@ -944,6 +948,21 @@ describe("Bring an agent from another app [UT-036]", () => {
     } finally {
       await act(async () => setLocalePreference(previous));
     }
+  });
+
+  it("Should not say that each item entered when a routine failed in an agent that existed", async () => {
+    serveImport(importItemsFixture, () =>
+      HttpResponse.json({
+        ...importResultFixture,
+        created: false,
+        failed_routines: ["Morning triage"],
+      })
+    );
+    const user = await openPreview();
+    await user.click(importButton());
+
+    expect(await screen.findByText("2 items entered.")).toBeVisible();
+    expect(screen.getByText("This agent was already here.")).toBeVisible();
   });
 
   it("Should ask for another name when the name is in use", async () => {

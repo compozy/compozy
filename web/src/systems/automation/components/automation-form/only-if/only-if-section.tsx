@@ -104,6 +104,8 @@ function ConditionRows({
 }) {
   const locale = useLocale();
   const datalistId = useId();
+  // A payload can have a field with the same name and other values.
+  const listedValues = form.readyTrigger === "file.changed" ? listedRuleValues : undefined;
   const fullNames: FilterFieldChoices = {
     options: conditionFieldOptions(form.eventDef).map(value => ({
       value,
@@ -111,12 +113,14 @@ function ConditionRows({
     })),
     open: form.eventDef ? form.eventDef.openPayload === true : true,
     datalistId,
+    listedValues,
   };
   const ruleFields: FilterFieldChoices = templateFields
     ? {
         options: templateFields.map(value => ({ value, label: ruleFieldLabel(value, locale) })),
         open: false,
         datalistId,
+        listedValues,
       }
     : fullNames;
 
@@ -145,7 +149,7 @@ function ConditionRows({
       return;
     }
     const field = nextField(ruleFields, rows);
-    const op = templateFields && !listedRuleValues(field) ? "contains" : "equals";
+    const op = templateFields && !listedValues?.(field) ? "contains" : "equals";
     form.onRulesChange([...rules, filterRuleRow(field, op)]);
   };
 

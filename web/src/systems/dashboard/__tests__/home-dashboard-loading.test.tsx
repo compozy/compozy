@@ -774,6 +774,18 @@ describe("First task of Home [UT-035]", () => {
       () => HttpResponse.json({ message: "upstream timed out" }, { status: 408 }),
     ],
     [
+      "a timeout of a gateway that has a code",
+      () =>
+        HttpResponse.json(
+          { error: "upstream timed out", code: "upstream_timeout" },
+          { status: 408 }
+        ),
+    ],
+    [
+      "a refusal with a code that the daemon does not use for a start",
+      () => HttpResponse.json({ error: "Slow down", code: "rate_limited" }, { status: 429 }),
+    ],
+    [
       "a server error that can hide a run in progress",
       () =>
         HttpResponse.json(
