@@ -124,11 +124,11 @@ export function useSessionGoalHeader(
     },
   });
 
-  const command = (action: GoalControlAction, runId = snapshot?.run_id) => {
+  const command = (action: GoalControlAction, shownRunId?: string) => {
     if (readOnly || submitting.current) return;
     if ((action === "resume" || action === "approve") && continuationDisabledReason) return;
     submitting.current = true;
-    mutation.mutate({ action, runId });
+    mutation.mutate({ action, runId: shownRunId ?? snapshot?.run_id });
   };
 
   const result = feedback?.result;
