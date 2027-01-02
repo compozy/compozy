@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/core"
@@ -126,6 +127,9 @@ func normalizeNativeInstanceLimit(input *nativeInstanceInput, action string) err
 	}
 	if input.Limit < 1 || input.Limit > 100 {
 		return errors.New("limit must be from 1 to 100")
+	}
+	if action == nativeInstanceActionGoals && (input.Offset < 0 || input.Offset > math.MaxInt-input.Limit) {
+		return errors.New("invalid Goal offset")
 	}
 	return nil
 }
@@ -258,7 +262,7 @@ func nativeInstanceReadOnly(verb, action string) bool {
 	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
 		action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
-		action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns
+		action == nativeInstanceActionGoals || action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
@@ -266,7 +270,7 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 	switch {
 	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
-		action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns:
+		action == nativeInstanceActionGoals || action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":
 		if input.Enabled == nil {
