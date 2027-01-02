@@ -1,3 +1,4 @@
+import { isAlwaysOnSession } from "@compozy/client-core/always-on";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
@@ -22,7 +23,6 @@ import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-c
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import { useSessionLeaving } from "../../hooks/use-session-departures";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
-import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import { sessionBoardColumns, type SessionBoardPayload } from "../../lib/session-board-contract";
 import { sessionBoardCardRollup, sessionBoardCardWaiting } from "../../lib/session-board-card";
 import type {

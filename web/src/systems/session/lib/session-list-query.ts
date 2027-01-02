@@ -16,6 +16,18 @@ function normalizedUniqueSortedIds(values: readonly string[]): string[] {
   return [...set].sort();
 }
 
+/**
+ * The label view a read sends. The daemon refuses `pinned=only` with the thread view, so a grouped
+ * Pinned read pages rows and a filter-only one sends no view. The request and the label contract
+ * that checks its answer both read the view from here.
+ */
+export function sessionListWireLabelView(
+  filters: Pick<SessionListFilters, "pinned" | "label_view" | "label_group_by">
+): SessionListFilters["label_view"] {
+  if (filters.pinned !== "only" || filters.label_view !== "threads") return filters.label_view;
+  return normalizedText(filters.label_group_by) ? "rows" : undefined;
+}
+
 export function normalizeSessionListFilters(filters: SessionListFilters = {}): SessionListFilters {
   const workspaceId = normalizedText(filters.workspace_id);
   const normalized: SessionListFilters = workspaceId
@@ -135,6 +147,9 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
   if (labelGroupBy) normalized.label_group_by = labelGroupBy;
   const labelBucket = normalizedText(filters.label_bucket);
   if (labelBucket) normalized.label_bucket = labelBucket;
+  const wireLabelView = sessionListWireLabelView(filters);
+  if (wireLabelView === undefined) delete normalized.label_view;
+  else normalized.label_view = wireLabelView;
   if (filters.sort !== undefined) normalized.sort = filters.sort;
   if (filters.limit !== undefined) normalized.limit = filters.limit;
   // Profile scope is part of the request, so it is part of the key: two profiles

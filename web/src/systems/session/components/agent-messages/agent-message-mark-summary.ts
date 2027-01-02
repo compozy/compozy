@@ -1,14 +1,9 @@
-// Summarizes the hidden agent messages and localized labels for one transcript mark (`_uiux.md` S1).
+// The localized labels of one transcript mark (`_uiux.md` S1). The package counts its messages.
 
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 
 import { isSingular } from "@/lib/plural";
-import type {
-  AgentMessageIndex,
-  AgentMessageMark as AgentMessageMarkData,
-  AgentMessagePeer,
-} from "@/systems/session/lib/agent-message-types";
 
 import {
   getDeletedSessionLabel,
@@ -16,77 +11,11 @@ import {
   type SessionMessageParty,
 } from "../session-messages/session-message-party";
 
-const MAX_VISIBLE_FACES = 6;
-
 export interface AgentMessageMarkFaceItem {
   key: string;
   party: SessionMessageParty;
   count: number;
   firstItemKey: string;
-}
-
-export interface AgentMessageMarkFaceSummary {
-  peerKey: string;
-  peer: AgentMessagePeer;
-  firstItemKey: string;
-  count: number;
-}
-
-export interface AgentMessageMarkSummary {
-  firstItemKey: string;
-  total: number;
-  failedCount: number;
-  visibleFaces: readonly AgentMessageMarkFaceSummary[];
-  overflowCount: number;
-}
-
-function markPeerKey(peer: AgentMessagePeer): string {
-  const computer = peer.computerId
-    ? `id:${peer.computerId}`
-    : peer.computerName
-      ? `name:${peer.computerName}`
-      : "";
-  return `${computer}\u001f${peer.sessionId}`;
-}
-
-/** Summarizes a mark's messages in first-seen session order (one face per session, max 6). */
-export function summarizeAgentMessageMark(
-  mark: AgentMessageMarkData,
-  index: AgentMessageIndex
-): AgentMessageMarkSummary {
-  const faces: AgentMessageMarkFaceSummary[] = [];
-  const byPeer = new Map<string, AgentMessageMarkFaceSummary>();
-  let total = 0;
-  let failedCount = 0;
-  for (const key of mark.itemKeys) {
-    const item = index.itemByKey.get(key);
-    if (!item) continue;
-    total += 1;
-    if (item.send === "failed") failedCount += 1;
-    for (const peer of item.peers) {
-      const peerKey = markPeerKey(peer);
-      const existing = byPeer.get(peerKey);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        const entry: AgentMessageMarkFaceSummary = {
-          peerKey,
-          peer,
-          firstItemKey: item.key,
-          count: 1,
-        };
-        byPeer.set(peerKey, entry);
-        faces.push(entry);
-      }
-    }
-  }
-  return {
-    firstItemKey: mark.itemKeys[0] ?? "",
-    total,
-    failedCount,
-    visibleFaces: faces.slice(0, MAX_VISIBLE_FACES),
-    overflowCount: Math.max(0, faces.length - MAX_VISIBLE_FACES),
-  };
 }
 
 function markPartyDisplayName(party: SessionMessageParty, locale: Locale): string {

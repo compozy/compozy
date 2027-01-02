@@ -3,6 +3,7 @@
  * conversation pattern (collapsed by default so arrival stays in the first viewport), the move
  * divider with its structured detail popover, the arrival notice, and any post-arrival failure.
  */
+import type { SessionMoveArrivalLine } from "@compozy/client-core/transcript";
 import { Info } from "@compozy/ui/icons";
 import { useState, type ReactNode } from "react";
 
@@ -14,7 +15,6 @@ import { SessionAttachmentGallery } from "@/systems/session/components/session-a
 import {
   SessionMoveArrivalDetail,
   SessionMoveArrivalNotice,
-  type SessionMoveArrivalLine,
 } from "@/systems/session/components/session-move-arrival-notice";
 import { SessionMoveDivider } from "@/systems/session/components/session-move-divider";
 import type { SessionAttachmentItem } from "@/systems/session/lib/session-attachment-items";

@@ -1,4 +1,4 @@
-import { toolMetadata } from "./message-part-metadata";
+import { SESSION_MESSAGE_PART_NAME, toolMetadata } from "@compozy/client-core/transcript";
 import { type Locale, getLocale } from "@compozy/i18n";
 import {
   ExportedMessageRepository,
@@ -8,7 +8,6 @@ import {
 
 import type { SessionMessage } from "../types";
 import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
-import { SESSION_MESSAGE_PART_NAME } from "./session-message-payload";
 import { createThreadPartCache, type ThreadPartContext } from "./thread-part-cache";
 import { toolPartResult } from "./tool-part-error";
 

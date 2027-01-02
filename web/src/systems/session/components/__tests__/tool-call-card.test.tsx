@@ -1,3 +1,4 @@
+import { toTimelineParts } from "@compozy/client-core/transcript";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { toolMessageFromPart } from "@/components/assistant-ui/session-timeline-tool-message";
@@ -7,7 +8,6 @@ import { normalizeTranscriptEntries } from "../../lib/message-schemas";
 import { expandTranscriptPatches } from "../../hooks/session-live-tail-helpers";
 import { retainSessionToolDetails } from "../../lib/session-tool-details";
 import { threadMessagesForTranscript } from "../../lib/session-thread-repository";
-import { toTimelineParts } from "../../lib/timeline-message-parts";
 import { sessionKeys } from "../../lib/query-keys";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";

@@ -52,6 +52,20 @@ func ScanProcesses(ctx context.Context) (ProcessSnapshot, error) {
 	}, err
 }
 
+// ScanProcessesForExit is a host scan that can prove absence. Unlike ScanProcesses, it is incomplete when
+// a listed process exits before its markers are read, because that process can leave an unlisted child.
+func ScanProcessesForExit(ctx context.Context) (ProcessSnapshot, error) {
+	start := time.Now()
+	processes, complete, err := scanProcessesForExit(ctx)
+	return ProcessSnapshot{
+		Supported: processScanSupported,
+		Complete:  complete && err == nil,
+		ScannedAt: start.UTC(),
+		Duration:  time.Since(start),
+		Processes: processes,
+	}, err
+}
+
 // ScanProcessGroup reads attribution markers only for processes in the specified group.
 // The second result reports whether the scan can be used to verify absence.
 func ScanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, error) {

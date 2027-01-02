@@ -54,8 +54,12 @@ export function SessionListControls({
       ? {
           facets: view.labelSources.facets,
           sortGroup: view.labelView.sortGroup,
-          onSortGroupChange: (sortGroup: typeof view.labelView.sortGroup) =>
-            view.setLabelView!({ ...view.labelView!, sortGroup }),
+          // The Pinned shelf reads in the window's sort: the daemon refuses a label sort with pins.
+          onSortGroupChange:
+            view.shelf === "pinned"
+              ? undefined
+              : (sortGroup: typeof view.labelView.sortGroup) =>
+                  view.setLabelView!({ ...view.labelView!, sortGroup }),
           groupByGroup: view.labelView.groupBy,
           onGroupByGroupChange: (groupBy: typeof view.labelView.groupBy) =>
             view.setLabelView!({ ...view.labelView!, groupBy }),

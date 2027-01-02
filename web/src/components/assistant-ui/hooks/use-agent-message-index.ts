@@ -1,26 +1,24 @@
+import {
+  agentMessageIndex,
+  type AgentMessageIndex,
+  type AgentMessageRow,
+  type AgentMessageSourceMessage,
+  canReuseAssistantTail,
+  EMPTY_AGENT_MESSAGE_INDEX,
+  hasIdenticalPrefix,
+  messageIndexFacts,
+  steerProvenanceForMessages,
+  type TailDeltaSnapshot,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { use } from "react";
 
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
-  canReuseAssistantTail,
-  hasIdenticalPrefix,
-  type TailDeltaSnapshot,
-} from "@/systems/session/lib/agent-message-equality";
-import { messageIndexFacts } from "@/systems/session/lib/agent-message-facts";
-import {
-  agentMessageIndex,
-  EMPTY_AGENT_MESSAGE_INDEX,
-  type AgentMessageIndex,
-  type AgentMessageRow,
-  type AgentMessageSourceMessage,
-} from "@/systems/session/lib/agent-message-index";
-import {
   SessionTranscriptHasOlderContext,
   SessionTranscriptMessagesContext,
 } from "@/systems/session/lib/session-transcript-thread-context-value";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 import { createAgentMessageRows } from "../agent-message-rows";
 import type { ExpiredInteractionsMap } from "../session-assistant-message.logic";
@@ -98,7 +96,7 @@ function cachedAgentMessageIndex(
     }
   }
 
-  const provenance = steerProvenanceForMessages(messages, locale);
+  const provenance = steerProvenanceForMessages(messages);
   const rowsOf = createAgentMessageRows(messages, { locale, provenance, expiredInteractions });
   const index = agentMessageIndex(messages, { startLoaded, rowsOf, running });
   const tail = messages[messages.length - 1]!;

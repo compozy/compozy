@@ -1,3 +1,7 @@
+import {
+  type SessionMessageOrigin,
+  sessionMoveArrivalBubbleText,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { CornerDownRight, ListPlus, Pencil, RotateCcw, Trash2, X } from "@compozy/ui/icons";
@@ -16,10 +20,8 @@ import {
   type QueuedPromptOwner,
 } from "../lib/queued-prompt";
 import { queuedPromptPreview } from "../lib/queued-prompt-preview";
-import { sessionMoveArrivalBubbleText } from "../lib/session-move-arrival";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
-import type { SessionMessageOrigin } from "../lib/session-message-payload";
 import { getDeletedSessionLabel } from "./session-messages/session-message-party";
 import { useSessionLabel } from "./session-messages/use-session-label";
 import { SessionQueuedSender } from "./session-queued-sender";

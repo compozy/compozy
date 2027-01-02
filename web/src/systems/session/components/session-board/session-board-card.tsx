@@ -1,3 +1,4 @@
+import { isAlwaysOnSession } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_board";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionLabelPickerAnchors } from "../../lib/session-label-picker-helpers";
@@ -18,7 +19,6 @@ import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowLive } from "../../hooks/use-session-row-live";
 import { useSessionHasDraft } from "../../hooks/use-session-store";
 import { useSessionBoardCardSelection } from "../../hooks/use-sessions-board-view-selection";
-import { isAlwaysOnSession } from "../../lib/always-on-session-view";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { linkedSessionFacts, summaryMoreLabel } from "../../lib/session-linked-work";

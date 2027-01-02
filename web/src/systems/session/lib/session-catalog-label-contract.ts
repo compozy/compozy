@@ -1,6 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { SessionLabelSourceCatalog } from "./session-labels-types";
+import { sessionListWireLabelView } from "./session-list-query";
 import type { SessionCatalogPageResponse, SessionPayload, SessionsQuery } from "../types";
 
 export interface LabelProjectionFailure {
@@ -294,11 +295,13 @@ function isValidLabelSortKey(
  * peers never silently pass unprojected rows.
  */
 export function validateSessionCatalogPageLabelContract(
-  query: SessionsQuery | undefined,
+  requested: SessionsQuery | undefined,
   page: SessionCatalogPageResponse,
   options?: LabelBucketsValidationOptions,
   locale: Locale = getLocale()
 ): LabelProjectionFailure | null {
+  // Check the view the read actually sent: a Pinned label read pages rows, or sends no view.
+  const query = requested && { ...requested, label_view: sessionListWireLabelView(requested) };
   if (!hasScopedLabelQuery(query)) return null;
   const revisionFailure = validateLabelRevision(
     query?.label_catalog_revision,

@@ -1,3 +1,4 @@
+import type { SteerProvenanceIndex } from "@compozy/client-core/transcript";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { createEventRecorder } from "@/test/event-recorder";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
@@ -40,7 +41,6 @@ import {
 } from "@/systems/session/lib/session-thread-read-model";
 import { useSessionContextActivity } from "@/systems/session/hooks/use-session-context-activity";
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
-import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 import { SteerProvenanceProvider } from "@/systems/session/lib/steer-provenance-context";
 import { SessionTurnOutcomesProvider } from "@/systems/session/lib/session-turn-outcomes-context";
 import { SessionTurnOutcomesContext } from "@/systems/session/lib/session-turn-outcomes-context-value";

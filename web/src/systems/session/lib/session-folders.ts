@@ -2,8 +2,9 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../types";
 import { isSubagentSession } from "./session-hierarchy";
+import type { SessionListShelf } from "./session-list-shelf";
 import {
-  buildSessionListThreads,
+  buildSessionListShelfThreads,
   threadVisibleOrder,
   type SessionThreadModel,
 } from "./session-list-threads";
@@ -127,6 +128,8 @@ export interface VisibleSessionOrderOptions {
   collapsedFolderIds?: SessionFoldSet;
   /** The list shows the archive or Later rather than the active catalog. */
   shelved?: boolean;
+  /** The list's shelf: the Always-on shelf orders each agent as its own row (BR-10). */
+  shelf?: SessionListShelf;
   /** A search is narrowing the list, which opens every folder holding a match. */
   filtering?: boolean;
 }
@@ -150,7 +153,13 @@ export function visibleSessionOrder(
     folders: readonly SessionFolderPayload[] | undefined,
     folderOf: ReadonlyMap<string, string | null> | undefined
   ): SessionPayload[] => {
-    const threads = buildSessionListThreads(served, "", undefined, locale);
+    const threads = buildSessionListShelfThreads(
+      options.shelf ?? "active",
+      served,
+      "",
+      undefined,
+      locale
+    );
     const visibleThreads = folders
       ? sectionsVisibleThreads(
           buildSessionListSections(threads, folders, {
@@ -369,13 +378,18 @@ export function sessionBulkMove(
   catalog: readonly SessionPayload[],
   selectedIds: ReadonlySet<string>,
   visibleOrder: readonly string[],
-  locale: Locale = getLocale()
+  locale: Locale = getLocale(),
+  /** On the Always-on shelf every agent is its own row, so it moves as one (BR-10). */
+  shelf: SessionListShelf = "active"
 ): SessionBulkMove {
   if (selectedIds.size === 0) return { sessions: [], computerIds: [], profileIds: [] };
   const rank = new Map(visibleOrder.map((id, index) => [id, index]));
+  // The Always-on shelf drops context copies: one seen before an agent's listed row would shadow
+  // that row when the copies collapse to one target.
+  const rows = shelf === "always_on" ? catalog.filter(session => !session.listContext) : catalog;
   // Thread roots are computed per computer so colliding session ids never cross-link.
   const byComputer = new Map<string, SessionPayload[]>();
-  for (const session of catalog) {
+  for (const session of rows) {
     const computer = sessionComputerOf(session);
     const bucket = byComputer.get(computer) ?? [];
     bucket.push(session);
@@ -383,7 +397,8 @@ export function sessionBulkMove(
   }
   const roots = new Set<string>();
   for (const [computer, items] of byComputer) {
-    for (const thread of buildSessionListThreads(
+    for (const thread of buildSessionListShelfThreads(
+      shelf,
       distinctSessionTargets(items),
       "",
       undefined,
@@ -393,7 +408,7 @@ export function sessionBulkMove(
     }
   }
   const seen = new Set<string>();
-  const sessions = catalog
+  const sessions = rows
     .flatMap((session, index) => {
       const rowKey = sessionRowKeyFor(session);
       if (

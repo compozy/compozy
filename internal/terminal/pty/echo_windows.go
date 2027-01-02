@@ -65,21 +65,30 @@ func windowsErrorCode(err error) uint32 {
 }
 
 func (p *windowsProc) InputVisible() (bool, error) {
-	return p.InputEchoEnabled()
+	mode, err := p.consoleInputMode()
+	if err != nil {
+		return false, err
+	}
+	// Raw line editors render their own input with line input disabled, matching Unix InputVisible.
+	return mode&windows.ENABLE_ECHO_INPUT != 0 || mode&windows.ENABLE_LINE_INPUT == 0, nil
 }
 
 func (p *windowsProc) InputEchoEnabled() (bool, error) {
-	p.inputMu.Lock()
-	defer p.inputMu.Unlock()
-	if err := p.io.begin(); err != nil {
-		return false, err
-	}
-	defer p.io.end()
-	mode, err := p.runConsoleModeHelper("query")
+	mode, err := p.consoleInputMode()
 	if err != nil {
 		return false, err
 	}
 	return mode&windows.ENABLE_ECHO_INPUT != 0, nil
+}
+
+func (p *windowsProc) consoleInputMode() (uint32, error) {
+	p.inputMu.Lock()
+	defer p.inputMu.Unlock()
+	if err := p.io.begin(); err != nil {
+		return 0, err
+	}
+	defer p.io.end()
+	return p.runConsoleModeHelper("query")
 }
 
 func (p *windowsProc) WriteRedacted(input []byte) (RedactedWriteResult, error) {

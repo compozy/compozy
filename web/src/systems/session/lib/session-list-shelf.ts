@@ -12,15 +12,8 @@ import type { SessionListFilters } from "../types";
 export type SessionListShelf = "active" | "archive" | "later" | "pinned" | "always_on";
 
 /**
- * The shelves that list one read alone, flat across every computer in scope: Pinned (#2136) and
- * Always-on (#2471). The list's groups, rows and Needs-you tab are not read under them.
- */
-export function sessionListShelfListsAlone(shelf: SessionListShelf): boolean {
-  return shelf === "pinned" || shelf === "always_on";
-}
-
-/**
  * The catalog population a shelf reads; the daemon hides parked and archived rows by default.
+ * Every shelf lists its population through the same grouped body, as the archive does.
  * Always-on main sessions participate inline in Active, Pinned, and Archive; the daemon rejects
  * parking active always-on mains in Later (`US-001` / `US-002`).
  * `showAutomation` is the window's "Show automation runs" (#1355).
@@ -30,12 +23,12 @@ export function sessionListShelfFilters(
   showAutomation = false
 ): Pick<
   SessionListFilters,
-  "archive" | "exclude_automation" | "exclude_instance_main" | "kind" | "later"
+  "archive" | "exclude_automation" | "exclude_instance_main" | "kind" | "later" | "pinned"
 > {
   if (shelf === "archive") return { archive: "only" };
   if (shelf === "later") return { later: "only" };
-  // The Always-on shelf lists the agents' main sessions alone, flat (US-007 AC-2): the Type facet's
-  // `kind` predicate, set here rather than through the Filter, so it holds whatever the Filter says.
+  // The Always-on shelf lists the agents' main sessions: the Type facet's `kind` predicate, set
+  // here rather than through the Filter; `sessionListShelfPredicate` keeps it over the Filter.
   if (shelf === "always_on") {
     const kind: Pick<SessionListFilters, "exclude_instance_main" | "kind"> = {
       kind: ["always_on"],
@@ -43,9 +36,24 @@ export function sessionListShelfFilters(
     };
     return showAutomation ? kind : { ...kind, exclude_automation: true };
   }
-  // The Pinned shelf reads the active population: an archived or parked pin is not listed (#2136).
   // Automation runs live in their Automations run view and in search unless the window asks.
-  return showAutomation ? {} : { exclude_automation: true };
+  const automation = showAutomation ? {} : { exclude_automation: true };
+  // The Pinned shelf reads the active population's pins: an archived or parked pin is not listed.
+  return shelf === "pinned" ? { pinned: "only", ...automation } : automation;
+}
+
+/**
+ * BR-8: on the Always-on shelf the shelf predicate wins over the Filter. Composed after the
+ * facets, it drops the Type facet's `kind_match` and keeps the agents' main sessions, whatever the
+ * Type facet says; every other facet still applies. Other shelves read their filters unchanged.
+ */
+export function sessionListShelfPredicate(
+  shelf: SessionListShelf,
+  filters: SessionListFilters
+): SessionListFilters {
+  if (shelf !== "always_on") return filters;
+  const { kind_match: _kindMatch, ...rest } = filters;
+  return { ...rest, kind: ["always_on"], exclude_instance_main: false };
 }
 
 /**
@@ -70,11 +78,6 @@ export function sessionListWorktree(
 /** A search on the Archived or the Later shelf can go on to every session. */
 export function sessionListSearchesShelf(shelf: SessionListShelf, search: string): boolean {
   return (shelf === "archive" || shelf === "later") && search.trim() !== "";
-}
-
-/** The Pinned and Always-on shelves show their read alone: the groups and rows are not read. */
-export function sessionListShelfReadsRows(enabled: boolean, shelf: SessionListShelf): boolean {
-  return enabled && !sessionListShelfListsAlone(shelf);
 }
 
 /** The noun an empty shelf names: "No sessions in Later yet." */

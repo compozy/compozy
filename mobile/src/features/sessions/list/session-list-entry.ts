@@ -13,6 +13,7 @@ import type { PacedRuns } from "@/lib/paced-runs";
 import { shareEqual } from "../share-equal";
 import { changedRows, type SessionChange } from "./session-changes-store";
 import type { ComputerListAccess, ComputerSessions, SessionsListState } from "./session-list-model";
+import { DEFAULT_PROFILE, sessionsOfProfile } from "./session-profiles";
 import { listParentId } from "./session-threads";
 
 /** Rows of one computer in the encrypted cache. */
@@ -49,6 +50,7 @@ export interface ComputerEntry {
   /** Pages on the screen. A complete read asks for all of them, so no row is lost between pages. */
   pages: number;
   nextCursor: string | null;
+  /** The labels of the default profile. A phone cannot read the ones of another profile. */
   labelCatalog: SessionLabelCatalog | null;
   /** Reads of the label catalog that started. Only the last one can change it. */
   labelReads: number;
@@ -57,6 +59,16 @@ export interface ComputerEntry {
   projects: readonly SessionProjectOption[];
   /** More sessions need the user or work now than one page has. */
   moreActive: boolean;
+  /** Active sessions and always-on agents of the profiles that the list leaves out. */
+  otherProfiles: SessionSummary[];
+  /** The names of the profiles that have a session. Empty until the first read of them. */
+  profiles: readonly string[];
+  /** The computer has more sessions than the read of the profiles covers. */
+  moreProfiles: boolean;
+  /** Reads of the profiles that started. Only the last one can change them. */
+  profileReads: number;
+  /** Start of the last read of the profiles, in milliseconds. */
+  profilesAt: number;
   /** The computer answered or failed at least once. */
   settled: boolean;
   failed: boolean;
@@ -101,6 +113,11 @@ export function computerEntry(
     labelsDue: true,
     projects: [],
     moreActive: false,
+    otherProfiles: [],
+    profiles: [],
+    moreProfiles: false,
+    profileReads: 0,
+    profilesAt: 0,
     settled: false,
     failed: false,
     loading: null,
@@ -146,7 +163,11 @@ export function redrawConfirmed(entry: ComputerEntry): void {
 
 /** Remembers a change until a read shows it. */
 export function noteChange(entry: ComputerEntry, change: SessionListChange): void {
-  const { sessionIds, wholeList, activityOnly } = change;
+  const { sessionIds, wholeList, activityOnly, alwaysOn } = change;
+  if (alwaysOn) {
+    entry.pending.whole = true;
+    return;
+  }
   if (wholeList || sessionIds.length === 0) {
     entry.pending.whole = true;
     entry.labelsDue = true;
@@ -213,31 +234,50 @@ export function addRows(rows: SessionSummary[], page: readonly SessionSummary[])
   return shareRows(rows, [...all.values()]);
 }
 
+/**
+ * The list now shows another profile. The former rows leave the screen at once, but they stay here
+ * until a read replaces them. If no read succeeds, the user can go back to them.
+ */
+export function leaveProfile(entry: ComputerEntry): void {
+  entry.pages = 1;
+  if (entry.access !== "live") return;
+  entry.nextCursor = null;
+  entry.settled = false;
+}
+
 /** What the screens read about one computer. */
-export function toComputerSessions(entry: ComputerEntry): ComputerSessions {
-  const { computer, sessions, ancestors, labelCatalog, projects, access, savedAt } = entry;
+export function toComputerSessions(entry: ComputerEntry, profile: string | null): ComputerSessions {
+  const { computer, ancestors, labelCatalog, projects, access, savedAt, profiles } = entry;
   const live = access === "live" && !entry.failed;
   return {
     computer,
-    sessions,
+    sessions: sessionsOfProfile(entry.sessions, profile),
     ancestors,
-    labelCatalog,
+    // A phone can read only the labels of the default profile. Another profile has its own.
+    labelCatalog: profile === null || profile === DEFAULT_PROFILE ? labelCatalog : null,
     projects,
     live,
     loaded: savedAt !== null,
     nextCursor: live ? entry.nextCursor : null,
     moreActive: live && entry.moreActive,
+    otherProfiles: entry.otherProfiles,
+    profiles,
+    moreProfiles: entry.moreProfiles,
   };
 }
 
 /** What the encrypted cache keeps of one computer. Null without a list that the user can see. */
 export function toCachedList(entry: ComputerEntry): CachedSessionList | null {
-  const { computer, access, sessions, savedAt, labelCatalog } = entry;
+  const { computer, access, sessions, savedAt, labelCatalog, profiles } = entry;
   if (!savedAt || access === "none") return null;
+  // An always-on agent never leaves the cache, so it keeps its place without a connection.
+  let others = CACHED_ROWS - sessions.filter(row => row.instance_summary).length;
+  const rows = sessions.filter(row => row.instance_summary || (others -= 1) >= 0);
   return {
     computer: computer.computer,
-    sessions: sessions.slice(0, CACHED_ROWS).map(toCachedSummary),
+    sessions: rows.map(toCachedSummary),
     ...(labelCatalog ? { labelCatalog } : {}),
+    ...(profiles.length > 0 ? { profiles: [...profiles] } : {}),
     savedAt,
   };
 }

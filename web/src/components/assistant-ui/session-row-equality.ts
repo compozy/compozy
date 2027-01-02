@@ -1,7 +1,8 @@
-import { toolMetadataEqual } from "@/systems/session/lib/message-part-metadata";
 // Semantic row equality for the memoized timeline renderer. Fresh derivations
 // may allocate new row objects; this comparator keeps unchanged row subtrees
 // from rendering again without feeding derived data back into React state.
+
+import { toolMetadataEqual } from "@compozy/client-core/transcript";
 
 import type {
   ChangedFileEntry,

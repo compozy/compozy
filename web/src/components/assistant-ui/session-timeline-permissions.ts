@@ -12,7 +12,8 @@ import type {
   SessionTimelineDataPart,
   SessionTimelinePart,
   SessionTimelineToolPart,
-} from "@/systems/session/lib/session-timeline-parts";
+} from "@compozy/client-core/transcript";
+
 import { canonicalCompozyToolName } from "@/systems/session/lib/session-terminal-tools";
 
 import type { SessionGroupReceipt, SessionRow } from "./session-timeline-rows";

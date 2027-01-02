@@ -10,6 +10,7 @@
 // `applySessionMoveEventsToCache` on a real QueryClient.
 // Boundary OUT: rendering (components/__tests__/session-move-views.test.tsx).
 import { entriesSessionMoveEvents } from "@compozy/client-core";
+import { parseSessionMoveArrival } from "@compozy/client-core/transcript";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +50,6 @@ import {
   releaseCheckoutStalePreview,
   type SessionReleaseCheckoutPreview,
 } from "../../adapters/session-release-checkout-api";
-import { parseSessionMoveArrival } from "../session-move-arrival";
 import type { SessionPayload } from "../../types";
 import { sessionKeys } from "../query-keys";
 import { applySessionMoveEventsToCache } from "../session-move-events";

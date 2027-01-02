@@ -164,8 +164,9 @@ export function sessionListAncestorParams(
   shelf: "active" | "archive" | "later" | "pinned" | "always_on",
   filtering: boolean
 ): SessionListFilters {
-  // The Always-on shelf lists main sessions flat; a filtered one still reads what holds them.
-  if (shelf === "always_on") return filtering ? { include_ancestors: true } : {};
+  // BR-10: the Always-on shelf lists each agent as its own row, so an ancestor has nowhere to
+  // nest and would list as a stray row; a filtered shelf reads none either.
+  if (shelf === "always_on") return {};
   if (shelf === "archive" || (filtering && shelf !== "pinned")) {
     return { include_ancestors: true, ancestor_scope: "thread" };
   }

@@ -1,3 +1,8 @@
+import {
+  isOperatorPrompt,
+  sessionMessageOrigin,
+  toTimelineParts,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { ReadonlyThreadProvider, ThreadPrimitive, useAuiState } from "@assistant-ui/react";
@@ -15,12 +20,7 @@ import {
   recordSessionDebugEvent,
   SESSION_DEBUG_EVENTS,
 } from "@/systems/session/lib/session-observability";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
-import {
-  extensionMessageSource,
-  isOperatorPrompt,
-  sessionMessageOrigin,
-} from "@/systems/session/lib/session-message-payload";
+import { extensionMessageSource } from "@/systems/session/lib/extension-message-source";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import {
   AgentMessageIndexContext,

@@ -1,9 +1,14 @@
+import {
+  createThreadStableValue,
+  isRecord,
+  sameEntries,
+  SESSION_MESSAGE_PART_NAME,
+  sessionSentMessagePart,
+} from "@compozy/client-core/transcript";
+
 import { isDeliberateTerminalTool } from "./session-terminal-tools";
-import { SESSION_MESSAGE_PART_NAME, sessionSentMessagePart } from "./session-message-payload";
-import { isRecord } from "./timeline-message-parts";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptSearchMatch } from "../types";
 import type { SessionSequenceRange } from "./session-navigation";
-import { createThreadStableValue, sameEntries } from "./thread-stable-value";
 
 /*
  * The loaded transcript as navigation sees it: entries by start sequence, the

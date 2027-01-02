@@ -6,7 +6,7 @@ import { pluralForm } from "@/lib/plural";
 
 import type { ComputerSessions } from "../sessions/list/session-list-model";
 import { CACHED_ROWS } from "../sessions/list/session-list-entry";
-import { sessionState } from "../sessions/session-status";
+import { rowState } from "../sessions/list/session-agent-rows";
 
 /** Faces that fit beside a computer name on the smallest phone. */
 const MAX_FACES = 3;
@@ -33,12 +33,13 @@ export interface ComputerActivity {
 }
 
 function summarize(entry: ComputerSessions): ComputerActivity {
-  const { sessions, live, nextCursor, moreActive = false } = entry;
+  const { sessions, otherProfiles = [], live, nextCursor, moreActive = false } = entry;
   const agents = new Map<string, WorkingAgent>();
   let working = 0;
   let needsYou = 0;
-  for (const session of sessions) {
-    const state = sessionState(session);
+  // A request of a profile that the list leaves out waits for the user all the same.
+  for (const session of [...sessions, ...otherProfiles]) {
+    const state = rowState(session);
     if (state.needsYou) needsYou += 1;
     if (state.glyph !== "running") continue;
     working += 1;

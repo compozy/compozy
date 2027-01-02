@@ -1,8 +1,9 @@
+import { isOperatorPrompt } from "@compozy/client-core/transcript";
+
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAuiState } from "@assistant-ui/react";
 import { useIsMutating } from "@tanstack/react-query";
 
-import { isOperatorPrompt } from "../lib/session-message-payload";
 import { sessionKeys } from "../lib/query-keys";
 import type { SessionRuntimeRenderContextValue } from "../lib/session-runtime-render-context-value";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";

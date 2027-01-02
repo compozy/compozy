@@ -1,4 +1,17 @@
 import type { ThreadMessage } from "@assistant-ui/react";
+import {
+  type AgentMessageDerivedText,
+  type AgentMessageDrawerRow,
+  type AgentMessageIndex,
+  type AgentMessageSourceMessage,
+  buildAgentMessageDrawerRows,
+  indexMessagesById,
+  resolveAgentMessageContent,
+  resolveAgentMomentContent,
+  type SessionMessageReplyIndex,
+  type SteerProvenanceIndex,
+  type TranscriptRowKey,
+} from "@compozy/client-core/transcript";
 import * as mt from "@compozy/i18n/messages/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
@@ -13,23 +26,9 @@ import type {
   MessagesDrawerTarget,
   MessagesDrawerTargetRequest,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import {
-  indexMessagesById,
-  resolveAgentMessageContent,
-  resolveAgentMomentContent,
-} from "@/systems/session/lib/agent-message-content";
-import type {
-  AgentMessageDerivedText,
-  AgentMessageIndex,
-  AgentMessageSourceMessage,
-  TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
-import type { SessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
-import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
 
 import { AgentMessageBubble, type AgentMessageSelfInfo } from "./agent-message-bubble";
 import { AgentMessageMoment } from "./agent-message-moment";
-import { buildAgentMessageDrawerRows, type AgentMessageDrawerRow } from "./agent-message-rows";
 import type { AgentMessageListReadingPosition } from "./hooks/agent-message-list-reading";
 import { useAgentMessageList } from "./hooks/use-agent-message-list";
 import { useAgentMessageSelf } from "./hooks/use-agent-message-peer";

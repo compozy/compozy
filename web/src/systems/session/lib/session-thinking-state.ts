@@ -11,16 +11,18 @@ import {
   messageHasReportPart,
 } from "@compozy/client-core";
 import {
-  isSessionErrorEvent,
+  isFileMutationUnverifiedEvent,
   isQueueFailureMarker,
   isQueueRemovalMarker,
-  isFileMutationUnverifiedEvent,
+  isSessionErrorEvent,
+  isSessionMoveMarker,
+  isVisibleQuotaMarker,
   markerFromEvent,
-} from "@/systems/session/lib/runtime-activity-notice";
+  PROMPT_STEERED_MARKER,
+  PROMPT_SUPERSEDED_MARKER,
+} from "@compozy/client-core/transcript";
+
 import { messageHasComponentPart } from "./component-part";
-import { isVisibleQuotaMarker } from "./session-quota-marker";
-import { isSessionMoveMarker } from "./session-move-arrival";
-import { PROMPT_STEERED_MARKER, PROMPT_SUPERSEDED_MARKER } from "./steer-marker";
 
 /** A first token that lands within this window never shows a thinking frame. */
 export const THINKING_FLICKER_GUARD_MS = 250;

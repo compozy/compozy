@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
+import Bot from "lucide-react-native/icons/bot";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import Monitor from "lucide-react-native/icons/monitor";
 import { useEffect } from "react";
@@ -22,7 +23,7 @@ const FOLD = { duration: 180, easing: Easing.bezier(0.4, 0, 0.2, 1) } as const;
 /** "Working, 3", with the state that a folded group hides. */
 function headerLabel({ section, open }: SectionHeaderItem, locale: Locale): string {
   const { title, count, signal } = section;
-  return [title, count, open === false && signal && belowLabel(signal, locale)]
+  return [title, count > 0 ? count : null, open === false && signal && belowLabel(signal, locale)]
     .filter(part => part !== null && part !== false)
     .join(", ");
 }
@@ -54,6 +55,7 @@ export function SessionGroupHeader({ item, onToggle }: SessionGroupHeaderProps) 
   const content = (
     <>
       {computer && <Icon icon={Monitor} size={15} color="fg-2" />}
+      {kind === "agents" && <Icon icon={Bot} size={15} color="muted-foreground" />}
       {color && <View className="size-2 rounded-pill" style={{ backgroundColor: color }} />}
       <Text
         variant={computer ? "meta" : "caption"}
@@ -64,9 +66,12 @@ export function SessionGroupHeader({ item, onToggle }: SessionGroupHeaderProps) 
       >
         {title}
       </Text>
-      <Text variant="caption" tone="muted" tabular className="opacity-85">
-        {count}
-      </Text>
+      {/* A group with only always-on agents has no row to count. */}
+      {count > 0 && (
+        <Text variant="caption" tone="muted" tabular className="opacity-85">
+          {count}
+        </Text>
+      )}
       {open === false && signal && <StateGlyph state={signal} size={12} />}
     </>
   );

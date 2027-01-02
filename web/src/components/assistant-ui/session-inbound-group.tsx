@@ -1,3 +1,10 @@
+import {
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  createThreadStableValue,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
@@ -19,11 +26,6 @@ import {
 import { TranscriptDisclosuresContext } from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
-  transcriptRowKey,
-  type AgentMessageIndex,
-  type AgentMessageItem,
-} from "@/systems/session/lib/agent-message-types";
-import {
   sameInboundGroups,
   sessionInboundGroups,
   type GroupableMessage,
@@ -31,8 +33,6 @@ import {
   type SessionInboundGroupMember,
 } from "@/systems/session/lib/session-message-groups";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
-import { createThreadStableValue } from "@/systems/session/lib/thread-stable-value";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import {
   rememberInboundGroups,
   type TranscriptDisclosures,

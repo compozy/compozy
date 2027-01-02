@@ -1,3 +1,4 @@
+import { isRecord } from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 // Live transcript components (`_spec.md` "Live data flow"): the one wire → view mapping of a
@@ -10,7 +11,6 @@ import type { TranscriptBlock } from "@compozy/ui";
 import { applyJSONPatch } from "@/lib/json-patch";
 
 import type { SessionComponentLiveFrame } from "../adapters/session-component-live-api";
-import { isRecord } from "./timeline-message-parts";
 
 /** The current live frame of a card: frame actions run against this `view_session` + `revision`. */
 export interface ComponentLiveFrame {

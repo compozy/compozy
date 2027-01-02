@@ -1,3 +1,4 @@
+import type { SessionMessageOrigin } from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { useAuiState } from "@assistant-ui/react";
 
@@ -7,7 +8,6 @@ import { useSessionMessageOpen } from "@/systems/session/components/session-mess
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
 import { userMessageAttachmentItems } from "@/systems/session/lib/session-attachment-items";
-import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
 
 export function useSessionInputContent() {
   const locale = useLocale();

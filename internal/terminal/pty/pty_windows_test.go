@@ -36,6 +36,7 @@ const (
 	windowsPromptTestRunArg     = "-test.run=^TestWindowsPTYPromptHelper$"
 	windowsPromptModeVisible    = "visible"
 	windowsPromptModeHidden     = "hidden"
+	windowsPromptModeRaw        = "raw"
 	windowsPromptExpectedSecret = "conpty-secret"
 	windowsGrandchildHelperEnv  = "COMPOZY_WINDOWS_PTY_GRANDCHILD_HELPER"
 	windowsGrandchildTestRunArg = "-test.run=^TestWindowsPTYGrandchildHelper$"
@@ -65,7 +66,7 @@ func TestWindowsPTYPromptHelper(t *testing.T) {
 		if mode == "" {
 			return
 		}
-		if mode == windowsPromptModeHidden {
+		if mode == windowsPromptModeHidden || mode == windowsPromptModeRaw {
 			input, err := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
 			if err != nil {
 				t.Fatalf("GetStdHandle(STD_INPUT_HANDLE) error = %v", err)
@@ -74,12 +75,18 @@ func TestWindowsPTYPromptHelper(t *testing.T) {
 			if err := windows.GetConsoleMode(input, &prior); err != nil {
 				t.Fatalf("GetConsoleMode() error = %v", err)
 			}
-			if err := windows.SetConsoleMode(input, prior&^windows.ENABLE_ECHO_INPUT); err != nil {
+			clearMask := uint32(windows.ENABLE_ECHO_INPUT)
+			if mode == windowsPromptModeRaw {
+				clearMask |= windows.ENABLE_LINE_INPUT
+			}
+			if err := windows.SetConsoleMode(input, prior&^clearMask); err != nil {
 				t.Fatalf("SetConsoleMode(disable echo) error = %v", err)
 			}
 			defer func() {
 				// Best-effort restore of ConPTY console mode before the helper exits.
-				_ = windows.SetConsoleMode(input, prior)
+				if restoreErr := windows.SetConsoleMode(input, prior); restoreErr != nil {
+					t.Errorf("SetConsoleMode(restore) error = %v", restoreErr)
+				}
 			}()
 		} else if mode != windowsPromptModeVisible {
 			t.Fatalf("unsupported prompt helper mode %q", mode)
@@ -236,6 +243,34 @@ func TestWindowsPTYHardening(t *testing.T) { // IT-038
 		output = append(output, readWindowsUntil(t, proc, reader, "accepted")...)
 		if !bytes.Contains(output, []byte("accepted")) || bytes.Contains(output, []byte("conpty-secret")) {
 			t.Fatalf("ConPTY redacted output = %q", output)
+		}
+	})
+
+	t.Run("Should keep raw ConPTY input visible while allowing explicitly redacted delivery", func(t *testing.T) {
+		proc := startWindowsPromptTestProc(t, windowsPromptModeRaw)
+		visibilityProc := proc.(interface {
+			InputVisible() (bool, error)
+			InputEchoEnabled() (bool, error)
+			WriteRedacted([]byte) (RedactedWriteResult, error)
+		})
+		reader := bufio.NewReader(proc.Reader())
+		output := readWindowsUntil(t, proc, reader, "Password:")
+		visible, err := visibilityProc.InputVisible()
+		if err != nil || !visible {
+			t.Fatalf("InputVisible(raw) = %t error=%v, want visible", visible, err)
+		}
+		echoEnabled, err := visibilityProc.InputEchoEnabled()
+		if err != nil || echoEnabled {
+			t.Fatalf("InputEchoEnabled(raw) = %t error=%v, want false", echoEnabled, err)
+		}
+		secret := []byte("conpty-secret\r")
+		result, err := visibilityProc.WriteRedacted(secret)
+		if err != nil || result.BytesDelivered != len(secret) {
+			t.Fatalf("WriteRedacted(raw) = %#v error=%v, want %d bytes", result, err, len(secret))
+		}
+		output = append(output, readWindowsUntil(t, proc, reader, "accepted")...)
+		if !bytes.Contains(output, []byte("accepted")) || bytes.Contains(output, []byte("conpty-secret")) {
+			t.Fatalf("ConPTY raw redacted output = %q", output)
 		}
 	})
 

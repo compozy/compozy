@@ -13,7 +13,6 @@ import {
 import type { SessionLabelViewState } from "./session-labels-types";
 import { hasActiveLabelFilters } from "./session-labels-view-state";
 import { computerProfileCatalogs } from "./session-list-multi-profile-merge";
-import { sessionListShelfListsAlone, type SessionListShelf } from "./session-list-shelf";
 import { buildTogetherComputerFilters } from "./session-list-together";
 
 interface LabelFilterRead {
@@ -65,23 +64,20 @@ function withLabelFilters(
 
 /**
  * What the message search asks this computer for a list. `undefined` when the list does not search
- * messages: it has no text, or its shelf shows one read alone (Pinned, Always-on), without the end of
- * the list where the messages are.
+ * messages: it has no text.
  */
 export function localMessageScopes({
   scope,
   lens,
-  shelf,
   filters,
   ...labels
 }: LabelFilterRead & {
   scope: DataScope | null;
   lens: ProfileScopeParams;
-  shelf: SessionListShelf;
   /** The filters that every group of the list shares, with the settled text. */
   filters: SessionListFilters;
 }): readonly SessionListFilters[] | undefined {
-  if (scope === null || sessionListShelfListsAlone(shelf) || !filters.q?.trim()) return undefined;
+  if (scope === null || !filters.q?.trim()) return undefined;
   const scoped = sessionCatalogScopedFilters(scope, messagePopulation(filters), lens);
   return withLabelFilters(scoped, LOCAL_COMPUTER_ID, labels);
 }

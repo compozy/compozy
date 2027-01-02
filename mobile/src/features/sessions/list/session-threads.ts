@@ -3,7 +3,8 @@ import type { Locale } from "@compozy/i18n";
 
 import type { SessionRef, SessionSummary } from "@/data/sessions";
 
-import { sessionStatus, type SessionSignal } from "../session-status";
+import type { SessionSignal } from "../session-status";
+import { agentSummary, rowSignal, type AgentRowSummary } from "./session-agent-rows";
 import { rowLabels, sharedLabelOrder, type SessionRowLabel } from "./session-label-groups";
 import { staleLabelOf, type ComputerSessions } from "./session-list-model";
 import { sortedChildren, sortedThreads, type ThreadOrder } from "./session-order";
@@ -18,6 +19,8 @@ export interface ListedSession {
   /** The labels of the thread. The computer keeps them on its top session. */
   labels: readonly SessionRowLabel[];
   signal: SessionSignal;
+  /** The state of the always-on agent, when this is its main session. */
+  agent: AgentRowSummary | null;
   /** Status line of a computer that does not answer. The session is then its last known state. */
   staleLabel: string | null;
 }
@@ -80,6 +83,7 @@ export function listedSessions(
     merged.map(({ session, computerId }) => [`${computerId}:${session.id}`, session])
   );
   const rows = merged.map(({ session, computerId, computerName }): ListedSession => {
+    const agent = agentSummary(session, now, locale);
     const top = topSession(session, id => sessions.get(`${computerId}:${id}`));
     return {
       key: `${computerId}:${session.id}`,
@@ -87,7 +91,8 @@ export function listedSessions(
       session,
       computerName,
       labels: inSharedOrder(rowLabels(top.session_labels, entries.get(computerId) ?? {})),
-      signal: sessionStatus(session, locale),
+      signal: rowSignal(session, agent, locale),
+      agent,
       staleLabel: staleLabels.get(computerId) ?? null,
     };
   });
@@ -223,4 +228,24 @@ export function sessionThreads(
     return [{ root, children, childSignal: strongestSignal(children), revealed }];
   });
   return sortedThreads(threads, order);
+}
+
+/** The always-on agents that the match finds, each on a row of its own, without its sessions. */
+export function agentThreads(
+  { rows, context }: ReturnType<typeof listedSessions>,
+  match: SessionMatch | null,
+  order: ThreadOrder
+): SessionThread[] {
+  const agents = rows.filter(
+    row =>
+      row.agent !== null &&
+      !row.agent.archived &&
+      !row.session.later &&
+      !context.has(row.key) &&
+      (match === null || match.finds(row))
+  );
+  return sortedThreads(
+    agents.map(root => ({ root, children: [], childSignal: null, revealed: false })),
+    order
+  );
 }

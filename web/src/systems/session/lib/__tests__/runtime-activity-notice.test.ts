@@ -1,12 +1,12 @@
 import type { AgentEventPayload, RuntimeActivityPayload } from "@compozy/client-core";
-import { describe, expect, it } from "vitest";
 import {
   isOperationalStatusEvent,
-  isSessionErrorEvent,
-  isSessionCancellationEvent,
   isRuntimeActivityEvent,
+  isSessionCancellationEvent,
+  isSessionErrorEvent,
   isTranscriptMarkerEvent,
-} from "../runtime-activity-notice";
+} from "@compozy/client-core/transcript";
+import { describe, expect, it } from "vitest";
 
 const runtime: RuntimeActivityPayload = {
   turn_id: "turn_001",

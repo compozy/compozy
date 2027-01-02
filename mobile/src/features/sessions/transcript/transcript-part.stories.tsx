@@ -6,6 +6,7 @@ import { View } from "react-native";
 
 import { fixtureImageUri } from "@/data/fixture-image";
 import {
+  fixtureAgentEventsTranscript,
   fixtureCompactionTranscript,
   fixtureLongDiffTranscript,
   fixtureMovedTranscript,
@@ -40,6 +41,7 @@ const ACTIONS = {
   onFork: noop,
   forkDisabled: false,
   onOpenChanges: noop,
+  onOpenTalk: noop,
 } satisfies Partial<TranscriptView>;
 
 /** Rows in the language of the gallery. */
@@ -182,7 +184,7 @@ export const MovedToAnotherComputer: Story = {
   args: { rows: locale => transcriptRows(fixtureMovedTranscript, false, locale) },
 };
 
-/** Messages of a session, of an automation, and of a monitor. */
+/** The message that opened the session, a mark, and messages of an automation and of a monitor. */
 export const SessionMessages: Story = {
   args: { rows: locale => transcriptRows(fixtureSessionMessagesTranscript, false, locale) },
 };
@@ -196,6 +198,11 @@ export const Receipts: Story = {
 
 export const Report: Story = {
   args: { rows: locale => transcriptRows(fixtureReportTranscript, false, locale) },
+};
+
+/** What a check-in changed, and what stopped an always-on agent. */
+export const AgentEvents: Story = {
+  args: { rows: locale => transcriptRows(fixtureAgentEventsTranscript, false, locale) },
 };
 
 export const Outgoing: Story = {

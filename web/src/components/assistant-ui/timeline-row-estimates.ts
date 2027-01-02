@@ -5,6 +5,15 @@
 // on screen: a closer guess only keeps the scrollbar and the reading position still until then.
 
 import {
+  type AgentMessageIndex,
+  type SessionTimelineDataPart,
+  type SessionTimelinePart,
+  type SessionTimelineToolPart,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
+
+import {
   isImageMediaType,
   sessionAttachmentMediaType,
   userMessageHasAttachments,
@@ -15,16 +24,6 @@ import {
   SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
 } from "@/systems/session/lib/session-attachment-geometry";
 import { sessionComponentPart } from "@/systems/session/lib/component-part";
-import {
-  transcriptRowKey,
-  type AgentMessageIndex,
-} from "@/systems/session/lib/agent-message-types";
-import type {
-  SessionTimelineDataPart,
-  SessionTimelinePart,
-  SessionTimelineToolPart,
-} from "@/systems/session/lib/session-timeline-parts";
-import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import { resolveRegisteredToolName } from "@/systems/session/lib/tool-labels";
 
 import { assistantDataPartMarkRole, managedSendToolCallIds } from "./session-agent-message-parts";

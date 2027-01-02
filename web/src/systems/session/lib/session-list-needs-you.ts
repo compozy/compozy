@@ -87,6 +87,8 @@ export function sessionListHasPriorityRows(view: {
   pinned?: { sessions: readonly unknown[]; loading?: boolean; more?: boolean };
   needsYou?: { sessions: readonly unknown[]; loading?: boolean; more?: boolean };
 }): boolean {
+  // BR-9: the priority tabs exist only on the active shelf.
+  if (view.shelf !== undefined && view.shelf !== "active") return false;
   if (sessionListHasPinnedRows(view)) return true;
   if (view.shelf && view.sort && !sessionListShowNeedsYouTab(view.shelf, view.sort)) return false;
   const needsYou = view.needsYou;

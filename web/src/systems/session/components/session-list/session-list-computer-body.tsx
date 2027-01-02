@@ -1,5 +1,3 @@
-import * as m from "@compozy/i18n/messages/session_sidebar";
-import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { use } from "react";
 import { cn, foldSearchText } from "@compozy/ui";
@@ -28,9 +26,11 @@ import type { SessionListTarget, WorkspaceFolderPayload } from "../../types";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
 import { SessionListSingleBody } from "./session-list-body";
 import {
-  SessionListComputerNote,
-  SessionListComputerStateNotice,
-} from "./session-list-computer-note";
+  SessionListComputerBodyNotice,
+  type SessionListComputerBodyNoticeKind,
+} from "./session-list-computer-body-notice";
+import { sessionListReadFailed } from "./session-list-empty-message";
+import { SessionListComputerStateNotice } from "./session-list-computer-note";
 
 export interface SessionListComputerBodyProps {
   source: ComputerSessionsSource;
@@ -56,6 +56,19 @@ export interface SessionListComputerBodyProps {
   worktreeId?: string;
   /** Authoritative parent label sources (including per-profile facet denials) from `useSessionListComputers`. */
   labelSources?: SessionLabelSourcesModel;
+}
+
+/**
+ * What a computer's body shows instead of its rows, if anything: nothing to list, or, on the Pinned
+ * and Always-on shelves, its own failed catalog read (no status band above watches this computer).
+ */
+function computerBodyNotice(
+  empty: boolean,
+  view: SessionListViewModel
+): SessionListComputerBodyNoticeKind | null {
+  if (empty) return "empty";
+  const ownsStatus = view.shelf === "pinned" || view.shelf === "always_on";
+  return ownsStatus && sessionListReadFailed(view) ? "failed" : null;
 }
 
 function isEmptyOnlineComputer(input: {
@@ -124,8 +137,6 @@ function SessionListComputerLiveBody({
   worktreeId,
   labelSources,
 }: SessionListComputerBodyProps) {
-  const locale = useLocale();
-
   const { offline, readOnly, computerView, bodyView, listedSessions, dialogState } =
     useSessionListComputerView({ source, search, scoped, worktreeId, labelSources });
   const parentGroupSelection = use(SessionListGroupSelectionContext);
@@ -166,24 +177,29 @@ function SessionListComputerLiveBody({
     });
   };
 
-  const empty = isEmptyOnlineComputer({
-    filtering,
-    source,
-    view: computerView,
-    threadCount: threads.length,
-    folderCount: folders.sections?.folders.length ?? 0,
-  });
+  const notice = computerBodyNotice(
+    isEmptyOnlineComputer({
+      filtering,
+      source,
+      view: computerView,
+      threadCount: threads.length,
+      folderCount: folders.sections?.folders.length ?? 0,
+    }),
+    bodyView
+  );
 
   return (
     <div
       className={cn("flex flex-col gap-1", offline && "opacity-70")}
       data-testid={`${testIdPrefix}-computer-${source.key}-body`}
     >
-      {empty ? (
-        <SessionListComputerNote testId={`${testIdPrefix}-computer-${source.key}-empty`}>
-          {m.session_sidebar_no_sessions_on({}, { locale })} {source.name}{" "}
-          {m.session_sidebar_yet({}, { locale })}
-        </SessionListComputerNote>
+      {notice ? (
+        <SessionListComputerBodyNotice
+          kind={notice}
+          source={source}
+          testIdPrefix={testIdPrefix}
+          view={bodyView}
+        />
       ) : (
         <SessionListSingleBody
           collapsedThreads={collapsedThreads}

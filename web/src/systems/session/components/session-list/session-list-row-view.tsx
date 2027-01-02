@@ -1,3 +1,5 @@
+import { isAlwaysOnSession, isArchivedAlwaysOnSession } from "@compozy/client-core/always-on";
+
 import { useSessionRowFacts } from "../../hooks/use-session-row-facts";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
@@ -17,7 +19,6 @@ import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
-import { isAlwaysOnSession, isArchivedAlwaysOnSession } from "../../lib/always-on-session-view";
 import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
 import {
   resolveSessionRowModelView,

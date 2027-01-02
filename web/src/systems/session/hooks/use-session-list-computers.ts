@@ -15,6 +15,7 @@ import {
   useComputerSessionsSources,
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
+import { alwaysOnShelfSourceView } from "../lib/always-on-shelf";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
@@ -91,12 +92,17 @@ export function useSessionListComputers(view: SessionListViewModel) {
     : null;
   const multiComputerVisible = hasRemote && effectiveComputerScope === "all";
   const computersLayout = view.computers ?? "separate";
+  // US-002 EC-2: a computer that cannot serve the Always-on shelf is never read for it.
+  const alwaysOn = alwaysOnShelfSourceView(view.shelf, computerSources, {
+    scoped: scopedRemoteSource,
+    multiComputerVisible,
+  });
 
   const multiComputerPinned = useMultiComputerPinned({
     enabled:
       (multiComputerVisible || scopedRemoteSource !== null) &&
       sessionListShelfReadsPins(view.shelf),
-    sources: scopedRemoteSource ? [scopedRemoteSource] : computerSources.sources,
+    sources: scopedRemoteSource ? [scopedRemoteSource] : alwaysOn.result.sources,
     scope: dataScope,
     localLens: profile.params,
     groupFilters: view.groupFilters,
@@ -104,7 +110,6 @@ export function useSessionListComputers(view: SessionListViewModel) {
     sort: view.sort,
     labelView: view.labelView,
     labelSources: multiLabelSources,
-    shelf: view.shelf,
   });
 
   const reconnectScopedComputer = (computerId: string) => {
@@ -122,8 +127,9 @@ export function useSessionListComputers(view: SessionListViewModel) {
   };
 
   return {
+    alwaysOnOmitted: alwaysOn.omitted,
     computerScopeState,
-    computerSources,
+    computerSources: alwaysOn.result,
     computersLayout,
     dataScope,
     isScopedToLocal,

@@ -1,8 +1,11 @@
 import {
   interactionBlocksAgent,
   pendingInteractions,
+  resolveSessionTitle,
   type PendingInteraction,
 } from "@compozy/client-core";
+import type { AlwaysOnLineTone } from "@compozy/client-core/always-on";
+import { humanizeAgentSlug, type AgentAvatarState } from "@compozy/client-core/identity";
 import * as status from "@compozy/i18n/messages/session_status";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
@@ -12,7 +15,7 @@ import type { SessionSummary } from "@/data/sessions";
 import { pluralForm } from "@/lib/plural";
 import { formatShortTime } from "@/lib/time";
 
-import { projectName, sessionTitle, type SessionGlyph } from "../session-status";
+import { sessionPlace, sessionTitle, type SessionGlyph } from "../session-status";
 import type { ChildBranch } from "./session-list-items";
 import type { ListedSession } from "./session-threads";
 
@@ -22,18 +25,23 @@ export const ROW_LABEL_LIMIT = 2;
 /** What the second line says after the agent: the state in words, or what the session runs. */
 export interface RowDetail {
   text: string;
-  tone: "attention" | "failed" | "model" | "quiet";
+  tone: "attention" | "failed" | "warning" | "working" | "model" | "quiet";
 }
 
 export interface RowView {
   title: string;
-  /** Null under a parent, which already names the project. */
+  /** The title of the session of an always-on agent, when it says more than the agent. */
+  subtitle: string | null;
+  /** The project, with the profile when it is not the default one. Null under a parent, which
+   * already names it. */
   project: string | null;
   glyph: SessionGlyph;
   needsYou: boolean;
   detail: RowDetail;
   notes: string[];
   time: string;
+  /** What waits for the user on an always-on agent. It takes the place of the time. 0 shows the time. */
+  attentionCount: number;
   labels: { id: string; name: string; color: string }[];
   /** Labels that do not fit on the row. */
   moreLabels: number;
@@ -149,12 +157,24 @@ export function sessionNotes(session: SessionSummary, locale: Locale): string[] 
   if (move?.role === "source" && move.phase === "moved") {
     return [m.mobile_list_moved_to({ name: move.target.computer_name }, { locale })];
   }
-  return session.archived_at ? [m.mobile_list_archived({}, { locale })] : [];
+  if (session.archived_at) return [m.mobile_list_archived({}, { locale })];
+  return session.later ? [status.session_status_in_later({}, { locale })] : [];
 }
 
-function detailOf({ session, signal, staleLabel }: ListedSession, locale: Locale): RowDetail {
+const AGENT_TONE: Record<AlwaysOnLineTone, RowDetail["tone"]> = {
+  accent: "working",
+  warning: "warning",
+  danger: "failed",
+  subtle: "quiet",
+};
+
+function detailOf(
+  { session, signal, agent, staleLabel }: ListedSession,
+  locale: Locale
+): RowDetail {
   // Rows of a computer that does not answer are the last known state (US-012.EC-1).
   if (staleLabel !== null) return { text: staleLabel, tone: "quiet" };
+  if (agent) return { text: agent.text, tone: AGENT_TONE[agent.line.tone] };
   if (session.attention_acknowledged)
     return { text: status.session_status_answer_pending({}, { locale }), tone: "quiet" };
   if (signal.needsYou) {
@@ -204,6 +224,17 @@ export function faceState(glyph: SessionGlyph): "working" | "needs-you" | "faile
   return glyph === "failed" ? "failed" : "idle";
 }
 
+/** The pose of an always-on agent's face. A computer that does not answer leaves it still. */
+export const agentFaceState = ({ agent, staleLabel }: ListedSession): AgentAvatarState =>
+  agent && staleLabel === null ? agent.avatarState : "idle";
+
+/** The session title of an always-on agent. Null when it only repeats the name of the agent. */
+export function agentSubtitle(session: SessionSummary, name: string): string | null {
+  const title = resolveSessionTitle(session);
+  const names = [name, session.agent_name, humanizeAgentSlug(session.agent_name)];
+  return title && !names.some(own => own.toLowerCase() === title.toLowerCase()) ? title : null;
+}
+
 /** Everything that one row draws and says. */
 export function rowView(
   row: ListedSession,
@@ -212,13 +243,22 @@ export function rowView(
     branch,
     now,
     locale,
-  }: { child: boolean; branch: ChildBranch | null; now: Date; locale: Locale }
+    agentName = humanizeAgentSlug(row.session.agent_name),
+  }: {
+    child: boolean;
+    branch: ChildBranch | null;
+    now: Date;
+    locale: Locale;
+    /** The name that the user gave the agent. */
+    agentName?: string;
+  }
 ): RowView {
-  const { session, signal, staleLabel, computerName } = row;
+  const { session, signal, agent, staleLabel, computerName } = row;
   const live = staleLabel === null;
   const below = live ? signalBelow(row, branch) : null;
-  const title = sessionTitle(session, locale);
-  const project = projectName(session, locale);
+  const title = agent ? agentName : sessionTitle(session, locale);
+  const subtitle = agent && agentSubtitle(session, agentName);
+  const project = sessionPlace(session, locale);
   const detail = detailOf(row, locale);
   const notes = sessionNotes(session, locale);
   const time = formatShortTime(new Date(session.updated_at), now, locale);
@@ -228,22 +268,26 @@ export function rowView(
   const status = below ? `${word}, ${belowLabel(below, locale)}` : word;
   return {
     title,
+    subtitle,
     project: child ? null : project,
     glyph: live ? (below ?? signal.glyph) : "idle",
     needsYou: live && signal.glyph === "attention",
     detail,
     notes,
     time,
+    attentionCount: live ? (agent?.attentionCount ?? 0) : 0,
     labels: labels.slice(0, ROW_LABEL_LIMIT),
     moreLabels: Math.max(0, labels.length - ROW_LABEL_LIMIT),
     pullRequest: pullRequest && { number: pullRequest.number, state: pullRequest.state },
     accessibilityLabel: [
       title,
+      agent && m.mobile_list_always_on_agent({}, { locale }),
+      subtitle,
       [project, computerName].filter(Boolean).join(" · "),
       status,
       ...notes,
-      session.agent_name,
-      sessionModelText(session),
+      !agent && session.agent_name,
+      !agent && sessionModelText(session),
       pullRequest && m.mobile_list_pull_request({ number: pullRequest.number }, { locale }),
       ...labels.map(label => label.name),
       time,

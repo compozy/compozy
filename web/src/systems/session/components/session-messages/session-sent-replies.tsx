@@ -1,15 +1,15 @@
+import {
+  type ReplyRecipient,
+  replyRecipientKey,
+  sentReplyRecipients,
+  sessionMessageMetadata,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { ArrowUpRight } from "@compozy/ui/icons";
 import { useAuiState } from "@assistant-ui/react";
 
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import { sessionMessageMetadata } from "@/systems/session/lib/session-message-payload";
-import {
-  replyRecipientKey,
-  sentReplyRecipients,
-  type ReplyRecipient,
-} from "@/systems/session/lib/session-sent-replies";
 
 import { SessionMessageChip, SessionMessagePartyLabel } from "./session-message-frame";
 import { useSessionLabel } from "./use-session-label";

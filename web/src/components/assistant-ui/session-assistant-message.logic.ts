@@ -14,36 +14,31 @@ import {
   permissionCancellationStatus,
   toPermissionRequest,
 } from "@compozy/client-core";
-import { getLocale } from "@compozy/i18n";
-
 import {
-  transcriptRowKey,
   type AgentMessageIndex,
-} from "@/systems/session/lib/agent-message-types";
-import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
-import {
-  sessionSendKey,
-  sessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
-import {
+  isQuotaWaitRefusal,
+  isRecord,
+  PROMPT_ACCEPTED_MARKER,
+  PROMPT_STEERED_MARKER,
+  PROMPT_SUPERSEDED_MARKER,
   sessionMessageReplyIndex,
   type SessionMessageReplyIndex,
-} from "@/systems/session/lib/session-message-replies";
+  sessionSendKey,
+  sessionSentMessagePart,
+  type SteerProvenanceIndex,
+  stringField,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
+import { getLocale } from "@compozy/i18n";
+
+import { terminalWaitingLead } from "@/systems/session/lib/permission-receipt-copy";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import {
   interactionExpiredByRestart,
   permissionOccurrenceKey,
 } from "@/systems/session/lib/session-pending-interactions";
-import { isQuotaWaitRefusal } from "@/systems/session/lib/provider-error";
 import { reportPartData } from "@/systems/session/lib/session-report";
 import { assistantMessageHasRenderableContent } from "@/systems/session/lib/session-thinking-state";
-import {
-  PROMPT_ACCEPTED_MARKER,
-  PROMPT_STEERED_MARKER,
-  PROMPT_SUPERSEDED_MARKER,
-} from "@/systems/session/lib/steer-marker";
-import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import { isRecord, stringField } from "@/systems/session/lib/timeline-message-parts";
 import type { SessionInteractionRecord } from "@/systems/session/types";
 
 import { agentMessagePartsOf, withoutAgentMessageParts } from "./session-agent-message-parts";

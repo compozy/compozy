@@ -1,5 +1,8 @@
+import {
+  sessionMessageReplyIndex,
+  steerProvenanceForMessages,
+} from "@compozy/client-core/transcript";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useLocale } from "@compozy/i18n/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { fn } from "storybook/test";
@@ -13,9 +16,7 @@ import type {
   MessagesDrawerTarget,
   MessagesDrawerTargetRequest,
 } from "@/systems/session/contexts/session-window-drawer-store";
-import { sessionMessageReplyIndex } from "@/systems/session/lib/session-message-replies";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
-import { steerProvenanceForMessages } from "@/systems/session/lib/steer-provenance-cache";
 
 import { AgentMessageList } from "../agent-message-list";
 import {
@@ -88,10 +89,9 @@ function InteractiveDrawer({
   narrow?: boolean;
   older?: { available: boolean; loading: boolean; error: Error | null; onLoad: () => void };
 }) {
-  const locale = useLocale();
   const [target, setTarget] = useState<MessagesDrawerTarget>({ ...initialTarget, seq: 1 });
   const replyIndex = sessionMessageReplyIndex(CORE_MESSAGES);
-  const steerProvenance = steerProvenanceForMessages(CORE_MESSAGES, locale);
+  const steerProvenance = steerProvenanceForMessages(CORE_MESSAGES);
   const handleTarget = (next: MessagesDrawerTargetRequest) =>
     setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
@@ -112,14 +112,13 @@ function InteractiveDrawer({
 }
 
 function OutcomesStory() {
-  const locale = useLocale();
   const [target, setTarget] = useState<MessagesDrawerTarget>({
     itemKey: "waiting",
     ring: false,
     seq: 1,
   });
   const replyIndex = sessionMessageReplyIndex(OUTCOMES_MESSAGES);
-  const steerProvenance = steerProvenanceForMessages(OUTCOMES_MESSAGES, locale);
+  const steerProvenance = steerProvenanceForMessages(OUTCOMES_MESSAGES);
   const handleTarget = (next: MessagesDrawerTargetRequest) =>
     setTarget(previous => ({ ...next, seq: (previous.seq ?? 0) + 1 }));
   return (
@@ -140,11 +139,10 @@ function OutcomesStory() {
 }
 
 function LiveAppendStory({ atEnd }: { atEnd: boolean }) {
-  const locale = useLocale();
   const [count, setCount] = useState(4);
   const { messages, index } = buildLiveAppendScene(count);
   const replyIndex = sessionMessageReplyIndex(messages);
-  const steerProvenance = steerProvenanceForMessages(messages, locale);
+  const steerProvenance = steerProvenanceForMessages(messages);
   const [target, setTarget] = useState<MessagesDrawerTarget>({
     itemKey: atEnd ? `live-${count - 1}` : "live-0",
     ring: false,

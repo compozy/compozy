@@ -1,7 +1,7 @@
+import type { SteerMarkerKind } from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { createElement } from "react";
 
-import type { SteerMarkerKind } from "@/systems/session";
 import { steerMetaGlyph, steerMetaText } from "@/systems/session/lib/steer-marker";
 
 import { cn } from "@/lib/utils";

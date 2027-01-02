@@ -105,6 +105,27 @@ Walk (E2E-003, US-012):
     Restore access. Check that the selected computer's sessions return without another selection.
 25. Sign out with filters and manual folds active. Sign in with a different account.
     Check that no filter or manual fold from the first account remains.
+26. Use a computer with four or more always-on agents, and give one of their sessions a name. Open
+    **Sessions**. The **Always-on** section has every agent of the desktop list. Each row shows the
+    face and the name of the agent, its state or next check, and the name of its session below. An
+    agent that needs you shows a count in place of the time.
+27. In **View options**, choose each placement of the always-on agents: in the list, as a strip of
+    faces, and in a shelf that the list opens. In each one, open every agent and every session below
+    an agent. With five or more agents in the strip, a cut face at the edge shows that it scrolls.
+    Restart the app. The last choice stays.
+28. Use a computer with sessions in two profiles. With the default filter, the phone and the desktop
+    list show the same sessions. Choose the other profile, then **All profiles**. Each row of another
+    profile names it. Restart the app. The choice stays. On computers with one profile, no profile
+    choice shows.
+    Sort by a label group, then choose each profile again. The rows of every profile still load.
+29. Choose a profile without sessions. The list says so and offers **Show all profiles**. Ask for a
+    permission in a session of the other profile. **Needs you** and its count show it. Pause an
+    always-on agent while it waits for an answer. Its row and the count still say that it needs you.
+30. Connect a computer with an earlier CompozyOS release. Its sessions show as before, and no error
+    shows. Turn a computer with always-on agents off and restart the phone app. The agents keep
+    their names and faces.
+
+QA impact 2027-01-01: steps 26 to 30 added for always-on agents and profiles. Not walked.
 
 QA impact 2026-12-26: step 15 and steps 21 to 25 cover saved filters, empty states, and manual folds. Not walked.
 

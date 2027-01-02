@@ -17,18 +17,20 @@ import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model"
 import { compileLabelReadForSource } from "./session-labels-query-model";
 import type { SessionLabelViewState } from "./session-labels-types";
 import type { SessionListSort } from "./session-list-preferences";
-import { sessionListShelfListsAlone, type SessionListShelf } from "./session-list-shelf";
 import {
   buildTogetherComputerFilters,
+  includeTogetherAncestors,
   mergeTogetherFlatRows,
   mergeTogetherThreadUnits,
 } from "./session-list-together";
 import {
   isDeniedLabelReadError,
   isFailedTogetherLabelSlot,
+  mergeTogetherLabelRows,
   mergeTogetherLabelThreads,
   type TogetherLabelSpecFailure,
 } from "./session-list-together-labels";
+import { sessionListWireLabelView } from "./session-list-query";
 import type {
   buildTogetherFlatPages,
   TogetherFlatPageSlot,
@@ -121,14 +123,13 @@ export function buildTogetherFlatGateState(input: {
   hasLabelConstraints: boolean;
   gateStore: LabeledCatalogGateStore | null;
   scope: DataScope | null;
-  shelf: SessionListShelf;
   querySpecs: readonly TogetherFlatSourceSpec[];
   extraCursors: Record<string, string[]>;
 }) {
-  const { hasLabelConstraints, gateStore, scope, shelf, querySpecs, extraCursors } = input;
+  const { hasLabelConstraints, gateStore, scope, querySpecs, extraCursors } = input;
   const gateBySpec = new Map<string, { headHash: string; entry: LabeledCatalogGateEntry | null }>();
   const offlineDeniedSpecs = new Set<string>();
-  if (hasLabelConstraints && gateStore && scope !== null && !sessionListShelfListsAlone(shelf)) {
+  if (hasLabelConstraints && gateStore && scope !== null) {
     for (const spec of querySpecs) {
       if (spec.emptyRemoteMatch) continue;
       if (spec.source.read === "offline") {
@@ -160,7 +161,6 @@ export function buildTogetherFlatGateState(input: {
 export function evaluateTogetherFlatActiveFailed(
   input: {
     scope: DataScope | null;
-    shelf: SessionListShelf;
     enabled: boolean;
     hasLabelConstraints: boolean;
     sources: readonly ComputerSessionsSource[];
@@ -175,7 +175,6 @@ export function evaluateTogetherFlatActiveFailed(
 ): Record<string, TogetherLabelSpecFailure> {
   const {
     scope,
-    shelf,
     enabled,
     hasLabelConstraints,
     sources,
@@ -187,7 +186,7 @@ export function evaluateTogetherFlatActiveFailed(
     unlabeledDenialStore,
   } = input;
   const activeFailed: Record<string, TogetherLabelSpecFailure> = {};
-  if (scope === null || sessionListShelfListsAlone(shelf)) return activeFailed;
+  if (scope === null) return activeFailed;
 
   if (hasLabelConstraints) {
     for (const specKey of offlineDeniedSpecs) {
@@ -294,12 +293,40 @@ export function mergeTogetherFlatSelection(
   } = input;
   if (hasLabelConstraints && !frontiersKnown) return { rows: [], next: null };
   if (hasLabelConstraints) {
-    return sortGroup
-      ? mergeTogetherLabelThreads(entries, {
-          facet: labelSortFacet,
-          sourceOrder: querySpecs.map(spec => spec.specKey),
-        })
-      : mergeTogetherThreadUnits(entries, sort, locale);
+    if (sortGroup) {
+      return mergeTogetherLabelThreads(entries, {
+        facet: labelSortFacet,
+        sourceOrder: querySpecs.map(spec => spec.specKey),
+      });
+    }
+    // A read the daemon pages by row (a Pinned label read: `pinned=only` refuses threads) merges
+    // row by row in the daemon's label-row order (activity time first under Last activity); the
+    // wire view decides, as it does for the request and its check.
+    const rowPaged =
+      querySpecs.length > 0 &&
+      querySpecs.every(spec => sessionListWireLabelView(spec.filters) !== "threads");
+    if (!rowPaged) return mergeTogetherThreadUnits(entries, sort, locale);
+    // An offline page holds a matching pin's nonmatching parent as a cached ancestor, and a
+    // matching parent the shared frontier deferred is still the parent of an emitted child; both
+    // stay as context, since the subagent context cannot read them from an offline computer.
+    const page = mergeTogetherLabelRows(entries, sort, locale);
+    const emitted = new Set(page.rows.map(row => row.session));
+    const deferred = entries.flatMap(entry =>
+      entry.sessions.flatMap(session =>
+        emitted.has(session)
+          ? []
+          : [
+              {
+                session,
+                computerId: entry.source.key,
+                computerName: entry.source.name,
+                offline: entry.source.read === "offline",
+              },
+            ]
+      )
+    );
+    const keyed = [...page.rows, ...deferred].map(row => ({ row }));
+    return { ...page, rows: includeTogetherAncestors(entries, page.rows, keyed) };
   }
   return mergeTogetherFlatRows(entries, sort, locale);
 }

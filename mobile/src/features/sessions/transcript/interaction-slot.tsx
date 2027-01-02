@@ -55,6 +55,8 @@ export interface InteractionSlotProps {
   bottomInset: number;
   /** Reads the session again after an answer. */
   onChanged(): void;
+  /** The way to the agent message that started the turn of a request. */
+  renderTalk?(turnId: string): ReactNode;
   /** The composer. Its owner keeps the draft, so the text returns after the answer. */
   children: ReactNode;
 }
@@ -170,6 +172,7 @@ export function InteractionSlot({
   permissions,
   bottomInset,
   onChanged,
+  renderTalk,
   children,
 }: InteractionSlotProps) {
   const snapshot = useNeedsYouSnapshot();
@@ -211,6 +214,7 @@ export function InteractionSlot({
           className="px-3 pt-2"
           style={blocks ? { paddingBottom: Math.max(bottomInset, MIN_BOTTOM) } : undefined}
         >
+          {current.item.interaction.turn_id ? renderTalk?.(current.item.interaction.turn_id) : null}
           <DockedAsk
             key={current.item.key}
             entry={current}

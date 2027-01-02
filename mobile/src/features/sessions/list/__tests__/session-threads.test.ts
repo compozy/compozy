@@ -2,6 +2,7 @@
 // the pure model of the list (view, threads, sections, items, filter, and row).
 import type { Locale } from "@compozy/i18n";
 
+import { fixtureAgentSession, fixtureAlwaysOnSessions } from "@/data/fixture-always-on";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
 import { fixtureLabelCatalog } from "@/data/fixture-session-details";
 import {
@@ -15,10 +16,13 @@ import { createMemoryStore } from "@/data/key-value-store";
 import { ALL_PROJECTS_ID } from "@/data/session-summary";
 import type { SessionSummary } from "@/data/sessions";
 
+import { stripTileWidth } from "../session-agent-rows";
 import { filterChips, filterGroups } from "../session-filter-options";
 import {
+  ALL_PROFILES,
   NO_FILTER,
   NO_LABEL,
+  chosenProfile,
   filterCount,
   filteredComputers,
   matchFilter,
@@ -74,9 +78,12 @@ function sections(
   computers: readonly ComputerSessions[],
   filter: SessionListFilter = NO_FILTER,
   search = "",
-  view = STATUS_VIEW
+  view = STATUS_VIEW,
+  shelf = false
 ) {
   return sessionLayout({
+    shelf,
+    searching: search !== "",
     computers: filteredComputers(computers, filter),
     match: sessionMatcher(filter, search, "en"),
     view,
@@ -400,6 +407,206 @@ describe("session threads", () => {
   });
 });
 
+describe("always-on agents", () => {
+  const withAgents: ComputerSessions = {
+    ...studio,
+    sessions: [
+      session("plain"),
+      ...fixtureAlwaysOnSessions,
+      child("run", "ses_ledger_guard", { badge: "failed" }),
+    ],
+  };
+  const place = (alwaysOn: SessionView["alwaysOn"], change: Partial<SessionView> = {}) => ({
+    ...DEFAULT_VIEW,
+    ...change,
+    alwaysOn,
+  });
+  const itemsOf = (view: SessionView, folds = DEFAULT_FOLDS, computers = [withAgents]) =>
+    sessionListItems(sections(computers, NO_FILTER, "", view), folds).map(item => {
+      switch (item.kind) {
+        case "header":
+          return `${item.section.title} ${item.section.count}${item.open ? "" : " closed"}`;
+        case "agents":
+          return item.rows.map(row => row.session.agent_name);
+        case "session":
+          return item.row.session.id;
+        case "more":
+          return item.key;
+      }
+    });
+
+  it("Should name the agent on its row, with its state and its requests", () => {
+    const { rows } = listedSessions([withAgents], FIXTURE_NOW, "en");
+    const view = (id: string, agentName?: string, stale: string | null = null) =>
+      rowView(
+        { ...rows.find(row => row.session.id === id)!, staleLabel: stale },
+        { child: false, branch: null, now: FIXTURE_NOW, locale: "en", agentName }
+      );
+    expect(view("ses_merge_gate")).toMatchObject({
+      title: "Merge Gate",
+      subtitle: null,
+      attentionCount: 2,
+      detail: { text: "2 need you", tone: "warning" },
+      glyph: "attention",
+    });
+    expect(view("ses_canary_watch", "Lookout")).toMatchObject({
+      title: "Lookout",
+      subtitle: "Run the nightly canary command",
+      attentionCount: 0,
+      detail: { text: "Checking…", tone: "working" },
+    });
+    expect(view("ses_triage").detail).toEqual({ text: "Paused", tone: "quiet" });
+    expect(view("ses_merge_gate", undefined, "Offline")).toMatchObject({
+      title: "Merge Gate",
+      attentionCount: 0,
+      detail: { text: "Offline", tone: "quiet" },
+    });
+    expect(view("plain").title).not.toBe("Claude");
+  });
+
+  it("Should leave the agents in their rows, or show a strip or a drawer in their group", () => {
+    expect(itemsOf(place("inline"))).toEqual([
+      "platform 4",
+      "ses_canary_watch",
+      "plain",
+      "ses_merge_gate",
+      "ses_ledger_guard",
+      "storefront 1",
+      "ses_triage",
+    ]);
+    expect(itemsOf(place("strip"))).toEqual([
+      "platform 1",
+      ["release-watch", "merge-gate", "ledger"],
+      // The session below this agent needs a row that opens it.
+      "ses_ledger_guard",
+      "plain",
+      "storefront 0",
+      ["triage"],
+    ]);
+    const unfolded = toggleFold(DEFAULT_FOLDS, "cmp_studio:ses_ledger_guard", false);
+    expect(itemsOf(place("strip"), unfolded).slice(2, 5)).toEqual([
+      "ses_ledger_guard",
+      "run",
+      "plain",
+    ]);
+    const closed = ["platform 1", "Always-on agents 3 closed", "plain"];
+    expect(itemsOf(place("drawer"))).toEqual([
+      ...closed,
+      "storefront 0",
+      "Always-on agents 1 closed",
+    ]);
+    const [{ key }] = sections([withAgents], NO_FILTER, "", place("drawer")) as [SessionSection];
+    const open = toggleFold(DEFAULT_FOLDS, `${key}/always-on`, false);
+    expect(itemsOf(place("drawer"), open).slice(0, 6)).toEqual([
+      "platform 1",
+      "Always-on agents 3",
+      "ses_canary_watch",
+      "ses_merge_gate",
+      "ses_ledger_guard",
+      "plain",
+    ]);
+  });
+
+  it("Should show what waits for the user on an agent that the user paused", () => {
+    const requests = (["permission", "clarify"] as const).map(kind =>
+      fixtureStudioSessions
+        .flatMap(row => row.pending_interactions)
+        .filter(interaction => interaction.kind === kind)
+        .slice(0, 1)
+    );
+    const paused = { state: "paused", pause_reason: "manual" } as const;
+    const signalOf = (asks: SessionSummary["pending_interactions"]) => {
+      const row = fixtureAgentSession(
+        { id: "ses_paused", agent_name: "triage", pending_interactions: asks },
+        paused
+      );
+      const { rows } = listedSessions([{ ...studio, sessions: [row] }], FIXTURE_NOW, "en");
+      return { ...rows[0]!.signal, face: rows[0]!.agent?.avatarState };
+    };
+    expect(signalOf([])).toMatchObject({ needsYou: false, glyph: "idle", face: "paused" });
+    for (const request of requests) {
+      expect(request).toHaveLength(1);
+      expect(signalOf(request)).toMatchObject({
+        needsYou: true,
+        glyph: "attention",
+        face: "paused",
+      });
+    }
+  });
+
+  it("Should cut an agent at the edge of the strip when more of them follow", () => {
+    expect(stripTileWidth(5, 400)).toBe(72);
+    for (const width of [320, 375, 393, 430, 744]) {
+      const tile = stripTileWidth(20, width);
+      const shown = ((width - 10) % (tile + 4)) / tile;
+      expect(tile).toBeGreaterThanOrEqual(72);
+      expect(shown).toBeGreaterThan(0.3);
+      expect(shown).toBeLessThan(0.7);
+    }
+  });
+
+  it("Should put a pinned agent in the strip and let a folded group show its state", () => {
+    const pinned = {
+      ...withAgents,
+      sessions: withAgents.sessions.map(row =>
+        row.id === "ses_merge_gate" ? { ...row, pinned_at: minutesAgo(2) } : row
+      ),
+    };
+    expect(itemsOf(place("inline"), DEFAULT_FOLDS, [pinned])[0]).toBe("Pinned 1");
+    expect(itemsOf(place("strip"), DEFAULT_FOLDS, [pinned])[0]).toBe("platform 1");
+    const [platform] = sections([pinned], NO_FILTER, "", place("strip"));
+    expect(platform?.signal).toBe("attention");
+  });
+
+  it("Should keep the agents in rows for a search, a filter, a label group, and an old computer", () => {
+    const strips = (input: Parameters<typeof sections>) =>
+      sections(...input).filter(section => section.agents !== null).length;
+    const view = place("strip");
+    expect(strips([[withAgents], NO_FILTER, "", view])).toBe(2);
+    expect(strips([[withAgents], NO_FILTER, "merge", view])).toBe(0);
+    expect(strips([[withAgents], toggleFilter(NO_FILTER, "type", "always_on"), "", view])).toBe(0);
+    const labels = { ...withAgents, labelCatalog: fixtureLabelCatalog };
+    const byLabel = place("strip", { labelGroup: "single:priority" });
+    expect(strips([[labels], NO_FILTER, "", byLabel])).toBe(0);
+    const { computer } = withAgents.computer;
+    const old = {
+      ...withAgents,
+      computer: { ...withAgents.computer, computer: { ...computer, version: "0.8.5" } },
+    };
+    expect(strips([[old], NO_FILTER, "", view])).toBe(0);
+    expect(sections([old], NO_FILTER, "", view, true)).toEqual([]);
+    // A chosen profile reads another list. It filters no row of it.
+    const profile = toggleFilter(NO_FILTER, "profile", ALL_PROFILES);
+    expect(strips([[withAgents], profile, "", view])).toBe(2);
+  });
+
+  it("Should list every agent alone on the shelf, in the groups of the view", () => {
+    const pinned = withAgents.sessions.map(row =>
+      row.id === "ses_triage" ? { ...row, pinned_at: minutesAgo(2) } : row
+    );
+    const shelf = (filter = NO_FILTER, search = "") =>
+      sections([{ ...withAgents, sessions: pinned }], filter, search, place("drawer"), true).map(
+        section => [`${section.title} ${section.count}`, ...threadsOf(section)]
+      );
+    expect(shelf()).toEqual([
+      ["platform 3", "ses_canary_watch", "ses_merge_gate", "ses_ledger_guard"],
+      ["storefront 1", "ses_triage"],
+    ]);
+    expect(shelf(toggleFilter(NO_FILTER, "agent", "triage"))).toEqual([
+      ["storefront 1", "ses_triage"],
+    ]);
+    expect(shelf(NO_FILTER, "merge gate")).toEqual([["platform 1", "ses_merge_gate"]]);
+  });
+
+  it("Should keep the placement after a restart and ignore an unknown one", () => {
+    const storage = createMemoryStore();
+    new SessionViewStore(storage).change({ alwaysOn: "drawer" });
+    expect(new SessionViewStore(storage).getSnapshot().alwaysOn).toBe("drawer");
+    storage.set("sessions.view", JSON.stringify({ alwaysOn: "carousel" }));
+    expect(new SessionViewStore(storage).getSnapshot().alwaysOn).toBe("inline");
+  });
+});
+
 describe("session filter", () => {
   const found = (filter: SessionListFilter, search = "") =>
     outline(both, filter, search).flatMap(([, ...threads]) => threads);
@@ -420,6 +627,7 @@ describe("session filter", () => {
     chosen = matchFilter(chosen, "label:multiple:area", "is_not");
     chosen = toggleFilter(chosen, "label:", "release");
     chosen = toggleAutomation(chosen);
+    chosen = toggleFilter(chosen, "profile", "design");
     first.setFilter(chosen);
     first.selectComputer("cmp_home");
 
@@ -532,6 +740,7 @@ describe("session filter", () => {
     JSON.stringify({ ...NO_FILTER, facets: { type: { match: "is", values: ["obsolete"] } } }),
     JSON.stringify({ ...NO_FILTER, facets: { model: { match: "is", values: ["codex/"] } } }),
     JSON.stringify({ ...NO_FILTER, facets: { computer: { match: "is", values: ["a", "b"] } } }),
+    JSON.stringify({ ...NO_FILTER, facets: { profile: { match: "is_not", values: ["a"] } } }),
   ])("Should ignore an unreadable or obsolete saved filter (%s)", text => {
     const storage = createMemoryStore();
     const list = new SessionViewStore(storage);
@@ -620,6 +829,53 @@ describe("session filter", () => {
     ]);
   });
 
+  it("Should show the default profile until the user chooses another one or all", () => {
+    const computers = [{ ...studio, profiles: ["default", "open-design", "atlas"] }, home];
+    const names = (filter: SessionListFilter) =>
+      filterGroups(computers, filter, "en").find(({ facet }) => facet === "profile")?.options;
+    expect(names(NO_FILTER)?.map(({ name }) => name)).toEqual([
+      "default",
+      "atlas",
+      "open-design",
+      "All profiles",
+    ]);
+    const facetsOf = (groups: ReturnType<typeof filterGroups>) => groups.map(({ facet }) => facet);
+    const one = [{ ...studio, profiles: ["default"] }];
+    expect(facetsOf(filterGroups(one, NO_FILTER, "en"))).not.toContain("profile");
+    // Older sessions can have a profile that the phone does not know yet.
+    const more = filterGroups([{ ...one[0]!, moreProfiles: true }], NO_FILTER, "en");
+    expect(more.find(({ facet }) => facet === "profile")?.options.map(({ name }) => name)).toEqual([
+      "default",
+      "All profiles",
+    ]);
+
+    expect(chosenProfile(NO_FILTER)).toBe("default");
+    const design = toggleFilter(NO_FILTER, "profile", "open-design");
+    expect(chosenProfile(design)).toBe("open-design");
+    expect(filterCount(design)).toBe(1);
+    const all = toggleFilter(design, "profile", ALL_PROFILES);
+    expect(chosenProfile(all)).toBeNull();
+    expect(toggleFilter(all, "profile", "default")).toEqual(NO_FILTER);
+    const [chip] = filterChips(filterGroups(one, all, "en"), all, "en");
+    expect(chip).toMatchObject({ label: "All profiles", without: NO_FILTER });
+  });
+
+  it("Should find archived sessions and sessions in Later by words, each in its section", () => {
+    const computers = only(
+      session("now", { name: "Refund now" }),
+      session("old", { name: "Refund old", archived_at: minutesAgo(90) }),
+      session("wait", {
+        name: "Refund wait",
+        later: { moved_at: minutesAgo(80) } as unknown as SessionSummary["later"],
+      })
+    );
+    expect(outline(computers, NO_FILTER, "refund")).toEqual([
+      ["Recent 1", "now"],
+      ["Later 1", "wait"],
+      ["Archived 1", "old"],
+    ]);
+  });
+
   it("Should offer only facets with a choice, and keep a chosen value without sessions", () => {
     const facets = (computers: ComputerSessions[], filter = NO_FILTER) =>
       filterGroups(computers, filter, "en").map(({ facet, options }) => [
@@ -694,6 +950,7 @@ describe("session filter", () => {
     expect(reads(paged, platform, " refund ")).toEqual([
       {
         computerId: "cmp_studio",
+        profile: "default",
         order: { sort: "created" },
         query: { text: "refund", projects: { match: "is", values: ["ws_platform"] } },
       },
@@ -702,11 +959,20 @@ describe("session filter", () => {
     const homeLab = toggleFilter(NO_FILTER, "project", "home-lab");
     expect(reads(paged, homeLab)).toEqual([]);
     expect(reads(paged, matchFilter(homeLab, "project", "is_not"))).toEqual([
-      { computerId: "cmp_studio", order: { sort: "created" }, query: {} },
+      { computerId: "cmp_studio", profile: "default", order: { sort: "created" }, query: {} },
     ]);
     const urgent = toggleFilter(NO_FILTER, "label:single:priority", "urgent");
     expect(reads(paged, matchFilter(urgent, "label:single:priority", "is_not"))).toMatchObject([
       { query: { excludedLabelIds: ["lbl_urgent"] } },
+    ]);
+    // The computer refuses labels in a read of every profile, so the phone filters the answers.
+    const everywhere = toggleFilter(urgent, "profile", ALL_PROFILES);
+    const byPriority = { ...DEFAULT_VIEW, labelSort: "single:priority" };
+    expect(searchReads(paged, everywhere, "", byPriority)).toEqual([
+      { computerId: "cmp_studio", profile: null, order: { sort: "created" }, query: {} },
+    ]);
+    expect(searchReads(paged, urgent, "", byPriority)).toMatchObject([
+      { order: { labelGroupId: "grp_priority" }, query: { labelIds: ["lbl_urgent"] } },
     ]);
   });
 

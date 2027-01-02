@@ -8,12 +8,10 @@ import {
   SESSION_MESSAGE_PART_NAME,
   sessionSendKey,
   sessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
-import type {
-  SessionTimelineDataPart,
-  SessionTimelinePart,
-  SessionTimelineToolPart,
-} from "@/systems/session/lib/session-timeline-parts";
+  type SessionTimelineDataPart,
+  type SessionTimelinePart,
+  type SessionTimelineToolPart,
+} from "@compozy/client-core/transcript";
 
 import type { SessionSentMessageRow } from "./session-timeline-rows";
 

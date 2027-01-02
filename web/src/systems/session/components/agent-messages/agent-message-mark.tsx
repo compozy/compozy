@@ -1,3 +1,8 @@
+import {
+  summarizeAgentMessageMark,
+  type AgentMessageIndex,
+  type AgentMessageMark as AgentMessageMarkData,
+} from "@compozy/client-core/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import {
   type AgentAvatarAppearance,
@@ -18,17 +23,12 @@ import {
 } from "@/systems/session/contexts/agent-messages-context-value";
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import {
-  type AgentMessageIndex,
-  type AgentMessageMark as AgentMessageMarkData,
-} from "@/systems/session/lib/agent-message-types";
 
 import {
   markCountAriaLabel,
   markCountLabel,
   markFaceLabel,
   markNotSentLabel,
-  summarizeAgentMessageMark,
   type AgentMessageMarkFaceItem,
 } from "./agent-message-mark-summary";
 import { useResolvedMarkFaces } from "./hooks/use-resolved-mark-faces";

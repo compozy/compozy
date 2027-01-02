@@ -1,3 +1,5 @@
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
+
 import type { AgentInstancePayload } from "@/systems/agent";
 import type { ComputerRead } from "@/systems/computers";
 import { isArchived, type ProfilePayload } from "@/systems/profiles";
@@ -5,25 +7,40 @@ import type { DataScope } from "@/systems/workspace";
 
 import { alwaysOnSignal, type AlwaysOnScopeSignal } from "./always-on-scope";
 
-/** The first release whose catalog honors `kind=always_on` (#2237). */
-const ALWAYS_ON_KIND_SINCE = [0, 8, 6] as const;
+/**
+ * The computers in view the Always-on shelf never reads (US-002 EC-2): their daemon cannot serve
+ * `kind=always_on`. Every other shelf reads every computer.
+ */
+export function alwaysOnShelfOmittedSources<
+  S extends { isLocal: boolean; computer: { version?: string } },
+>(shelf: string, shown: readonly S[]): S[] {
+  if (shelf !== "always_on") return [];
+  return shown.filter(
+    source => !computerReadsAlwaysOnShelf(source.computer.version, !source.isLocal)
+  );
+}
 
 /**
- * Whether a computer's catalog can list the Always-on shelf. An older daemon ignores an unknown
- * `kind` and would return its whole catalog, so it is never read (spec Key Decisions). A remote
- * computer that reports no version is unknown and is not read; a non-release version (a dev build)
- * is read, and so is a local daemon that reports none.
+ * The computers the list reads on its shelf and the ones the Always-on shelf leaves out: the
+ * scoped computer, or every computer while several are in view. Off the Always-on shelf, or with
+ * no older computer in view, the sources stay as they are.
  */
-export function computerReadsAlwaysOnShelf(version: string | undefined, remote = true): boolean {
-  const trimmed = version?.trim() ?? "";
-  if (trimmed === "") return !remote;
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(trimmed);
-  if (!match) return true;
-  for (let index = 0; index < ALWAYS_ON_KIND_SINCE.length; index += 1) {
-    const part = Number(match[index + 1]);
-    if (part !== ALWAYS_ON_KIND_SINCE[index]) return part > ALWAYS_ON_KIND_SINCE[index]!;
-  }
-  return true;
+export function alwaysOnShelfSourceView<
+  S extends { key: string; name: string; isLocal: boolean; computer: { version?: string } },
+  R extends { sources: readonly S[] },
+>(
+  shelf: string,
+  result: R,
+  inView: { scoped: S | null; multiComputerVisible: boolean }
+): { result: R; omitted: { id: string; name: string }[] } {
+  const shown = inView.scoped ? [inView.scoped] : inView.multiComputerVisible ? result.sources : [];
+  const omitted = alwaysOnShelfOmittedSources(shelf, shown);
+  if (omitted.length === 0) return { result, omitted: [] };
+  const left = new Set(omitted);
+  return {
+    result: { ...result, sources: result.sources.filter(source => !left.has(source)) },
+    omitted: omitted.map(source => ({ id: source.key, name: source.name })),
+  };
 }
 
 /**

@@ -22,6 +22,10 @@ const SMALL_BELOW = 24;
 /** The art loads with the first head, so a phone without one never reads it. */
 const art = () => require("./agent-heads.generated.json") as HeadArt;
 
+/** The color that a character wears without a color of its agent. */
+export const characterColor = (character: AgentCharacterId): string =>
+  art().heads[character]!.color;
+
 function headXml(
   character: AgentCharacterId,
   mood: HeadMood,
@@ -59,7 +63,7 @@ export function agentHead(
   size: number,
   theme: IdentityTheme
 ): JsxAST | null {
-  const { character, color = art().heads[character]!.color } = look;
+  const { character, color = characterColor(character) } = look;
   const mood = MOOD_OF_STATE[state];
   const small = size < SMALL_BELOW;
   const key = [character, color, mood, small, theme].join("\0");

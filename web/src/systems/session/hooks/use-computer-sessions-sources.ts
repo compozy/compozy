@@ -1,3 +1,4 @@
+import { computerReadsAlwaysOnShelf } from "@compozy/client-core/always-on";
 import { useLocale } from "@compozy/i18n/react";
 import { QueryClient, QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
 import { useContext } from "react";
@@ -27,7 +28,6 @@ import {
   resolveProfilesDiscovery,
   sourceWorkspaces,
 } from "../lib/computer-sessions-source-helpers";
-import { computerReadsAlwaysOnShelf } from "../lib/always-on-shelf";
 import {
   residentProfileIds,
   residentQueryOptions,

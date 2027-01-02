@@ -179,5 +179,16 @@
     "mobile_list_below_failed": "failed below",
     "mobile_list_below_working": "working below",
     "mobile_list_pull_request": "Pull request {number}",
-    "mobile_list_later_scheduled": "“{title}” stops with everything it runs until {date}, or until you bring it back."
+    "mobile_list_later_scheduled": "“{title}” stops with everything it runs until {date}, or until you bring it back.",
+    "mobile_list_all_profiles": "All profiles",
+    "mobile_list_always_on_agents": "Always-on agents",
+    "mobile_list_always_on_agent": "Always-on agent",
+    "mobile_list_only_always_on_agents": "Show only always-on agents",
+    "mobile_list_show_all_sessions": "Show all sessions",
+    "mobile_list_show_all_profiles": "Show all profiles",
+    "mobile_list_no_always_on_agents": "No always-on agents",
+    "mobile_list_no_default_profile_sessions": "No sessions in the default profile",
+    "mobile_list_sessions_in_other_profiles": "Your computers have sessions in other profiles.",
+    "mobile_list_later": "Later",
+    "mobile_list_archived_sessions": "Archived"
 }

@@ -1,3 +1,10 @@
+import {
+  componentMessageOrigin,
+  isTurnNotSent,
+  parseSessionMoveArrival,
+  sessionMessageMetadata,
+  sessionMoveArrivalBubbleText,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -22,13 +29,7 @@ import {
 
 import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance";
 import { SessionMoveArrivalNotice } from "@/systems/session/components/session-move-arrival-notice";
-import {
-  parseSessionMoveArrival,
-  sessionMoveArrivalBubbleText,
-} from "@/systems/session/lib/session-move-arrival";
-import { isTurnNotSent } from "@/systems/session/lib/session-quota-marker";
-import { sessionMessageMetadata } from "@/systems/session/lib/session-message-payload";
-import { ComponentMessageVia, componentMessageOrigin } from "@/systems/session";
+import { ComponentMessageVia } from "@/systems/session";
 
 import {
   agentMentionDirectives,

@@ -1,9 +1,8 @@
+import type { QuotaMarkerView } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { formatDuration, Marker } from "@compozy/ui";
 import { Hourglass, ListX } from "@compozy/ui/icons";
-
-import type { QuotaMarkerView } from "../lib/session-quota-marker";
 
 /** One quiet line for a quota wait: the wait is a pause of the session, not a failure. */
 export function QuotaMarkerNotice({ view }: { view: QuotaMarkerView }) {

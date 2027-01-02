@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -7,6 +9,7 @@ import {
   ensureAppWindow,
   openAppWindow,
   sessionWindow,
+  setGlobalScope,
 } from "../fixtures/os-navigation";
 import type { BrowserRuntime } from "../fixtures/runtime";
 import { sessionLifecycleSelectors } from "../fixtures/selectors";
@@ -731,13 +734,90 @@ test.describe("always-on agent vocabulary", () => {
       await expect(shelf).toHaveAccessibleName(/^Always-on agents, 2/);
       await shelf.click();
       await expect(shelf).toHaveAttribute("aria-pressed", "true");
-      const body = win.locator('[data-testid$="-always-on-agents"]').first();
-      for (const id of mains)
-        await expect(body.locator(`[data-testid$="-session-${id}"]`)).toBeVisible();
+      // The shelf lists the agents through the list's own body, as Archived does.
+      for (const id of mains) await expect(row(id)).toBeVisible();
       for (const id of own) await expect(row(id)).toHaveCount(0);
       await shelf.click();
       for (const id of own) await expect(row(id)).toBeVisible();
     });
+  });
+
+  // always-on-pinned-grouping E2E-001 (US-002, US-004): under All projects the Always-on shelf
+  // groups its agents as the list does, and lists them flat with location lines under Group by None.
+  test("always-on shelf: agents group under their projects and carry location lines ungrouped", async ({
+    appPage,
+    runtime,
+  }) => {
+    if (!runtime.paths?.homeDir) throw new Error("A second project needs a launch-mode runtime.");
+    await createAlwaysOnAgent(appPage, runtime, "shelf-north");
+    await createAlwaysOnAgent(appPage, runtime, "shelf-south");
+    const first =
+      runtime.seeded.workspace ?? (await runtime.resolveWorkspace(runtime.paths.workspaceDir));
+    // A project outside the runtime home: directories below it are internal state.
+    const secondDir = `${runtime.paths.homeDir}-shelf-south-${randomUUID()}`;
+    await mkdir(secondDir, { recursive: true });
+    const second = await runtime.resolveWorkspace(secondDir);
+    const placed: { workspace: { id: string; name: string }; main: string }[] = [];
+    for (const [agent, workspace] of [
+      ["shelf-north", first],
+      ["shelf-south", second],
+    ] as const) {
+      const { instance } = await runtime.requestJSON<{ instance: { main_session_id: string } }>(
+        "/api/agent-instances",
+        { method: "POST", body: JSON.stringify({ agent, workspace: workspace.id }) }
+      );
+      placed.push({ workspace, main: instance.main_session_id });
+    }
+
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+    await setGlobalScope(appPage, true);
+    try {
+      await appPage.getByRole("menuitem", { name: "Session", exact: true }).click();
+      await appPage.getByTestId("os-menubar-command-shell.sessions.toggle").click();
+      const modal = appPage.getByTestId("os-sessions-modal");
+      await expect(modal).toBeVisible();
+      const row = (id: string) => modal.getByTestId(`os-sessions-modal-session-${id}`);
+      const groupBy = async (by: "project" | "none") => {
+        await modal.getByTestId("os-sessions-modal-view-options-trigger").click();
+        await appPage.getByTestId(`os-sessions-modal-group-by-${by}`).click();
+        await appPage.keyboard.press("Escape");
+      };
+
+      const shelf = modal.getByTestId("os-sessions-modal-always-on-shelf");
+      await shelf.click();
+      await expect(shelf).toHaveAttribute("aria-pressed", "true");
+
+      await test.step("Group by Project lists each agent under its project header", async () => {
+        await groupBy("project");
+        for (const { workspace, main } of placed) {
+          const group = modal.locator(`section[data-group-key="project:${workspace.id}"]`);
+          await expect(group.getByTestId(`os-sessions-modal-session-${main}`)).toBeVisible();
+          await expect(modal.getByTestId(`session-row-location-${main}`)).toHaveCount(0);
+        }
+      });
+
+      await test.step("Group by None lists the agents flat, each with its location line", async () => {
+        await groupBy("none");
+        await expect(modal.locator("section[data-group-key]")).toHaveCount(0);
+        for (const { workspace, main } of placed) {
+          await expect(row(main)).toBeVisible();
+          await expect(modal.getByTestId(`session-row-location-${main}`)).toContainText(
+            workspace.name
+          );
+        }
+      });
+    } finally {
+      // The Sessions dialog covers the menubar, so a reload closes it and any open menu first.
+      await appPage.reload({ waitUntil: "domcontentloaded" });
+      await completeOnboardingIfPrompted(sessionLifecycleSelectors(appPage));
+      await expect(appPage.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      // Narrow again so the persisted breadth returns to its default for the tests that follow.
+      await setGlobalScope(appPage, false);
+    }
   });
 
   test("E2E-002: the setup rows and pages use one noun, and old slugs still open them", async ({

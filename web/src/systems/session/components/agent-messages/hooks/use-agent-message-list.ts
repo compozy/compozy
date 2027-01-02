@@ -1,3 +1,4 @@
+import type { AgentMessageDrawerRow } from "@compozy/client-core/transcript";
 import { elementScroll, useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -8,7 +9,6 @@ import {
 } from "@/components/assistant-ui/hooks/use-thread-scroll-controller";
 import type { MessagesDrawerTarget } from "@/systems/session/contexts/session-window-drawer-store";
 
-import type { AgentMessageDrawerRow } from "../agent-message-rows";
 import {
   activeMomentIndexFor,
   attachDrawerScrollGestures,

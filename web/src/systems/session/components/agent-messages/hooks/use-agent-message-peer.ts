@@ -1,3 +1,5 @@
+import type { AgentMessagePeer } from "@compozy/client-core/transcript";
+
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAgentIdentityView, useAgentInstances } from "@/systems/agent";
 import {
@@ -6,7 +8,6 @@ import {
 } from "@/systems/session/components/session-messages/session-message-party";
 import { useSessionLabel } from "@/systems/session/components/session-messages/use-session-label";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
-import type { AgentMessagePeer } from "@/systems/session/lib/agent-message-types";
 
 import { agentMessageWriterInk } from "../agent-message-ink";
 

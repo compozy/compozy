@@ -1,10 +1,11 @@
+import type { TranscriptRowKey } from "@compozy/client-core/transcript";
+
 import type { ComputerId } from "@/lib/computer-scope";
 import { createStoreLogic } from "@xstate/store";
 import { z } from "zod";
 
 import type { SessionSideItem } from "../adapters/session-side-api";
 import type { SubagentView } from "../components/subagents/types";
-import type { TranscriptRowKey } from "../lib/agent-message-types";
 import {
   closeSide,
   confirmSideClose,

@@ -9,16 +9,16 @@
 // the base derivation.
 
 import { CLARIFY_EVENT_TYPE, isAgentEventPayload } from "@compozy/client-core";
+import {
+  isFileMutationUnverifiedEvent,
+  isSessionErrorEvent,
+  isVisibleQuotaMarker,
+  MCP_RELOADED_EVENT_TYPE,
+} from "@compozy/client-core/transcript";
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { formatDuration } from "@compozy/ui";
 
-import {
-  isSessionErrorEvent,
-  isFileMutationUnverifiedEvent,
-} from "@/systems/session/lib/runtime-activity-notice";
-import { isVisibleQuotaMarker } from "@/systems/session/lib/session-quota-marker";
-import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 import { aggregateChangedFiles } from "./session-timeline-changed-files";
 import { componentRowsFor, withoutComponents } from "./session-timeline-components";

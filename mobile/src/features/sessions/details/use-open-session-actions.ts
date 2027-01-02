@@ -6,7 +6,7 @@ import type { SessionRef, SessionSummary } from "@/data/sessions";
 import { useComputers } from "@/features/computers/use-computers";
 import { useNow } from "@/lib/use-now";
 
-import { computerListAccess, staleLabelOf } from "../list/session-list-model";
+import { computerListAccess, loadedSession, staleLabelOf } from "../list/session-list-model";
 import { sessionMenu, type SessionAction } from "../list/session-menu";
 import type { SessionTarget } from "../list/session-sheet-routes";
 import { useSessionActions } from "../list/use-session-actions";
@@ -54,20 +54,25 @@ export function useOpenSessionActions({ session, store, summary, onClosed }: Ope
   const live = snapshot !== undefined && computerListAccess(snapshot) === "live";
   /** The words of the session list for a computer that does not answer. Null while it does. */
   const staleLabel = snapshot ? staleLabelOf({ computer: snapshot, live }, now, locale) : null;
-  const listed =
-    (list.status === "ready" &&
-      list.computers.find(({ computer }) => computer.computer.id === computerId)?.sessions) ||
-    NO_SESSIONS;
+  const loaded =
+    list.status === "ready"
+      ? list.computers.find(({ computer }) => computer.computer.id === computerId)
+      : undefined;
+  const listed = loaded?.sessions ?? NO_SESSIONS;
+  const row = loaded && loadedSession(loaded, sessionId);
 
   const target = useMemo<SessionTarget | null>(() => {
     if (!summary) return null;
-    // Only the list read carries the labels.
-    const labels = listed.find(({ id }) => id === sessionId)?.session_labels;
+    // Only the list read carries the labels, and the state of an always-on agent.
     return {
       ref: { computerId, workspaceId, sessionId },
-      session: { ...summary, session_labels: summary.session_labels ?? labels },
+      session: {
+        ...summary,
+        session_labels: summary.session_labels ?? row?.session_labels,
+        instance_summary: summary.instance_summary ?? row?.instance_summary,
+      },
     };
-  }, [summary, listed, computerId, workspaceId, sessionId]);
+  }, [summary, row, computerId, workspaceId, sessionId]);
 
   const act = async (action: SessionAction) => {
     if (!target || action === "open") return;

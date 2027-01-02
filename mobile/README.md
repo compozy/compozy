@@ -14,7 +14,7 @@ bun run storybook:go
 
 Open the link in Expo Go on a phone, or press `i` or `a` for a simulator. The gallery runs in place of the app, on the same phone.
 
-- **Screens** holds sign-in, the paywall, the tab bar, Sessions, one session with its transcript and composer, New session, Computers with its setup guide, app lock, the account sheet, Settings with its notification switches, Delete account, and the notification prompt and texts.
+- **Screens** holds sign-in, the paywall, the tab bar, Sessions, one session with its transcript and composer, the messages between its agents, New session, Computers with its setup guide, app lock, the account sheet, Settings with its notification switches, Delete account, and the notification prompt and texts.
 - **Primitives** holds the building blocks of `src/components/ui`.
 - The control in the top corner changes the theme: System, Light, Dark.
 

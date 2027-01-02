@@ -4,7 +4,6 @@ import type { DataScope } from "@/systems/workspace";
 
 import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListPair } from "../lib/session-list-groups";
-import type { SessionListSort } from "../lib/session-list-preferences";
 import { sessionListPinnedFilters, sessionListShelfReadsPins } from "../lib/session-list-pinned";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -44,7 +43,6 @@ export function useSessionListPinnedRead({
   scope,
   pair,
   groupFilters,
-  sort,
   enabled,
   shelf,
   pending,
@@ -57,8 +55,6 @@ export function useSessionListPinnedRead({
   scope: DataScope | null;
   pair: SessionListPair | null;
   groupFilters: SessionListFilters;
-  /** The window's sort: the Always-on shelf lists its agents in it (US-007 AC-2). */
-  sort?: SessionListSort;
   enabled: boolean;
   shelf: SessionListShelf;
   pending: boolean;
@@ -77,7 +73,7 @@ export function useSessionListPinnedRead({
   const useMultiProfile = shown && multiProfileLabel?.enabled === true;
   const read = useSessionCatalog(
     scope,
-    sessionListPinnedFilters(groupFilters, shelf, sort),
+    sessionListPinnedFilters(groupFilters),
     shown && !useMultiProfile,
     {
       computerId,
@@ -94,12 +90,9 @@ export function useSessionListPinnedRead({
     labelSources: multiProfileLabel?.labelSources,
     enabled: useMultiProfile,
     pending,
-    shelf,
-    sort,
   });
-  // Agents keep the list's order: only pins reorder.
   const reorder = useSessionPinnedOrder(
-    allowReorder && !useMultiProfile && shelf !== "always_on" ? pair : null,
+    allowReorder && !useMultiProfile ? pair : null,
     read.sessions
   );
   if (!shown) return undefined;

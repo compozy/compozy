@@ -106,7 +106,23 @@ import { SessionListSubagentBranch } from "../session-list/session-list-subagent
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
-import { sessionListVisibleCount } from "../session-list/session-list-core-helpers";
+import {
+  sessionListHeaderCount,
+  sessionListVisibleCount,
+} from "../session-list/session-list-core-helpers";
+import {
+  buildSessionListShelfThreads,
+  buildSessionListThreads,
+} from "../../lib/session-list-threads";
+import { alwaysOnShelfOmittedSources } from "../../lib/always-on-shelf";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { useSessionListSelection } from "../../hooks/use-session-list-selection";
+import { SessionListMultiComputerBody } from "../session-list/session-list-body";
+import {
+  LOCAL_COMPUTER,
+  makeComputerFixture,
+} from "@/systems/computers/mocks/remote-computers-fixtures";
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { shareCatalogData } from "../../lib/session-catalog-sharing";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -1273,6 +1289,24 @@ describe("SessionList subagents", () => {
     expect(screen.getByTestId("session-sidebar-session-parent")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-session-judge")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-thread-toggle-parent")).not.toBeInTheDocument();
+  });
+
+  // CodeRabbit round 1 (BR-10): the Always-on shelf lists only its agents, so the window's open
+  // subagent is never revealed there as a row of its own; other shelves keep the reveal.
+  it("Should keep a revealed subagent out of the Always-on shelf's rows", () => {
+    const main = row("agent-main");
+    const viewed = row("viewed-sub", { lineage: lineage("agent-main", "subagent") });
+    const { update } = renderList({
+      sessions: [main],
+      revealedSession: viewed,
+      view: { ...view, shelf: "always_on" },
+    });
+
+    expect(screen.getByTestId("session-sidebar-session-agent-main")).toBeVisible();
+    expect(screen.queryByTestId("session-sidebar-session-viewed-sub")).not.toBeInTheDocument();
+
+    update([main], view);
+    expect(screen.getByTestId("session-sidebar-session-viewed-sub")).toBeInTheDocument();
   });
 
   it("UT-W18: reveals only the viewed subagent under its parent and keeps plain children nested", () => {
@@ -4006,36 +4040,65 @@ describe("SessionList Pinned location and shelf", () => {
     expect(screen.queryByTestId("session-row-location-pinned")).not.toBeInTheDocument();
   });
 
-  it("Should switch to the Pinned shelf and back, listing only pins with their place", async () => {
+  // Grouped Pinned shelf (US-001, US-003): the shelf lists its rows through the list's body, in
+  // the window Sort; the top tabs and pin reorder stay on the active list (BR-6, BR-9).
+  it("IT-008/IT-012: Should list the Pinned shelf in the window sort with no top tabs and no reorder", async () => {
     const user = userEvent.setup();
     const setShelf = vi.fn();
-    const second: SessionPayload = { ...pinned, id: "pinned-2", name: "Release notes" };
+    const second: SessionPayload = {
+      ...pinned,
+      id: "pinned-2",
+      name: "Release notes",
+      pinned_at: "2026-11-18T10:00:00Z",
+    };
     const reorder = vi.fn();
-    const pins = pinnedRead([pinned, second], { reorder });
-    const { update } = renderList({ sessions, view: allProjects({ pinned: pins, setShelf }) });
+    // Pin order puts the newest pin first; the window's Last activity puts `pinned` first.
+    const pins = pinnedRead([second, pinned], { reorder });
+    const rows = [pinned, second];
+    const needsYou = { sessions: [sessions[0]!], loading: false, failed: false, more: false };
+    const { update } = renderList({
+      sessions,
+      view: allProjects({ pinned: pins, needsYou, setShelf }),
+    });
 
     const toggle = screen.getByTestId("session-sidebar-pinned-shelf");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    // The active list keeps its Pinned tab (guard).
+    expect(screen.getByTestId("session-sidebar-tab-pinned")).toBeInTheDocument();
     await user.click(toggle);
     expect(setShelf).toHaveBeenLastCalledWith("pinned");
 
-    // The shelf: the pins alone, no fold header, the regular rows gone, the location kept.
-    update(sessions, allProjects({ pinned: pins, setShelf, shelf: "pinned" }));
+    const shelf = allProjects({ pinned: pins, needsYou, setShelf, shelf: "pinned" });
+    update(rows, shelf);
     expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
       "aria-pressed",
       "true"
     );
-    expect(screen.queryByTestId("session-sidebar-pinned-toggle")).not.toBeInTheDocument();
+    // The toolbar still counts the pins (BR-7).
+    expect(screen.getByTestId("session-sidebar-pinned-shelf-count")).toHaveTextContent("2");
+    // No top tab and no Pinned section: each pin is one row of the body, in the window's order.
+    expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-tab-pinned")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
-    expect(await screen.findByTestId("session-row-location-pinned-2")).toBeVisible();
-    // Pins still reorder there.
+    expect(screen.getAllByTestId("session-sidebar-session-pinned")).toHaveLength(1);
+    expect(screen.getAllByTestId("session-sidebar-session-pinned-2")).toHaveLength(1);
+    const listed = [
+      ...document.querySelectorAll<HTMLElement>("[data-testid^='session-sidebar-session-pinned']"),
+    ].map(row => row.dataset.testid);
+    expect(listed).toEqual(["session-sidebar-session-pinned", "session-sidebar-session-pinned-2"]);
+    // UT-003: the header counts the listed rows; the pin read is not added.
+    expect(sessionListVisibleCount(shelf, pins, buildSessionListThreads(rows, ""), "")).toBe(2);
+    // No pin reorder on the shelf.
     await user.click(screen.getByTestId("session-row-actions-pinned-2"));
-    await openSubmenu(user, await screen.findByTestId("session-row-move-pinned-2"));
-    await chooseItem(user, await screen.findByTestId("session-row-up-pinned-2"));
-    expect(reorder).toHaveBeenCalledExactlyOnceWith(["pinned-2", "pinned"]);
+    expect(await screen.findByTestId("session-row-rename-pinned-2")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-move-pinned-2")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-up-pinned-2")).not.toBeInTheDocument();
+    expect(reorder).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
 
-    // Off returns to the active list; Archived or Later replaces the shelf.
+    // Off returns to the active list; Archived replaces the shelf.
     await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
     expect(setShelf).toHaveBeenLastCalledWith("active");
     await user.click(screen.getByTestId("session-sidebar-archived"));
@@ -4046,18 +4109,57 @@ describe("SessionList Pinned location and shelf", () => {
       [...document.querySelectorAll('[aria-live="polite"]')].map(region => region.textContent);
     expect(announced()).toContain("Archived sessions");
     expect(announced()).not.toContain("Active sessions");
-    expect(screen.getByTestId("session-sidebar-pinned-shelf")).toHaveAttribute(
-      "aria-pressed",
-      "false"
-    );
     expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
-    await user.click(screen.getByTestId("session-sidebar-pinned-shelf"));
-    expect(setShelf).toHaveBeenLastCalledWith("pinned");
   });
 
-  it("Should say how to pin on an empty Pinned shelf", () => {
+  it("UT-003: Should count a grouped Pinned shelf's rows as Archived does, and add pins only on Active", () => {
+    const pins = pinnedRead(["p1", "p2", "p3", "p4", "p5"].map(id => ({ ...pinned, id })));
+    const counts = (all: number) => ({
+      all,
+      working: 0,
+      needs_you: 0,
+      idle: all,
+      finished: 0,
+      terminal_approvals: 0,
+      instances_needing_attention: 0,
+      board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+    });
+    const groups = projectSessionGroups(
+      {
+        by_workspace: [
+          { workspace_id: "ws-a", facets: counts(2) },
+          { workspace_id: "ws-b", facets: counts(3) },
+        ],
+      },
+      { workspaces: [], lens: { profile: "default" } },
+      "en"
+    );
+    const grouped = allProjects({ groupBy: "project", groups, shelf: "pinned" });
+    expect(sessionListVisibleCount(grouped, pins, [], "")).toBe(5);
+    expect(sessionListVisibleCount(grouped, pins, [], "launch")).toBeNull();
+    expect(sessionListVisibleCount({ ...grouped, shelf: "active" }, pins, [], "")).toBe(10);
+  });
+
+  it("IT-013: Should select a range of Pinned shelf rows in the window's order", () => {
+    const rows = ["p-a", "p-b", "p-c"].map(id => ({ ...pinned, id, name: `Pin ${id}` }));
+    // The pin read orders them otherwise; the selection follows the rows the shelf lists.
     renderList({
-      sessions,
+      sessions: rows,
+      view: allProjects({ shelf: "pinned", pinned: pinnedRead([...rows].reverse()) }),
+    });
+
+    fireEvent.click(screen.getByTestId("session-sidebar-session-p-a"), { metaKey: true });
+    fireEvent.click(screen.getByTestId("session-sidebar-session-p-c"), { shiftKey: true });
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("3 selected");
+    expect(screen.getByTestId("session-sidebar-session-p-b")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+  });
+
+  it("IT-004: Should say how to pin on an empty Pinned shelf, with no group header", () => {
+    renderList({
+      sessions: [],
       view: {
         ...view,
         shelf: "pinned",
@@ -4070,7 +4172,9 @@ describe("SessionList Pinned location and shelf", () => {
     expect(empty).toHaveTextContent(/No pinned sessions/);
     expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
     expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
-    expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
+    expect(
+      document.querySelector("[data-testid^='session-sidebar-group-'][aria-expanded]")
+    ).toBeNull();
   });
 });
 
@@ -6202,6 +6306,102 @@ describe("SessionList breadth and Group by", () => {
 
   // Invariant: a list over remote computers claims "no match" only once every computer in view
   // answered zero; a computer still connecting or failed never reads as zero.
+  // CodeRabbit round 1: on the Pinned and Always-on shelves the header counts every computer in view
+  // from its served totals, and shows no count until each answers or while a text narrows the list.
+  it("Should count every computer in view in the header on the Pinned and Always-on shelves", () => {
+    const source = (read: string, all?: number) =>
+      ({
+        read,
+        facets: all === undefined ? undefined : { facets: { all } },
+      }) as unknown as ComputerSessionsSource;
+    const multi = (sources: ComputerSessionsSource[]) =>
+      ({ multiComputerVisible: true, computerSources: { sources } }) as unknown as Parameters<
+        typeof sessionListHeaderCount
+      >[4]["multi"];
+    const pinnedShelf = { ...view, shelf: "pinned" as const };
+    const local = buildSessionListThreads([sessions[0]!], "");
+
+    const both = { multi: multi([source("ok", 1), source("ok", 2)]), scoped: null };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", both)).toBe(3);
+    const loading = { multi: multi([source("ok", 1), source("connecting")]), scoped: null };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", loading)).toBeNull();
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "launch", both)).toBeNull();
+    const scoped = { multi: null, scoped: source("ok", 4) };
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", scoped)).toBe(4);
+    // One local computer, or the active list, counts the rows it shows.
+    expect(
+      sessionListHeaderCount(pinnedShelf, undefined, local, "", { multi: null, scoped: null })
+    ).toBe(1);
+    expect(sessionListHeaderCount(view, undefined, local, "", both)).toBe(1);
+    expect(sessionListHeaderCount({ ...view, shelf: "archive" }, undefined, local, "", both)).toBe(
+      1
+    );
+  });
+
+  // CodeRabbit round 3: under a label Group by the list's catalog is a one-row head read, so the
+  // header never counts its loaded rows nor sums the sections.
+  it("Should count a label-grouped Pinned shelf from its head total and show no Always-on count", () => {
+    const labelView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+    const head = sessionListCatalogFixture({ sessions: [sessions[0]!], total: 3 });
+    const local = buildSessionListThreads([sessions[0]!], "");
+    const alone = { multi: null, scoped: null };
+    const pinnedShelf = { ...view, shelf: "pinned" as const, labelView, catalog: head };
+
+    expect(sessionListHeaderCount(pinnedShelf, undefined, local, "", alone)).toBe(3);
+    const loading = { ...pinnedShelf, catalog: { ...head, loading: true } };
+    expect(sessionListHeaderCount(loading, undefined, local, "", alone)).toBeNull();
+    expect(
+      sessionListHeaderCount({ ...pinnedShelf, shelf: "always_on" }, undefined, local, "", alone)
+    ).toBeNull();
+    // Without a label Group by the shelf counts the rows it lists.
+    expect(
+      sessionListHeaderCount({ ...pinnedShelf, labelView: undefined }, undefined, local, "", alone)
+    ).toBe(1);
+  });
+
+  // CodeRabbit full review: a collapsed folder partition keeps its total but lists no rows, so the
+  // shelf header counts the partitions' totals and never changes when a folder opens.
+  it("Should count a foldered Pinned shelf from its partitions' totals, folded or not", () => {
+    const part = (total: number, overrides = {}) => ({
+      ...sessionListCatalogFixture({ total, ...overrides }),
+      countOnly: false,
+      showNavigation: false,
+    });
+    const alone = { multi: null, scoped: null };
+    const shelf = (partitions: Map<string, ReturnType<typeof part>>) => ({
+      ...view,
+      shelf: "pinned" as const,
+      partitions,
+    });
+    const shown = buildSessionListThreads([sessions[0]!], "");
+
+    // The open root lists its row; the folded Releases folder lists none and holds 2.
+    const folded = new Map([
+      ["root", part(1)],
+      ["sf-releases", part(2, { countOnly: true })],
+    ]);
+    expect(sessionListHeaderCount(shelf(folded), undefined, shown, "", alone)).toBe(3);
+    const loading = new Map([...folded, ["sf-releases", part(2, { loading: true })]]);
+    expect(sessionListHeaderCount(shelf(loading), undefined, shown, "", alone)).toBeNull();
+    // The active list keeps counting what it shows.
+    expect(
+      sessionListHeaderCount({ ...shelf(folded), shelf: "active" }, undefined, shown, "", alone)
+    ).toBe(1);
+    // Always-on counts its partitions too, unless a label filter makes them page threads, which
+    // fold nested mains the shelf lists as rows of their own.
+    const alwaysOn = { ...shelf(folded), shelf: "always_on" as const };
+    expect(sessionListHeaderCount(alwaysOn, undefined, shown, "", alone)).toBe(3);
+    const urgent = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-urgent" };
+    const filtered = {
+      ...alwaysOn,
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [urgent] },
+    };
+    expect(sessionListHeaderCount(filtered, undefined, shown, "", alone)).toBeNull();
+  });
+
   it("Should count every computer in view before the Filter claims no match", () => {
     const source = (read: string, all?: number) =>
       ({
@@ -7100,6 +7300,557 @@ describe("SessionList breadth and Group by", () => {
 
     expect(await screen.findByText("No sessions match “kubernetes”")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-group-project:ws-alpha")).not.toBeInTheDocument();
+  });
+
+  // Grouped Pinned and Always-on shelves (US-001, US-002): both shelves render through the same
+  // grouped body as Archived, each group reading its rows with the shelf's filters.
+  describe("Grouped Pinned and Always-on shelves", () => {
+    // The label case sets the window's destination and profile; every case leaves them clear.
+    afterEach(() => {
+      clearActiveWorkspaceSelection();
+      resetProfileViews();
+    });
+    const headerIds = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-testid^='session-sidebar-group-'][aria-expanded]:not([aria-haspopup])"
+        ),
+      ].map(header => header.dataset.testid);
+    const shelfFilters = {
+      pinned: { limit: 100, pinned: "only" as const },
+      always_on: { limit: 100, kind: ["always_on" as const], exclude_instance_main: false },
+    };
+
+    it("IT-001/IT-012: Should list Pinned shelf rows under one header per project that holds pins", async () => {
+      const groups = projectSessionGroups(
+        {
+          by_workspace: [
+            { workspace_id: "ws-alpha", facets: facet(2) },
+            { workspace_id: "ws-beta", facets: facet(1) },
+          ],
+        },
+        { workspaces: WORKSPACES, lens: { profile: "default" } },
+        "en"
+      );
+      renderList({
+        sessions: [],
+        view: grouped({
+          shelf: "pinned",
+          groups,
+          groupFilters: shelfFilters.pinned,
+          // The toolbar's pin read and a Needs-you read stay alive off Active (BR-9).
+          pinned: {
+            sessions: [ROWS[0]!],
+            loading: false,
+            failed: false,
+            more: false,
+            retry: vi.fn(),
+          },
+          needsYou: { sessions: [ROWS[2]!], loading: false, failed: false, more: false },
+        }),
+      });
+
+      expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+      expect(await screen.findByTestId("session-sidebar-session-b1")).toBeVisible();
+      // A project without pins has no header.
+      expect(headerIds()).toEqual([
+        "session-sidebar-group-project:ws-alpha",
+        "session-sidebar-group-project:ws-beta",
+      ]);
+      expect(screen.getByTestId("session-sidebar-group-project:ws-alpha")).toHaveTextContent("2");
+      expect(screen.getByTestId("session-sidebar-group-project:ws-beta")).toHaveTextContent("1");
+      // Every group reads its own rows with the shelf's filter, never in Pinned order.
+      const reads = catalogReads();
+      expect(reads.map(url => url.searchParams.get("workspace_id")).sort()).toEqual([
+        "ws-alpha",
+        "ws-beta",
+      ]);
+      expect(reads.every(url => url.searchParams.get("pinned") === "only")).toBe(true);
+      expect(reads.some(url => url.searchParams.get("sort") === "pinned")).toBe(false);
+      expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
+      // IT-012, grouped: no top tab, and each pin is listed once, in its group.
+      expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-tab-pinned")).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("session-sidebar-session-a1")).toHaveLength(1);
+      expect(screen.getAllByTestId("session-sidebar-session-b1")).toHaveLength(1);
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should follow the list's Group by on the %s shelf",
+      async shelf => {
+        const filters = shelfFilters[shelf];
+        // Group by None: no headers.
+        const { update } = renderList({
+          sessions: [ROWS[0]!, ROWS[2]!],
+          view: grouped({
+            shelf,
+            groupFilters: filters,
+            groupBy: "none",
+            storedGroupBy: "none",
+            groups: [],
+          }),
+        });
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(headerIds()).toEqual([]);
+
+        // A stored Group by Project inside one project renders flat.
+        update(
+          [ROWS[0]!],
+          grouped({
+            shelf,
+            groupFilters: filters,
+            allProjects: false,
+            storedGroupBy: "project",
+            groupBy: "none",
+            groupByOptions: ["none"],
+            groups: [],
+          })
+        );
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(headerIds()).toEqual([]);
+
+        // All profiles and Group by Profile: one header per profile.
+        const owner = (id: string, name: string) => ({ id, name, archived: false });
+        const profiles = profileSessionGroups(
+          {
+            by_profile: [
+              { profile_id: "default", facets: facet(1) },
+              { profile_id: "p-work", facets: facet(1) },
+            ],
+          },
+          {
+            profiles: [owner("default", "default"), owner("p-work", "work")],
+            scope: { kind: "project", workspaceId: "ws-alpha" },
+          }
+        );
+        update(
+          [],
+          grouped({
+            shelf,
+            groupFilters: filters,
+            aggregate: true,
+            scopeLabel: null,
+            storedGroupBy: "profile",
+            groupBy: "profile",
+            groups: profiles,
+          })
+        );
+        await waitFor(() => expect(headerIds()).toHaveLength(2));
+        await waitFor(() => expect(catalogReads().length).toBeGreaterThan(0));
+        for (const url of catalogReads()) {
+          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
+          else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+        }
+      }
+    );
+
+    const LABEL_REF = {
+      computerId: LOCAL_COMPUTER_ID,
+      profileId: "default",
+      id: "lg-prio",
+      fallbackGroupName: "Priority",
+      fallbackGroupNameKey: "priority",
+      fallbackGroupMode: "single" as const,
+    };
+    const labelCatalog = (computerId: string, computerName: string) => ({
+      computerId,
+      computerName,
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok" as const,
+      canManage: true,
+      groups: [
+        {
+          id: "lg-prio",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single" as const,
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+    const labelSourcesOf = (
+      catalogs: ReturnType<typeof labelCatalog>[]
+    ): NonNullable<SessionListViewModel["labelSources"]> => ({
+      sources: catalogs,
+      facets: buildSharedLabelFacets(catalogs),
+      bySourceKey: new Map(
+        catalogs.map(catalog => [sourceCatalogKey(catalog.computerId, catalog.profileId), catalog])
+      ),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should list the %s shelf in the label's sections under Group by a label",
+      async shelf => {
+        // The label body reads under the window's destination and profile, as on Archived.
+        await Promise.all([rehydrateActiveWorkspaceStore(), rehydrateProfileViewStore()]);
+        setActiveWorkspaceId("ws-alpha");
+        setProfileView({ kind: "profile", profile: "default" });
+        const reads = fetcher.getMockImplementation()!;
+        fetcher.mockImplementation(async (input, init) => {
+          const url = new URL((input as Request).url);
+          if (url.pathname !== "/api/sessions") return reads(input, init);
+          const params = url.searchParams;
+          // The daemon refuses pins with the thread view or a label sort
+          // (internal/store/session_label_query.go).
+          const threads = params.get("label_view") === "threads";
+          if (params.get("pinned") === "only" && (threads || params.get("sort") === "label")) {
+            return Response.json({ error: "incompatible label_view" }, { status: 400 });
+          }
+          // A label read answers in the label contract: the unit it was asked for, label roots,
+          // and the catalog revision it was asked for.
+          return Response.json({
+            sessions: [{ ...ROWS[0], label_root_id: "a1" }],
+            page: {
+              has_more: false,
+              limit: 50,
+              total: 1,
+              working: 0,
+              needs_you: 0,
+              ...(threads ? { unit: "thread" } : {}),
+            },
+            label_catalog_revision: "c3",
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+          });
+        });
+        const { queryClient } = renderList({
+          sessions: [],
+          view: grouped({
+            shelf,
+            groupFilters: {
+              ...shelfFilters[shelf],
+              include_labels: true,
+              label_group_by: "lg-prio",
+              label_catalog_revision: "c3",
+              label_view: "threads",
+            },
+            labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: LABEL_REF },
+            labelSources: labelSourcesOf([labelCatalog(LOCAL_COMPUTER_ID, "This computer")]),
+          }),
+        });
+
+        await act(async () => {
+          queryClient.setQueryData(
+            workspacesListOptions().queryKey,
+            WORKSPACES.map(workspace => ({
+              ...workspace,
+              root_dir: `/projects/${workspace.id}`,
+              archived_at: null,
+            })) as never
+          );
+        });
+
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(document.querySelector("[data-group-by='label:priority']")).not.toBeNull();
+        // The label's sections replace the project headers, as on Archived.
+        expect(
+          document.querySelector("[data-testid^='session-sidebar-group-project:']")
+        ).toBeNull();
+        expect(catalogReads().length).toBeGreaterThan(0);
+        for (const url of catalogReads()) {
+          if (shelf === "pinned") {
+            expect(url.searchParams.get("pinned")).toBe("only");
+            // Grouped Pinned reads page rows: the daemon refuses the thread view with pins.
+            expect(url.searchParams.get("label_view")).toBe("rows");
+          } else expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+        }
+      }
+    );
+
+    // Operator decision Q3a: the daemon refuses a label sort with pins, so the Pinned shelf hides
+    // label Sort; every other shelf keeps it.
+    it.each([
+      ["pinned", false],
+      ["always_on", true],
+    ] as const)("Should offer label Sort on the %s shelf: %s", async (shelf, offered) => {
+      const user = userEvent.setup();
+      renderList({
+        sessions: [],
+        view: grouped({
+          shelf,
+          groupFilters: shelfFilters[shelf],
+          labelView: DEFAULT_SESSION_LABEL_VIEW_STATE,
+          setLabelView: vi.fn(),
+          labelSources: labelSourcesOf([labelCatalog(LOCAL_COMPUTER_ID, "This computer")]),
+        }),
+      });
+
+      await user.click(screen.getByRole("button", { name: "View options" }));
+      expect(await screen.findByRole("menuitemradio", { name: "Created" })).toBeInTheDocument();
+      expect(screen.queryByTestId("session-sidebar-sort-labels") !== null).toBe(offered);
+    });
+
+    /** Two computers in view: the body the list mounts for Computers Separate or Together. */
+    function renderComputers(
+      shelf: "pinned" | "always_on",
+      computersLayout: "separate" | "together"
+    ) {
+      const source = (key: string, name: string): ComputerSessionsSource => {
+        const isLocal = key === LOCAL_COMPUTER_ID;
+        return {
+          key: key as ComputerSessionsSource["key"],
+          isLocal,
+          name,
+          computer: isLocal
+            ? LOCAL_COMPUTER
+            : makeComputerFixture({ id: key, name, status: "connected" }),
+          read: "ok",
+          detail: isLocal ? "This computer" : "via LAN",
+          canOperate: true,
+          canCreate: true,
+          facets: undefined,
+          count: 1,
+          needsYou: 0,
+          working: 0,
+          laterCount: 0,
+          workspaces: WORKSPACES as never,
+          workspacesLoading: false,
+          workspacesError: false,
+          matchedWorkspaceIds: null,
+          retry: vi.fn(),
+        };
+      };
+      const sessionActions = sessionLifecycleActionsFixture();
+      const shelfView = grouped({
+        shelf,
+        groupFilters: shelfFilters[shelf],
+        groupBy: "none",
+        storedGroupBy: "none",
+        groups: [],
+        allProjects: true,
+      });
+      function Harness() {
+        const { bulk, groupSelection } = useSessionListSelection({
+          grouped: true,
+          selectionKey: `it-002-${shelf}-${computersLayout}`,
+          shelf,
+          sessions: [],
+          visibleThreads: [],
+          collapsedThreads: new Set<string>(),
+          sessionActions,
+        });
+        return (
+          <SessionListMultiComputerBody
+            bulk={bulk}
+            collapsedThreads={new Set<string>()}
+            computersLayout={computersLayout}
+            filtering={false}
+            groupSelection={groupSelection}
+            localLens={{ profile: "default" }}
+            onNewSession={vi.fn()}
+            onProjectFolderDialog={vi.fn()}
+            onSelectSession={vi.fn()}
+            onThreadBranchChange={vi.fn()}
+            pinnedSection={null}
+            scope={{ kind: "all" }}
+            scopedSource={null}
+            search=""
+            sessionActions={sessionActions}
+            sources={[source(LOCAL_COMPUTER_ID, "This computer"), source("cmp_remote", "devbox")]}
+            subagentThreads={{ has: () => false }}
+            testIdPrefix="session-sidebar"
+            view={shelfView}
+          />
+        );
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        <QueryClientProvider client={client}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <Harness />
+          </UIProvider>
+        </QueryClientProvider>
+      );
+    }
+    const remoteReads = () =>
+      fetcher.mock.calls
+        .map(([input]) => new URL((input as Request).url))
+        .filter(url => url.pathname === "/c/cmp_remote/api/sessions");
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should give each computer its own section on the %s shelf under Computers Separate",
+      async shelf => {
+        renderComputers(shelf, "separate");
+
+        expect(await screen.findByTestId("session-sidebar-computer-local")).toBeInTheDocument();
+        expect(screen.getByTestId("session-sidebar-computer-cmp_remote")).toBeInTheDocument();
+        expect(screen.queryByTestId("session-sidebar-together-flat")).not.toBeInTheDocument();
+      }
+    );
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-002: Should merge every computer into one list on the %s shelf under Computers Together",
+      async shelf => {
+        renderComputers(shelf, "together");
+
+        expect(await screen.findByTestId("session-sidebar-together-flat")).toBeInTheDocument();
+        expect(screen.queryByTestId("session-sidebar-computer-cmp_remote")).not.toBeInTheDocument();
+        // The second computer's read carries the shelf's population.
+        await waitFor(() => expect(remoteReads().length).toBeGreaterThan(0));
+        for (const url of remoteReads()) {
+          if (shelf === "pinned") expect(url.searchParams.get("pinned")).toBe("only");
+          else {
+            expect(url.searchParams.getAll("kind")).toEqual(["always_on"]);
+            expect(url.searchParams.get("kind_match")).toBeNull();
+          }
+        }
+      }
+    );
+
+    it("IT-003: Should list a pin inside its folder and leave out a folder without pins", async () => {
+      const folder = (id: string, name: string) => ({
+        id,
+        name,
+        position: 0,
+        profile_id: "default",
+        session_count: 1,
+        workspace_id: "ws-alpha",
+        created_at: "2026-11-18T09:00:00Z",
+        updated_at: "2026-11-18T09:00:00Z",
+      });
+      const pin = row("pin-in-folder", "ws-alpha", {
+        folder_id: "sf-releases",
+        pinned_at: "2026-11-18T09:00:00Z",
+      });
+      renderList({
+        sessions: [pin],
+        view: sessionListViewFixture({
+          ...view,
+          shelf: "pinned",
+          groupFilters: shelfFilters.pinned,
+          layout: {
+            folders: [folder("sf-releases", "Releases"), folder("sf-empty", "Drafts")],
+            createFolder: vi.fn(),
+            renameFolder: vi.fn(async () => undefined),
+            deleteFolder: vi.fn(async () => undefined),
+            moveFolder: vi.fn(),
+            reorderFolders: vi.fn(),
+            moveSession: vi.fn(),
+            moveSessions: vi.fn(async () => undefined),
+            reorderSessions: vi.fn(),
+          },
+        }),
+      });
+
+      const releases = await screen.findByTestId("session-sidebar-folder-sf-releases");
+      expect(within(releases).getByTestId("session-sidebar-session-pin-in-folder")).toBeVisible();
+      expect(screen.queryByTestId("session-sidebar-folder-sf-empty")).not.toBeInTheDocument();
+    });
+  });
+
+  // US-004 (BR-3): the Pinned and Always-on shelves give each row its location line only while no
+  // group header already says where it lives; a segment its container shows is not repeated.
+  describe("Location line on the Pinned and Always-on shelves", () => {
+    const RELEASES = { ...FOLDER, id: "sf-releases", name: "Releases", profile_id: "default" };
+    const shelfFilters = {
+      pinned: { limit: 100, pinned: "only" as const },
+      always_on: { limit: 100, kind: ["always_on" as const], exclude_instance_main: false },
+    };
+    const segments = (id: string) =>
+      [
+        ...screen
+          .getByTestId(`session-row-location-${id}`)
+          .querySelectorAll<HTMLElement>("[data-segment]"),
+      ].map(segment => [segment.dataset.segment, segment.textContent]);
+    const pin = (id: string, workspaceId: string, patch: Partial<SessionPayload> = {}) =>
+      row(id, workspaceId, { pinned_at: "2026-11-18T09:00:00Z", ...patch });
+    const layout = {
+      folders: [{ ...RELEASES, workspace_id: "ws-alpha" }],
+      createFolder: vi.fn(),
+      renameFolder: vi.fn(async () => undefined),
+      deleteFolder: vi.fn(async () => undefined),
+      moveFolder: vi.fn(),
+      reorderFolders: vi.fn(),
+      moveSession: vi.fn(),
+      moveSessions: vi.fn(async () => undefined),
+      reorderSessions: vi.fn(),
+    };
+
+    it("IT-009: Should show each Pinned shelf row's project in its location line under Group by None", async () => {
+      listedFolders.set("ws-alpha", [RELEASES]);
+      const rows = [pin("a1", "ws-alpha", { folder_id: "sf-releases" }), pin("b1", "ws-beta")];
+      const flat = (shelf: "pinned" | "active") =>
+        grouped({
+          shelf,
+          allProjects: true,
+          groupFilters: shelf === "pinned" ? shelfFilters.pinned : { limit: 100 },
+          groupBy: "none",
+          storedGroupBy: "none",
+          groups: [],
+        });
+      const { update } = renderList({ sessions: rows, view: flat("pinned") });
+
+      await waitFor(() =>
+        expect(segments("a1")).toEqual([
+          ["project", "Alpha"],
+          ["session-folder", "›Releases"],
+        ])
+      );
+      expect(segments("b1")).toEqual([["project", "Beta"]]);
+
+      // The active list keeps its project badge alone: the line belongs to the two shelves.
+      const unpinned = rows.map(session => ({ ...session, pinned_at: null }));
+      update(unpinned, flat("active"));
+      await waitFor(() => expect(segments("a1")).toEqual([["project", "Alpha"]]));
+    });
+
+    it.each(["pinned", "always_on"] as const)(
+      "IT-010: Should show no location line on the grouped %s shelf",
+      async shelf => {
+        listedFolders.set("ws-alpha", [RELEASES]);
+        renderList({
+          sessions: [],
+          view: grouped({ shelf, allProjects: true, groupFilters: shelfFilters[shelf] }),
+        });
+
+        expect(await screen.findByTestId("session-sidebar-session-a1")).toBeVisible();
+        expect(await screen.findByTestId("session-sidebar-session-b1")).toBeVisible();
+        expect(screen.queryByTestId("session-row-location-a1")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("session-row-location-b1")).not.toBeInTheDocument();
+      }
+    );
+
+    it("IT-010: Should drop the folder segment a pin's folder section already shows", async () => {
+      listedFolders.set("ws-alpha", [RELEASES]);
+      const inFolder = pin("pin-in-folder", "ws-alpha", { folder_id: "sf-releases" });
+      const single = (withFolders: boolean) =>
+        sessionListViewFixture({
+          ...view,
+          shelf: "pinned",
+          groupFilters: shelfFilters.pinned,
+          ...(withFolders ? { layout } : {}),
+        });
+      // Without folder sections, one project's list shows the session folder alone.
+      const { update } = renderList({ sessions: [inFolder], view: single(false) });
+      await waitFor(() =>
+        expect(segments("pin-in-folder")).toEqual([["session-folder", "Releases"]])
+      );
+
+      // Inside its folder section nothing remains, so the row has no line.
+      update([inFolder], single(true));
+      const releases = await screen.findByTestId("session-sidebar-folder-sf-releases");
+      expect(within(releases).getByTestId("session-sidebar-session-pin-in-folder")).toBeVisible();
+      expect(screen.queryByTestId("session-row-location-pin-in-folder")).not.toBeInTheDocument();
+    });
   });
 });
 
@@ -9559,58 +10310,301 @@ describe("Always-on shelf (#2471)", () => {
     expect(setShelf).toHaveBeenLastCalledWith("active");
   });
 
-  it("UT-062/UT-066/UT-067: Should list only the agents' main sessions, flat with their place, across computers", async () => {
+  // IT-012 (BR-9): the shelf lists the list's rows; a pin read or Needs-you read kept for the
+  // toolbar never renders, orders or counts rows there.
+  it("IT-012: Should list the agents as the body's rows, with no top tabs, each once", async () => {
     const local = main("local-main", { name: "Triage" });
-    const remote = main("remote-main", {
-      name: "Nightly",
-      workspace_id: "ws_elsewhere",
-      computerId: "cmp_devbox",
-    });
-    const read = agentRead([local, remote], {
-      computerBySessionId: new Map([
-        [
-          sessionRowKey({ computerId: "cmp_devbox", sessionId: "remote-main" }),
-          {
-            id: "cmp_devbox",
-            name: "devbox",
-            platform: "linux_x86_64",
-            iconKind: "server",
-            offline: false,
-          },
-        ],
-      ]),
-      omitted: [{ id: "cmp_old", name: "oldbox" }],
-    });
+    const other = main("other-main", { name: "Nightly", pinned_at: "2026-11-18T09:00:00Z" });
+    const pins = agentRead([other, sessions[0]!]);
     const shelf = shelfView({
       shelf: "always_on",
-      allProjects: true,
-      pinned: read,
-      badgeOf: session =>
-        workspaceBadgeIdentity(session.workspace_id, new Map([[PROJECT, "alpha"]])),
+      pinned: pins,
       needsYou: { sessions: [sessions[0]!], loading: false, failed: false, more: false },
     });
-    renderList({ sessions, view: shelf });
+    renderList({ sessions: [local, other], view: shelf });
 
-    const body = await screen.findByTestId("session-sidebar-always-on-agents");
-    expect(within(body).getByText("Triage")).toBeVisible();
-    expect(within(body).getByText("Nightly")).toBeVisible();
-    expect(await screen.findByTestId("session-row-location-local-main")).toHaveTextContent("alpha");
-    expect(screen.getByTestId("session-sidebar-session-remote-main")).toHaveAccessibleName(
-      /on devbox/
-    );
-    // A computer that predates the shelf says so instead of listing its catalog (UT-039).
-    expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
-      "oldbox runs an older CompozyOS."
-    );
-    // No group rows, no Needs-you tab, no Pinned count read from the agents.
+    expect(await screen.findByTestId("session-sidebar-session-local-main")).toBeVisible();
+    expect(screen.getAllByTestId("session-sidebar-session-other-main")).toHaveLength(1);
     expect(screen.queryByTestId("session-sidebar-session-running")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-tab-needs-you")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-pinned")).not.toBeInTheDocument();
     expect(screen.queryByTestId("session-sidebar-pinned-shelf-count")).not.toBeInTheDocument();
-    // The list's total is the agents it lists.
-    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+    const threads = buildSessionListShelfThreads("always_on", [local, other], "");
+    expect(sessionListVisibleCount(shelf, pins, threads, "")).toBe(2);
   });
 
-  it("Should list a main nested under another main as its own shelf row [#2471]", async () => {
+  // IT-007 (US-002 EC-2): a computer whose daemon predates the shelf keeps its note and is never
+  // read; the reads of every other computer go on.
+  // IT-007 (US-002 EC-2): through the whole list, an older computer keeps its note and is never
+  // asked for the shelf's rows; the current one is read. Scoped to the older computer, its note
+  // stands alone.
+  describe("IT-007: older computers", () => {
+    const registry = {
+      local: DEFAULT_COMPUTERS_LIST.local,
+      computers: [
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_devbox",
+          name: "devbox",
+          version: "0.8.22",
+          status: "connected" as const,
+          enabled: true,
+        },
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_old",
+          name: "oldbox",
+          version: "0.8.5",
+          status: "connected" as const,
+          enabled: true,
+        },
+      ],
+    };
+    const emptyFacets = {
+      all: 0,
+      working: 0,
+      needs_you: 0,
+      idle: 0,
+      finished: 0,
+      terminal_approvals: 0,
+      instances_needing_attention: 0,
+      board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+    };
+    let requested: URL[] = [];
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      requested = [];
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        requested.push(url);
+        const path = url.pathname.replace(/^\/c\/[^/]+/, "");
+        if (path === "/api/computers") return Response.json(registry);
+        if (path === "/api/sessions/facets") {
+          return Response.json({ facets: emptyFacets, by_workspace: [], by_profile: [] });
+        }
+        if (path === "/api/sessions") {
+          return Response.json({ sessions: [], page: { has_more: false, limit: 100 } });
+        }
+        if (path === "/api/workspaces") return Response.json({ workspaces: [] });
+        if (path === "/api/profiles") {
+          return Response.json([{ id: "default", name: "default", default: true }]);
+        }
+        return Response.json({ error: "not found" }, { status: 404 });
+      });
+    });
+    afterEach(async () => {
+      fetcher.mockRestore();
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "all",
+        });
+      });
+    });
+    const oldReads = () =>
+      requested.filter(url => url.pathname.startsWith("/c/cmp_old/api/sessions"));
+    async function renderWithComputers(overrides: Partial<SessionListViewModel> = {}) {
+      const list = renderList({
+        sessions: [],
+        view: shelfView({ shelf: "always_on", ...overrides }),
+      });
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
+      return list;
+    }
+
+    it("Should note the older computer and send it no request for the shelf", async () => {
+      await renderWithComputers();
+
+      expect(
+        await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
+      ).toHaveTextContent("oldbox runs an older CompozyOS.");
+      expect(
+        screen.queryByTestId("session-sidebar-always-on-older-cmp_devbox")
+      ).not.toBeInTheDocument();
+      // The linked computers are reached, but the older one is never asked for sessions.
+      await waitFor(() =>
+        expect(requested.some(url => url.pathname.startsWith("/c/cmp_devbox/api/"))).toBe(true)
+      );
+      expect(oldReads()).toEqual([]);
+    });
+
+    // Greptile round 1: a Filter that matches nothing on the readable computers still shows the
+    // older computer's note, since that computer was never asked.
+    it("Should keep the older computer's note when the Filter matches nothing", async () => {
+      const list = renderList({
+        sessions: [],
+        view: shelfView({ shelf: "always_on", filtering: true }),
+      });
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
+
+      expect(await screen.findByTestId("session-sidebar-filter-empty")).toBeInTheDocument();
+      expect(screen.getByTestId("session-sidebar-always-on-older-cmp_old")).toHaveTextContent(
+        "oldbox runs an older CompozyOS."
+      );
+      expect(oldReads()).toEqual([]);
+    });
+
+    it("Should show only the note when the list is scoped to the older computer", async () => {
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "cmp_old",
+        });
+      });
+      // A settled search text: the message search must not reach the older computer either.
+      await renderWithComputers({
+        search: "deploy",
+        groupFilters: { q: "deploy" },
+        messageScopes: [{ q: "deploy" }],
+      });
+
+      expect(
+        await screen.findByTestId("session-sidebar-always-on-older-cmp_old")
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("session-sidebar-always-on-agents-empty")
+      ).not.toBeInTheDocument();
+      expect(document.querySelector("[data-testid^='session-sidebar-computer-']")).toBeNull();
+      // The older computer is reached for its workspaces, so its reads have run by now; none of
+      // them asks for sessions.
+      await waitFor(() =>
+        expect(requested.some(url => url.pathname.startsWith("/c/cmp_old/api/workspaces"))).toBe(
+          true
+        )
+      );
+      expect(oldReads()).toEqual([]);
+    });
+  });
+
+  // CodeRabbit round 1: a computer's own body on the grouped shelves names the shelf's population
+  // when it is empty, and offers Retry when its own read fails.
+  describe("Grouped shelves on one linked computer", () => {
+    const registry = {
+      local: DEFAULT_COMPUTERS_LIST.local,
+      computers: [
+        {
+          ...DEFAULT_COMPUTERS_LIST.computers[0]!,
+          id: "cmp_devbox",
+          name: "devbox",
+          version: "0.8.22",
+          status: "connected" as const,
+          enabled: true,
+        },
+      ],
+    };
+    let failing = false;
+    let fetcher: MockInstance<typeof globalThis.fetch>;
+    beforeEach(() => {
+      failing = false;
+      fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+        const url = new URL((input as Request).url);
+        const path = url.pathname.replace(/^\/c\/[^/]+/, "");
+        if (path === "/api/computers") return Response.json(registry);
+        // Ungrouped, the computer's body reads its own flat catalog.
+        if (path === "/api/settings/shell") {
+          return Response.json({ config: { sessions: { group_by: "none" } } });
+        }
+        if (path === "/api/sessions/facets") {
+          const all = failing ? 1 : 0;
+          return Response.json({
+            facets: {
+              all,
+              working: 0,
+              needs_you: 0,
+              idle: all,
+              finished: 0,
+              terminal_approvals: 0,
+              instances_needing_attention: 0,
+              board: { needs_you: 0, working: 0, waiting: 0, in_review: 0, done: 0 },
+            },
+            by_workspace: [],
+            by_profile: [],
+          });
+        }
+        if (path === "/api/sessions") {
+          return failing
+            ? Response.json({ error: "unreachable" }, { status: 503 })
+            : Response.json({ sessions: [], page: { has_more: false, limit: 100 } });
+        }
+        if (path === "/api/workspaces") return Response.json({ workspaces: [] });
+        if (path === "/api/profiles") {
+          return Response.json([{ id: "default", name: "default", default: true }]);
+        }
+        return Response.json({ error: "not found" }, { status: 404 });
+      });
+    });
+    afterEach(async () => {
+      fetcher.mockRestore();
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "all",
+        });
+        sessionListShelfStore.trigger.shelfChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          shelf: "active",
+        });
+      });
+    });
+    async function renderScoped(shelf: "pinned" | "always_on") {
+      // The computer's own view reads the window's shelf, as the list's does.
+      await act(async () => {
+        sessionSidebarStore.trigger.computerScopeChanged({
+          scopeId: SHELL_WORKTREE_SCOPE,
+          computerScope: "cmp_devbox",
+        });
+        sessionListShelfStore.trigger.shelfChanged({ scopeId: SHELL_WORKTREE_SCOPE, shelf });
+      });
+      const list = renderList({ sessions: [], view: shelfView({ shelf, allProjects: true }) });
+      await act(async () => {
+        list.queryClient.setQueryData(computerRegistryKeys.list(), registry);
+      });
+    }
+
+    it("Should name the Pinned shelf's population on an empty linked computer", async () => {
+      await renderScoped("pinned");
+
+      const empty = await screen.findByTestId("session-sidebar-cmp_devbox-pinned-empty");
+      expect(empty).toHaveTextContent("Choose Pin to top on a session to keep it here.");
+      expect(screen.queryByText(/No sessions on devbox/)).not.toBeInTheDocument();
+    });
+
+    it("Should name the Always-on shelf's population on an empty linked computer", async () => {
+      await renderScoped("always_on");
+
+      expect(
+        await screen.findByTestId("session-sidebar-cmp_devbox-always-on-agents-empty")
+      ).toHaveTextContent(/No always-on agents/);
+      expect(screen.queryByText(/No sessions on devbox/)).not.toBeInTheDocument();
+    });
+
+    it("Should offer Retry when the linked computer's own read fails on the shelf", async () => {
+      failing = true;
+      await renderScoped("always_on");
+
+      expect(
+        await screen.findByTestId("session-sidebar-computer-cmp_devbox-retry")
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("IT-007: Should leave only older computers out of the Always-on shelf", () => {
+    const source = (key: string, version: string, isLocal = false) => ({
+      key,
+      isLocal,
+      computer: { version },
+    });
+    const current = source("cmp_devbox", "v0.8.22");
+    const old = source("cmp_old", "v0.8.5");
+    expect(alwaysOnShelfOmittedSources("always_on", [current, old])).toEqual([old]);
+    expect(alwaysOnShelfOmittedSources("pinned", [current, old])).toEqual([]);
+  });
+
+  it("IT-011: Should list a main nested under another main as its own row", async () => {
     const outer = main("outer-main", { name: "Lead" });
     // The inner agent's main keeps its stored parent; the shelf still lists it on its own.
     const inner = main("inner-main", {
@@ -9618,25 +10612,50 @@ describe("Always-on shelf (#2471)", () => {
       tree_parent_session_id: "outer-main",
       lineage: { kind: "spawn", parent_session_id: "outer-main", root_session_id: "outer-main" },
     } as Partial<SessionPayload>);
-    const read = agentRead([outer, inner]);
-    const shelf = shelfView({ shelf: "always_on", pinned: read });
-    renderList({ sessions, view: shelf });
+    const shelf = shelfView({ shelf: "always_on" });
+    renderList({ sessions: [outer, inner], view: shelf });
 
     // Both are rows of their own: the outer agent has no thread to fold the inner one into.
     expect(await screen.findByTestId("session-sidebar-session-outer-main")).toBeVisible();
     expect(screen.getByTestId("session-sidebar-session-inner-main")).toBeVisible();
     expect(screen.queryByTestId("session-sidebar-thread-outer-main")).not.toBeInTheDocument();
-    // The header counts the rows it shows: two agents, not one thread.
-    expect(sessionListVisibleCount(shelf, read, [], "", "en")).toBe(2);
+    expect(
+      screen.queryByTestId("session-sidebar-thread-toggle-outer-main")
+    ).not.toBeInTheDocument();
+    // The header counts the rows it shows: two agents.
+    const threads = buildSessionListShelfThreads("always_on", [outer, inner], "");
+    expect(threads.map(thread => thread.session.id)).toEqual(["outer-main", "inner-main"]);
+    expect(sessionListVisibleCount(shelf, undefined, threads, "")).toBe(2);
   });
 
-  it("UT-063: Should show no count and offer Add always-on agent on an empty shelf", async () => {
+  // CodeRabbit round 3: a label read on the Always-on shelf brings the unfiltered ancestors of the
+  // agents it lists as context; an ordinary parent session is never a shelf row of its own.
+  it("IT-011: Should leave a context parent off the Always-on shelf and keep its nested main", () => {
+    const parent = { ...main("plain-parent", { name: "Ordinary" }), listContext: true as const };
+    const nested = main("nested-main", {
+      name: "Helper",
+      tree_parent_session_id: "plain-parent",
+      lineage: {
+        kind: "spawn",
+        parent_session_id: "plain-parent",
+        root_session_id: "plain-parent",
+      },
+    } as Partial<SessionPayload>);
+
+    const alwaysOn = buildSessionListShelfThreads("always_on", [parent, nested], "");
+    expect(alwaysOn.map(thread => thread.session.id)).toEqual(["nested-main"]);
+    expect(
+      buildSessionListShelfThreads("pinned", [parent, nested], "").map(thread => thread.session.id)
+    ).toEqual(["plain-parent"]);
+  });
+
+  it("IT-006: Should show no count and offer Add always-on agent on an empty shelf", async () => {
     mockListAgentInstances.mockResolvedValue([]);
     renderList({
-      sessions,
+      sessions: [],
       view: shelfView({
         shelf: "always_on",
-        pinned: agentRead([]),
+        catalog: sessionListCatalogFixture(),
         focusedWorkspaceId: PROJECT,
         focusedScopeName: "alpha",
       }),
@@ -9645,6 +10664,9 @@ describe("Always-on shelf (#2471)", () => {
     const empty = await screen.findByTestId("session-sidebar-always-on-agents-empty");
     expect(empty).toHaveTextContent(/No always-on agents/);
     expect(within(empty).getByRole("button", { name: "Add always-on agent" })).toBeVisible();
+    expect(
+      document.querySelector("[data-testid^='session-sidebar-group-'][aria-expanded]")
+    ).toBeNull();
     await waitFor(() =>
       expect(screen.getByTestId("session-sidebar-always-on-shelf")).toHaveAccessibleName(
         "Always-on agents"

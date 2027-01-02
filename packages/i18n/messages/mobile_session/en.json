@@ -15,5 +15,6 @@
     "mobile_session_moved": "This session moved to {computer}.",
     "mobile_session_moved_unnamed": "This session moved to another computer.",
     "mobile_session_gone": "This session no longer exists.",
-    "mobile_session_back_to_sessions": "Back to sessions"
+    "mobile_session_back_to_sessions": "Back to sessions",
+    "mobile_session_no_agent_messages": "No messages between agents"
 }

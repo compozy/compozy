@@ -1,7 +1,10 @@
+import {
+  sessionMessageReplyIndex,
+  type SessionMessageReplyIndex,
+} from "@compozy/client-core/transcript";
 import { createContext } from "react";
 import type { ThreadMessage } from "@assistant-ui/react";
 
-import { sessionMessageReplyIndex, type SessionMessageReplyIndex } from "./session-message-replies";
 import type { SessionTransportSnapshot } from "./session-transport";
 
 export type SessionTranscriptThreadStatus = "pending" | "error" | "success";

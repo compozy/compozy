@@ -144,9 +144,11 @@ Evidence: the output of the two commands, and a screenshot of Settings › Provi
 1. For Claude Code, Codex and Antigravity, start a session and send `Reply with the word ready.`
 2. Send `Create a file named proxy-check.txt with the word ready.` to the Claude Code and Codex sessions.
 3. Look at the request log of CLIProxyAPI.
+4. Open the provider usage of Antigravity. Compare the weekly limit of one account with the Antigravity app.
 
 Expected: each turn completes. The session details show **Through the provider proxy**. The server log has a request for
-each turn. The session keeps its provider name and model.
+each turn. The session keeps its provider name and model. The Antigravity process starts as `agy acp --gemini-dir <dir>`.
+Its usage shows the Gemini weekly limit and the Claude and GPT weekly limit, and each value agrees with the app.
 
 Evidence: a screenshot of each session, and the time and model of each log line without account names.
 

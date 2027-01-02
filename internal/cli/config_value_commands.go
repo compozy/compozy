@@ -28,6 +28,16 @@ func newConfigCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
+// The CLI must also warn on stderr when stdout contains JSON. Remove in v0.10.0.
+func warnDeprecatedConfigPath(cmd *cobra.Command, raw string) {
+	path := strings.TrimSpace(raw)
+	replacement := strings.Join(compozyconfig.CanonicalToolConfigPath(strings.Split(path, ".")), ".")
+	if replacement != path {
+		const message = "warning: %s is deprecated. Use %s. CompozyOS removes the old command key in v0.10.0.\n"
+		cmd.PrintErrf(commandLabel(cmd, message), path, replacement)
+	}
+}
+
 func newConfigUnsetCommand(deps commandDeps) *cobra.Command {
 	var (
 		scopeRaw      string
@@ -62,6 +72,7 @@ func runConfigUnsetCommand(
 	if err != nil {
 		return err
 	}
+	warnDeprecatedConfigPath(cmd, rawPath)
 	path, err := configUnsetMutationPath(rawPath)
 	if err != nil {
 		return err
@@ -99,7 +110,7 @@ func runConfigUnsetCommand(
 		base = *reloaded
 	}
 	return writeCommandOutput(cmd, configUnsetBundle(configUnsetRecord{
-		Path:             base.Path,
+		Path:             strings.TrimSpace(rawPath),
 		Scope:            base.Scope,
 		Target:           base.Target,
 		Deleted:          deleted,
@@ -181,6 +192,7 @@ func newConfigGetCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			path := strings.TrimSpace(args[0])
+			warnDeprecatedConfigPath(cmd, path)
 			if _, err := compozyconfig.ParseDottedConfigPath(path); err != nil {
 				return err
 			}
@@ -248,6 +260,7 @@ func runConfigSetCommand(
 	if err != nil {
 		return err
 	}
+	warnDeprecatedConfigPath(cmd, args[0])
 	path, kind, redacted, err := configMutationPath(args[0])
 	if err != nil {
 		return err
@@ -307,6 +320,7 @@ func runConfigSetCommand(
 	if reloadRecord != nil {
 		record = *reloadRecord
 	}
+	record.Path = strings.TrimSpace(args[0])
 	return writeCommandOutput(cmd, configSetBundle(record))
 }
 

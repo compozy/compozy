@@ -1,32 +1,32 @@
 import { resolveSessionTitle } from "@compozy/client-core";
+import {
+  type AgentMessageIndex,
+  type AgentMessageItem,
+  type AgentMessageMark,
+  isRecord,
+  itemOfRow,
+  parseTranscriptRowKey,
+  partTurnId,
+  SESSION_MESSAGE_PART_NAME,
+  sessionMessageOrigin,
+  sessionReplyMeta,
+  sessionSendKey,
+  sessionSentMessagePart,
+  stringField,
+  transcriptRowKey,
+  type TranscriptRowKey,
+} from "@compozy/client-core/transcript";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
-import { itemOfRow } from "@/systems/session/lib/agent-message-index";
-import {
-  type AgentMessageIndex,
-  type AgentMessageItem,
-  type AgentMessageMark,
-  parseTranscriptRowKey,
-  transcriptRowKey,
-  type TranscriptRowKey,
-} from "@/systems/session/lib/agent-message-types";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
-import {
-  SESSION_MESSAGE_PART_NAME,
-  sessionMessageOrigin,
-  sessionReplyMeta,
-  sessionSendKey,
-  sessionSentMessagePart,
-} from "@/systems/session/lib/session-message-payload";
 import type {
   SessionFindMatchSource,
   SessionSequenceEntry,
 } from "@/systems/session/lib/session-navigation-transcript";
-import { isRecord, partTurnId, stringField } from "@/systems/session/lib/timeline-message-parts";
 import type { SessionPayload } from "@/systems/session/types";
 
 /** A find match that lives behind a mark in the transcript and opens in the messages drawer. */

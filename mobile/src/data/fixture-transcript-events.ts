@@ -216,6 +216,103 @@ export const fixtureSessionMessagesTranscript = fixtureTranscript([
   }),
 ]);
 
+const sentPart = (
+  toolCallId: string,
+  target: string,
+  more: Record<string, unknown> = {}
+): TranscriptMessagePart => ({
+  type: "data-compozy-session-message",
+  data: {
+    tool_call_id: toolCallId,
+    target_session_id: target,
+    target_workspace_id: "ws_platform",
+    state: "sent",
+    ...more,
+  },
+});
+
+const sendCall = (
+  id: string,
+  target: string,
+  message: string,
+  result: Partial<TranscriptMessagePart> = done("sent")
+) => toolPart(id, "compozy__session_prompt", "other", { session_id: target, message }, result);
+
+/** A session asks two always-on agents. One is paused, and one message does not leave. */
+export const fixtureAgentTalkTranscript = fixtureTranscript([
+  userMessage(
+    "msg_talk_1",
+    "Find out why the early refunds disappear. The ledger agent has the numbers.",
+    [],
+    { timestamp: fixtureTime(0) }
+  ),
+  agentTurn("msg_talk_2", {
+    startedAt: fixtureTime(0, 4),
+    endedAt: fixtureTime(1),
+    parts: [
+      textPart("I ask the ledger for the numbers, and I tell triage to hold the partner alerts."),
+      sendCall(
+        "tool_talk_1",
+        "ses_ledger_guard",
+        "How many captures arrived after their refund in the last seven days? Group them by partner."
+      ),
+      sentPart("tool_talk_1", "ses_ledger_guard", {
+        message_id: "sent_talk_1",
+        reply_watch_id: "watch_talk_1",
+      }),
+      sendCall("tool_talk_2", "ses_triage", "Hold the refund alerts until I confirm the fix."),
+      sentPart("tool_talk_2", "ses_triage", {
+        message_id: "sent_talk_2",
+        reply_watch_id: "watch_talk_2",
+        delivery: "held",
+      }),
+    ],
+  }),
+  synthetic("msg_talk_3", {
+    kind: "session_reply",
+    reason: "completed",
+    wake_event_id: "watch_talk_1",
+    child_session_id: "ses_ledger_guard",
+    child_agent_name: "ledger",
+    summary:
+      "**57 captures** arrived late:\n\n| Partner | Late |\n| --- | --- |\n| Norte Pagos | 41 |\n| Kiosko MX | 12 |\n| Andes | 4 |",
+  }),
+  agentTurn("msg_talk_4", {
+    startedAt: fixtureTime(3),
+    endedAt: fixtureTime(6),
+    parts: [
+      textPart("57 captures arrived late, and 41 of them belong to one partner."),
+      sendCall("tool_talk_3", "ses_conductor", "The cause is the order of the events.", {
+        state: "output-error",
+        errorText: "The session no longer exists.",
+      }),
+      sentPart("tool_talk_3", "ses_conductor", { state: "failed" }),
+      sendCall(
+        "tool_talk_4",
+        "ses_ledger_guard",
+        "Thanks. Watch Norte Pagos and tell me about each new late capture."
+      ),
+      sentPart("tool_talk_4", "ses_ledger_guard", { message_id: "sent_talk_4" }),
+    ],
+  }),
+  userMessage("msg_talk_5", "One more late capture arrived from Norte Pagos at 14:08.", [], {
+    timestamp: fixtureTime(8),
+    message_id: "sent_ledger_1",
+    origin: {
+      kind: "session",
+      session_id: "ses_ledger_guard",
+      workspace_id: "ws_platform",
+      agent_name: "ledger",
+      title_at_send: "Ledger",
+    },
+  }),
+  agentTurn("msg_talk_6", {
+    startedAt: fixtureTime(8, 5),
+    endedAt: fixtureTime(9),
+    parts: [textPart("The importer drops a refund that comes before its capture. I have the fix.")],
+  }),
+]);
+
 /** What the user decided and answered, and what the computer reported between the turns. */
 export const fixtureReceiptsTranscript = fixtureTranscript([
   userMessage("msg_receipt_1", "Prepare the release.", [], { timestamp: fixtureTime(0) }),
@@ -267,6 +364,9 @@ export const fixtureReportTranscript = fixtureTranscript([
       type: "data-compozy-report",
       data: {
         report_id: "rep_1",
+        instance_id: "inst_merge-gate",
+        kind: "proposal",
+        created_at: fixtureTime(0),
         payload: {
           summary: {
             title: "Morning check of the partners",
@@ -279,10 +379,41 @@ export const fixtureReportTranscript = fixtureTranscript([
             },
             { title: "Close the alert of Dec 18" },
           ],
+          picks: [{ proposal_index: 1, actor: "operator" }],
         },
       },
     },
   ]),
+]);
+
+const reportMessage = (id: string, kind: string, payload: Record<string, unknown>) =>
+  agentMessage(id, [
+    {
+      type: "data-compozy-report",
+      data: {
+        report_id: id,
+        instance_id: "inst_merge-gate",
+        kind,
+        created_at: fixtureTime(0),
+        payload,
+      },
+    },
+  ]);
+
+/** The reports that the computer writes when a check-in does not go as usual. */
+export const fixtureAgentEventsTranscript = fixtureTranscript([
+  reportMessage("rep_event_1", "activity", { tool_calls: { writes_done: 2, writes_maybe: 1 } }),
+  reportMessage("rep_event_2", "failure", { reason: "unattended" }),
+  reportMessage("rep_event_3", "failure", {
+    reason: "wake_lost",
+    detail: "the CI checks of the release branch.",
+  }),
+  reportMessage("rep_event_4", "approval_expired", {
+    tool: "Bash",
+    action: "git push origin main",
+  }),
+  reportMessage("rep_event_5", "interrupted", { cause: "daemon_restart" }),
+  reportMessage("rep_event_6", "rotated", {}),
 ]);
 
 /** A long message of the user, and a thought that the agent has now. */

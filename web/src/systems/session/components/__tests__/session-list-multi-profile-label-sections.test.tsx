@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import { normalizeSessionListFilters } from "../../lib/session-list-query";
 import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
 import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
@@ -98,7 +99,11 @@ const FOLDERS_STUB = {
   setDialog: vi.fn(),
 } as unknown as SessionListSingleBodyProps["folders"];
 
-function renderMultiProfileBody(sources: SessionLabelSourcesModel, groupRef = GROUP_REF) {
+function renderMultiProfileBody(
+  sources: SessionLabelSourcesModel,
+  groupRef = GROUP_REF,
+  shelf: "active" | "pinned" = "active"
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const facet = sources.facets.find(
     item =>
@@ -109,7 +114,8 @@ function renderMultiProfileBody(sources: SessionLabelSourcesModel, groupRef = GR
   const view = sessionListViewFixture({
     aggregate: true,
     sort: "created",
-    groupFilters: { pinned: "exclude" },
+    shelf,
+    groupFilters: { pinned: shelf === "pinned" ? "only" : "exclude" },
     labelView: {
       ...DEFAULT_SESSION_LABEL_VIEW_STATE,
       groupBy: groupRef,
@@ -445,5 +451,59 @@ describe("MultiProfileLabelSectionsBody catalog-aware head validation", () => {
         "No Priority2"
       );
     });
+  });
+
+  // F-008: the daemon refuses `pinned=only` with the thread view, so a grouped Pinned read pages
+  // rows, and the label contract checks the rows it asked for.
+  it("Should render Pinned label sections from row pages when the daemon refuses threads with pinned=only", async () => {
+    const catalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const pinnedUrgent = makeSession("s-pin-u1", "Pinned Urgent", "default");
+    const wire: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = normalizeSessionListFilters((filters ?? {}) as SessionListFilters);
+      wire.push(req);
+      if (req.pinned === "only" && (req.label_view === "threads" || req.sort === "label")) {
+        throw new Error("pinned=only cannot be combined with label_view=threads or sort=label");
+      }
+      return makePage(req.label_bucket === "ll-urgent" || req.limit === 1 ? [pinnedUrgent] : [], {
+        label_catalog_revision: "c3",
+        label_buckets: [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: req.limit ?? 50, total: 1, unit: undefined },
+      });
+    });
+
+    renderMultiProfileBody(makeSources([catalog]), GROUP_REF, "pinned");
+
+    const urgent = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    expect(urgent).toHaveTextContent("Urgent1");
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(wire.length).toBeGreaterThan(0);
+    for (const req of wire) {
+      expect(req).toMatchObject({ pinned: "only", label_view: "rows" });
+    }
   });
 });

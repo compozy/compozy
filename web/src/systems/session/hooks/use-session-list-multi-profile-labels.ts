@@ -1,11 +1,9 @@
-import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import { useQueries } from "@tanstack/react-query";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
-import { mergeAlwaysOnProfilePages } from "../lib/always-on-shelf-profile-merge";
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
@@ -163,17 +161,13 @@ interface MultiProfileLabelPinnedInput {
   labelSources: SessionLabelSourcesModel | undefined;
   enabled: boolean;
   pending: boolean;
-  /** The Always-on shelf reads the agents instead of the pins (#2471). */
-  shelf?: SessionListShelf;
-  /** The window's sort: the Always-on shelf reads and merges its profiles in it (US-007 AC-2). */
-  sort?: SessionListSort;
 }
 
 /** One concrete `{ profile }` Pinned read per profile whose label catalog compiles a query. */
 function multiProfilePinnedSpecs(input: MultiProfileLabelPinnedInput, computerId: ComputerId) {
-  const { scope, matchedWorkspaceIds, groupFilters, labelView, labelSources, shelf, sort } = input;
+  const { scope, matchedWorkspaceIds, groupFilters, labelView, labelSources } = input;
   const catalogs = computerProfileCatalogs(labelSources, computerId);
-  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters), shelf, sort);
+  const strippedPinned = sessionListPinnedFilters(stripLabelQueryParams(groupFilters));
   return catalogs.flatMap(src => {
     if (!labelView || src.status !== "ok") return [];
     const compiled = compileLabelReadForSource({
@@ -208,41 +202,11 @@ type MultiProfilePinnedEntry = MultiProfileCursorEntry<
   ReturnType<typeof multiProfilePinnedSpecs>[number]
 >;
 
-/**
- * The read's rows and the profile page that continues them. The Always-on shelf merges its
- * profiles in the window's sort; pins keep each profile's Pinned order, profile after profile.
- */
-function multiProfilePinnedRows(
-  entries: readonly MultiProfilePinnedEntry[],
-  {
-    shelf,
-    sort,
-    computerId,
-    locale,
-  }: Pick<MultiProfileLabelPinnedInput, "shelf" | "sort"> & {
-    computerId: ComputerId;
-    locale: Locale;
-  }
-): { sessions: SessionPayload[]; next: { sk: string; cursor: string } | null } {
-  if (shelf === "always_on" && sort) {
-    return mergeAlwaysOnProfilePages(
-      entries.flatMap(entry =>
-        entry.status === "ok"
-          ? [
-              {
-                sk: entry.spec.sk,
-                profileId: entry.spec.profileId,
-                computerId,
-                sessions: sessionCatalogPagesRows(entry.pages),
-                nextCursor: entry.nextCursor ?? null,
-              },
-            ]
-          : []
-      ),
-      sort,
-      locale
-    );
-  }
+/** The read's rows and the profile page that continues them: each profile's Pinned order in turn. */
+function multiProfilePinnedRows(entries: readonly MultiProfilePinnedEntry[]): {
+  sessions: SessionPayload[];
+  next: { sk: string; cursor: string } | null;
+} {
   const seen = new Set<string>();
   const sessions: SessionPayload[] = [];
   let next: { sk: string; cursor: string } | null = null;
@@ -268,8 +232,7 @@ function multiProfilePinnedRows(
 export function useMultiProfileLabelPinned(
   input: MultiProfileLabelPinnedInput
 ): SessionListPinnedRead {
-  const { scope, computerId, enabled, pending, shelf, sort } = input;
-  const locale = useLocale();
+  const { scope, computerId, enabled, pending } = input;
   const normalizedComputer = normalizeComputerId(computerId);
   const specs = multiProfilePinnedSpecs(input, normalizedComputer);
 
@@ -281,12 +244,7 @@ export function useMultiProfileLabelPinned(
     enabled: enabled && scope !== null,
   });
 
-  const { sessions, next: nextSource } = multiProfilePinnedRows(paged.entries, {
-    shelf,
-    sort,
-    computerId: normalizedComputer,
-    locale,
-  });
+  const { sessions, next: nextSource } = multiProfilePinnedRows(paged.entries);
 
   const visibleSessions = pending ? [] : sessions;
   const more = nextSource !== null;

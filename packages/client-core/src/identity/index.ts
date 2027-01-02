@@ -60,3 +60,4 @@ export {
   type IdentityInk,
   type IdentityTheme,
 } from "./identity-palette";
+export { writerInk, writerInkShare } from "./writer-ink";

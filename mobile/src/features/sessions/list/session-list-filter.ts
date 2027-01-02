@@ -5,14 +5,25 @@ import type { FacetMatch, SessionKind, SessionSummary } from "@/data/sessions";
 
 import { projectName, sessionTitle } from "../session-status";
 import type { ComputerSessions } from "./session-list-model";
+import { DEFAULT_PROFILE, profileOf } from "./session-profiles";
 import { projectKey } from "./session-sections";
 import { hierarchyParentId, type ListedSession, type SessionMatch } from "./session-threads";
 
 /** One facet for each label group. `label:` alone has the labels outside every group. */
 export type LabelFacet = `label:${string}`;
-export type FilterFacet = "computer" | "type" | "agent" | "model" | "project" | LabelFacet;
+export type FilterFacet =
+  | "computer"
+  | "profile"
+  | "type"
+  | "agent"
+  | "model"
+  | "project"
+  | LabelFacet;
 
 export const UNGROUPED: LabelFacet = "label:";
+
+/** The value of the profile facet that lists every profile. No profile has this name. */
+export const ALL_PROFILES = "*";
 
 /** The value for a session without a label of the group. No label has a name that starts so. */
 export const NO_LABEL = " none";
@@ -60,6 +71,26 @@ export const usedFacets = ({ facets }: SessionListFilter): [FilterFacet, FacetCh
     ([, choice]) => choice.values.length > 0
   );
 
+/** These facets choose what the computers send. They take one value, and no "is not". */
+export const isScopeFacet = (facet: FilterFacet): boolean =>
+  facet === "computer" || facet === "profile";
+
+/** The profile that the list reads. Null reads every profile. */
+export function chosenProfile(filter: SessionListFilter): string | null {
+  const [profile = DEFAULT_PROFILE] = facetChoice(filter, "profile").values;
+  return profile === ALL_PROFILES ? null : profile;
+}
+
+/** The value is in use. Without a choice, the list shows the default profile. */
+export const isChosen = (filter: SessionListFilter, facet: FilterFacet, value: string): boolean =>
+  facet === "profile"
+    ? (chosenProfile(filter) ?? ALL_PROFILES) === value
+    : facetChoice(filter, facet).values.includes(value);
+
+/** The filter drops sessions of the computers and the profile that it reads. */
+export const narrows = (filter: SessionListFilter): boolean =>
+  filter.unlabeled || usedFacets(filter).some(([facet]) => !isScopeFacet(facet));
+
 /** The number on the filter button: one for each facet in use, as on the desktop. */
 export const filterCount = (filter: SessionListFilter): number =>
   usedFacets(filter).length + Number(filter.unlabeled) + Number(filter.automation);
@@ -80,7 +111,7 @@ function withChoice(
   };
 }
 
-/** Adds or removes one value. Only one computer applies at a time. */
+/** Adds or removes one value. Only one computer and one profile apply at a time. */
 export function toggleFilter(
   filter: SessionListFilter,
   facet: FilterFacet,
@@ -91,11 +122,21 @@ export function toggleFilter(
     return withChoice(filter, facet, { match, values: values.filter(other => other !== value) });
   }
   if (value === NO_LABEL) return withChoice(filter, facet, { match: "is", values: [value] });
-  if (facet === "computer") return withChoice(filter, facet, { match, values: [value] });
+  if (facet === "profile" && value === DEFAULT_PROFILE) {
+    return withChoice(filter, facet, { match: "is", values: [] });
+  }
+  if (isScopeFacet(facet)) return withChoice(filter, facet, { match: "is", values: [value] });
   return withChoice(filter, facet, {
     match,
     values: [...values.filter(other => other !== NO_LABEL), value],
   });
+}
+
+/** The filter without one facet. */
+export function withoutFacet(filter: SessionListFilter, facet: FilterFacet): SessionListFilter {
+  const facets = { ...filter.facets };
+  delete facets[facet];
+  return { ...filter, facets };
 }
 
 /** Changes a facet between "is" and "is not". It keeps the values. */
@@ -168,6 +209,8 @@ function valuesOf({ session, labels, ref }: ListedSession, facet: FilterFacet): 
   switch (facet) {
     case "computer":
       return [ref.computerId];
+    case "profile":
+      return [profileOf(session)];
     case "type":
       return [kindOf(session)];
     case "agent":
@@ -219,7 +262,7 @@ const threadText = ({ session, computerName, labels }: ListedSession, locale: Lo
       .join("\n")
   );
 
-/** Null keeps every session. The computer facet is not here: it picks whole computers. */
+/** Null keeps every session. The scope facets are not here: the computers already apply them. */
 export function sessionMatcher(
   filter: SessionListFilter,
   search: string,
@@ -227,7 +270,7 @@ export function sessionMatcher(
 ): SessionMatch | null {
   const terms = words(search);
   const facets = usedFacets(filter)
-    .filter(([facet]) => facet !== "computer")
+    .filter(([facet]) => !isScopeFacet(facet))
     .map(([facet, { match, values }]) => ({ facet, match, values: new Set(values) }));
   if (facets.length + terms.length === 0 && !filter.unlabeled) return null;
   const keeps = (row: ListedSession) => {

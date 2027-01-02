@@ -2,31 +2,25 @@
 // shared by placement (`session-assistant-message.logic.ts`), row height estimates
 // (`timeline-row-estimates.ts`), and the transcript row views.
 
+import {
+  type AgentMessageIndex,
+  type AgentMessageMark,
+  isRecord,
+  PROMPT_ACCEPTED_MARKER,
+  PROMPT_STEERED_MARKER,
+  PROMPT_SUPERSEDED_MARKER,
+  sessionSentMessagePart,
+  type SessionTimelineDataPart,
+  type SessionTimelinePart,
+  type SteerProvenanceIndex,
+  stringField,
+  toTimelineParts,
+  transcriptRowKey,
+} from "@compozy/client-core/transcript";
 import { getLocale, type Locale } from "@compozy/i18n";
 import { createContext } from "react";
 
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
-import {
-  transcriptRowKey,
-  type AgentMessageIndex,
-  type AgentMessageMark,
-} from "@/systems/session/lib/agent-message-types";
-import { sessionSentMessagePart } from "@/systems/session/lib/session-message-payload";
-import type {
-  SessionTimelineDataPart,
-  SessionTimelinePart,
-} from "@/systems/session/lib/session-timeline-parts";
-import {
-  PROMPT_ACCEPTED_MARKER,
-  PROMPT_STEERED_MARKER,
-  PROMPT_SUPERSEDED_MARKER,
-} from "@/systems/session/lib/steer-marker";
-import type { SteerProvenanceIndex } from "@/systems/session/lib/steer-provenance";
-import {
-  isRecord,
-  stringField,
-  toTimelineParts,
-} from "@/systems/session/lib/timeline-message-parts";
 
 import { deriveSessionRowsForIndex, type SessionRowsForIndex } from "./session-timeline.logic";
 

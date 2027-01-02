@@ -1,3 +1,4 @@
+import type { SessionMoveCapture } from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/session_moves";
 import { useLocale } from "@compozy/i18n/react";
 /**
@@ -38,7 +39,6 @@ import { ComputerPlatformIcon } from "@/systems/computers/components/computer-pl
 
 import {
   sessionMoveNoteText,
-  type SessionMoveCapture,
   type SessionMoveComputer,
   type SessionMoveNote,
   type SessionMoveWriter,

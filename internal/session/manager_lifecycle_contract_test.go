@@ -3676,6 +3676,204 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		}
 	})
 
+	unrecordedScan := func(complete bool, processes ...procutil.ScannedProcess) procutil.ProcessSnapshot {
+		return procutil.ProcessSnapshot{Supported: true, Complete: complete, Processes: processes}
+	}
+	marked := procutil.ScannedProcess{PID: 1001, SessionID: "sess-unrecorded"}
+	unmarked := procutil.ScannedProcess{PID: 1002, SessionID: "sess-other"}
+	zombie := procutil.ScannedProcess{PID: 1003, SessionID: "sess-unrecorded", Zombie: true}
+	for _, tc := range []struct {
+		name string
+		// The last snapshot repeats.
+		snapshots []procutil.ProcessSnapshot
+		scanErr   error
+		wantScans int
+		wantErr   string
+	}{
+		{
+			name:      "prove exit after two clean scans",
+			snapshots: []procutil.ProcessSnapshot{unrecordedScan(true, unmarked)},
+			wantScans: 2,
+		},
+		{
+			name: "restart the proof when a process disappears during the second scan",
+			snapshots: []procutil.ProcessSnapshot{
+				unrecordedScan(true), unrecordedScan(false), unrecordedScan(true),
+			},
+			wantScans: 4,
+		},
+		{
+			name:      "restart the proof when a zombie appears",
+			snapshots: []procutil.ProcessSnapshot{unrecordedScan(true), unrecordedScan(true, zombie)},
+			wantScans: 4,
+		},
+		{
+			name: "keep a detached grandchild whose parent disappeared during the second scan",
+			snapshots: []procutil.ProcessSnapshot{
+				unrecordedScan(true), unrecordedScan(false), unrecordedScan(true, marked),
+			},
+			wantScans: 3,
+			wantErr:   "processes [1001] still carry the marker",
+		},
+		{
+			name:      "keep a survivor in an incomplete scan",
+			snapshots: []procutil.ProcessSnapshot{unrecordedScan(false, marked)},
+			wantScans: 1,
+			wantErr:   "processes [1001] still carry the marker",
+		},
+		{
+			name:      "stop after a bounded number of incomplete scans",
+			snapshots: []procutil.ProcessSnapshot{unrecordedScan(false)},
+			wantScans: unrecordedLaunchScans,
+			wantErr:   errUnrecordedLaunchScan.Error(),
+		},
+		{
+			name:      "reject an unsupported scan",
+			snapshots: []procutil.ProcessSnapshot{{Complete: true}},
+			wantScans: 1,
+			wantErr:   errUnrecordedLaunchScan.Error(),
+		},
+		{
+			name:      "reject a failed scan",
+			snapshots: []procutil.ProcessSnapshot{unrecordedScan(true)},
+			scanErr:   errors.New("scan failed"),
+			wantScans: 1,
+			wantErr:   "scan for an unrecorded agent process: scan failed",
+		},
+	} {
+		t.Run("Should "+tc.name+" for an unrecorded launch", func(t *testing.T) {
+			t.Parallel()
+			scans := 0
+			exited, err := verifyUnrecordedLaunchExit(
+				t.Context(), "sess-unrecorded", func(context.Context) (procutil.ProcessSnapshot, error) {
+					snapshot := tc.snapshots[min(scans, len(tc.snapshots)-1)]
+					scans++
+					return snapshot, tc.scanErr
+				},
+			)
+			if scans != tc.wantScans || exited != (tc.wantErr == "") {
+				t.Fatalf(
+					"exit verified = %v after %d scans, error = %v; want %d scans",
+					exited,
+					scans,
+					err,
+					tc.wantScans,
+				)
+			}
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want %q", err, tc.wantErr)
+			}
+			if tc.scanErr != nil && !errors.Is(err, tc.scanErr) {
+				t.Fatalf("error = %v, want it to wrap %v", err, tc.scanErr)
+			}
+		})
+	}
+
+	for _, state := range []State{StateActive, StateStarting, StateStopping} {
+		t.Run("Should settle an interrupted bind without a recorded process from "+string(state), func(t *testing.T) {
+			t.Parallel()
+			if !scansRecoveredACPGroup() {
+				t.Skip("requires Unix process attribution")
+			}
+			catalog := WithSessionCatalog(&pagedRecordingSessionCatalog{
+				recordingSessionCatalog: newRecordingSessionCatalog(),
+			})
+			h := newHarness(t, catalog)
+			active := seedInterruptedBind(t, h, state)
+			escalations := countEventType(readStoredEvents(t, active), eventspkg.SessionStopEscalated)
+			manager := newManagerWithHarness(t, h, catalog)
+			cleanupTestManager(t, manager)
+			// Unrelated processes that exit during a real host scan would make this case flaky.
+			manager.scanForExit = func(context.Context) (procutil.ProcessSnapshot, error) {
+				return unrecordedScan(true, unmarked), nil
+			}
+			ctx := testutil.Context(t)
+			if err := manager.RecoverPendingStops(ctx); err != nil {
+				t.Fatal(err)
+			}
+			meta := readMeta(t, active.MetaPath())
+			if meta.State != string(StateStopped) || meta.StopVerificationFailed || meta.StopEscalated {
+				t.Fatalf("interrupted bind = %s, verification failed %t, escalated %t",
+					meta.State, meta.StopVerificationFailed, meta.StopEscalated)
+			}
+			if got := countEventType(readStoredEvents(t, active), eventspkg.SessionStopEscalated); got != escalations {
+				t.Fatalf("recovery without a process escalated %d times", got-escalations)
+			}
+			wantReason := store.StopAgentCrashed
+			if state == StateStarting {
+				wantReason = store.StopError
+			}
+			if sessionMetaStopReason(&meta) != wantReason {
+				t.Fatalf("stop reason = %s, want %s", sessionMetaStopReason(&meta), wantReason)
+			}
+			if archived, err := manager.Archive(
+				ctx,
+				h.workspaceID,
+				active.ID,
+			); err != nil ||
+				archived.ArchivedAt == nil {
+				t.Fatalf("Archive() = %+v, %v", archived, err)
+			}
+		})
+	}
+
+	t.Run("Should keep an interrupted bind pending until its surviving process exits", func(t *testing.T) {
+		t.Parallel()
+		if !scansRecoveredACPGroup() {
+			t.Skip("requires Unix process attribution")
+		}
+		// The host scan sees processes of parallel tests, so the session ID must be unique.
+		h := newHarness(t, WithSessionIDGenerator(sequentialIDGenerator("sess-interrupted-survivor")))
+		active := seedInterruptedBind(t, h, StateActive)
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Darwin can omit the environment of platform tools, so the survivor is this test binary.
+		cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestSharedSessionStopOperation$")
+		cmd.Env = append(os.Environ(), "COMPOZY_TEST_LATE_ACP_CHILD=1", "COMPOZY_SESSION_ID="+active.ID)
+		procutil.ConfigureCommandProcessGroup(cmd)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		reap := sync.OnceFunc(func() {
+			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				t.Errorf("kill survivor fixture: %v", err)
+			}
+			if err := cmd.Wait(); err != nil {
+				if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+					t.Errorf("wait for survivor fixture: %v", err)
+				}
+			}
+		})
+		t.Cleanup(reap)
+		ctx := testutil.Context(t)
+		err = h.manager.Stop(ctx, active.ID)
+		if !errors.Is(err, ErrStopVerificationFailed) || !strings.Contains(err.Error(), strconv.Itoa(cmd.Process.Pid)) {
+			t.Fatalf("Stop() with a survivor = %v, want a verification failure that names PID %d", err, cmd.Process.Pid)
+		}
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateStopping) || !meta.StopVerificationFailed {
+			t.Fatalf("survivor was reported as %s, verification failed %t", meta.State, meta.StopVerificationFailed)
+		}
+		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+			t.Fatalf("stop signaled a process without a recorded identity: %v", err)
+		}
+		reap()
+		// A busy host can need more than one attempt to prove absence.
+		testutil.Eventually(t, "stop after the survivor exits", 30*time.Second, func() bool {
+			return h.manager.Stop(ctx, active.ID) == nil
+		})
+		if meta := readMeta(t, active.MetaPath()); meta.State != string(StateStopped) || meta.StopVerificationFailed {
+			t.Fatalf("retry after exit = %s, verification failed %t", meta.State, meta.StopVerificationFailed)
+		}
+	})
+
 	for _, tc := range []struct {
 		previousState State
 		restart       bool
@@ -4845,6 +5043,34 @@ func seedRecoveredLocalStop(t *testing.T, h *harness) *Session {
 		t.Fatal(err)
 	}
 	seedRecoveredStoppingProcess(t, h, active)
+	return active
+}
+
+// seedInterruptedBind rewrites a stopped session as one whose daemon crashed after it launched the
+// agent and before it recorded the process identity.
+func seedInterruptedBind(t *testing.T, h *harness, state State) *Session {
+	t.Helper()
+	active := createSession(t, h)
+	if err := h.manager.Stop(testutil.Context(t), active.ID); err != nil {
+		t.Fatal(err)
+	}
+	meta := readMeta(t, active.MetaPath())
+	meta.State = string(state)
+	meta.RuntimeStatus = store.SessionRuntimeBinding
+	meta.Liveness = nil
+	meta.StopReason, meta.StopDetail, meta.Failure = nil, "", nil
+	meta.StopEscalated = false // The fixture stop above can escalate.
+	if state == StateStopping {
+		// The shape that an earlier recovery already left unverified.
+		meta.StopReason = new(store.StopAgentCrashed)
+		meta.StopVerificationFailed = true
+	}
+	if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.mu.Lock()
+	delete(h.manager.stopRuns, active.ID)
+	h.manager.mu.Unlock()
 	return active
 }
 

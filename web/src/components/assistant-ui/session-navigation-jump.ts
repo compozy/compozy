@@ -1,10 +1,10 @@
 import { nextTranscriptPageParam } from "@compozy/client-core";
+import type { AgentMessageIndex } from "@compozy/client-core/transcript";
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_chat";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 
 import type { SessionWindowDrawerStore } from "@/systems/session/contexts/session-window-drawer-store";
-import type { AgentMessageIndex } from "@/systems/session/lib/agent-message-types";
 import { findShortcutSeed, isSequenceLoaded } from "@/systems/session/lib/session-navigation";
 import {
   findMatchSource,

@@ -1,13 +1,13 @@
+import {
+  type SessionReplyPeer,
+  sessionReplyTargetMessageId,
+} from "@compozy/client-core/transcript";
 import * as m from "@compozy/i18n/messages/transcript_messages";
 import { useLocale } from "@compozy/i18n/react";
 import { CornerUpLeft } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { SessionMessageJumpContext } from "../../contexts/session-message-jump-context-value";
-import {
-  sessionReplyTargetMessageId,
-  type SessionReplyPeer,
-} from "../../lib/session-message-replies";
 import { SessionMessageReplyIndexContext } from "../../lib/session-transcript-thread-context-value";
 import { SessionMessageChip } from "./session-message-frame";
 

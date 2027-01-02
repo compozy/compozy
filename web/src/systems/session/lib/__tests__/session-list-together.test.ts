@@ -19,6 +19,7 @@ import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionListGroupRowsLogic } from "../session-list-group-rows";
 import { normalizeSessionListFilters } from "../session-list-query";
+import { mergeTogetherFlatSelection } from "../session-list-together-flat-pages-helpers";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildSharedLabelFacets,
@@ -2533,5 +2534,188 @@ describe("buildTogetherProfileGroups residents", () => {
     expect(groups.map(group => [group.owner?.id, group.total, group.hasResident])).toEqual([
       ["prof_agents", 0, true],
     ]);
+  });
+
+  // CodeRabbit full review: a Pinned label read pages rows (`pinned=only` refuses threads), so two
+  // pinned siblings sharing an unpinned parent's `label_root_id` merge row by row in the sort.
+  it("Should merge a Together Pinned label read row by row and an Active one by thread", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const pin = (id: string, created: string, root: string) =>
+      makeSession({ id, created_at: created, label_root_id: root, pinned_at: created });
+    const sessions = [
+      pin("C", "2026-01-30T00:00:00.000Z", "parent"),
+      pin("D", "2026-01-10T00:00:00.000Z", "parent"),
+      pin("B", "2026-01-20T00:00:00.000Z", "B"),
+    ];
+    const merge = (
+      pinned: SessionListFilters["pinned"],
+      rows: SessionPayload[] = sessions,
+      sort: "created" | "last_activity" = "created"
+    ) =>
+      mergeTogetherFlatSelection(
+        {
+          hasLabelConstraints: true,
+          frontiersKnown: true,
+          sortGroup: null,
+          entries: [
+            {
+              sourceKey: sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+              profileId: "default",
+              source: localSrc,
+              sessions: rows,
+              hasMore: false,
+              nextCursor: null,
+            },
+          ],
+          labelSortFacet: undefined,
+          querySpecs: [
+            {
+              specKey: "local",
+              source: localSrc,
+              filters: { pinned, label_view: "threads", label: ["ll-urgent"] },
+              emptyRemoteMatch: false,
+            },
+          ],
+          sort,
+        },
+        "en"
+      ).rows.map(row => row.session.id);
+
+    expect(merge("only")).toEqual(["C", "B", "D"]);
+    expect(merge("exclude")).toEqual(["C", "D", "B"]);
+
+    // Greptile: under Last activity the daemon pages label rows by activity time first, not by
+    // `updated_at`, so a later page never lands ahead of rows already shown.
+    const busy = makeSession({
+      id: "busy",
+      updated_at: "2026-01-15T00:00:00.000Z",
+      label_last_activity_at: "2026-01-25T00:00:00.000Z",
+      label_root_id: "busy",
+    });
+    const touched = makeSession({
+      id: "touched",
+      updated_at: "2026-02-01T00:00:00.000Z",
+      label_last_activity_at: "2026-01-05T00:00:00.000Z",
+      label_root_id: "touched",
+    });
+    expect(merge("only", [touched, busy], "last_activity")).toEqual(["busy", "touched"]);
+  });
+
+  // CodeRabbit: an offline computer's cached Pinned page holds a matching pinned child and its
+  // nonmatching parent as an ancestor; the row merge keeps that parent as context.
+  it("Should keep an offline entry's cached ancestor when a Pinned label read merges by row", () => {
+    const offlineSrc = makeSource({ key: "cmp_off", name: "off", read: "offline" });
+    const parent = makeSession({ id: "parent", computerId: "cmp_off", label_root_id: "parent" });
+    const child = makeSession({
+      id: "child",
+      computerId: "cmp_off",
+      pinned_at: "2026-01-02T00:00:00.000Z",
+      label_root_id: "parent",
+      parent_session_id: "parent",
+      tree_parent_session_id: "parent",
+    } as Partial<SessionPayload> & { id: string });
+    const rows = mergeTogetherFlatSelection(
+      {
+        hasLabelConstraints: true,
+        frontiersKnown: true,
+        sortGroup: null,
+        entries: [
+          {
+            sourceKey: sourceCatalogKey("cmp_off", "default"),
+            profileId: "default",
+            source: offlineSrc,
+            sessions: [child],
+            ancestors: [parent],
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        labelSortFacet: undefined,
+        querySpecs: [
+          {
+            specKey: "off",
+            source: offlineSrc,
+            filters: { pinned: "only", label_view: "threads", label: ["ll-urgent"] },
+            emptyRemoteMatch: false,
+          },
+        ],
+        sort: "created",
+      },
+      "en"
+    ).rows;
+
+    expect(rows.map(row => [row.session.id, row.session.listContext === true])).toEqual([
+      ["parent", true],
+      ["child", false],
+    ]);
+  });
+
+  // CodeRabbit: an offline page that holds a matching pinned parent and its child leaves the parent
+  // out of `ancestors`; when the shared frontier defers that parent, it still nests the child.
+  it("Should keep a frontier-deferred parent as context for its emitted child in a Pinned row merge", () => {
+    const offlineSrc = makeSource({ key: "cmp_off", name: "off", read: "offline" });
+    const peerSrc = makeSource({ key: "cmp_peer", name: "peer" });
+    const parent = makeSession({
+      id: "parent",
+      computerId: "cmp_off",
+      created_at: "2026-01-01T00:00:00.000Z",
+      pinned_at: "2026-01-01T00:00:00.000Z",
+      label_root_id: "parent",
+    });
+    const child = makeSession({
+      id: "child",
+      computerId: "cmp_off",
+      created_at: "2026-01-30T00:00:00.000Z",
+      pinned_at: "2026-01-30T00:00:00.000Z",
+      label_root_id: "parent",
+      parent_session_id: "parent",
+      tree_parent_session_id: "parent",
+    } as Partial<SessionPayload> & { id: string });
+    const peer = makeSession({
+      id: "peer",
+      computerId: "cmp_peer",
+      created_at: "2026-01-20T00:00:00.000Z",
+      pinned_at: "2026-01-20T00:00:00.000Z",
+      label_root_id: "peer",
+    });
+    const spec = (specKey: string, source: ComputerSessionsSource) => ({
+      specKey,
+      source,
+      filters: { pinned: "only" as const, label_view: "threads" as const, label: ["ll-urgent"] },
+      emptyRemoteMatch: false,
+    });
+    const rows = mergeTogetherFlatSelection(
+      {
+        hasLabelConstraints: true,
+        frontiersKnown: true,
+        sortGroup: null,
+        entries: [
+          {
+            sourceKey: sourceCatalogKey("cmp_off", "default"),
+            profileId: "default",
+            source: offlineSrc,
+            sessions: [child, parent],
+            ancestors: [],
+            hasMore: false,
+            nextCursor: null,
+          },
+          {
+            sourceKey: sourceCatalogKey("cmp_peer", "default"),
+            profileId: "default",
+            source: peerSrc,
+            sessions: [peer],
+            hasMore: true,
+            nextCursor: "cur-peer-2",
+          },
+        ],
+        labelSortFacet: undefined,
+        querySpecs: [spec("off", offlineSrc), spec("peer", peerSrc)],
+        sort: "created",
+      },
+      "en"
+    ).rows;
+
+    // The child nests under its deferred parent; the frontier still holds back unrelated rows.
+    expect(rows.map(row => row.session.id)).toEqual(["parent", "child", "peer"]);
   });
 });

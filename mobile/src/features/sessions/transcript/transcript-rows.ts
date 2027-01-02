@@ -1,3 +1,5 @@
+import type { AgentMessageMarkSummary } from "@compozy/client-core/transcript";
+
 import type { PlanStep } from "./plan-model";
 import type { ToolCallView } from "./tool-call-model";
 import type { ChangedFile } from "./work-summary";
@@ -144,20 +146,27 @@ export interface DividerRow {
   busy: boolean;
 }
 
-/** A message between this session and another session or an automation. */
+/** Messages between agents. The line opens them as one conversation. */
+export interface MarkRow {
+  kind: "mark";
+  key: string;
+  summary: AgentMessageMarkSummary;
+  /** The newest message behind the mark. */
+  lastItemKey: string;
+}
+
+/** The message of another session that opened this one, or a message of an automation. */
 export interface SessionMessageRow {
   kind: "session-message";
   key: string;
-  direction: "received" | "sent" | "reply" | "automated";
+  direction: "received" | "automated";
   title: string;
   agentName: string | null;
   text: string;
   /** Earlier messages of the same sender, oldest first. */
   earlier: readonly string[];
-  /** Short facts: "Steered", "Reply requested", "Waiting for reply". */
+  /** Short facts: "Steered", "Reply requested". */
   facts: readonly string[];
-  failed: boolean;
-  busy: boolean;
   /** Same sender, same group. */
   sender: string;
 }
@@ -185,7 +194,8 @@ export interface ReportRow {
   key: string;
   title: string;
   text: string;
-  proposals: readonly { title: string; text: string }[];
+  /** `note` says what happened to the proposal. Null while it waits for the user. */
+  proposals: readonly { title: string; text: string; note: string | null }[];
 }
 
 /** Copy, share, and quote for the answer above. */
@@ -210,6 +220,7 @@ export type TranscriptRow =
   | TurnEndRow
   | NoticeRow
   | DividerRow
+  | MarkRow
   | SessionMessageRow
   | ReceiptRow
   | AnswerRow
@@ -237,7 +248,6 @@ export function isLiveRow(row: TranscriptRow): boolean {
     case "subagents":
       return row.live;
     case "divider":
-    case "session-message":
       return row.busy;
     default:
       return false;
@@ -248,14 +258,20 @@ const NEWS: ReadonlySet<TranscriptRow["kind"]> = new Set([
   "user",
   "text",
   "session-message",
+  "mark",
   "answer",
   "report",
   "turn-end",
 ]);
 
-/** The rows that say something to the reader. Tool calls and markers do not count as unread. */
+/**
+ * The rows that say something to the reader. Tool calls and markers do not count as unread. A mark
+ * counts again when it gets a new message. Older messages move its first one, so they do not count.
+ */
 export function newsKeys(rows: readonly TranscriptRow[]): string[] {
-  return rows.filter(row => NEWS.has(row.kind)).map(row => row.key);
+  return rows
+    .filter(row => NEWS.has(row.kind))
+    .map(row => (row.kind === "mark" ? `mark:${row.lastItemKey}` : row.key));
 }
 
 /** The news after the last row that the reader saw. An older page adds nothing to it. */

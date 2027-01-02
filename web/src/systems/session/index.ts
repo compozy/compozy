@@ -136,7 +136,6 @@ export type { SessionPromptCapability } from "./lib/session-prompt-capability";
 // Attachment surface — byte URLs, prompt parts, item shaping, cards; ./attachments is the public list.
 export * from "./attachments";
 export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format-timestamp";
-export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";
 export * from "./hooks/use-session-display-title";
 // Attention surface — badges, pending-interaction reads, list preferences, presence (./attention).
@@ -333,21 +332,8 @@ export {
   TRANSCRIPT_KEEP_PAGES,
   transcriptPageIndexOf,
 } from "./lib/session-transcript-window";
-export { steerMarkerView, type SteerMarkerKind, type SteerMarkerView } from "./lib/steer-marker";
-export {
-  deriveSteerProvenance,
-  emptySteerProvenance,
-  type SteerMarkerRender,
-  type SteerProvenance,
-  type SteerProvenanceIndex,
-} from "./lib/steer-provenance";
+export { steerMarkerView, type SteerMarkerView } from "./lib/steer-marker";
 export { SteerProvenanceProvider } from "./lib/steer-provenance-context";
-export {
-  deriveTurnOutcomes,
-  emptyTurnOutcomes,
-  type SessionTurnOutcome,
-  type SessionTurnOutcomes,
-} from "./lib/session-turn-outcomes";
 export { SessionTurnOutcomesProvider } from "./lib/session-turn-outcomes-context";
 export { formatQuietDuration, formatQuietDurationWords } from "./lib/session-quiet-warning";
 export { SessionStatusLine, type SessionStatusLineProps } from "./components/session-status-line";

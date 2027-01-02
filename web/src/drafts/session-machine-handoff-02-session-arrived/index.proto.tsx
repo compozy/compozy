@@ -1,8 +1,8 @@
+import type { SessionMoveArrivalLine } from "@compozy/client-core/transcript";
 import { useState, type ReactNode } from "react";
 
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import type { SessionMoveArrivalLine } from "@/systems/session/components/session-move-arrival-notice";
 import { SessionMoveReleaseBlock } from "@/systems/session/components/session-move-release-block";
 import { SessionMoveToComputerDialogView } from "@/systems/session/components/session-move-to-computer-dialog-view";
 import { SessionResumeFailure } from "@/systems/session/components/session-resume-failure";

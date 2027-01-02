@@ -456,7 +456,7 @@ the stored events of 10 real `agy` sessions (about 1,900 tool calls).
 7. Discarded probe sessions. Count the files in `~/.gemini/antigravity-cli/conversations/`. Run
    `compozy provider auth status agy --remote` and `compozy provider models refresh agy`. The count
    is the same after both commands. A real session keeps its files.
-8. Custom data directory. Set the provider command to `agy --gemini-dir <dir> acp` and repeat step 7.
+8. Custom data directory. Set the provider command to `agy acp --gemini-dir <dir>` and repeat step 7.
    CompozyOS deletes nothing.
 9. Stale sign-in verdict. With a stored `needs_login` verdict and a valid Antigravity login, start
    an `agy` session. The session starts, and `compozy provider list` no longer reports `needs_login`.

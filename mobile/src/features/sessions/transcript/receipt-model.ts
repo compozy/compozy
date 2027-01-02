@@ -218,3 +218,9 @@ export function permissionReceipt(data: unknown, locale: Locale): PermissionRece
     row: { kind: "receipt", allowed, text: `${short}${named}`, subject },
   };
 }
+
+/** A policy or a rule of the user allowed the request, so nobody decided it in the conversation. */
+export function automaticApproval(data: unknown): boolean {
+  const receipt = permissionReceipt(data, "en");
+  return receipt !== null && receipt.allowed && receipt.automatic;
+}
