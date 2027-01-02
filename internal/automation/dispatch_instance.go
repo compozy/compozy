@@ -197,3 +197,19 @@ func (m *Manager) matchesLinkedJob(ctx context.Context, job *Job, run *Run) (boo
 	revision, err := m.dispatcher.actionRevision(ctx, job)
 	return revision == run.Metadata[actionRevisionKey], err
 }
+
+func (d *Dispatcher) checkInstanceMove(ctx context.Context, req *DispatchRequest) error {
+	if !req.targetsAgentInstance() {
+		return nil
+	}
+	gate, ok := d.runs.(interface {
+		CheckMoveDispatch(context.Context, string) error
+	})
+	if !ok {
+		return nil
+	}
+	if req.Job != nil {
+		return gate.CheckMoveDispatch(ctx, req.Job.ID)
+	}
+	return gate.CheckMoveDispatch(ctx, req.Trigger.ID)
+}

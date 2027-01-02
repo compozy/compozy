@@ -312,6 +312,11 @@ func insertSessionInputQueueEntry(
 	req store.SessionInputQueueInsert,
 ) (store.SessionInputQueueEntry, error) {
 	normalized := req.Normalize()
+	if normalized.OriginClass == "agent" || normalized.OriginClass == "human" {
+		if err := checkMoveInput(ctx, exec, normalized.SessionID); err != nil {
+			return store.SessionInputQueueEntry{}, err
+		}
+	}
 	if err := guardSessionReplacement(ctx, sqlcgen.New(exec), normalized.SessionID, false); err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
