@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/terminal"
@@ -148,7 +149,11 @@ func hydrateRestartPage(ctx context.Context, q *sqlcgen.Queries, page []*ReportE
 		entry.Label, entry.SessionName, entry.WorkspaceName = v.Label, v.SessionName, v.WorkspaceName
 		entry.Run = int(v.TerminalRun)
 		if entry.Run > 0 && v.TerminalState == string(terminal.EndedState) && v.SeqLimit >= 0 {
-			entry.CanRunAgain = terminal.RunAgainReason(v.NotRunnableReason, uint64(v.SeqLimit), v.Relaunch) == ""
+			reason := terminal.RunAgainReason(v.NotRunnableReason, uint64(v.SeqLimit), v.Relaunch)
+			entry.CanRunAgain = reason == ""
+			if reason == credential.ErrOwnerUnavailable.Code {
+				entry.Reason = reason
+			}
 		}
 	}
 	return nil

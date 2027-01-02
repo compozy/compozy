@@ -143,6 +143,11 @@ The bar under it says what ended the terminal and when.
 CompozyOS does not save the output after a crash, when the shutdown takes too long, or when you turn off saved output. The command and **Run again**
 stay available. If CompozyOS detects a secret in the arguments or environment, it omits **Run again**.
 If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
+
+For a 1Password reference in an environment variable, CompozyOS checks access in the original session, project and profile.
+It reads the current value at each start. If a credential request appears, review it. After approval, select **Run again**.
+Approval alone does not start the command or wake the agent. If you delete the session, **Run again** is unavailable for that command.
+
 At the terminal limit of the project, close one terminal and select **Run again**.
 
 CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, open
@@ -211,6 +216,7 @@ An explicit daemon stop or a crash-loop pause prevents automatic starts.
 Only a matching request with unchanged policy can reuse approval. Automatic starts never ask for approval.
 
 CompozyOS checks the previous process before each start.
+If a crash prevented CompozyOS from saving the process ID, the command waits for a manual start.
 It can stop a listener only if the recorded identity proves that it belongs to the previous run.
 If another process owns the port or the identity is uncertain, inspect the terminal before you select **Run again**.
 

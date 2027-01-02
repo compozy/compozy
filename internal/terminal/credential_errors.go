@@ -42,5 +42,5 @@ func CredentialMessage(err *credential.Error) string {
 	case credential.ErrCommandTooLong.Code:
 		return "The command, folder and environment exceed 4 KB. Use a script."
 	}
-	return err.Code
+	return err.Message()
 }

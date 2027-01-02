@@ -7274,6 +7274,56 @@ func (p *blockedCredentialPipe) CloseInput() error { p.unblock(); return nil }
 
 func TestCredentialProcessDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should restrict operator credentials to the original command scope", func(t *testing.T) {
+		t.Parallel()
+		row := pendingTerminal(time.Now())
+		row.SessionID, row.OwnerKind, row.OwnerRef = "session-a", sessionOwnerKind, "session-a"
+		row.Relaunch = nil
+		m, starter, root := newTestManager(t, DefaultSettings(), WithRelaunchPolicy(
+			func(context.Context, RunRef, string) (RelaunchAuthority, error) {
+				return RelaunchAuthority{Agent: "agent-a", Allowed: true}, nil
+			}))
+		row.Cwd = root
+		req := ExecRequest{
+			WS:      row.WorkspaceID,
+			Cwd:     root,
+			Command: "serve",
+			Actor: Actor{
+				Kind:      ActorKindHuman,
+				ID:        OperatorActorID,
+				ProfileID: row.ProfileID,
+				SessionID: row.SessionID,
+			},
+			Credentials: []credential.FieldBinding{{Ref: "op://test/login/password", Env: "KEY"}},
+		}
+		if _, err := m.Exec(
+			t.Context(),
+			req,
+		); !errors.Is(err, credential.ErrSessionRequired) ||
+			starter.starts.Load() != 0 {
+			t.Fatalf("direct operator exec = %v", err)
+		}
+		req.previous = &row
+		req.Actor.SessionID = ""
+		for _, change := range []func(*ExecRequest){
+			func(r *ExecRequest) { r.WS = "other" },
+			func(r *ExecRequest) { r.Actor.ProfileID = "other" },
+			func(r *ExecRequest) { r.Actor.ID = "device" },
+			func(r *ExecRequest) { r.Worktree = "other" },
+			func(r *ExecRequest) { r.previous.SessionID = "other" },
+		} {
+			altered, previous := req, row
+			altered.previous = &previous
+			change(&altered)
+			if _, err := m.commandOwner(t.Context(), altered); !errors.Is(err, credential.ErrOwnerUnavailable) {
+				t.Fatalf("changed owner scope = %v", err)
+			}
+		}
+		req.Credentials[0].Env, req.Credentials[0].Stdin = "", true
+		if _, err := m.commandOwner(t.Context(), req); !errors.Is(err, credential.ErrBindingInvalid) {
+			t.Fatalf("operator stdin = %v", err)
+		}
+	})
 	// An idle credential drain is complete even when another phase has used the caller budget.
 	t.Run("Should complete an idle credential drain with an expired context", func(t *testing.T) {
 		t.Parallel()
@@ -8126,6 +8176,7 @@ func (db *relaunchTestStore) EndTerminalRuns(context.Context, string, EndReason,
 func pendingTerminal(now time.Time) Record {
 	return Record{
 		ID: "term-012345abcdef", ProfileID: "profile-a", WorkspaceID: "workspace-a", Run: 1,
+		PID:         1234,
 		OwnerKind:   "operator",
 		State:       EndedState,
 		Restartable: true,
@@ -8306,7 +8357,9 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 			Restartable: true,
 			Command:     "serve",
 		}
-		check := func() error { return m.authorizeRelaunch(t.Context(), &req, DefaultSettings(), []string{root}) }
+		check := func() error {
+			return m.authorizeRelaunch(t.Context(), &req, req.Actor, DefaultSettings(), []string{root})
+		}
 		if err := check(); err != nil {
 			t.Fatal(err)
 		}
@@ -8330,13 +8383,14 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		now := time.Now()
 		row := pendingTerminal(now)
 		for i, delay := range []time.Duration{5 * time.Second, 30 * time.Second, 0} {
-			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute)}
+			next := Record{StartedAt: now.Add(time.Duration(i) * time.Minute), EndReason: DidNotStart}
 			next.startAttempt(row)
 			next.EndedAt = next.StartedAt.Add(time.Second)
 			if next.Window.Attempts != i+1 || !next.Window.LostAt.Equal(now) || !next.Window.FirstAttempt.Equal(now) {
 				t.Fatalf("attempt %d: %+v", i+1, next.Window)
 			}
-			if delay > 0 && next.retryAt().Sub(next.EndedAt) != delay ||
+			if delay > 0 &&
+				(next.retryAt().Sub(next.EndedAt) != delay || next.blockedBy(RelaunchBoot{}, next.EndedAt) != "") ||
 				delay == 0 && next.blockedBy(RelaunchBoot{}, next.EndedAt) != "attempt_limit" {
 				t.Fatalf("unexpected retry at %v", next.retryAt())
 			}

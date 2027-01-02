@@ -77,6 +77,9 @@ func (m *Service) Relaunch(ctx context.Context, ref RunRef, actor Actor) (Info, 
 		return Info{}, err
 	}
 	if reason := r.info().Ended.NotRunnableReason; reason != "" {
+		if reason == credential.ErrOwnerUnavailable.Code {
+			return Info{}, credential.ErrOwnerUnavailable
+		}
 		return Info{}, unavailableRun(reason)
 	}
 	encoded, err := m.records.GetTerminalLaunch(ctx, r.RunRef)

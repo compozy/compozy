@@ -3,6 +3,7 @@
 package credential_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -248,6 +249,34 @@ func (f *approvalFixture) stop(ctx context.Context) error {
 }
 func TestCredentialDecisions(t *testing.T) {
 	t.Parallel()
+	for _, first := range []string{"operator", "agent"} {
+		t.Run("Should wake the agent for a shared request initiated by the "+first, func(t *testing.T) {
+			t.Parallel()
+			f := newApprovalFixture(t)
+			agent := f.input.Use
+			operator := credential.SavedCommand(agent.Command)
+			f.input.Use = agent
+			if first == "operator" {
+				f.input.Use = operator
+			}
+			one := f.request(t)
+			if bytes.Contains(one.Subject, []byte(`"requested_by":"operator"`)) != (first == "operator") {
+				t.Fatal("wrong requester in the signed subject")
+			}
+			f.input.Use = operator
+			if first == "operator" {
+				f.input.Use = agent
+			}
+			two := f.request(t)
+			if one.RequestID != two.RequestID || !bytes.Equal(one.Subject, two.Subject) {
+				t.Fatal("the second caller changed the pending request")
+			}
+			result, err := f.Approve(t.Context(), f.phone, one.RequestID, f.proof(t, one, credential.ScopeSession))
+			if err != nil || result.WakeState != credential.WakeDue {
+				t.Fatalf("shared request wake = %q, %v", result.WakeState, err)
+			}
+		})
+	}
 	t.Run("Should cancel a pending credential at stop commit before process exit", func(t *testing.T) {
 		t.Parallel()
 		f := newApprovalFixture(t)

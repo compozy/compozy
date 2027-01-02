@@ -163358,7 +163358,7 @@
                 }
               }
             },
-            "description": "Terminal operation forbidden"
+            "description": "Permission denied or credential approval pending"
           },
           "404": {
             "content": {
@@ -163378,7 +163378,7 @@
                 }
               }
             },
-            "description": "Terminal state or profile conflict"
+            "description": "Run, profile or credential owner unavailable"
           },
           "422": {
             "content": {
@@ -163389,6 +163389,16 @@
               }
             },
             "description": "Invalid launch request"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalErrorResponse"
+                }
+              }
+            },
+            "description": "Credential request limit reached"
           },
           "500": {
             "content": {

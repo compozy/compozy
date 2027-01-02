@@ -197,7 +197,17 @@ func (q *Queries) GrowTerminalSequence(ctx context.Context, arg GrowTerminalSequ
 
 const listEndedTerminalRecords = `-- name: ListEndedTerminalRecords :many
 SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_session_id, worktree_id,
-    mode, title, shell, cols, rows, cwd, command, not_runnable_reason, owner_kind, owner_ref,
+    mode, title, shell, cols, rows, cwd, command,
+    CAST(CASE WHEN not_runnable_reason <> '' OR NOT json_valid(launch_json) THEN not_runnable_reason
+        WHEN json_array_length(launch_json, '$.credentials') > 0 AND NOT EXISTS (
+            SELECT 1 FROM sessions s WHERE s.id = terminal_records.session_id
+              AND s.profile_id = terminal_records.profile_id AND s.workspace_id = terminal_records.workspace_id
+              AND s.archived_at IS NULL AND (s.state <> 'stopped' OR s.stop_reason IN ('shutdown', 'agent_crashed')
+                OR (s.stop_reason = 'user_canceled' AND trim(s.stop_actor) = 'daemon'
+                    AND trim(s.stop_detail) = 'daemon stopped by user'))
+              AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = s.id)
+        ) THEN 'credential_owner_unavailable' ELSE not_runnable_reason END AS TEXT) AS not_runnable_reason,
+    owner_kind, owner_ref,
     instance_id, end_reason, pid, process_started_at, started_at, ended_at, kernel_token,
     seq_base, seq_limit, last_seq, output_state, output_run, output_clipped, restartable,
     ready_json, approved_digest, relaunch, relaunch_reason, relaunch_attempts, relaunch_first_at, lost_at,
@@ -205,8 +215,8 @@ SELECT terminal_id, run, state, workspace_id, profile_id, session_id, home_sessi
         ELSE 0 END AS INTEGER) AS restartable_set
 FROM terminal_records
 WHERE (state = 'ended' OR (?1 AND terminal_id = ?2))
-    AND (?3 OR workspace_id = ?4)
-    AND (?5 OR profile_id = ?6)
+    AND (?3 OR terminal_records.workspace_id = ?4)
+    AND (?5 OR terminal_records.profile_id = ?6)
     AND (?2 = '' OR terminal_id = ?2)
 ORDER BY ended_at DESC, terminal_id
 `

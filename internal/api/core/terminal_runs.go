@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/credential"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
@@ -66,6 +67,10 @@ func (h *BaseHandlers) terminalRunTarget(
 }
 
 func (h *BaseHandlers) RunTerminalAgain(c *gin.Context) {
+	if _, app := AppTokenFromContext(c.Request.Context()); app {
+		h.respondTerminalError(c, terminalpkg.ErrPolicyDenied)
+		return
+	}
 	var request contract.TerminalRunAgainRequest
 	if err := decodeStrictJSONBody(c, &request); err != nil || request.Run < 1 {
 		h.respondTerminalError(c, terminalRequestError(errors.New("specify a positive terminal run")))
@@ -82,6 +87,10 @@ func (h *BaseHandlers) RunTerminalAgain(c *gin.Context) {
 	}
 	info, err := runs.Relaunch(c.Request.Context(), ref, actor)
 	if err != nil {
+		if failure, ok := errors.AsType[*credential.Error](err); ok {
+			// Keep credential diagnostics outside the terminal error envelope.
+			err = failure.With(map[string]any{"reason": failure.Code})
+		}
 		h.respondTerminalError(c, err)
 		return
 	}

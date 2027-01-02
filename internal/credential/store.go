@@ -10,7 +10,7 @@ import (
 type Session struct {
 	Caller
 	Name, Workspace, Profile, Agent, ParentSessionID string
-	Ended, Active                                    bool
+	Ended, Active, Resting                           bool
 	Pending                                          int64
 }
 
@@ -52,7 +52,7 @@ type Transaction interface {
 	Activate(Approver, string, string) error
 	RemoveKey(string) error
 	Touch(string) error
-	Repeat(string, string) (Request, error)
+	Repeat(sessionID, digest string, agent bool) (Request, error)
 	Insert(Request) error
 	Settle(string, Decision) (Request, error)
 	CancelRequests(ids []string, reason string) ([]Change, error)

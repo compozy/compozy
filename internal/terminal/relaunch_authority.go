@@ -68,12 +68,18 @@ func restartApprovalDigest(req ExecRequest, authority RelaunchAuthority, setting
 	return hex.EncodeToString(digest[:]), nil
 }
 
-func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, settings Settings, roots []string) error {
-	if !req.Restartable {
+func (m *Service) authorizeRelaunch(
+	ctx context.Context, req *ExecRequest, owner Actor, settings Settings, roots []string,
+) error {
+	operator := req.operatorCredentialRun()
+	if !req.Restartable && !operator {
 		return nil
 	}
 	authority, err := m.authority(ctx, *req)
 	if err != nil {
+		if operator {
+			return credentialOwnerError(err)
+		}
 		return err
 	}
 	digest, err := restartApprovalDigest(*req, authority, settings)
@@ -81,22 +87,23 @@ func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, setti
 		return err
 	}
 	req.approvedDigest = digest
-	if !req.automatic {
+	if !req.automatic && !operator {
 		return nil
 	}
-	if !settings.Relaunch {
+	if req.automatic && !settings.Relaunch {
 		return unavailableRun(disabledRestartReason)
 	}
-	if req.previous == nil || req.previous.OwnerKind == sessionOwnerKind && req.Actor.ID != authority.Agent {
+	if req.previous == nil || req.previous.OwnerKind == sessionOwnerKind && owner.ID != authority.Agent {
 		return ErrPolicyDenied
 	}
 	classification := ClassifyExec(*req, roots, settings.Inspection)
 	if classification.Verdict == CommandVerdictDenied {
 		return ErrPolicyDenied
 	}
-	requiresApproval := !authority.Allowed || classification.Reason == commandReasonIrreversible ||
-		classification.Reason == commandReasonUnclassifiable
-	if requiresApproval && digest != req.previous.ApprovedDigest {
+	if operator {
+		return m.authorizeCredentialRun(ctx, req, authority)
+	}
+	if authority.needsApproval(classification) && digest != req.previous.ApprovedDigest {
 		return ErrApprovalRequired
 	}
 	if classification.Reason == ApprovalInspection {
@@ -105,4 +112,9 @@ func (m *Service) authorizeRelaunch(ctx context.Context, req *ExecRequest, setti
 		req.Approval = approvalOnce
 	}
 	return nil
+}
+
+func (a RelaunchAuthority) needsApproval(classification CommandClassification) bool {
+	return !a.Allowed || classification.Reason == commandReasonIrreversible ||
+		classification.Reason == commandReasonUnclassifiable
 }

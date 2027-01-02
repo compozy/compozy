@@ -11,7 +11,11 @@ func terminalRunAgainOperation(transports []Transport, workspace, id ParameterSp
 		"Start the recorded command in the same terminal", transports, withProfileSelector(workspace, id),
 		contract.TerminalRunAgainRequest{}, []ResponseSpec{
 			{Status: 200, Description: "Started terminal", Body: contract.TerminalResponse{}},
-			terminalErrorResponse(404, "Terminal not found"), terminalErrorResponse(422, "Invalid launch request"),
+			terminalErrorResponse(403, "Permission denied or credential approval pending"),
+			terminalErrorResponse(404, "Terminal not found"),
+			terminalErrorResponse(409, "Run, profile or credential owner unavailable"),
+			terminalErrorResponse(422, "Invalid launch request"),
+			terminalErrorResponse(429, "Credential request limit reached"),
 		})
 }
 

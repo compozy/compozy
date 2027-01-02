@@ -2987,16 +2987,237 @@ func TestTerminalRunAgain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix shell commands")
 	}
+	for _, tc := range []struct {
+		name                          string
+		stopActor, stopDetail         string
+		grant, revoke, deleted, ended bool
+	}{
+		{name: "Should use the original grant for one of two operator clicks after restart", grant: true},
+		{name: "Should wait for approval without consuming the saved run"},
+		{name: "Should request new access after revocation", grant: true, revoke: true},
+		{
+			name: "Should request new access after an explicit daemon stop", grant: true,
+			stopActor: "daemon", stopDetail: "daemon stopped by user",
+		},
+		{name: "Should refuse a deleted credential owner", deleted: true},
+		{
+			name: "Should refuse an operator session stop", ended: true,
+			stopActor: "human", stopDetail: "daemon stopped by user",
+		},
+		{name: "Should refuse another daemon stop reason", stopActor: "daemon", stopDetail: "spawn_reaper", ended: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := newTerminalApprovals(t, t.TempDir(), bridgeTestWorkspace, &credentialProbe{root: root}, nil)
+			const script = `test -n "$KEY" && echo started >> starts; exec sleep 30`
+			fields := []credential.FieldBinding{{Ref: "op://Agents/Demo/key", Env: "KEY"}}
+			dest := credential.Destination{
+				Command: &credential.Command{Command: "sh", Args: []string{"-c", script}, Cwd: root},
+			}
+			var grant credential.Grant
+			if tc.grant {
+				grant = a.approve(t, a.request(t, dest, fields), credential.ScopeSession)
+			}
+			row := terminalpkg.Record{
+				ID: "term-000000000009", WorkspaceID: bridgeTestWorkspace,
+				ProfileID: a.caller.ProfileID, Run: 1,
+				SessionID: a.caller.SessionID, HomeSessionID: a.caller.SessionID, OwnerRef: a.caller.SessionID,
+				OwnerKind: "session", Cwd: root, WorktreeID: "tree", Mode: terminalpkg.ModePipe,
+				InstanceID: "before", StartedAt: a.now(), SeqLimit: terminalpkg.SequenceBlock,
+			}
+			recipe, err := json.Marshal(map[string]any{"argv": []string{"sh", "-c", script}, "credentials": fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.LaunchJSON = string(recipe)
+			if err := a.db.ReserveTerminalRun(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			stop := store.StopShutdown
+			if tc.stopActor != "" {
+				stop = store.StopUserCanceled
+			}
+			if _, err := a.db.DB().ExecContext(ctx, `UPDATE sessions
+				SET state='stopped', stop_reason=?, stop_actor=?, stop_detail=? WHERE id=?`,
+				stop, tc.stopActor, tc.stopDetail, row.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, err = a.engine.ResolveUse(ctx, a.caller, dest, fields)
+			if !errors.Is(err, credential.ErrSessionRequired) {
+				t.Fatalf("ordinary credential use with a stopped owner = %v", err)
+			}
+			// An unbound bridge rejects any extra command permission request.
+			m := ws.manager(t, a.db, restartCommandPolicy(), terminalpkg.WithCredentialLeaser(a.engine),
+				terminalpkg.WithExecAuthorizer(newTerminalPermissionBridge()))
+			opened := make(chan terminalpkg.Actor, 2)
+			m.Observe(func(_ context.Context, event terminalpkg.Event) {
+				if event.Kind == terminalpkg.EventKindOpened {
+					opened <- event.Actor
+				}
+			})
+			if tc.revoke {
+				if err := a.engine.Revoke(ctx, a.actor, grant.GrantID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "httpapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			click := func() *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+					"/api/workspaces/workspace-a/terminals/term-000000000009/run-again", strings.NewReader(`{"run":1}`))
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(response, req)
+				return response
+			}
+			if tc.deleted {
+				if err := a.db.DeleteSession(ctx, a.caller.SessionID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			available := !tc.deleted && !tc.ended
+			reason := ""
+			if !available {
+				reason = credential.ErrOwnerUnavailable.Code
+			}
+			info, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			if err != nil || info.Ended == nil || info.Ended.CanRunAgain != available ||
+				info.Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner on read: %v, %v", info, err)
+			}
+			list, err := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
+			if err != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain != available ||
+				list[0].Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner in list: %v, %v", list, err)
+			}
+			stage := "planned"
+			if tc.stopActor == "daemon" && available {
+				stage = store.RestartOperatorStop
+			}
+			policy := restartCommandReport(t, a.db, row.ID, stage)
+			d := &Daemon{}
+			d.registry = a.db
+			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
+			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if err != nil || len(report.Items) != 1 || report.Items[0].CanRunAgain == nil ||
+				*report.Items[0].CanRunAgain != available || report.Items[0].Reason != reason {
+				t.Fatalf("credential owner in report: %v, %v", report, err)
+			}
+			if !available {
+				response := click()
+				if response.Code != http.StatusConflict ||
+					!strings.Contains(response.Body.String(), credential.ErrOwnerUnavailable.Code) ||
+					len(m.LiveTerminals()) != 0 {
+					t.Fatalf("unavailable owner returned HTTP %d", response.Code)
+				}
+				return
+			}
+			if stage == store.RestartOperatorStop {
+				a.history(t, grant, credential.GrantEnded, 0)
+			}
+			needsApproval := !tc.grant || tc.revoke || stage == store.RestartOperatorStop
+			if needsApproval {
+				for range 2 {
+					response := click()
+					assertTerminalCredentialAbsent(t, "approval response", response.Body.Bytes())
+					if response.Code != http.StatusForbidden ||
+						!strings.Contains(response.Body.String(), credential.ErrApprovalPending.Code) ||
+						len(m.LiveTerminals()) != 0 {
+						t.Fatalf("pending request returned HTTP %d", response.Code)
+					}
+				}
+				pending, _, err := a.engine.List(
+					ctx,
+					credential.Filter{Session: row.SessionID, Profile: row.ProfileID, Limit: 10},
+				)
+				if err != nil || len(pending) != 1 || pending[0].WorkspaceID != row.WorkspaceID {
+					t.Fatalf("pending credential requests = %d, %v", len(pending), err)
+				}
+				grant = a.approve(t, pending[0], credential.ScopeSession)
+				decided, err := a.engine.Read(ctx, pending[0].RequestID, a.caller)
+				if err != nil || decided.WakeState != credential.WakeNone || len(m.LiveTerminals()) != 0 {
+					t.Fatalf("operator approval caused a wake or a launch: %q, %v", decided.WakeState, err)
+				}
+			}
+			responses := make(chan *httptest.ResponseRecorder, 2)
+			for range 2 {
+				go func() { responses <- click() }()
+			}
+			first, second := <-responses, <-responses
+			if second.Code == http.StatusOK {
+				first, second = second, first
+			}
+			assertTerminalCredentialAbsent(t, "success", first.Body.Bytes())
+			assertTerminalCredentialAbsent(t, "conflict", second.Body.Bytes())
+			if first.Code != http.StatusOK || second.Code != http.StatusConflict ||
+				!strings.Contains(first.Body.String(), `"run":2`) ||
+				!strings.Contains(second.Body.String(), "terminal_run_changed") ||
+				len(opened) != 1 {
+				t.Fatalf("two clicks returned HTTP %d and %d, starts = %d", first.Code, second.Code, len(opened))
+			}
+			if actor := <-opened; actor.Kind != terminalpkg.ActorKindHuman || actor.ID != terminalpkg.OperatorActorID ||
+				actor.SessionID != "" {
+				t.Fatal("the saved credential owner replaced the operator")
+			}
+			testutil.Eventually(t, "one process received the credential", 5*time.Second, func() bool {
+				data, err := os.ReadFile(filepath.Join(root, "starts"))
+				return err == nil && string(data) == "started\n"
+			})
+			row.Run++
+			saved, err := a.db.GetTerminalLaunch(ctx, row.RunRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTerminalCredentialAbsent(t, "saved command", []byte(saved))
+			if use := a.history(t, grant, credential.GrantActive, 1)[0]; use.Result != string(credential.Delivered) ||
+				use.SessionID != row.SessionID || use.TerminalID != string(row.ID) {
+				t.Fatal("credential history does not match the original session and terminal")
+			}
+			if !needsApproval {
+				operator := terminalpkg.Actor{
+					Kind:      terminalpkg.ActorKindHuman,
+					ID:        terminalpkg.OperatorActorID,
+					ProfileID: row.ProfileID,
+				}
+				if _, err := m.SetRestartable(ctx, row.RunRef, operator, true); err != nil {
+					t.Fatal(err)
+				}
+				m.CaptureRestart(ctx, terminalpkg.DaemonRestarted)
+				if err := m.Shutdown(ctx); err != nil {
+					t.Fatal(err)
+				}
+				after := ws.manager(t, a.db, restartCommandPolicy(), terminalpkg.WithCredentialLeaser(a.engine))
+				ready := make(chan struct{})
+				close(ready)
+				if err := after.StartRelaunch(ctx, ready, terminalpkg.RelaunchBoot{}); err != nil {
+					t.Fatal(err)
+				}
+				testutil.Eventually(t, "automatic start with the owner at rest", 10*time.Second, func() bool {
+					data, err := os.ReadFile(filepath.Join(root, "starts"))
+					return err == nil && string(data) == "started\nstarted\n" && len(after.LiveTerminals()) == 1
+				})
+				a.history(t, grant, credential.GrantActive, 2)
+			}
+		})
+	}
 	t.Run(
 		"Should preserve the worktree through HTTP and native calls and request fresh access [IT-012]",
 		func(t *testing.T) {
 			t.Parallel()
-			ctx, db := t.Context(), openDaemonTestGlobalDB(t)
+			ctx := t.Context()
 			root, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
 			ws := restartTerminalWorkspace{root: root}
+			db := newTerminalApprovals(t, t.TempDir(), bridgeTestWorkspace, &credentialProbe{root: root}, nil).db
 			scope := toolspkg.Scope{
 				WorkspaceID: bridgeTestWorkspace,
 				ProfileID:   store.DefaultProfileID,
@@ -4030,6 +4251,36 @@ func TestTerminalCommandRecovery(t *testing.T) {
 				t.Fatalf("pending restart report: %+v, %v", report, err)
 			}
 			close(ready)
+			if tc.stage == "starting" {
+				if row.PID != 0 || row.Window.Attempts != 1 || row.EndReason != terminalpkg.DaemonCrashed {
+					t.Fatalf("interrupted reservation: %+v", row)
+				}
+				testutil.Eventually(t, "unverified start in the restart report", 10*time.Second, func() bool {
+					var reason string
+					err := db.ReadDB().QueryRowContext(ctx, `SELECT reason FROM daemon_restart_items
+						WHERE restart_id = ? AND kind = 'terminal' AND item_id = ?`, policy.RestartID, row.ID).Scan(&reason)
+					return err == nil && reason == "previous_process_uncertain"
+				})
+				info, err := after.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+				if err != nil || info.Run != row.Run || info.Ended == nil || !info.Ended.CanRunAgain ||
+					info.Relaunch == nil || info.Relaunch.Reason != "previous_process_uncertain" || len(after.LiveTerminals()) != 0 {
+					t.Fatalf("unverified process: %+v, %v", info, err)
+				}
+				actor := terminalpkg.Actor{
+					Kind:      terminalpkg.ActorKindHuman,
+					ID:        terminalpkg.OperatorActorID,
+					ProfileID: row.ProfileID,
+				}
+				started, err := after.Relaunch(ctx, row.RunRef, actor)
+				if err != nil || started.Run != tc.run {
+					t.Fatalf("manual start: %+v, %v", started, err)
+				}
+				testutil.Eventually(t, "only the original and manual runs started", 10*time.Second, func() bool {
+					data, err := os.ReadFile(filepath.Join(root, "starts"))
+					return err == nil && string(data) == fmt.Sprintf("%s:1\n%s:3\n", row.ID, row.ID)
+				})
+				return
+			}
 			waitRestartCommand(t, after, row.ID, tc.run, port)
 			testutil.Eventually(t, "terminal restart report", 5*time.Second, func() bool {
 				counts, err := db.RestartCounts(ctx, policy.RestartID)
@@ -4066,8 +4317,8 @@ func restartCommandReport(
 	ctx := t.Context()
 	const restartID = "rst-terminal"
 	kind := "crash"
-	if stage == "planned" {
-		kind = "planned"
+	if stage == "planned" || stage == store.RestartOperatorStop {
+		kind = stage
 	}
 	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
 		t.Fatal(err)

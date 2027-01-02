@@ -551,7 +551,8 @@ func (q *Queries) CredentialRequestByID(ctx context.Context, requestID string) (
 }
 
 const credentialSession = `-- name: CredentialSession :one
-SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.stop_reason,s.archived_at,s.parent_session_id,p.name AS profile_name, CAST(COALESCE((SELECT w.name FROM workspaces w WHERE w.id=s.workspace_id),s.workspace_id) AS TEXT) AS workspace_name,
+SELECT s.id,s.profile_id,s.workspace_id,s.agent_name,s.name,s.state,s.stop_reason,s.stop_actor,s.stop_detail,
+ s.archived_at,s.parent_session_id,p.name AS profile_name, CAST(COALESCE((SELECT w.name FROM workspaces w WHERE w.id=s.workspace_id),s.workspace_id) AS TEXT) AS workspace_name,
  s.pending_credential_count FROM sessions s JOIN profiles p ON s.profile_id=p.id WHERE s.id=? AND NOT EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id=s.id)
 `
 
@@ -563,6 +564,8 @@ type CredentialSessionRow struct {
 	Name                   sql.NullString `json:"name"`
 	State                  string         `json:"state"`
 	StopReason             sql.NullString `json:"stop_reason"`
+	StopActor              sql.NullString `json:"stop_actor"`
+	StopDetail             sql.NullString `json:"stop_detail"`
 	ArchivedAt             sql.NullString `json:"archived_at"`
 	ParentSessionID        sql.NullString `json:"parent_session_id"`
 	ProfileName            string         `json:"profile_name"`
@@ -581,6 +584,8 @@ func (q *Queries) CredentialSession(ctx context.Context, id string) (CredentialS
 		&i.Name,
 		&i.State,
 		&i.StopReason,
+		&i.StopActor,
+		&i.StopDetail,
 		&i.ArchivedAt,
 		&i.ParentSessionID,
 		&i.ProfileName,
@@ -1372,11 +1377,27 @@ func (q *Queries) SessionCredentialDecision(ctx context.Context, requestID strin
 	return status, err
 }
 
+const setPendingCredentialWake = `-- name: SetPendingCredentialWake :exec
+UPDATE credential_requests SET wake_state=? WHERE request_id=? AND status='pending'
+`
+
+type SetPendingCredentialWakeParams struct {
+	WakeState string `json:"wake_state"`
+	RequestID string `json:"request_id"`
+}
+
+// A pending operator request has no agent to wake until an agent joins it.
+func (q *Queries) SetPendingCredentialWake(ctx context.Context, arg SetPendingCredentialWakeParams) error {
+	_, err := q.db.ExecContext(ctx, setPendingCredentialWake, arg.WakeState, arg.RequestID)
+	return err
+}
+
 const settleCredentialRequest = `-- name: SettleCredentialRequest :one
 UPDATE credential_requests SET
  status=CASE WHEN ?1>=expires_at THEN 'expired' ELSE ?2 END,
  reason=CASE WHEN ?1>=expires_at THEN '' ELSE ?3 END,
  wake_state=CASE WHEN ?3='session_ended' THEN 'none'
+ WHEN wake_state='dropped' THEN 'none'
  WHEN ?1>=expires_at OR ?3<>'agent' THEN 'due' ELSE 'none' END,
  decided_at=?1, decided_by=CASE WHEN ?1>=expires_at THEN 'system' ELSE ?4 END,
  decision_jti=CASE WHEN ?1>=expires_at THEN '' ELSE ?5 END

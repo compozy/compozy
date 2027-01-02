@@ -100,9 +100,16 @@ surfaces that must never show the answer. Walk the section Password in the conve
 1. Use synthetic secrets in arguments, environment variables and a title. Print a synthetic secret across the 64 KiB boundary.
 2. Restart the lab daemon and inspect the ended terminal, saved output and logs. Confirm that no synthetic secret appears.
 3. Verify that unsafe arguments and environment variables disable **Run again**.
-4. Repeat with a credential reference. Verify that the new run requests approval under the current policy.
-5. Set `terminal.save_output` to false and restart again. Confirm that output is off.
-6. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
+4. Repeat with a synthetic 1Password reference in an environment variable. Leave the original session at rest after restart.
+5. Revoke its access. Select **Run again** twice. Expect one credential request and no process.
+6. Approve the request. Expect no agent turn or process. Select **Run again** in two clients.
+7. Verify one process, the original session in credential history and the operator in the terminal event.
+8. Confirm that the saved command and output contain no credential value.
+   Repeat steps 4–8 with `compozy daemon stop` and a manual start. Verify that no process starts automatically.
+   Check **Run again** in the terminal and restart report. Stop the individual session. Verify that both refuse the command.
+9. Delete the original session. Verify that the terminal, list and restart report no longer offer **Run again**.
+10. Set `terminal.save_output` to false and restart again. Confirm that output is off.
+11. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
 
 ## Automatic restart safety
 
@@ -111,3 +118,5 @@ surfaces that must never show the answer. Walk the section Password in the conve
 3. Supply a stdin credential. Expect `restartable_stdin_credential` and no process.
 4. Mark an unsafe existing command. Verify that the request fails and the command remains unmarked.
 5. Change the approval policy before recovery. Verify `approval_required` without a permission prompt or a new model turn.
+6. Interrupt a launch before the daemon saves its process ID. Restart the daemon. Expect `previous_process_uncertain` and no automatic start.
+7. Verify that the previous process ended. Select **Run again**. Confirm that the command starts once.
