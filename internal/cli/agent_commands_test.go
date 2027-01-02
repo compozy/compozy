@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -3218,13 +3219,13 @@ func TestAgentImportCommand(t *testing.T) {
 							{"id":"safe","kind":"note","selected":true,"entered":true,"reason":"included"},
 							{"id":"other","kind":"skill","selected":false,"reason":"suspicious"}]}`)
 					case "POST /api/agent-imports/plans/p/apply":
-						applied.Add(1)
+						call := applied.Add(1)
 						var apply contract.ApplyAgentImportRequest
 						if err := json.NewDecoder(req.Body).Decode(&apply); err != nil || apply.Digest != "d" ||
 							!slices.Equal(apply.Selection, []string{"safe"}) {
 							t.Errorf("apply request = %+v, err = %v", apply, err)
 						}
-						res.Body.WriteString(`{"agent":"review","source_may_still_run":true}`)
+						fmt.Fprintf(res.Body, `{"agent":"review","created":%t,"source_may_still_run":true}`, call < 3)
 					default:
 						t.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 						res.WriteHeader(http.StatusNotFound)
@@ -3243,6 +3244,16 @@ func TestAgentImportCommand(t *testing.T) {
 			if flag == "--dry-run" && (applied.Load() != 0 || !strings.Contains(out, "suspicious")) ||
 				flag == "--yes" && (applied.Load() != 1 || !strings.Contains(out, "source_may_still_run")) {
 				t.Fatalf("apply calls = %d, output = %s", applied.Load(), out)
+			}
+			if flag == "--dry-run" {
+				return
+			}
+			// The second import creates the agent. The third one adds items to an agent that was already here.
+			for _, kept := range []bool{false, true} {
+				out, _, err = executeRootCommand(t, deps, "agent", "import", "--from", "hermes", flag)
+				if err != nil || strings.Contains(out, "Its heartbeat and its settings did not change.") != kept {
+					t.Fatalf("kept = %t, output = %q, err = %v", kept, out, err)
+				}
 			}
 		})
 	}

@@ -59,6 +59,7 @@ A prévia seleciona as notas mais recentes que cabem na memória. Itens suspeito
 A importação cria uma definição global. Nenhuma instância inicia. O Heartbeat fica desligado e as rotinas ficam pausadas.
 O aplicativo de origem ainda pode executar as mesmas rotinas. Confira o aplicativo antes de ativar uma rotina.
 Se uma rotina falhar, o resultado indica a falha e mantém o agente. Outra importação usa `import.json` para ignorar os itens já importados.
+Ela não altera o heartbeat nem as configurações do agente.
 
 Por HTTP ou UDS, consulte `GET /api/agent-imports/sources`. Envie o `source_id` escolhido para `POST /api/agent-imports/plans`.
 Em `POST /api/agent-imports/plans/{id}/apply`, envie o `digest` do plano e os IDs dos itens em `selection`.
