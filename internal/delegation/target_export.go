@@ -193,7 +193,9 @@ func (t *Target) makePart(ctx context.Context, e *entry, out *output, kind, path
 		return Answer{}, err
 	}
 	b, err := t.Trees.CaptureSubagentBundle(ctx, ws.Root, worktree.SubagentBundleOptions{
-		Head: out.Code.Head, KnownCommits: []string{out.Code.Base}, BundlePath: path, MaxBundleBytes: t.BundleLimit})
+		OwnerID: e.progress.MessageID, Head: out.Code.Head, KnownCommits: []string{out.Code.Base},
+		BundlePath: path, MaxBundleBytes: t.BundleLimit,
+	})
 	if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 		return Answer{Part: &Part{Kind: kind, Size: large.Size}, Limit: large.Limit}, nil
 	}
@@ -246,9 +248,23 @@ func (t *Target) closeReturn(ctx context.Context, e *entry, dir string, received
 			return Answer{}, err
 		}
 	}
-	if slices.Contains(receivedParts, bundlePart) && e.progress.Child && e.progress.Path != "" {
+	if slices.Contains(receivedParts, bundlePart) && e.progress.Child && e.progress.Path != "" &&
+		!e.progress.PinsReleased {
 		if err := t.dropPins(ctx, e); err != nil {
 			return Answer{}, err
+		}
+		if e.row.Phase == closed {
+			// A late receipt must not restart the retention period.
+			next := e.row
+			raw, err := encode(&e.progress)
+			if err != nil {
+				return Answer{}, err
+			}
+			next.ProgressJSON = raw
+			if err := t.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
+				return Answer{}, err
+			}
+			e.row = next
 		}
 	}
 	if e.row.Phase != closed {

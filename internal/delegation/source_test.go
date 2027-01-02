@@ -414,8 +414,88 @@ func (*grantParent) EffectiveMCPAuthority(context.Context, string) (store.Sessio
 }
 func (*grantParent) RemoteChildDepth(context.Context, *session.Info) (int, error) { return 1, nil }
 
+type pinWorkspace struct {
+	worktree.WorkspaceResolver
+	root string
+	err  error
+}
+
+func (w *pinWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	if w.err != nil {
+		return worktree.Workspace{}, w.err
+	}
+	return worktree.Workspace{ID: "project", Root: w.root}, nil
+}
+
+func pinRepository(t *testing.T) (*worktree.Service, *pinWorkspace, func(...string) string) {
+	t.Helper()
+	ws := &pinWorkspace{root: t.TempDir()}
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := runner.Run(t.Context(), ws.root, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, stderr)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init")
+	git(
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.org",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"base",
+	)
+	trees := worktree.NewService(
+		nil,
+		runner,
+		worktree.WithWorkspaceResolver(ws),
+		worktree.WithMoveLoopbackHTTPForTests(),
+	)
+	t.Cleanup(trees.Close)
+	return trees, ws, git
+}
+
 func TestSourceRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only pins without a committed reservation", func(t *testing.T) {
+		t.Parallel()
+		s, _ := seedSource(t, starting)
+		trees, ws, git := pinRepository(t)
+		s.Trees = trees
+		ctx := t.Context()
+		head := git("rev-parse", "HEAD")
+		for _, id := range []string{"interrupted", "first"} {
+			if err := s.trackInputPin(id, ws.root); err != nil {
+				t.Fatal(err)
+			}
+			if err := trees.PinSubagentCommit(ctx, ws.root, id, head); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Recover(ctx, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git(
+			"for-each-ref",
+			"--format=%(refname)",
+			"refs/compozy/",
+		); refs != "refs/compozy/delegations/first/"+head {
+			t.Fatal(refs)
+		}
+		if _, err := os.Stat(filepath.Join(s.Home, inputStageRoot, "interrupted")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should close removed attempts and a detached cancel (UT-020)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)

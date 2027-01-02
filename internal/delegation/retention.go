@@ -42,11 +42,7 @@ func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation)
 		return err
 	}
 	if root := e.req.ProjectRoot; root != "" {
-		if _, err := os.Stat(root); err == nil {
-			if err := s.Trees.DropSubagentPins(ctx, root, current.DelegationID); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
+		if err := dropProjectPins(ctx, s.Trees, root, current.DelegationID); err != nil {
 			return err
 		}
 	}
@@ -57,15 +53,25 @@ func (s *Source) releaseInputs(ctx context.Context, row *store.SourceDelegation)
 
 func (s *Source) Recover(ctx context.Context, logger *slog.Logger) error {
 	if s.Home != "" {
-		if err := s.recoverReturnStages(ctx); err != nil {
-			return err
+		if err := errors.Join(
+			s.recoverStages(ctx, inputStageRoot, s.reconcileInputPin),
+			s.recoverStages(ctx, returnStageRoot, s.recoverReturnStage),
+		); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			logger.WarnContext(ctx, "Cannot remove interrupted delegation files", "error", err)
 		}
 	}
 	return s.releasePendingInputs(ctx, logger)
 }
 
-func (s *Source) recoverReturnStages(ctx context.Context) error {
-	dir := filepath.Join(s.Home, returnStageRoot)
+func (s *Source) recoverStages(
+	ctx context.Context,
+	root string,
+	recoverStage func(context.Context, string) error,
+) error {
+	dir := filepath.Join(s.Home, root)
 	files, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -73,23 +79,25 @@ func (s *Source) recoverReturnStages(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failures error
 	for _, file := range files {
 		if !file.IsDir() || !validID.MatchString(file.Name()) {
 			continue
 		}
-		if err := s.recoverReturnStage(ctx, file.Name()); err != nil {
+		unlock, err := s.locks.acquire(ctx, file.Name())
+		if err != nil {
 			return err
 		}
+		err = recoverStage(ctx, file.Name())
+		unlock()
+		if err != nil {
+			failures = errors.Join(failures, err)
+		}
 	}
-	return nil
+	return failures
 }
 
 func (s *Source) recoverReturnStage(ctx context.Context, id string) error {
-	unlock, err := s.locks.acquire(ctx, id)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 	row, err := s.DB.SourceDelegation(ctx, id)
 	switch {
 	case errors.Is(err, store.ErrDelegationNotFound):

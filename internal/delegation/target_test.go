@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -537,8 +539,95 @@ func TestTargetSlotWait(t *testing.T) {
 	}
 }
 
+type interruptPreparation struct{ Journals }
+
+func (db interruptPreparation) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if next.PreparedJSON != "" {
+		return io.ErrUnexpectedEOF
+	}
+	return db.Journals.SaveTargetDelegation(ctx, old, next)
+}
+
 func TestTargetRetention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release pins on cancellation after an interrupted prepare", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		trees, ws, git := pinRepository(t)
+		target.Trees = trees
+		server := httptest.NewServer(http.NotFoundHandler())
+		t.Cleanup(server.Close)
+		git("remote", "add", "origin", server.URL)
+		ctx := t.Context()
+		head := git("rev-parse", "HEAD")
+		call.Admission.Request.Head, call.Admission.Request.Pack.Commit = head, head
+		if _, err := target.Handle(ctx, owner, admit, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		db := target.DB
+		target.DB = interruptPreparation{db}
+		if _, err := target.Handle(ctx, owner, prepare, call, nil); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(err)
+		}
+		target.DB = db
+		if refs := git("for-each-ref", "--format=%(objectname)", "refs/compozy/"); refs != head {
+			t.Fatal(refs)
+		}
+		ws.err = workspace.ErrWorkspaceNotFound
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git("for-each-ref", "refs/compozy/"); refs != "" {
+			t.Fatal(refs)
+		}
+	})
+	for _, when := range []string{"before", "after"} {
+		t.Run("Should retire a project removed "+when+" close", func(t *testing.T) {
+			t.Parallel()
+			target, owner, call := testTarget(t)
+			trees, ws, git := pinRepository(t)
+			target.Trees = trees
+			ctx := t.Context()
+			now := time.Now().UTC()
+			target.Now = func() time.Time { return now }
+			e := preparedEntry(t, target, owner, call)
+			e.progress.Child, e.progress.Path, e.progress.PinRoot = true, ws.root, ws.root
+			if err := trees.PinSubagentCommit(
+				ctx,
+				ws.root,
+				e.progress.MessageID,
+				git("rev-parse", "HEAD"),
+			); err != nil {
+				t.Fatal(err)
+			}
+			e.row.ResultJSON = "{}"
+			if err := target.save(ctx, e, settled, false); err != nil {
+				t.Fatal(err)
+			}
+			if when == "before" {
+				ws.err = workspace.ErrWorkspaceNotFound
+			}
+			call.Received = []string{bundlePart}
+			if _, err := target.Handle(ctx, owner, closeOp, call, nil); err != nil {
+				t.Fatal(err)
+			}
+			ws.err = workspace.ErrWorkspaceNotFound
+			saved, err := target.load(ctx, "source", call.ID)
+			if err != nil || !saved.progress.PinsReleased || git("for-each-ref", "refs/compozy/") != "" {
+				t.Fatal(saved, err)
+			}
+			now = now.Add(retentionPeriod + time.Second)
+			if err := target.retention(ctx, slog.Default()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(target.directory(e)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if _, err := target.load(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
+				t.Fatal(err)
+			}
+		})
+	}
 	target, owner, call := testTarget(t)
 	ctx := t.Context()
 	now := time.Now().UTC()
