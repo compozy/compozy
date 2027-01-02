@@ -18,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
 func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
@@ -170,6 +171,45 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		}
 		f.want(t, f.a, `SELECT state||'/'||pause_reason FROM agent_instances`, "paused/operator")
 		f.want(t, f.a, `SELECT state FROM notice_pushes`, "waiting")
+	})
+	t.Run("Should count a started pick without another dispatch and keep the other pick queued", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.seedPending(t)
+		ctx := t.Context()
+		f.exec(t, f.a, `UPDATE agent_instance_reports SET picks_tracked=1 WHERE id='report'`)
+		payload, err := f.a.Instances().ExportMove(ctx, &f.x, f.freeze(t), jsontext.Value(`{}`),
+			func(_ context.Context, _, _, message string) (bool, error) {
+				return message == "pick:report:1" || message == "monitor:started", nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arrival := f.prepare(t, payload)
+		f.x.Generation++
+		repo := f.b.Instances()
+		if err := repo.ActivateMove(ctx, &f.x, arrival, "target-main", "binding", "user",
+			map[string]string{"act-job": "revision"}); err != nil {
+			t.Fatal(err)
+		}
+		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:1'`, "0")
+		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:0'`, "1")
+		f.want(t, f.b, `SELECT picked_at FROM agent_instance_proposal_picks WHERE report_id='report' AND proposal_index=1
+ AND queue_entry_id IS NULL AND target_session_id='' AND event_id='check-event'`, store.FormatTimestamp(f.now))
+		for _, tc := range []struct {
+			since time.Time
+			want  int64
+		}{{f.now.Add(-time.Hour), 1}, {f.now, 0}} {
+			count, err := repo.readQueries.CountAutoPicks(ctx, sqlcgen.CountAutoPicksParams{
+				InstanceID: f.x.InstanceID, PickedAt: store.FormatTimestamp(tc.since)})
+			if err != nil || count != tc.want {
+				t.Fatalf("auto picks = %d, want %d, error %v", count, tc.want, err)
+			}
+		}
+		catalog, err := repo.InstanceCatalog(ctx, []string{f.x.InstanceID}, true)
+		if err != nil || len(catalog) != 1 || catalog[0].Summary.PendingProposalsCount != 0 {
+			t.Fatalf("catalog = %+v, error %v", catalog, err)
+		}
 	})
 	t.Run("Should transfer each unstarted pick and wake once and defer one Act fire", func(t *testing.T) {
 		t.Parallel()

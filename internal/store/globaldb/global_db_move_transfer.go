@@ -84,7 +84,7 @@ func (r *InstanceRepo) ExportMove(ctx context.Context, x *instancemove.Transfer,
 			if err != nil {
 				return err
 			}
-			data.Rows, err = scope.exportRows(ctx, tx, x.MaxPayloadBytes-int64(len(assets)))
+			data.Rows, err = scope.exportRows(ctx, tx, x.MaxPayloadBytes-int64(len(assets)), &data.Queue)
 			return err
 		},
 	)
