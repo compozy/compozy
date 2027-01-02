@@ -204,6 +204,11 @@ func (s *Source) resumeStart(ctx context.Context, e *sendEntry) error {
 		return errInvalid
 	}
 	state := &answer.Changes[0]
+	// The target can retain a hook refusal after it removes the staged files.
+	if state.Failure != nil && state.Failure.Code == spawnHookDenied &&
+		(state.Phase == reserved || state.Phase == received || state.Phase == closed) {
+		return s.reject(ctx, e, failure{code: spawnHookDenied}, state.Phase != closed)
+	}
 	if state.Phase != reserved && state.Phase != received {
 		return s.apply(ctx, e, state)
 	}
