@@ -446,21 +446,27 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 
 func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session) {
 	t.Helper()
-	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), opts...)
+	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), nil, opts...)
 }
 
 func interruptedRestartWithBudget(
 	t *testing.T,
 	cfg compozyconfig.SessionRestartConfig,
+	queue *queueTransientFailureStore,
 	opts ...Option,
 ) (*harness, *Session) {
 	t.Helper()
 	ctx := t.Context()
 	db := openManagerInputQueueStore(t)
+	var inputs store.SessionInputQueueStore = db
+	if queue != nil {
+		queue.GlobalDB = db
+		inputs = queue
+	}
 	h := newHarness(t, append(opts,
 		WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
-		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(db),
+		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(inputs),
 	)...)
 	workspace := h.resolver.byRef[h.workspaceID]
 	workspace.Config.Session.Restart = cfg
@@ -774,7 +780,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 				MaxAttempts:  tc.limit,
 				Window:       9 * time.Minute,
 			}
-			h, target := interruptedRestartWithBudget(t, cfg)
+			queue := &queueTransientFailureStore{}
+			h, target := interruptedRestartWithBudget(t, cfg, queue)
 			m := h.manager
 			jobs := restart(h, target)
 			m.reserveRestartInput(target.ID)
@@ -800,6 +807,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 					if err != nil || manual.Status != store.SessionPromptResultStatusQueued {
 						t.Fatalf("manual input = %+v, error = %v", manual, err)
 					}
+					queue.blockCancel.Store(true)
+					t.Cleanup(func() { queue.blockCancel.Store(false) })
 				}
 			}
 			if tc.outages < tc.limit {
@@ -811,8 +820,19 @@ func TestRestartContinuationRetry(t *testing.T) {
 				}
 				return
 			}
+			if _, err := m.Resume(ctx, target.ID); !errors.Is(err, ErrPromptInProgress) {
+				t.Fatalf("resume before queue cancellation = %v", err)
+			}
+			_, sendErr := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "during cancellation"})
+			if !errors.Is(sendErr, ErrPromptInProgress) {
+				t.Fatalf("admission during queue cancellation = %v", sendErr)
+			}
+			queue.blockCancel.Store(false)
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
 			if _, held := m.restartInputsHeld.Load(target.ID); held || len(jobs) != 0 {
-				t.Fatal("the configured limit did not release the hold")
+				t.Fatal("the committed cancellation did not release the hold")
 			}
 			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
 			if err != nil || len(rows) != 1 {
@@ -820,7 +840,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 			}
 			checkpoint, err := decodeRestartCheckpoint(rows[0])
 			if err != nil || checkpoint.Reason != "restart_limit_workspace_unavailable" ||
-				checkpoint.Window != cfg.Window {
+				checkpoint.WindowNanos != cfg.Window.Nanoseconds() {
 				t.Fatalf("refusal = %+v, error = %v", checkpoint, err)
 			}
 			entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)

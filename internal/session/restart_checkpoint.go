@@ -40,7 +40,8 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 	checkpoint.Runtime = storeSessionRuntimeSelection(effectiveRuntimeFromMeta(&meta))
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
-	checkpoint.MaxAttempts, checkpoint.Window = active.restartConfig.MaxAttempts, active.restartConfig.Window
+	checkpoint.MaxAttempts = active.restartConfig.MaxAttempts
+	checkpoint.WindowNanos = active.restartConfig.Window.Nanoseconds()
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
 	if active.restartBoundary != nil {
 		checkpoint.NoticeDeliveredFor = active.restartBoundary.NoticeDeliveredFor

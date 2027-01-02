@@ -29,44 +29,71 @@ type restartInputHold struct {
 	manual  *restartManualInputs
 }
 
-// The same batch follows the reservation across claims and backoff. A prompt can
-// commit after the refusal, so registration and refusal share a lock.
+// Admission reserves a slot before it writes to the queue. A refusal closes
+// admission and keeps the hold until each reserved entry has settled.
 type restartManualInputs struct {
-	mu      sync.Mutex
-	entries []string
-	refused bool
+	mu        sync.Mutex
+	entries   []string
+	admitting int
+	refused   bool
 }
 
-func (m *Manager) trackRestartManualInput(hold *restartInputHold, id, entry string) {
+func beginRestartManualInput(reservation any, req *promptRequest, parked, instance bool) (*restartManualInputs, error) {
+	hold, ok := reservation.(*restartInputHold)
+	if !ok || parked || instance || req.appIngress || !isOperatorPromptMeta(req.meta) || req.meta.Origin.IsComponent() {
+		return nil, nil
+	}
 	batch := hold.manual
 	batch.mu.Lock()
-	refused := batch.refused
-	if !refused {
-		batch.entries = append(batch.entries, entry)
+	defer batch.mu.Unlock()
+	if batch.refused {
+		return nil, ErrPromptInProgress
 	}
-	batch.mu.Unlock()
-	if refused {
-		m.cancelRefusedInputs(id, []string{entry})
+	batch.admitting++
+	return batch, nil
+}
+
+func (batch *restartManualInputs) admitted(result *SendPromptResult) {
+	if batch == nil {
+		return
+	}
+	batch.mu.Lock()
+	defer batch.mu.Unlock()
+	batch.admitting--
+	if !result.Replayed && result.Status == store.SessionPromptResultStatusQueued && result.QueueEntryID != "" {
+		batch.entries = append(batch.entries, result.QueueEntryID)
 	}
 }
 
-func (m *Manager) cancelRefusedInputs(id string, entries []string) {
-	// Only cancel manual entries accepted behind this interruption. Older work,
-	// quota replays, agent messages and synthetic wakes have separate owners.
+func (m *Manager) cancelRefusedInputs(id string, claim *restartInputHold) {
 	ctx := m.resumeLifecycle.retryCtx
+	batch := claim.manual
 	cancel := func(entry string) bool {
 		err := m.cancelUndeliverableInput(ctx, id, entry, nil)
-		return errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) || !queueStoreRetryable(ctx, err)
+		return err == nil || errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) ||
+			errors.Is(err, store.ErrSessionInputQueueEntryNotFound) || errors.Is(err, store.ErrSessionNotFound)
 	}
-	pending := slices.DeleteFunc(entries, cancel)
-	if len(pending) == 0 {
+	settled := func() bool {
+		batch.mu.Lock()
+		batch.refused = true
+		admitting := batch.admitting
+		batch.mu.Unlock()
+		// Once admission is closed and all writers returned, only this job owns the entries.
+		if admitting != 0 {
+			return false
+		}
+		batch.entries = slices.DeleteFunc(batch.entries, cancel)
+		return len(batch.entries) == 0
+	}
+	if settled() {
+		m.restartInputsHeld.CompareAndDelete(id, claim)
 		return
 	}
 	m.startTrackedPromptTask(func() {
+		defer m.restartInputsHeld.CompareAndDelete(id, claim)
 		delay := defaultSubagentRecoveryRetryDelay
 		for waitForQueuedInputRetry(ctx, delay) {
-			pending = slices.DeleteFunc(pending, cancel)
-			if len(pending) == 0 {
+			if settled() {
 				return
 			}
 			delay = min(2*delay, subagentWakeMaxRetryDelay)
@@ -255,12 +282,8 @@ func (m *Manager) runClaimedRestart(
 func (m *Manager) finishRestartInput(ctx context.Context, id string, claim *restartInputHold, resumed, refused bool) {
 	_, live := m.Get(id)
 	if refused && !live && !m.daemonShuttingDown() {
-		batch := claim.manual
-		batch.mu.Lock()
-		batch.refused = true
-		entries := batch.entries
-		batch.mu.Unlock()
-		m.cancelRefusedInputs(id, entries)
+		m.cancelRefusedInputs(id, claim)
+		return
 	}
 	m.restartInputsHeld.CompareAndDelete(id, claim)
 	if m.daemonShuttingDown() {

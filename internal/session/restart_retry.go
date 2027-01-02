@@ -276,7 +276,10 @@ func (m *Manager) restartRetryConfig(ctx context.Context, meta *store.SessionMet
 		return workspace.Config.Session.Restart
 	}
 	if boundary != nil {
-		cfg := compozyconfig.SessionRestartConfig{MaxAttempts: boundary.MaxAttempts, Window: boundary.Window}
+		cfg := compozyconfig.SessionRestartConfig{
+			MaxAttempts: boundary.MaxAttempts,
+			Window:      time.Duration(boundary.WindowNanos),
+		}
 		if cfg.Validate() == nil {
 			return cfg
 		}

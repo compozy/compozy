@@ -4816,6 +4816,7 @@ type queueTransientFailureStore struct {
 	peekFailures    atomic.Int32
 	claimFailures   atomic.Int32
 	releaseFailures atomic.Int32
+	blockCancel     atomic.Bool
 }
 
 func takeQueueFailure(remaining *atomic.Int32) error {
@@ -4823,6 +4824,15 @@ func takeQueueFailure(remaining *atomic.Int32) error {
 		return errors.New("database is locked")
 	}
 	return nil
+}
+
+func (s *queueTransientFailureStore) CancelSessionInput(
+	ctx context.Context, sessionID, entryID string, now time.Time,
+) (store.SessionInputQueueEntry, error) {
+	if s.blockCancel.Load() {
+		return store.SessionInputQueueEntry{}, errors.New("queue cancellation unavailable")
+	}
+	return s.GlobalDB.CancelSessionInput(ctx, sessionID, entryID, now)
 }
 
 func (s *queueTransientFailureStore) PeekNextSessionInput(

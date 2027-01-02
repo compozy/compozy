@@ -179,6 +179,18 @@ func (m *Manager) admitTargetPrompt(
 	if err := req.validateRestartHold(held); err != nil {
 		return SendPromptResult{}, err
 	}
+	return m.deliverTargetPrompt(ctx, target, preparation, admissionReq, reservation, parked, queuedInstance)
+}
+
+func (m *Manager) deliverTargetPrompt(
+	ctx context.Context, target *promptAdmissionTarget, preparation sendPromptPreparation,
+	admissionReq store.SessionPromptAdmissionRequest, reservation any, parked, queuedInstance bool,
+) (SendPromptResult, error) {
+	batch, err := beginRestartManualInput(reservation, &preparation.request, parked, queuedInstance)
+	if err != nil {
+		return SendPromptResult{}, err
+	}
+	queueOnly := parked || queuedInstance || reservation != nil
 	var result SendPromptResult
 	if parked || (queueOnly && target.session == nil) {
 		result, err = m.enqueueAdmittedOfflinePrompt(
@@ -191,11 +203,7 @@ func (m *Manager) admitTargetPrompt(
 	} else {
 		result, err = m.dispatchAdmittedPrompt(ctx, target, preparation, admissionReq, queueOnly)
 	}
-	if hold, ok := reservation.(*restartInputHold); ok && !parked && !queuedInstance && err == nil &&
-		!result.Replayed && result.Status == store.SessionPromptResultStatusQueued && !req.appIngress &&
-		isOperatorPromptMeta(req.meta) && !req.meta.Origin.IsComponent() {
-		m.trackRestartManualInput(hold, req.target, result.QueueEntryID)
-	}
+	batch.admitted(&result)
 	return result, err
 }
 
