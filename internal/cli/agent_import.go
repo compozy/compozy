@@ -126,6 +126,12 @@ func applyAgentImport(
 		return err
 	}
 	summary := fmt.Sprintf(commandLabel(cmd, "Imported %s. Paused routines: %d."), result.Agent, result.PausedRoutines)
+	if !result.Created {
+		summary += "\n" + commandLabel(
+			cmd,
+			"This agent was already here. Its heartbeat and its settings did not change.",
+		)
+	}
 	if result.CatalogPending {
 		summary += "\n" + commandLabel(cmd, "The catalog update failed. The agent is on disk.")
 	}

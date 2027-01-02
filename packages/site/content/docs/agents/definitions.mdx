@@ -66,6 +66,7 @@ The preview selects the newest notes that fit. Suspicious items require review. 
 The import creates a global definition. It does not start an instance. Heartbeat stays off and routines stay paused.
 The original app can still run the same routines. Check that app before you enable a routine.
 If a routine fails, the result lists it and keeps the agent. A repeat import uses `import.json` to skip imported items.
+It does not change the heartbeat or the settings of the agent.
 
 For HTTP or UDS, read `GET /api/agent-imports/sources`. Send the chosen `source_id` to `POST /api/agent-imports/plans`.
 Send the plan `digest` and the selected item IDs in `selection` to `POST /api/agent-imports/plans/{id}/apply`.

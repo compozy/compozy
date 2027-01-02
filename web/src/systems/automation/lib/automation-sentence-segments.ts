@@ -1,7 +1,9 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 /** The event, project, link and condition parts of the automation sentence. */
 
+import type { AutomationFilterRule } from "../types";
+import { ruleOperatorLabel } from "./automation-filter-operators";
 import { SOURCE_CHANGED, readyTriggerOf, readyTriggerTarget } from "./automation-trigger-templates";
 import { parseEventSelection } from "./trigger-event-id";
 import { humanizeFilterKey } from "./trigger-filter";
@@ -37,33 +39,71 @@ export function missing(text: string): AutomationSentenceSegment {
   return { text, emphasis: true, missing: true };
 }
 
+interface SentenceCondition {
+  key: string;
+  op: string;
+  value: string;
+}
+
+/** Both kinds of condition in one list. A blank one says nothing yet. */
+function sentenceConditions(
+  filter: Readonly<Record<string, string>> | null | undefined,
+  rules: readonly AutomationFilterRule[] | null | undefined
+): SentenceCondition[] {
+  return [
+    ...Object.entries(filter ?? {}).map(([key, value]) => ({ key, op: "equals", value })),
+    ...(rules ?? []).map(rule => ({
+      key: rule.field,
+      op: rule.op,
+      value: (rule.value ?? []).join(", "),
+    })),
+  ]
+    .map(({ key, op, value }) => ({ key: key.trim(), op, value: value.trim() }))
+    .filter(({ key, value }) => key !== "" && value !== "");
+}
+
+function conditionClause(
+  { key, op, value }: SentenceCondition,
+  locale: Locale
+): AutomationSentenceSegment[] {
+  const prose = humanizeFilterKey(key, locale);
+  if (op === "exists") {
+    return [
+      plain(
+        value.toLowerCase() === "true"
+          ? m.automation_rule_present({ field: prose }, { locale })
+          : m.automation_rule_absent({ field: prose }, { locale })
+      ),
+    ];
+  }
+  if (op !== "equals") return [plain(`${prose} ${ruleOperatorLabel(op, locale)} `), strong(value)];
+  return (key === "stop_reason" || key === "data.stop_reason") && value === "error"
+    ? [plain(m.automation_an_error({}, { locale }))]
+    : [plain(`${prose} `), strong(value)];
+}
+
 /** `with an error`, `with action deploy on main`, `with stop reason timeout and kind x`. */
 export function conditionSegments(
   filter: Readonly<Record<string, string>> | null | undefined,
+  rules: readonly AutomationFilterRule[] | null | undefined,
   locale = getLocale()
 ): AutomationSentenceSegment[] {
-  let branch: string | null = null;
-  const clauses: AutomationSentenceSegment[][] = [];
-  for (const [rawKey, rawValue] of Object.entries(filter ?? {})) {
-    const key = rawKey.trim();
-    const value = rawValue.trim();
-    if (key === "" || value === "") continue;
-    const prose = humanizeFilterKey(key, locale);
-    if ((key === "branch" || key === "data.branch") && branch === null) branch = value;
-    else if ((key === "stop_reason" || key === "data.stop_reason") && value === "error")
-      clauses.push([plain(m.automation_an_error({}, { locale }))]);
-    else clauses.push([plain(`${prose} `), strong(value)]);
-  }
-  if (clauses.length === 0 && branch === null) return [];
+  const conditions = sentenceConditions(filter, rules);
+  const branch = conditions.find(
+    ({ key, op }) => op === "equals" && (key === "branch" || key === "data.branch")
+  );
+  const clauses = conditions
+    .filter(condition => condition !== branch)
+    .map(condition => conditionClause(condition, locale));
+  if (conditions.length === 0) return [];
   const segments: AutomationSentenceSegment[] = [plain(m.automation_with({}, { locale }))];
   clauses.forEach((clause, index) => {
     if (index > 0) segments.push(plain(m.automation_and({}, { locale })));
     segments.push(...clause);
   });
-  if (branch !== null) {
-    if (clauses.length === 0)
-      segments.push(plain(m.automation_branch({}, { locale })), strong(branch));
-    else segments.push(plain(m.automation_on({}, { locale })), strong(branch));
+  if (branch) {
+    const glue = clauses.length === 0 ? m.automation_branch : m.automation_on;
+    segments.push(plain(glue({}, { locale })), strong(branch.value));
   }
   return segments;
 }

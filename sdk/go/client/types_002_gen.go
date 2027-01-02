@@ -197,6 +197,7 @@ type AgentImportResult struct {
 	CatalogPending    bool     `json:"catalog_pending,omitzero"`
 	ProvenancePending bool     `json:"provenance_pending,omitzero"`
 	Agent             string   `json:"agent"`
+	Created           bool     `json:"created"`
 	PausedRoutines    int      `json:"paused_routines"`
 	FailedRoutines    []string `json:"failed_routines"`
 	SourceMayStillRun bool     `json:"source_may_still_run"`

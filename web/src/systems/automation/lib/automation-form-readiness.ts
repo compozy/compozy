@@ -15,6 +15,7 @@ import {
 import { scheduleDeliveryMode } from "./automation-drafts";
 import { humanizeFireWindow } from "./automation-formatters";
 import { scheduleReadout } from "./automation-form-schedule";
+import { automationFormRules } from "./automation-form-conditions";
 import { incompleteRuleRows } from "./automation-filter-rules";
 import { checkProblem } from "./automation-precheck";
 import { SOURCE_CHANGED, templateReady } from "./automation-trigger-templates";
@@ -105,12 +106,6 @@ export function incompleteConditionRows(
   return problems;
 }
 
-/** The rules of a ready trigger do not apply to a link, so they cannot block it. */
-function rulesValid(draft: AutomationFormDraft): boolean {
-  if (!draft.rules || (draft.template_id && draft.start !== "event")) return true;
-  return incompleteRuleRows(draft.rules).size === 0;
-}
-
 function requiredReadsValid(draft: AutomationFormDraft): boolean {
   if (draft.start !== "schedule" || !draft.required_reads || draft.required_reads.length === 0) {
     return true;
@@ -159,7 +154,8 @@ export function automationFormReady(
   const conditionsValid =
     draft.start === "schedule"
       ? checkProblem(draft.precheck, draft.scope === "workspace") === null
-      : incompleteConditionRows(draft.conditions).size === 0 && rulesValid(draft);
+      : incompleteConditionRows(draft.conditions).size === 0 &&
+        incompleteRuleRows(automationFormRules(draft)).size === 0;
   return (
     draft.name.trim() !== "" &&
     locationValid(draft) &&

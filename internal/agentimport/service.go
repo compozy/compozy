@@ -248,6 +248,7 @@ func (s *Service) Apply(
 		jobs = nil
 	}
 	result := s.createJobs(ctx, &t, items, jobs)
+	result.Created = target.Imported == nil
 	result.CatalogPending = pending
 	return result, nil, nil
 }

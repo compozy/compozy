@@ -1,7 +1,7 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
@@ -896,6 +896,54 @@ describe("Bring an agent from another app [UT-036]", () => {
     );
     expect(screen.getByText("1 routine is paused.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Open agent" })).toBeEnabled();
+  });
+
+  it("Should say that a new agent waits with its heartbeat off", async () => {
+    serveImport(importItemsFixture);
+    const user = await openPreview();
+    await user.click(importButton());
+
+    expect(await screen.findByText("3 items entered.")).toBeVisible();
+    expect(screen.getByText(/^The heartbeat is off\./)).toBeVisible();
+    expect(screen.queryByText(/^This agent was already here\./)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      locale: "en" as const,
+      entered: "1 item entered.",
+      kept: "This agent was already here. Its heartbeat and its settings did not change.",
+    },
+    {
+      locale: "pt-BR" as const,
+      entered: "1 item entrou.",
+      kept: "Este agente já estava aqui. O heartbeat e as configurações dele não mudaram.",
+    },
+  ])("Should say that an agent that existed keeps its settings ($locale)", async copy => {
+    serveImport([importItemFixture({ id: "note-9", title: "New note" })], () =>
+      HttpResponse.json({
+        ...importResultFixture,
+        created: false,
+        paused_routines: 0,
+        source_may_still_run: false,
+      })
+    );
+    const user = await openPreview();
+    const previous = getLocalePreference();
+    try {
+      await act(async () => setLocalePreference(copy.locale));
+      await user.click(importButton());
+
+      expect(await screen.findByText(copy.entered)).toBeVisible();
+      expect(screen.getByText(copy.kept)).toBeVisible();
+      for (const locale of ["en", "pt-BR"] as const) {
+        expect(
+          screen.queryByText(m.agent_import_heartbeat_off({}, { locale }))
+        ).not.toBeInTheDocument();
+      }
+    } finally {
+      await act(async () => setLocalePreference(previous));
+    }
   });
 
   it("Should ask for another name when the name is in use", async () => {

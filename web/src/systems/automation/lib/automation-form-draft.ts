@@ -1,4 +1,4 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 /**
  * One editor draft for every automation. The Starts choice decides the daemon
  * entity out of sight: a schedule saves a job, an event or a link saves a
@@ -10,6 +10,7 @@ import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/c
 
 import type {
   AutomationJob,
+  AutomationPrecheck,
   AutomationTrigger,
   CreateAutomationJobRequest,
   CreateAutomationTriggerRequest,
@@ -50,9 +51,12 @@ import {
 import {
   automationCondition,
   automationConditionsFilter,
+  automationFormRules,
   retainValidConditions,
+  retainValidRules,
   type AutomationCondition,
 } from "./automation-form-conditions";
+import type { AutomationCheckChoice } from "./automation-precheck";
 import type { EventDef } from "./trigger-catalog";
 import { localInputToDate, toRfc3339 } from "./cron-engine";
 
@@ -93,6 +97,10 @@ export type AutomationFormDraft = CreateAutomationJobRequest &
     unconfirmedAction?: string;
     /** Target computer that owns and runs a scheduled job (`_uiux.md` U4, UT-094). */
     computerId?: ComputerId;
+    /** The check of each kind that the person left. The save does not send it. */
+    keptChecks?: Partial<Record<AutomationCheckChoice, AutomationPrecheck>>;
+    /** The kinds that lost a secret or a confirmation with a change of the computer. */
+    clearedChecks?: readonly AutomationCheckChoice[];
   };
 
 export interface CreateAutomationFormDraftOptions {
@@ -131,22 +139,6 @@ export function createAutomationFormDraft(
       }
     : draft;
   return setAutomationFormStart(seeded, start, locale);
-}
-
-/** Switches the computer a new scheduled job will live on, clearing computer-local project selection. */
-export function setAutomationFormComputer(
-  draft: AutomationFormDraft,
-  computerId: ComputerId
-): AutomationFormDraft {
-  const nextComputerId = normalizeComputerId(computerId);
-  if (normalizeComputerId(draft.computerId) === nextComputerId) return draft;
-  return {
-    ...draft,
-    computerId: nextComputerId,
-    scope: "global",
-    workspace_id: undefined,
-    action_id: undefined,
-  };
 }
 
 /** Edit draft for a persisted job. */
@@ -221,10 +213,17 @@ export function setAutomationFormStart(
     if (start === "schedule") next.delivery_mode = scheduleDeliveryMode(draft.delivery_mode);
     else if (draft.delivery_mode === "act") delete next.delivery_mode;
   }
-  if (start !== "schedule") {
-    next.conditions = retainValidConditions(next.conditions, automationFormEventDef(next, locale));
-  }
-  return next;
+  return start === "schedule" ? next : retainFormConditions(next, locale);
+}
+
+/** Drops each condition that does not fit the event. The rules of a ready trigger stay with it. */
+function retainFormConditions(draft: AutomationFormDraft, locale: Locale): AutomationFormDraft {
+  const def = automationFormEventDef(draft, locale);
+  return {
+    ...draft,
+    conditions: retainValidConditions(draft.conditions, def),
+    ...(draft.rules && !draft.template_id ? { rules: retainValidRules(draft.rules, def) } : {}),
+  };
 }
 
 /** The event behind a draft: the link, a ready trigger, or an event of the catalog. */
@@ -243,8 +242,7 @@ export function setAutomationFormEvent(
 ): AutomationFormDraft {
   const { template_id: _template, template_config: _config, rules: _rules, ...rest } = draft;
   const next: AutomationFormDraft = { ...(draft.template_id ? rest : draft), event };
-  const def = automationFormEventDef({ ...next, start: "event" }, locale);
-  return { ...next, conditions: retainValidConditions(draft.conditions, def) };
+  return { ...retainFormConditions({ ...next, start: "event" }, locale), start: draft.start };
 }
 
 /** Switches to a ready trigger. Another source has other fields, so its rules start empty. */
@@ -262,10 +260,7 @@ export function setAutomationFormTemplate(
     template_config: { [param]: "", every: defaultEvery },
     rules: [],
   };
-  return {
-    ...next,
-    conditions: retainValidConditions(draft.conditions, automationFormEventDef(next, locale)),
-  };
+  return retainFormConditions(next, locale);
 }
 
 /** Changes the source of a ready trigger and keeps each value that the editor does not show. */
@@ -473,6 +468,7 @@ export function automationFormSentenceDraft(
       ? { template: { template_id: draft.template_id, template_config: draft.template_config } }
       : {}),
     filter: automationConditionsFilter(draft.conditions),
+    ...(draft.template_id ? {} : { filter_rules: filterRulesRequest(automationFormRules(draft)) }),
     webhook: { slug: draft.endpoint_slug, webhookId: draft.webhook_id },
     target: {
       kind: does,

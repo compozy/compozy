@@ -516,7 +516,7 @@ Read the summary.`)
 		s, p := previewSource(t, hermes{override: dir})
 		jobs := new(testJobs)
 		result, _, err := s.Apply(t.Context(), "profile", p.ID, selection(&p), jobs.create, nil)
-		if err != nil || len(jobs.saved) != 1 || jobs.saved[0].Enabled ||
+		if err != nil || !result.Created || len(jobs.saved) != 1 || jobs.saved[0].Enabled ||
 			!slices.Equal(result.FailedRoutines, []string{"Fail"}) {
 			t.Fatalf("result=%+v err=%v", result, err)
 		}
@@ -536,8 +536,9 @@ Read the summary.`)
 		if err != nil || len(next.Items) != 2 {
 			t.Fatalf("new items=%d err=%v", len(next.Items), err)
 		}
-		if _, _, err := s.Apply(t.Context(), "profile", next.ID, selection(&next), jobs.create, nil); err != nil {
-			t.Fatal(err)
+		repeated, _, err := s.Apply(t.Context(), "profile", next.ID, selection(&next), jobs.create, nil)
+		if err != nil || repeated.Created {
+			t.Fatalf("repeated result=%+v err=%v", repeated, err)
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != edited {
 			t.Fatal("local edit lost")

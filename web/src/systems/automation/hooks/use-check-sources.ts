@@ -21,7 +21,8 @@ const NO_SECRETS: CheckSecrets["items"] = [];
 export function useCheckSecrets(computerId?: ComputerId): CheckSecrets {
   const local = !isRemoteComputerId(normalizeComputerId(computerId));
   const { data, isError } = useVaultSecrets({ namespace: "automation" }, { enabled: local });
-  return { items: data ?? NO_SECRETS, isError };
+  // The cache can hold the Vault of this computer, which another computer does not have.
+  return local ? { items: data ?? NO_SECRETS, isError } : { items: NO_SECRETS, isError: false };
 }
 
 /** The MCP tools of the agent that a check can read. Empty for a Loop and for another computer. */
@@ -41,5 +42,5 @@ export function useCheckTools({
     ...agentToolsOptions(agentName ?? "", workspaceId || null, profile),
     enabled: local && Boolean(agentName),
   });
-  return (data ?? []).filter(item => item.tool_id.startsWith("mcp__"));
+  return (local ? (data ?? []) : []).filter(item => item.tool_id.startsWith("mcp__"));
 }

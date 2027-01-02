@@ -1,6 +1,5 @@
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 
 import { FieldDescription, PillGroup } from "@compozy/ui";
 
@@ -13,7 +12,6 @@ import {
   checkChoiceLabel,
   checkNeedsProject,
   checkParams,
-  createCheck,
   sameCheck,
   type AutomationCheckChoice,
 } from "../../../lib/automation-precheck";
@@ -44,25 +42,11 @@ export function CheckFirstSection({ automationId, draft, form, number }: CheckFi
   const check = draft.precheck ?? null;
   const choice = automationCheckChoice(check);
   const hasProject = form.effectiveScope === "workspace";
-  // The fields of each kind stay, so a person can compare two kinds without a loss.
-  const [kept, setKept] = useState<Partial<Record<AutomationCheckChoice, AutomationPrecheck>>>({});
   // Nobody can add the check of an extension here. A job that has one keeps it.
   const choices: readonly AutomationCheckChoice[] =
-    choice === "extension" || kept.extension
+    choice === "extension" || draft.keptChecks?.extension
       ? ["none", ...CHECK_KINDS, "extension"]
       : ["none", ...CHECK_KINDS];
-
-  const handleChoice = (next: AutomationCheckChoice) => {
-    if (next === choice) return;
-    if (check) setKept(current => ({ ...current, [choice]: check }));
-    if (next === "none") {
-      form.onCheckChange(null);
-      return;
-    }
-    const restored = kept[next];
-    if (restored) form.onCheckChange(restored);
-    else if (next !== "extension") form.onCheckChange(createCheck(next));
-  };
 
   return (
     <AutomationFormSection
@@ -80,7 +64,7 @@ export function CheckFirstSection({ automationId, draft, form, number }: CheckFi
           disabled: value !== choice && checkNeedsProject(value) && !hasProject,
           testId: `automation-check-${value}`,
         }))}
-        onChange={handleChoice}
+        onChange={form.onCheckKind}
         size="sm"
         value={choice}
       />
@@ -141,6 +125,7 @@ function CheckFields({
           <CheckKindFields
             check={check}
             choice={choice}
+            cleared={draft.clearedChecks?.includes(choice) ?? false}
             computerId={draft.computerId}
             onChange={change}
             owner={owner}
