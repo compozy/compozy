@@ -4920,7 +4920,11 @@ func testReserveReplayAfterRestart(t *testing.T, completed, unconfirmed bool) {
 			live, ok := restarted.Get(s.ID)
 			return ok && !live.IsPrompting() && len(prompts) > 0
 		})
-		if msg := <-prompts; !strings.Contains(msg, quotaSwitchHeader) || strings.Contains(msg, "question") {
+		// The replayed history keeps the original question. The request after it must not repeat the question.
+		msg := <-prompts
+		_, request, replayed := strings.Cut(msg, resumeReplayCloseTag)
+		if !replayed || !strings.HasPrefix(request, "\n\nUser request:\n\n"+quotaSwitchHeader) ||
+			strings.Contains(request, "question") {
 			t.Fatalf("reserve got the original input: %q", msg)
 		}
 	}
