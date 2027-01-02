@@ -44,7 +44,9 @@ func (h *BaseHandlers) UpdateSettingsGeneral(c *gin.Context) {
 		h.respondError(c, StatusForSettingsError(err), err)
 		return
 	}
-	if req.General.NativeAppsEnabled != nil && (!localNativeCaller(c) || !projectOperator(c)) {
+	native := req.General.NativeAppsEnabled != nil || req.General.NativeAppsOperatorQuiet != nil ||
+		req.General.NativeAppsActionTimeout != nil
+	if native && (!localNativeCaller(c) || !projectOperator(c)) {
 		nativeAppFailure(c, nativeapps.Denied())
 		return
 	}

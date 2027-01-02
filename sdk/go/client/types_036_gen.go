@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// SettingsMCPAuthConfigPayload is a daemon API value.
+type SettingsMCPAuthConfigPayload struct {
+	Registration    string   `json:"registration,omitempty"`
+	IssuerURL       string   `json:"issuer_url,omitempty"`
+	ClientID        string   `json:"client_id,omitempty"`
+	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
+	Scopes          []string `json:"scopes,omitempty"`
+}
+
 // SettingsMCPAuthConfigViewPayload is a daemon API value.
 type SettingsMCPAuthConfigViewPayload struct {
 	Registration           string   `json:"registration,omitempty"`

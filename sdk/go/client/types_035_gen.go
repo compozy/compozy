@@ -25,11 +25,16 @@ type SettingsAttentionResponse struct {
 
 // SettingsAutomationConfigPayload is a daemon API value.
 type SettingsAutomationConfigPayload struct {
-	Enabled           bool            `json:"enabled"`
-	Timezone          string          `json:"timezone"`
-	TimezoneInherited bool            `json:"timezone_inherited,omitempty"`
-	MaxConcurrentJobs int             `json:"max_concurrent_jobs"`
-	DefaultFireLimit  FireLimitConfig `json:"default_fire_limit"`
+	Enabled                   bool            `json:"enabled"`
+	Timezone                  string          `json:"timezone"`
+	TimezoneInherited         bool            `json:"timezone_inherited,omitempty"`
+	PrechecksEnabled          *bool           `json:"prechecks_enabled,omitzero"`
+	PrechecksTimeout          *string         `json:"prechecks_timeout,omitzero"`
+	PrechecksMaxConcurrent    *int            `json:"prechecks_max_concurrent,omitzero"`
+	PrechecksMinInterval      *string         `json:"prechecks_min_interval,omitzero"`
+	PrechecksFailureThreshold *int            `json:"prechecks_failure_threshold,omitzero"`
+	MaxConcurrentJobs         int             `json:"max_concurrent_jobs"`
+	DefaultFireLimit          FireLimitConfig `json:"default_fire_limit"`
 }
 
 // SettingsAutomationResponse is a daemon API value.
@@ -226,20 +231,24 @@ type SettingsGeneralActionsPayload struct {
 
 // SettingsGeneralConfigPayload is a daemon API value.
 type SettingsGeneralConfigPayload struct {
-	BusyInput         *SettingsBusyInputPayload  `json:"busy_input,omitzero"`
-	Limits            SettingsLimitsPayload      `json:"limits"`
-	Permissions       SettingsPermissionsPayload `json:"permissions"`
-	SessionTimeout    string                     `json:"session_timeout"`
-	IdleReleaseAfter  string                     `json:"idle_release_after,omitempty"`
-	HTTP              SettingsHTTPPayload        `json:"http"`
-	Daemon            SettingsDaemonPayload      `json:"daemon"`
-	Redact            SettingsRedactPayload      `json:"redact"`
-	Terminal          SettingsTerminalPayload    `json:"terminal"`
-	NativeAppsEnabled *bool                      `json:"native_apps_enabled,omitzero"`
-	Browser           *SettingsBrowserPayload    `json:"browser,omitzero"`
-	Desktop           *SettingsDesktopPayload    `json:"desktop,omitzero"`
-	Timezone          *string                    `json:"timezone,omitempty"`
-	Voice             *SettingsVoicePayload      `json:"voice,omitzero"`
+	BusyInput               *SettingsBusyInputPayload  `json:"busy_input,omitzero"`
+	Limits                  SettingsLimitsPayload      `json:"limits"`
+	Permissions             SettingsPermissionsPayload `json:"permissions"`
+	SessionTimeout          string                     `json:"session_timeout"`
+	IdleReleaseAfter        string                     `json:"idle_release_after,omitempty"`
+	HTTP                    SettingsHTTPPayload        `json:"http"`
+	Daemon                  SettingsDaemonPayload      `json:"daemon"`
+	Redact                  SettingsRedactPayload      `json:"redact"`
+	Terminal                SettingsTerminalPayload    `json:"terminal"`
+	ProviderFallbackOnLimit *bool                      `json:"provider_fallback_on_limit,omitzero"`
+	ProviderFallbackMinWait *string                    `json:"provider_fallback_min_wait,omitzero"`
+	NativeAppsOperatorQuiet *string                    `json:"native_apps_operator_quiet,omitzero"`
+	NativeAppsActionTimeout *string                    `json:"native_apps_action_timeout,omitzero"`
+	NativeAppsEnabled       *bool                      `json:"native_apps_enabled,omitzero"`
+	Browser                 *SettingsBrowserPayload    `json:"browser,omitzero"`
+	Desktop                 *SettingsDesktopPayload    `json:"desktop,omitzero"`
+	Timezone                *string                    `json:"timezone,omitempty"`
+	Voice                   *SettingsVoicePayload      `json:"voice,omitzero"`
 }
 
 // SettingsGeneralResponse is a daemon API value.
@@ -433,13 +442,4 @@ type SettingsMCPAuthBeginResponse struct {
 	ExpiresAt        time.Time `json:"expires_at"`
 	CallbackURL      string    `json:"callback_url"`
 	ManualSupported  bool      `json:"manual_supported"`
-}
-
-// SettingsMCPAuthConfigPayload is a daemon API value.
-type SettingsMCPAuthConfigPayload struct {
-	Registration    string   `json:"registration,omitempty"`
-	IssuerURL       string   `json:"issuer_url,omitempty"`
-	ClientID        string   `json:"client_id,omitempty"`
-	ClientSecretRef string   `json:"client_secret_ref,omitempty"`
-	Scopes          []string `json:"scopes,omitempty"`
 }

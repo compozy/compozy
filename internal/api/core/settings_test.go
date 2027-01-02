@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -1618,7 +1619,11 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 					DaemonInfo:       "/tmp/home/daemon.json",
 				},
 				Settings: settingspkg.GeneralSettings{
-					Limits: compozyconfig.LimitsConfig{MaxConcurrentAgents: 2},
+					ProviderFallbackOnLimit: new(false),
+					ProviderFallbackMinWait: new(6 * time.Minute),
+					NativeAppsOperatorQuiet: new(4 * time.Second),
+					NativeAppsActionTimeout: new(15 * time.Second),
+					Limits:                  compozyconfig.LimitsConfig{MaxConcurrentAgents: 2},
 					Permissions: compozyconfig.PermissionsConfig{
 						Mode: compozyconfig.PermissionModeApproveReads,
 					},
@@ -1676,10 +1681,15 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 			AvailableScopes: []settingspkg.ScopeKind{settingspkg.ScopeUser},
 			Automation: &settingspkg.AutomationSection{
 				Config: settingspkg.AutomationSettings{
-					Enabled:           true,
-					Timezone:          "UTC",
-					MaxConcurrentJobs: 2,
-					DefaultFireLimit:  automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
+					PrechecksEnabled:          new(false),
+					PrechecksTimeout:          new("5s"),
+					PrechecksMaxConcurrent:    new(2),
+					PrechecksMinInterval:      new("30s"),
+					PrechecksFailureThreshold: new(7),
+					Enabled:                   true,
+					Timezone:                  "UTC",
+					MaxConcurrentJobs:         2,
+					DefaultFireLimit:          automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
 				},
 				Runtime: settingspkg.AutomationRuntimeStatus{
 					HostTimezone:     "America/Sao_Paulo",
@@ -1856,6 +1866,13 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				if !ok {
 					t.Fatalf("general response = %T, want SettingsGeneralResponse", response)
 				}
+				c := payload.Config
+				if c.ProviderFallbackOnLimit == nil || *c.ProviderFallbackOnLimit ||
+					c.ProviderFallbackMinWait == nil || *c.ProviderFallbackMinWait != "6m0s" ||
+					c.NativeAppsOperatorQuiet == nil || *c.NativeAppsOperatorQuiet != "4s" ||
+					c.NativeAppsActionTimeout == nil || *c.NativeAppsActionTimeout != "15s" {
+					t.Fatalf("general controls = %+v", c)
+				}
 				if payload.Config.IdleReleaseAfter != "45m0s" || payload.Config.SessionTimeout != "30m0s" {
 					t.Fatalf(
 						"general config idle_release_after=%q session_timeout=%q, want 45m0s and the deprecated 30m0s",
@@ -1870,6 +1887,14 @@ func TestSettingsSectionAndCollectionConversions(t *testing.T) {
 				payload, ok := response.(contract.SettingsAutomationResponse)
 				if !ok {
 					t.Fatalf("automation response = %T, want SettingsAutomationResponse", response)
+				}
+				c := payload.Config
+				if c.PrechecksEnabled == nil || *c.PrechecksEnabled ||
+					c.PrechecksTimeout == nil || *c.PrechecksTimeout != "5s" ||
+					c.PrechecksMaxConcurrent == nil || *c.PrechecksMaxConcurrent != 2 ||
+					c.PrechecksMinInterval == nil || *c.PrechecksMinInterval != "30s" ||
+					c.PrechecksFailureThreshold == nil || *c.PrechecksFailureThreshold != 7 {
+					t.Fatalf("precheck controls = %+v", c)
 				}
 				if payload.Runtime.HostTimezone != "America/Sao_Paulo" || payload.Config.Timezone != "UTC" {
 					t.Fatalf("automation response = %#v, want distinct host and schedule zones", payload)
@@ -2171,6 +2196,33 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 			"config":            config,
 		})
 	}
+
+	t.Run("Should refuse each desktop time from a managed shell without the switch", func(t *testing.T) {
+		t.Parallel()
+		for _, key := range []string{"native_apps_action_timeout", "native_apps_operator_quiet"} {
+			fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+			var body contract.UpdateSettingsGeneralRequest
+			decodeJSON(t, generalBody("0s", nil), &body)
+			if key == "native_apps_action_timeout" {
+				body.Config.NativeAppsActionTimeout = new("10s")
+			} else {
+				body.Config.NativeAppsOperatorQuiet = new("10s")
+			}
+			body.Config.Terminal = validSettingsTerminalPayload()
+			resp := testutil.PerformRequestWithHeaders(
+				t,
+				fixture.Engine,
+				http.MethodPatch,
+				"/api/settings/general",
+				mustJSON(t, body),
+				map[string]string{agentidentity.HeaderShellSession: "session"},
+			)
+			if resp.Code != http.StatusForbidden || !strings.Contains(resp.Body.String(), "native_app_not_allowed") ||
+				fixture.Service.UpdateSectionCalls != 0 {
+				t.Fatalf("%s returned %d, body = %s", key, resp.Code, resp.Body.String())
+			}
+		}
+	})
 
 	t.Run("Should forward idle_release_after including the disabled value", func(t *testing.T) {
 		t.Parallel()
@@ -3045,7 +3097,11 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			path: "/api/settings/general",
 			body: contract.UpdateSettingsGeneralRequest{
 				Config: contract.SettingsGeneralConfigPayload{
-					Limits: contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
+					ProviderFallbackOnLimit: new(false),
+					ProviderFallbackMinWait: new("2m"),
+					NativeAppsOperatorQuiet: new("7s"),
+					NativeAppsActionTimeout: new("1m"),
+					Limits:                  contract.SettingsLimitsPayload{MaxConcurrentAgents: 2},
 					Permissions: contract.SettingsPermissionsPayload{
 						Mode: contract.SettingsPermissionModeApproveReads,
 					},
@@ -3059,6 +3115,13 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 				t.Helper()
 				if req.General == nil || req.General.Limits.MaxConcurrentAgents != 2 {
 					t.Fatalf("req.General = %#v, want populated general settings", req.General)
+				}
+				g := req.General
+				if g.ProviderFallbackOnLimit == nil || *g.ProviderFallbackOnLimit ||
+					g.ProviderFallbackMinWait == nil || *g.ProviderFallbackMinWait != 2*time.Minute ||
+					g.NativeAppsOperatorQuiet == nil || *g.NativeAppsOperatorQuiet != 7*time.Second ||
+					g.NativeAppsActionTimeout == nil || *g.NativeAppsActionTimeout != time.Minute {
+					t.Fatalf("general controls = %+v", g)
 				}
 			},
 		},
@@ -3115,16 +3178,24 @@ func TestUpdateSettingsSectionHandlersDelegateValidPayloads(t *testing.T) {
 			path: "/api/settings/automation",
 			body: contract.UpdateSettingsAutomationRequest{
 				Config: contract.SettingsAutomationConfigPayload{
-					Enabled:           true,
-					Timezone:          "UTC",
-					MaxConcurrentJobs: 2,
-					DefaultFireLimit:  automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
+					PrechecksEnabled:       new(false),
+					PrechecksMaxConcurrent: new(11),
+					Enabled:                true,
+					Timezone:               "UTC",
+					MaxConcurrentJobs:      2,
+					DefaultFireLimit:       automationmodel.FireLimitConfig{Max: 5, Window: "1m"},
 				},
 			},
 			assert: func(t *testing.T, req settingspkg.SectionUpdateRequest) {
 				t.Helper()
 				if req.Automation == nil || req.Automation.DefaultFireLimit.Max != 5 {
 					t.Fatalf("req.Automation = %#v, want populated automation config", req.Automation)
+				}
+				a := req.Automation
+				if a.PrechecksEnabled == nil || *a.PrechecksEnabled || a.PrechecksMaxConcurrent == nil ||
+					*a.PrechecksMaxConcurrent != 11 || a.PrechecksMinInterval != nil || a.PrechecksTimeout != nil ||
+					a.PrechecksFailureThreshold != nil {
+					t.Fatalf("precheck patch = %+v", a)
 				}
 			},
 		},

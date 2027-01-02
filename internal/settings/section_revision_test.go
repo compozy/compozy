@@ -711,6 +711,145 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should apply fallback and desktop times live and preserve omitted fields", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionGeneral, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := before.General.Settings
+		update.ProviderFallbackOnLimit = new(false)
+		update.ProviderFallbackMinWait = new(24 * time.Hour)
+		update.NativeAppsOperatorQuiet = new(time.Second)
+		update.NativeAppsActionTimeout = new(2 * time.Minute)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &update, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !result.Applied || result.RestartRequired || result.Revision == before.Revision {
+			t.Fatalf("general apply = %+v, error = %v", result, err)
+		}
+		update.ProviderFallbackOnLimit = nil
+		update.ProviderFallbackMinWait = nil
+		update.NativeAppsOperatorQuiet = nil
+		update.NativeAppsActionTimeout = new(5 * time.Second)
+		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &update, ExpectedRevision: result.Revision,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fallback, apps := active.Session.ProviderFallback, active.NativeApps
+		if fallback.OnLimit || fallback.MinWait != 24*time.Hour || apps.OperatorQuiet != time.Second ||
+			apps.ActionTimeout != 5*time.Second {
+			t.Fatalf("active fallback = %+v, desktop = %+v", fallback, apps)
+		}
+	})
+	t.Run("Should defer only the precheck concurrency change until restart", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAutomation, Scope: ScopeUser}
+		before, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		update := before.Automation.Config
+		update.PrechecksEnabled = new(false)
+		update.PrechecksTimeout = new("5m")
+		update.PrechecksMinInterval = new("10s")
+		update.PrechecksFailureThreshold = new(20)
+		update.PrechecksMaxConcurrent = new(32)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, Automation: &update, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !result.Applied || !result.RestartRequired ||
+			result.NextAction != lifecycle.NextActionRestartDaemon {
+			t.Fatalf("mixed precheck apply = %+v, error = %v", result, err)
+		}
+		saved, err := svc.GetSection(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved.Revision == before.Revision || saved.Revision != result.Revision ||
+			saved.Automation.Config.PrechecksMaxConcurrent == nil || *saved.Automation.Config.PrechecksMaxConcurrent != 32 {
+			t.Fatalf("saved prechecks = %+v", saved.Automation.Config)
+		}
+		update.PrechecksMaxConcurrent = nil
+		update.PrechecksEnabled = nil
+		update.PrechecksMinInterval = nil
+		update.PrechecksFailureThreshold = nil
+		update.PrechecksTimeout = new("1s")
+		next, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, Automation: &update, ExpectedRevision: saved.Revision,
+		})
+		if err != nil || !next.Applied || next.RestartRequired {
+			t.Fatalf("live precheck apply = %+v, error = %v", next, err)
+		}
+		active, err := svc.ActiveConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := compozyconfig.AutomationPrechecks{
+			Enabled: false, Timeout: "1s", MinInterval: "10s", FailureThreshold: 20,
+			MaxConcurrent: *before.Automation.Config.PrechecksMaxConcurrent,
+		}
+		if active.Automation.Prechecks != want {
+			t.Fatalf("active prechecks = %+v, want %+v", active.Automation.Prechecks, want)
+		}
+		if pending, err := svc.HasPendingConfigRestart(ctx); err != nil || !pending {
+			t.Fatalf("pending restart = %t, error = %v", pending, err)
+		}
+	})
+	t.Run("Should reject out-of-range controls without changing either section", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		for _, section := range []SectionName{SectionGeneral, SectionAutomation} {
+			req := SectionRequest{Section: section, Scope: ScopeUser}
+			before, err := svc.GetSection(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if section == SectionGeneral {
+				for i, change := range []func(*GeneralSettings){
+					func(v *GeneralSettings) { v.ProviderFallbackMinWait = new(59 * time.Second) },
+					func(v *GeneralSettings) { v.NativeAppsOperatorQuiet = new(61 * time.Second) },
+					func(v *GeneralSettings) { v.NativeAppsActionTimeout = new(4 * time.Second) },
+				} {
+					value := before.General.Settings
+					change(&value)
+					bad := SectionUpdateRequest{SectionRequest: req, General: &value}
+					if _, err := svc.UpdateSection(ctx, bad); !errors.Is(err, ErrValidation) {
+						t.Fatalf("general case %d returned %v", i, err)
+					}
+				}
+			} else {
+				for i, change := range []func(*AutomationSettings){
+					func(v *AutomationSettings) { v.PrechecksTimeout = new("301s") },
+					func(v *AutomationSettings) { v.PrechecksMaxConcurrent = new(0) },
+					func(v *AutomationSettings) { v.PrechecksMinInterval = new("9s") },
+					func(v *AutomationSettings) { v.PrechecksFailureThreshold = new(21) },
+				} {
+					value := before.Automation.Config
+					change(&value)
+					bad := SectionUpdateRequest{SectionRequest: req, Automation: &value}
+					if _, err := svc.UpdateSection(ctx, bad); !errors.Is(err, ErrValidation) {
+						t.Fatalf("automation case %d returned %v", i, err)
+					}
+				}
+			}
+			after, err := svc.GetSection(ctx, req)
+			if err != nil || after.Revision != before.Revision {
+				t.Fatalf("%s revision changed after invalid writes, error = %v", section, err)
+			}
+		}
+	})
 	t.Run("Should apply both Swarm settings to the active configuration", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

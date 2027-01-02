@@ -26533,6 +26533,11 @@ export interface components {
       default_fire_limit: components["schemas"]["FireLimitConfig"];
       enabled: boolean;
       max_concurrent_jobs: number;
+      prechecks_enabled?: boolean | null;
+      prechecks_failure_threshold?: number | null;
+      prechecks_max_concurrent?: number | null;
+      prechecks_min_interval?: string | null;
+      prechecks_timeout?: string | null;
       timezone: string;
       timezone_inherited?: boolean;
     };
@@ -26732,8 +26737,12 @@ export interface components {
       /** @description Idle time before a resumable idle session's agent process is released (session.supervision.idle_release_after); 0s disables it. Omit on update to keep the current value. */
       idle_release_after?: string;
       limits: components["schemas"]["SettingsLimitsPayload"];
+      native_apps_action_timeout?: string | null;
       native_apps_enabled?: boolean | null;
+      native_apps_operator_quiet?: string | null;
       permissions: components["schemas"]["SettingsPermissionsPayload"];
+      provider_fallback_min_wait?: string | null;
+      provider_fallback_on_limit?: boolean | null;
       redact: components["schemas"]["SettingsRedactPayload"];
       /**
        * @deprecated
