@@ -479,18 +479,20 @@ describe("ComputerDetailsPanel — Projects (UT-040)", () => {
     return requests;
   }
 
-  function renderProjects(computer: ComputerFixture = ADDABLE) {
+  function renderProjects(computer: ComputerFixture = ADDABLE, locale: "en" | "pt-BR" = "en") {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <QueryClientProvider client={client}>
-        <ComputerDetailsPanel
-          {...panelDefaults}
-          computer={computer}
-          open
-          placement="pane"
-          projectsContent={<ComputerProjects computer={computer} />}
-        />
-      </QueryClientProvider>
+      <LocaleProvider locale={locale}>
+        <QueryClientProvider client={client}>
+          <ComputerDetailsPanel
+            {...panelDefaults}
+            computer={computer}
+            open
+            placement="pane"
+            projectsContent={<ComputerProjects computer={computer} />}
+          />
+        </QueryClientProvider>
+      </LocaleProvider>
     );
   }
 
@@ -578,6 +580,55 @@ describe("ComputerDetailsPanel — Projects (UT-040)", () => {
     for (const text of texts) await waitFor(() => expect(row).toHaveTextContent(text));
     expect(row).not.toHaveTextContent("Auto does not use this computer.");
   });
+
+  // The clone worked and the daemon could not read what is missing: the new list has the project.
+  it.each([
+    {
+      locale: "en" as const,
+      message: "The project exists. Try again to see what is missing.",
+      add: /^Add project/,
+      retry: /^Try again/,
+      result: ["Already there at /home/dev/Code/storefront.", "Ready for work."],
+    },
+    {
+      locale: "pt-BR" as const,
+      message: "O projeto já existe. Tente novamente para ver o que falta.",
+      add: /^Adicionar projeto/,
+      retry: /^Tentar de novo/,
+      result: ["Já está lá, em /home/dev/Code/storefront.", "Pronto para trabalhar."],
+    },
+  ])(
+    "keeps the failed action after the computer lists the project ($locale)",
+    async ({ locale, message, add, retry, result }) => {
+      const remote = [BILLING];
+      const requests = stubDaemon({
+        remote,
+        answers: [
+          () => {
+            remote.push(STOREFRONT);
+            return Response.json(
+              { error: message, code: "computer_request_failed" },
+              { status: 502 }
+            );
+          },
+          () => Response.json({ ...ADDED, created: false }),
+        ],
+      });
+      renderProjects(ADDABLE, locale);
+
+      const row = await screen.findByTestId("computer-project-ws_store");
+      fireEvent.click(within(row).getByRole("button", { name: add }));
+      expect(await within(row).findByRole("alert")).toHaveTextContent(message);
+      const remoteReads = requests.filter(({ path }) => path.startsWith("/c/"));
+      expect(remoteReads).toHaveLength(2);
+      expect(row).toBeInTheDocument();
+
+      fireEvent.click(within(row).getByRole("button", { name: retry }));
+      for (const text of result) await waitFor(() => expect(row).toHaveTextContent(text));
+      expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
+      expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+    }
+  );
 
   it("says when the computer has all projects", async () => {
     stubDaemon({ local: [STOREFRONT, BILLING], remote: [STOREFRONT, BILLING] });
