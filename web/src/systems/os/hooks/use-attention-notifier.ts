@@ -8,8 +8,7 @@ import { toast } from "@compozy/ui";
 import { useDocumentActive } from "@/hooks/use-document-active";
 import { notifyUser } from "@/lib/user-feedback";
 import { isNeedsYouBadge } from "@/systems/session";
-import { mcpAuthNoticeLocation } from "@/systems/settings";
-import { restartNoticeLocation } from "@/systems/settings/lib/restart-notice-target";
+import { mcpAuthNoticeLocation, restartNoticeLocation } from "@/systems/settings";
 
 import {
   createAttentionDeliveryEngine,

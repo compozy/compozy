@@ -5,8 +5,7 @@ import * as transcript from "@compozy/i18n/messages/transcript";
 
 import type { AttentionNotification } from "@/systems/notifications";
 import { sessionBadgeSignal, type OperatorNotificationEventPayload } from "@/systems/session";
-import { isRestartNotice } from "@/systems/settings/lib/restart-notice-target";
-import { restartNoticeCountsText } from "@/systems/settings/lib/restart-report-text";
+import { isRestartNotice, restartNoticeCountsText } from "@/systems/settings";
 import { browserLoginNoticeText } from "./browser-login-notice";
 
 export function sessionNoticeReason(item: AttentionNotification, locale: Locale) {

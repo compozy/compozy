@@ -21,11 +21,11 @@ import {
   SettingsPageState,
   SettingsSaveBar,
   combineSettingsSaveSources,
+  type RestartReportTarget,
   useSettingsSaveBarState,
   useSettingsSessionDefaults,
   useSettingsTopbar,
 } from "@/systems/settings";
-import type { RestartReportTarget } from "@/systems/settings/lib/restart-notice-target";
 import { DEFAULT_SESSION_BUSY_INPUT_MODE, type SessionBusyInputMode } from "@/systems/session";
 import { ToolApprovalGrantsSection } from "@/systems/tool-approvals";
 import {

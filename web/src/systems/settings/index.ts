@@ -457,6 +457,13 @@ export {
   restartWaitLabel,
   restartWaitReasonText,
 } from "./lib/restart-impact-view";
+export {
+  isRestartNotice,
+  restartNoticeLocation,
+  restartReportTargetFromSearch,
+  type RestartReportTarget,
+} from "./lib/restart-notice-target";
+export { restartNoticeCountsText } from "./lib/restart-report-text";
 export { restartDialogStore } from "./stores/restart-dialog-store";
 export { useRestartDialogState } from "./stores/use-restart-dialog-store";
 export type { RestartImpact, RestartImpactItem, RestartWait, ScheduledRestart } from "./types";

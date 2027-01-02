@@ -25,15 +25,13 @@ import {
   findSettingsSection,
   mcpAuthNoticeIdFromSearch,
   mcpAuthNoticeTargetFromSearch,
+  restartReportTargetFromSearch,
   SettingsPageState,
   settingsSectionSlugFromPathname,
   type MCPAuthNoticeTarget,
   type ProviderProxyTarget,
-} from "@/systems/settings";
-import {
-  restartReportTargetFromSearch,
   type RestartReportTarget,
-} from "@/systems/settings/lib/restart-notice-target";
+} from "@/systems/settings";
 import { useDaemonConnectionStatus } from "@/systems/status";
 
 export interface SettingsSectionPageProps {

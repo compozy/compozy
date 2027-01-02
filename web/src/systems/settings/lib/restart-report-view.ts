@@ -2,15 +2,13 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/restart";
 
 import { isSingular } from "@/lib/plural";
-import { restartReasonPhrase } from "@/systems/session/lib/session-restart";
-import {
-  terminalRunAgainRefusalNote,
-  type TerminalRunAgainRefusal,
-} from "@/systems/terminal/lib/terminal-ended";
+import { restartReasonPhrase } from "@/systems/session";
 import {
   terminalNeedsPerson,
   terminalRelaunchStop,
-} from "@/systems/terminal/lib/terminal-relaunch";
+  terminalRunAgainRefusalNote,
+  type TerminalRunAgainRefusal,
+} from "@/systems/terminal/parts";
 
 import type { RestartReport, RestartReportItem } from "../types";
 import { restartItemPlace } from "./restart-impact-view";

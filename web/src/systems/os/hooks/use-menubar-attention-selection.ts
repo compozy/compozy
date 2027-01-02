@@ -4,8 +4,7 @@ import { ownerDataScope } from "@/systems/workspace";
 import { notifyUser } from "@/lib/user-feedback";
 import type { OsOpenTarget } from "../lib/os-types";
 import { loopRequestLocation } from "@/systems/loops";
-import { mcpAuthNoticeLocation } from "@/systems/settings";
-import { restartNoticeLocation } from "@/systems/settings/lib/restart-notice-target";
+import { mcpAuthNoticeLocation, restartNoticeLocation } from "@/systems/settings";
 
 import type { DesktopOverlay } from "./use-desktop-overlays";
 import type { OsAttentionRow } from "../lib/attention-model";
