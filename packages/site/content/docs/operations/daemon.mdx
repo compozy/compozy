@@ -236,6 +236,8 @@ compozy daemon restarts --limit 20
 compozy daemon restarts rst-7d0e55 -o json
 ```
 
+The history is empty after a new installation. After an upgrade, the first report includes any work that the upgrade interrupted.
+
 The daemon keeps 50 reports. Each page contains 20 entries by default. Use `--limit` to request 1 to 50 entries.
 For the next page, pass the same ID and `--cursor` with the value of `next_cursor`.
 Use `--profile` for one profile or `--all-profiles` to read across profiles.

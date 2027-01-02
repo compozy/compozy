@@ -23,8 +23,10 @@ the notice. `use-os-attention.test.tsx` owns its text. IT-050 and IT-051 own the
 Walk, in an isolated home with two profiles:
 
 1. Open **Settings → General** in a new home. Expect the sentence that CompozyOS has not restarted yet.
+   Run `compozy daemon restarts -o json`. Expect an empty `restarts` array.
 2. Start one turn in each profile, a marked server, a build and a question. Make both turns fail to
    start after the restart, then restart. Expect one notice for each profile, with the counts.
+   Run the same command. Expect one restart in the array.
 3. Select the notice in the bell. Expect Settings, General with the focus on **Last restart**. Repeat
    from the toast and from the system notification.
 4. Compare the list with `compozy daemon restarts` for the same scope. The open turns are first, with a

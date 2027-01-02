@@ -193,6 +193,8 @@ compozy daemon restarts --limit 20
 compozy daemon restarts rst-7d0e55 -o json
 ```
 
+O histórico fica vazio após uma nova instalação. Após uma atualização, o primeiro relatório inclui o trabalho que a atualização interrompeu.
+
 O daemon mantém 50 relatórios. Cada página mostra 20 entradas por padrão. Use `--limit` para solicitar de 1 a 50 entradas.
 Para ver a próxima página, informe o mesmo ID e use `--cursor` com o valor de `next_cursor`.
 Use `--profile` para consultar um perfil ou `--all-profiles` para consultar todos os perfis.
