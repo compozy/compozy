@@ -56,6 +56,9 @@ func (s *instanceMoveState) Preflight(ctx context.Context, x *instancemove.Trans
 	if err != nil {
 		return plan, err
 	}
+	if err := s.describeMove(ctx, x, &def, &res, &plan); err != nil {
+		return plan, err
+	}
 	for _, tree := range slices.Sorted(maps.Keys(res.Worktrees)) {
 		if s.state.worktrees == nil {
 			return plan, moveBlocked()
@@ -97,6 +100,8 @@ func (s *instanceMoveState) Admit(
 		return plan, err
 	}
 	plan.Blockers = append(plan.Blockers, target.conflicts(source)...)
+	metadata := s.moveVaultMetadata(x.Target)
+	plan.Missing = missingMoveAccess(ctx, x.Target, &source, metadata, s.state.mcpAuthStatus)
 	return plan, nil
 }
 
@@ -144,7 +149,7 @@ func (s *instanceMoveState) Export(
 	snap instancemove.Snapshot,
 ) (instancemove.Payload, error) {
 	var empty instancemove.Payload
-	res, err := s.repo.MoveResources(ctx, x)
+	res, err := globaldb.FrozenMoveResources(snap)
 	if err != nil {
 		return empty, err
 	}
@@ -170,7 +175,7 @@ func (s *instanceMoveState) Export(
 		if !ok {
 			return empty, moveBlocked()
 		}
-		a.Definitions, err = manager.ExportMoveDefinitions(ctx, res.Jobs, res.Triggers)
+		a.Definitions, err = manager.ExportMoveDefinitions(ctx, res.Jobs, res.Triggers, res.Enabled)
 		if err != nil {
 			return empty, err
 		}

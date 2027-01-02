@@ -42,6 +42,16 @@ func validDefinition(def Definition) bool {
 	if len(def.Files) > MaxDefinitionFiles || len(def.Digest) > 128 {
 		return false
 	}
+	if len(def.VaultNames)+len(def.MCPLogins) > MaxDefinitionFiles {
+		return false
+	}
+	for _, names := range [][]string{def.VaultNames, def.MCPLogins} {
+		for _, name := range names {
+			if name == "" || len(name) > MaxDefinitionPathBytes || strings.ContainsAny(name, "\r\n\x00") {
+				return false
+			}
+		}
+	}
 	for path, digest := range def.Files {
 		if len(path) > MaxDefinitionPathBytes || len(digest) > 128 || !fs.ValidPath(path) || path == "." ||
 			strings.ContainsAny(path, "\\:\x00") {

@@ -1,5 +1,7 @@
 package globaldb
 
+const moveReportWindow = `(created_at>=?6 OR state<>'delivered' OR kind='proposal')`
+
 // Only these columns cross computers. Local identifiers and authorizations stay at their source.
 var portableTables = []moveTable{
 	{"agent_instance_daily_budget_limits",
@@ -28,7 +30,7 @@ var portableTables = []moveTable{
 	{"agent_instance_reports",
 		"id,instance_id,source_key,kind,payload,fingerprint,state,prompt_admission_id," +
 			"event_session_id,event_seq,created_at,delivered_at,recovery_noted,picks_tracked",
-		moveOwned + ` AND (created_at>=?6 OR state<>'delivered' OR kind='proposal')`, false},
+		moveOwned + " AND " + moveReportWindow, false},
 	{"agent_instance_events",
 		"id,instance_id,trigger_id,run_id,summary,received_at,consumed_at,occurrence_id,source_kind," +
 			"job_id,expires_at,author_grant_ceiling,delivery_mode,respect_quiet_window,required_reads," +

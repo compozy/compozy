@@ -14,7 +14,11 @@ type MoveDefinitions struct {
 	Triggers []Trigger
 }
 
-func (m *Manager) ExportMoveDefinitions(ctx context.Context, jobs, triggers []string) (MoveDefinitions, error) {
+func (m *Manager) ExportMoveDefinitions(
+	ctx context.Context,
+	jobs, triggers []string,
+	enabled map[string]bool,
+) (MoveDefinitions, error) {
 	var out MoveDefinitions
 	for _, id := range jobs {
 		job, err := m.GetJob(ctx, id)
@@ -24,6 +28,7 @@ func (m *Manager) ExportMoveDefinitions(ctx context.Context, jobs, triggers []st
 		if job.Source != JobSourceDynamic {
 			return out, ErrDefinitionReadOnly
 		}
+		job.Enabled = enabled[id]
 		out.Jobs = append(
 			out.Jobs,
 			storedJob{Job: job, AuthorInstance: job.AuthorInstanceID(), Words: job.AuthorWordsJSON()},
@@ -37,6 +42,7 @@ func (m *Manager) ExportMoveDefinitions(ctx context.Context, jobs, triggers []st
 		if tr.Source != JobSourceDynamic || tr.Event == "webhook" {
 			return out, ErrDefinitionReadOnly
 		}
+		tr.Enabled = enabled[id]
 		tr.WebhookID, tr.EndpointSlug, tr.WebhookSecretRef = "", "", ""
 		out.Triggers = append(out.Triggers, tr)
 	}
@@ -102,7 +108,8 @@ func (m *Manager) ImportMoveDefinitions(
 		version := int64(0)
 		old, err := m.jobResources.Get(ctx, m.resourceActor, j.ID)
 		if err == nil {
-			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != j.ProfileID || old.Spec.AgentName != j.AgentName ||
+			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != j.ProfileID ||
+				old.Spec.AgentName != j.AgentName ||
 				old.Spec.WorkspaceID != j.WorkspaceID ||
 				old.Spec.TargetKind != j.TargetKind {
 				return nil, ErrDefinitionReadOnly
@@ -131,7 +138,8 @@ func (m *Manager) ImportMoveDefinitions(
 		version := int64(0)
 		old, err := m.triggerResources.Get(ctx, m.resourceActor, t.ID)
 		if err == nil {
-			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != t.ProfileID || old.Spec.AgentName != t.AgentName ||
+			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != t.ProfileID ||
+				old.Spec.AgentName != t.AgentName ||
 				old.Spec.WorkspaceID != t.WorkspaceID ||
 				old.Spec.TargetKind != t.TargetKind {
 				return nil, ErrDefinitionReadOnly
