@@ -111,7 +111,7 @@ func (m *Manager) renameActiveSession(
 	meta := active.metaLocked()
 	info := active.infoLocked()
 	persist := m.persistSessionIdentitySnapshot
-	if isSubagentLineage(info.Lineage) {
+	if hasSubagentRoster(info) {
 		persist = m.persistSubagentRename
 	}
 	if err := persist(ctx, active.metaPath, &meta, info); err != nil {
@@ -171,7 +171,7 @@ func (m *Manager) renameStoredSession(
 	if err := m.populateCatalogMetadata(ctx, info); err != nil {
 		return nil, err
 	}
-	if isSubagentLineage(meta.Lineage) {
+	if hasSubagentRoster(info) {
 		if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
 			return nil, err
 		}
@@ -188,7 +188,7 @@ func (m *Manager) renameStoredSession(
 	info.UpdatedAt = meta.UpdatedAt
 	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, meta.ID))
 	err := m.persistInactiveRename(ctx, metaPath, meta, info)
-	if err == nil && agentChanged && isSubagentLineage(meta.Lineage) {
+	if err == nil && agentChanged && hasSubagentRoster(info) {
 		err = m.persistSessionCatalogSnapshot(ctx, meta, info)
 	}
 	if err != nil {
@@ -202,7 +202,7 @@ func (m *Manager) renameStoredSession(
 }
 
 func (m *Manager) persistInactiveRename(ctx context.Context, path string, meta *store.SessionMeta, info *Info) error {
-	if isSubagentLineage(info.Lineage) {
+	if hasSubagentRoster(info) {
 		return m.persistSubagentRename(ctx, path, meta, info)
 	}
 	if err := store.WriteSessionMeta(path, meta); err != nil {
@@ -222,6 +222,10 @@ func (m *Manager) persistSubagentRename(ctx context.Context, path string, meta *
 		return err
 	}
 	return renamer.RenameSubagentSession(ctx, info.WorkspaceID, info.ID, info.Name, info.UpdatedAt)
+}
+
+func hasSubagentRoster(info *Info) bool {
+	return isSubagentLineage(info.Lineage) && !info.Lineage.RemoteSubagentRoot(info.ID)
 }
 
 func isSubagentLineage(lineage *store.SessionLineage) bool {

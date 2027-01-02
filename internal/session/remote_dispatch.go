@@ -180,6 +180,7 @@ func (s *subagentService) ScheduleLocal(
 	if err != nil {
 		return err
 	}
+	resolution.remoteSpawnChecked = true
 	row, err := detach()
 	if err != nil {
 		return err
@@ -319,7 +320,7 @@ func (s *subagentService) reserveWithFiles(
 	ctx context.Context, req *SubagentRequest, snap subagentSnapshot, resolution *subagentResolution,
 	fingerprint string, parent *subagentParentLock,
 ) (store.SessionSubagent, bool, error) {
-	depth, err := s.depth(ctx, req.Caller.SessionID)
+	depth, err := s.depth(ctx, snap.Info)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
@@ -402,6 +403,9 @@ func (s *subagentService) planDelegation(ctx context.Context, req *SubagentReque
 	}
 	if s.remote == nil {
 		return DelegationPlan{}, ErrSubagentTargetUnavailable
+	}
+	if err := s.checkRemoteSpawn(ctx, req, row, resolution); err != nil {
+		return DelegationPlan{}, err
 	}
 	to.Request = *req
 	to.Request.PermissionMode = cmp.Or(resolution.mode, resolution.limit)

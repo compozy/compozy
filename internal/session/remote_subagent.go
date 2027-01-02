@@ -8,17 +8,30 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// RemoteChildDepth counts only the contiguous spawned ancestors.
-func (m *Manager) RemoteChildDepth(ctx context.Context, parent *Info) (int, error) {
-	governance, err := m.spawnGovernanceForParent(ctx, parent)
-	if err != nil {
-		return 0, err
+// A local child of a remote subagent shares the restriction on further distribution.
+func InRemoteSubagentTree(
+	ctx context.Context,
+	parent *Info,
+	lookup func(context.Context, string) (*Info, error),
+) (bool, error) {
+	if parent.Lineage == nil {
+		return false, nil
 	}
-	budget := m.effectiveSpawnBudget(store.NormalizeSessionLineage(parent.ID, parent.Lineage).SpawnBudget)
-	if governance.depth >= budget.MaxDepth {
-		return 0, ErrSpawnLimitExceeded
+	root := parent
+	if id := parent.Lineage.RootSessionID; id != "" && id != parent.ID {
+		var err error
+		root, err = lookup(ctx, id)
+		if errors.Is(err, ErrSessionNotFound) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if root == nil || root.ID != id {
+			return false, ErrSessionNotFound
+		}
 	}
-	return governance.depth + 1, nil
+	return root.Lineage.RemoteSubagentRoot(root.ID), nil
 }
 
 // CreateRemoteChild uses the identifiers fixed by the target before any side effect.

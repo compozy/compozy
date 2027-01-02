@@ -62,7 +62,7 @@ func (q *Queries) DeleteSessionPlacement(ctx context.Context, arg DeleteSessionP
 }
 
 const getSessionLayoutOwner = `-- name: GetSessionLayoutOwner :one
-SELECT profile_id, spawn_role FROM sessions
+SELECT profile_id, spawn_role, started_by_kind, parent_session_id FROM sessions
 WHERE workspace_id = ?1 AND id = ?2
 `
 
@@ -72,14 +72,21 @@ type GetSessionLayoutOwnerParams struct {
 }
 
 type GetSessionLayoutOwnerRow struct {
-	ProfileID string         `json:"profile_id"`
-	SpawnRole sql.NullString `json:"spawn_role"`
+	ProfileID       string         `json:"profile_id"`
+	SpawnRole       sql.NullString `json:"spawn_role"`
+	StartedByKind   string         `json:"started_by_kind"`
+	ParentSessionID sql.NullString `json:"parent_session_id"`
 }
 
 func (q *Queries) GetSessionLayoutOwner(ctx context.Context, arg GetSessionLayoutOwnerParams) (GetSessionLayoutOwnerRow, error) {
 	row := q.db.QueryRowContext(ctx, getSessionLayoutOwner, arg.WorkspaceID, arg.ID)
 	var i GetSessionLayoutOwnerRow
-	err := row.Scan(&i.ProfileID, &i.SpawnRole)
+	err := row.Scan(
+		&i.ProfileID,
+		&i.SpawnRole,
+		&i.StartedByKind,
+		&i.ParentSessionID,
+	)
 	return i, err
 }
 

@@ -31,6 +31,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -1968,7 +1969,7 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 			t,
 			t.TempDir(),
 			"deny.sh",
-			"#!/bin/sh\ncat > \"$1\"\nprintf '%s\\n' '{\"deny\":true,\"deny_reason\":\"fixture policy\"}'\n",
+			"#!/bin/sh\ncat > \"$1\"\nprintf x >> \"$1.count\"\nprintf '%s\\n' '{\"deny\":true,\"deny_reason\":\"fixture policy\"}'\n",
 		)
 		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
 			cfg.Hooks.Declarations = append(
@@ -1990,6 +1991,20 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 			denial.Code != "capability_denied" || denial.Message != "fixture policy" || err.Error() != "fixture policy" {
 			t.Fatal(err)
 		}
+		d.SubagentService().(session.RemoteRoster).BindRemote(&delegation.Source{DB: d.registry.(delegation.Journals)})
+		caller.ToolCallID = "denied-remote"
+		for range 2 {
+			_, err := d.SubagentService().Delegate(t.Context(), session.SubagentRequest{
+				Caller: caller, Task: "child work", Title: "Denied", Isolation: session.SubagentIsolationWorktree,
+				Computer: "target", Remote: &session.RemoteTarget{Named: true},
+			})
+			if !errors.Is(err, session.ErrSubagentCapabilityDenied) || err.Error() != "fixture policy" {
+				t.Fatal(err)
+			}
+		}
+		if calls, err := os.ReadFile(capture + ".count"); err != nil || string(calls) != "xx" {
+			t.Fatalf("expected one local decision and one remote decision, got %q, %v", calls, err)
+		}
 		page, err := d.SubagentService().
 			List(t.Context(), store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: caller.SessionID, Limit: 10})
 		if err != nil || len(page.Items) != 0 {
@@ -2003,14 +2018,123 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 		if err := json.Unmarshal(data, &payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload.Subagent == nil || payload.Subagent.Title != "Denied" || payload.Subagent.TaskChars != 10 {
+		if payload.Subagent == nil || payload.Subagent.Isolation != session.SubagentIsolationWorktree ||
+			payload.Subagent.Title != "Denied" ||
+			payload.Subagent.TaskChars != 10 {
 			t.Fatal(payload)
 		}
 	})
 }
 
+type observingSubagentPlacement struct {
+	session.RemoteDelegator
+	narrowing *session.SubagentPermissionNarrowing
+}
+
+func (p *observingSubagentPlacement) Plan(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	target *session.RemoteTarget,
+) (session.DelegationPlan, error) {
+	p.narrowing = target.Request.Narrowing
+	return p.RemoteDelegator.Plan(ctx, row, target)
+}
+
 // IT-015: descendants wake only their immediate parent; an idle child waits for its own live work.
 func TestSubagentRecursiveDaemonIntegration(t *testing.T) {
+	t.Run("Should allow an isolated grandchild when distribution has only this computer R13", func(t *testing.T) {
+		ctx := t.Context()
+		settings := compozyconfig.DefaultComputersConfig()
+		settings.LoadBalancing, settings.DistributeSubagents = true, true
+		capture := filepath.Join(t.TempDir(), "decisions")
+		script := writeDaemonHookScript(t, t.TempDir(), "restrict.sh", `#!/bin/sh
+if grep -q 'Grandchild'; then
+    printf x >> "$1"
+    printf '%s\n' '{"child_permissions":{"tools":[]}}'
+else
+    printf '%s\n' '{}'
+fi
+`)
+		d, manager, ws := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Computers = settings
+			cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
+				Name: "restrict-grandchild", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
+				Command: script, Args: []string{capture},
+			})
+		})
+		roster := d.SubagentService().(session.RemoteRoster)
+		placement := &observingSubagentPlacement{RemoteDelegator: &delegation.Source{
+			DB:      d.registry.(delegation.Journals),
+			Parents: manager,
+			Trees:   d.worktrees,
+			Slots:   manager,
+			Roster:  roster,
+			Now:     time.Now,
+			Reach:   func(context.Context, *session.Info, string) bool { return false },
+		}}
+		roster.BindRemote(placement)
+		project, err := d.workspaceResolver.Resolve(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := worktree.NewRealGitRunner(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "base"}} {
+			if _, stderr, err := runner.Run(ctx, project.RootDir, args...); err != nil {
+				t.Fatal(err, stderr)
+			}
+		}
+		_, caller := startSubagentIntegrationParent(t, manager, ws)
+		child, err := d.SubagentService().
+			Delegate(ctx, session.SubagentRequest{Caller: caller, Task: "hold parent", Title: "Child"})
+		if err != nil || child.ChildSessionID == nil {
+			t.Fatal(child, err)
+		}
+		active, ok := manager.Get(*child.ChildSessionID)
+		if !ok {
+			t.Fatal("missing child")
+		}
+		n := daemonNativeTools{
+			deps: &daemonNativeToolsDeps{
+				Sessions:  manager,
+				Computers: func() core.ComputersService { return &distributionSettings{settings: settings} },
+			},
+		}
+		scope := toolspkg.Scope{SessionID: active.ID, WorkspaceID: ws, ProfileID: store.DefaultProfileID}
+		req := session.SubagentRequest{
+			Caller: session.SubagentCaller{
+				WorkspaceID: ws,
+				SessionID:   active.ID,
+				TurnID:      active.CurrentTurnID(),
+				ToolCallID:  "grandchild",
+			},
+			Task:      "isolated child work",
+			Title:     "Grandchild",
+			Isolation: "worktree",
+		}
+		req.Place = func(ctx context.Context, r *session.SubagentRequest) error { return n.placeSubagent(ctx, scope, r) }
+		grand, err := d.SubagentService().Delegate(ctx, req)
+		if err != nil || grand.Depth != 2 || grand.ChildSessionID == nil || grand.WorktreeState().ID == "" ||
+			grand.PlacementJSON == "" {
+			t.Fatal(grand, err)
+		}
+		if placement.narrowing == nil || placement.narrowing.Tools == nil || len(placement.narrowing.Tools) != 0 {
+			t.Fatalf("expected an explicit empty tool list before placement, got %+v", placement.narrowing)
+		}
+		if calls, err := os.ReadFile(capture); err != nil || string(calls) != "x" {
+			t.Fatalf("spawn decisions %q, %v", calls, err)
+		}
+		info, err := manager.StoredStatus(ctx, *grand.ChildSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy := info.Lineage.PermissionPolicy.Thaw()
+		if policy.ToolsMode != store.PermissionList || len(policy.Tools) != 0 {
+			t.Fatal(policy)
+		}
+	})
 	t.Run("Should wake each immediate parent in order", func(t *testing.T) {
 		d, manager, workspace := newSubagentDaemonIntegration(t)
 		_, caller := startSubagentIntegrationParent(t, manager, workspace)

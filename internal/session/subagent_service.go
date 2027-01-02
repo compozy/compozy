@@ -288,7 +288,7 @@ func (s *subagentService) Capabilities(ctx context.Context, caller SubagentCalle
 	if err != nil {
 		return SubagentCapabilities{}, err
 	}
-	depth, err := s.depth(ctx, caller.SessionID)
+	depth, err := s.depth(ctx, snap.Info)
 	if err != nil {
 		return SubagentCapabilities{}, err
 	}
@@ -303,8 +303,11 @@ func (s *subagentService) Capabilities(ctx context.Context, caller SubagentCalle
 	}, nil
 }
 
-func (s *subagentService) depth(ctx context.Context, parent string) (int, error) {
-	row, err := s.store.GetSubagentByChild(ctx, parent)
+func (s *subagentService) depth(ctx context.Context, parent *Info) (int, error) {
+	if parent.Lineage.RemoteSubagentRoot(parent.ID) {
+		return parent.Lineage.SpawnDepth, nil
+	}
+	row, err := s.store.GetSubagentByChild(ctx, parent.ID)
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		return 0, nil
 	}

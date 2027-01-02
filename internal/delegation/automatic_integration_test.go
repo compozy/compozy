@@ -34,8 +34,37 @@ func (p distributionParent) StoredStatus(context.Context, string) (*session.Info
 func (distributionParent) EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error) {
 	return store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit}, nil
 }
-func (distributionParent) RemoteChildDepth(context.Context, *session.Info) (int, error) {
-	return 1, nil
+
+type recursiveParent struct {
+	distributionParent
+	remote bool
+}
+
+func (p recursiveParent) StoredStatus(ctx context.Context, id string) (*session.Info, error) {
+	info, err := p.distributionParent.StoredStatus(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	info.ID = id
+	if id == "parent" {
+		info.Type = session.SessionTypeSpawned
+		info.Lineage = &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			SpawnRole:       store.SubagentSpawnRole,
+			SpawnDepth:      1,
+			ParentSessionID: "root",
+			RootSessionID:   "root",
+		}
+	} else if p.remote {
+		info.Type = session.SessionTypeSpawned
+		info.Lineage = &store.SessionLineage{
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    1,
+			RootSessionID: id,
+		}
+	}
+	return info, nil
 }
 
 type autoPeers struct {
@@ -47,13 +76,14 @@ type autoPeers struct {
 	head          string
 }
 
-func slotHost(t *testing.T, limit int) *session.Manager {
+func slotHost(t *testing.T, limit int, options ...session.Option) *session.Manager {
 	t.Helper()
 	home, err := config.ResolveHomePathsFrom(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(limit))
+	options = append(options, session.WithHomePaths(home), session.WithAgentLimit(limit))
+	m, err := session.NewManager(options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,8 +335,8 @@ func stopBeforeStart(t *testing.T) {
 }
 
 func peerDistribution(t *testing.T) {
-	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Parallel()
+	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Run("Should release a fallback slot if the original parent runtime is gone (UT-050)", func(t *testing.T) {
 		t.Parallel()
 		f := automaticPeers(t)
@@ -344,6 +374,59 @@ func peerDistribution(t *testing.T) {
 		if err != nil || row.Status != store.SubagentStatusFailed || row.SettledAt == nil ||
 			row.RequestFingerprint != accepted.RequestFingerprint || f.local.OccupiedSlots() != 1 {
 			t.Fatalf("fallback: %+v, slots %d, error %v", row, f.local.OccupiedSlots(), err)
+		}
+	})
+	t.Run("Should keep recursive placement eligible here and prevent another hop R13", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		parent := recursiveParent{distributionParent: distributionParent{f.link.checkout}}
+		f.source.Parents = parent
+		probes := 0
+		f.source.Probe = func(_ context.Context, g *delegation.Grant, _ *delegation.Request, d *computers.PlacementDecision, _ string, _ func(string) bool) error {
+			probes++
+			if g.Depth != 2 {
+				t.Fatal(g.Depth)
+			}
+			var err error
+			*d, err = computers.SelectPlacement(
+				[]computers.PlacementCandidate{
+					{ComputerID: computers.LocalID, Name: "Here", WorkspaceID: "project", Preference: 50, Limit: 3},
+				},
+			)
+			return err
+		}
+		if p, err := f.delegate(
+			t.Context(),
+			"recursive",
+			"",
+		); err != nil || p.Reason != "local_available" ||
+			probes != 1 {
+			t.Fatal(p, err, probes)
+		}
+		parent.remote = true
+		f.source.Parents = parent
+		row := store.SessionSubagent{ParentSessionID: "parent", WorkspaceID: "project"}
+		to := session.RemoteTarget{
+			Request: session.SubagentRequest{
+				Isolation: "worktree",
+				Caller:    session.SubagentCaller{SessionID: "parent"},
+			},
+		}
+		if plan, err := f.source.Plan(
+			t.Context(),
+			&row,
+			&to,
+		); err != nil || plan.Reserve != nil || probes != 1 ||
+			!strings.Contains(row.PlacementJSON, "not_permitted") {
+			t.Fatal(row, err, probes)
+		}
+		to.Request.Computer = "third"
+		_, err := f.source.Plan(t.Context(), &row, &to)
+		if refusal, ok := errors.AsType[*delegation.Refusal](
+			err,
+		); !ok || refusal.Code != "computer_not_transitive" ||
+			probes != 1 {
+			t.Fatal(err, probes)
 		}
 	})
 	t.Run("Should use two local slots, two remote slots and the local queue", func(t *testing.T) {

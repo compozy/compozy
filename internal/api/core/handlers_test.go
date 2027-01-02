@@ -2945,6 +2945,32 @@ func TestRenameSessionHandler(t *testing.T) {
 			t.Fatalf("Rename() calls = %d, want 1", renameCalls)
 		}
 	})
+	t.Run("Should rename a target session without a local parent R11", func(t *testing.T) {
+		base.Type = session.SessionTypeSpawned
+		base.Lineage = &store.SessionLineage{
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			RootSessionID: base.ID,
+			SpawnDepth:    1,
+		}
+		base.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPatch,
+			"/workspaces/ws-rename/sessions/sess-rename",
+			[]byte(`{"name":"Checkout retries"}`),
+		)
+		var payload contract.SessionResponse
+		if err := json.Unmarshal(
+			response.Body.Bytes(),
+			&payload,
+		); err != nil || response.Code != http.StatusOK ||
+			payload.Session.Name != "Checkout retries" {
+			t.Fatalf("target rename = %d, %s, %v", response.Code, response.Body, err)
+		}
+	})
+
 }
 
 // Invariant (#1769): both single-session detail reads carry the folder that holds the session,

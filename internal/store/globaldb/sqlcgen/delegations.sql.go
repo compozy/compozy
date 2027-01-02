@@ -225,6 +225,18 @@ func (q *Queries) GetTargetDelegation(ctx context.Context, arg GetTargetDelegati
 	return i, err
 }
 
+const hasLiveTargetDelegation = `-- name: HasLiveTargetDelegation :one
+SELECT EXISTS (SELECT 1 FROM remote_delegations
+ WHERE session_id = ? AND phase NOT IN ('settled', 'closed'))
+`
+
+func (q *Queries) HasLiveTargetDelegation(ctx context.Context, sessionID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasLiveTargetDelegation, sessionID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertSourceDelegation = `-- name: InsertSourceDelegation :execrows
 INSERT INTO session_subagent_remotes (delegation_id, subagent_id, attached, computer_id, attempt, phase, grant_json, request_json, bundle_json, attempts_json, start_sent_at, revision, cancel_requested_at, cancel_reason, last_contact_at, return_json, created_at, updated_at)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) ON CONFLICT DO NOTHING

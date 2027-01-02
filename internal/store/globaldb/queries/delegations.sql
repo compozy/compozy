@@ -108,3 +108,7 @@ SELECT * FROM session_subagent_remotes WHERE (phase IN ('closed','running','retu
 -- name: ExpiredTargetDelegations :many
 SELECT * FROM remote_delegations WHERE (phase = 'closed' AND updated_at < sqlc.arg(cutoff))
  OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff));
+
+-- name: HasLiveTargetDelegation :one
+SELECT EXISTS (SELECT 1 FROM remote_delegations
+ WHERE session_id = ? AND phase NOT IN ('settled', 'closed'));

@@ -195,6 +195,9 @@ func (t *Target) handleExisting(ctx context.Context, e *entry, op string, c *Cal
 		}
 		return Answer{State: &e.state}, t.save(ctx, e, e.row.Phase, true)
 	}
+	if op == start && e.state.Failure != nil && e.state.Failure.Code == spawnHookDenied {
+		return Answer{Refusal: spawnHookDenied}, nil
+	}
 	if e.row.CancelRequestedAt != "" || e.row.Phase == closed {
 		return Answer{}, errCanceled
 	}
@@ -370,6 +373,33 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	}
 	if check.WorkspaceID != e.row.WorkspaceID || check.ProfileID != e.progress.ProfileID {
 		return Answer{}, errDenied
+	}
+	if policy, ok := t.Children.(interface {
+		preCreate(context.Context, *Child, string) error
+	}); ok {
+		var root string
+		if t.Trees != nil {
+			ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+			if err != nil {
+				return Answer{}, err
+			}
+			root = ws.Root
+		}
+		err = policy.preCreate(ctx, e.child(), root)
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return Answer{}, ctx.Err()
+		}
+		// A disconnected caller can retry the start. Persist the decision before returning it.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err != nil {
+			e.state.Failure = failure{code: spawnHookDenied}.payload()
+			if err := t.release(e); err != nil {
+				return Answer{}, err
+			}
+			return Answer{Refusal: spawnHookDenied}, t.save(ctx, e, e.row.Phase, true)
+		}
 	}
 	e.progress.Limit = check.Limit
 	e.row.RequestJSON, err = encode(&e.admission)

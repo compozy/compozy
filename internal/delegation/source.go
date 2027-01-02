@@ -34,7 +34,6 @@ type Sender interface {
 type ParentReader interface {
 	StoredStatus(context.Context, string) (*session.Info, error)
 	EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error)
-	RemoteChildDepth(context.Context, *session.Info) (int, error)
 }
 type Probe func(context.Context, *Grant, *Request, *computers.PlacementDecision, string, func(string) bool) error
 
@@ -143,7 +142,9 @@ func constrainedPlan(
 	name string,
 	cause error,
 ) (session.DelegationPlan, error) {
-	p, err := LocalConstraint(&to.Request, name, false, false, errors.Is(cause, errLocalOnly), cause)
+	refusal, _ := errors.AsType[*Refusal](cause)
+	remote := refusal != nil && refusal.Code == "computer_not_transitive"
+	p, err := LocalConstraint(&to.Request, name, remote, false, errors.Is(cause, errLocalOnly), cause)
 	if err != nil {
 		return session.DelegationPlan{}, err
 	}
@@ -331,6 +332,8 @@ func (s *Source) snapshot(
 		Profile:       to.Profile,
 		Runtime:       to.Request.Target,
 		Title:         row.Title,
+		Role:          row.Role,
+		TaskChars:     row.TaskChars,
 		Task:          to.Prompt,
 		Branch: cmp.Or(
 			to.Branch,
@@ -356,7 +359,11 @@ func (s *Source) parentGrant(ctx context.Context, parent string) (Grant, *sessio
 	if p == nil || p.State != session.StateActive || p.ID != parent {
 		return Grant{}, nil, session.ErrSubagentParentNotActive
 	}
-	if p.Lineage.RemoteSubagentRoot(p.ID) {
+	remote, err := session.InRemoteSubagentTree(ctx, p, s.Parents.StoredStatus)
+	if err != nil {
+		return Grant{}, nil, err
+	}
+	if remote {
 		return Grant{}, nil, &Refusal{Code: "computer_not_transitive"}
 	}
 	if p.Type == session.SessionTypeTriage {
@@ -372,10 +379,7 @@ func (s *Source) parentGrant(ctx context.Context, parent string) (Grant, *sessio
 	if policy.ConfinedToPaths() {
 		return Grant{}, nil, errLocalOnly
 	}
-	depth, err := s.Parents.RemoteChildDepth(ctx, p)
-	if err != nil {
-		return Grant{}, nil, err
-	}
+	depth := store.NormalizeSessionLineage(p.ID, p.Lineage).SpawnDepth + 1
 	g := Grant{
 		SessionID: p.ID, WorkspaceID: p.WorkspaceID, ProfileID: p.ProfileID,
 		Title: p.Name, Agent: p.AgentName, Depth: depth,

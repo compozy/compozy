@@ -22,7 +22,7 @@ func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 	childPolicy store.SessionPermissionPolicy,
 ) (SpawnOpts, *store.SessionLineage, bool, error) {
 	opts := *optsInput
-	if m.hooks.Spawn == nil {
+	if m.hooks.Spawn == nil || opts.remoteSpawnChecked {
 		return opts, lineage, false, nil
 	}
 	expectedSubagent := opts.Subagent

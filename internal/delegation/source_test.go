@@ -487,7 +487,6 @@ func (*grantParent) EffectiveMCPAuthority(context.Context, string) (store.Sessio
 		WorkspacePathsMode: store.PermissionInherit,
 	}, nil
 }
-func (*grantParent) RemoteChildDepth(context.Context, *session.Info) (int, error) { return 1, nil }
 
 type pinWorkspace struct {
 	worktree.WorkspaceResolver
@@ -1135,6 +1134,7 @@ func sourceFailureDetails(t *testing.T) {
 		{prepare, "agent_unavailable", "reviewer", "agent"},
 		{payload, "model_unavailable", "vendor/model", "model"},
 		{start, "mcp_server_unavailable", "linear", "MCP server"},
+		{start, spawnHookDenied, "", "spawn hook"},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			t.Parallel()
@@ -1157,6 +1157,9 @@ func sourceFailureDetails(t *testing.T) {
 			r, err := db.GetSubagentByID(t.Context(), "sub")
 			var f RemoteFacts
 			want := fmt.Sprintf("The requested %s %s is unavailable on peer-0.", tc.item, tc.name)
+			if tc.code == spawnHookDenied {
+				want = "A spawn hook on peer-0 denied this subagent."
+			}
 			if err != nil || r.Error == nil || *r.Error != want || r.Status != store.SubagentStatusFailed {
 				t.Fatalf("unexpected subagent %+v, error %v", r, err)
 			}
