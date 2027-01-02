@@ -31,6 +31,33 @@ func (s *Service) Status(ctx context.Context, workspaceID, id string, refresh bo
 	return s.refreshStatus(ctx, *item)
 }
 
+// ProjectMoveStatus reads the project checkout without creating a managed worktree or a status cache entry.
+func (s *Service) ProjectMoveStatus(ctx context.Context, root string) (*Status, error) {
+	if _, err := s.commonDir(ctx, root); err != nil {
+		return nil, err
+	}
+	parsed, err := s.readCurrentGitStatus(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	status := &Status{DirtyFiles: &parsed.DirtyFiles, HasUpstream: &parsed.HasUpstream, Ahead: parsed.Ahead}
+	if parsed.HeadSHA == "" || parsed.Ahead != nil {
+		return status, nil
+	}
+	// Detached heads and branches without a usable upstream can still contain local commits.
+	raw, _, err := s.runner.Run(ctx, root, "rev-list", "--count", parsed.HeadSHA, "--not", "--remotes")
+	if err != nil {
+		return nil, fmt.Errorf("worktree: count local project commits: %w", err)
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		return nil, fmt.Errorf("worktree: read local project commit count: %w", err)
+	}
+	status.HasUpstream = new(false)
+	status.AheadOfBase = &count
+	return status, nil
+}
+
 // statusTarget resolves the worktree a status read is about to run Git
 // against. A checkout that went missing is refused as ErrMissing before any
 // command touches its path or a status row is written for it.

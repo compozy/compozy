@@ -3266,6 +3266,10 @@ func TestAgentInstanceMoveCommands(t *testing.T) {
 		{"Should show a blocked preview without starting", "triage --global --to studio --dry-run",
 			"POST", start + "/preflight", preview, 2,
 			[]string{"studio", "$3.10 / $10", "TOKEN", "approve-1", humanTimestamp(next.Local())}},
+		{"Should name the Git actions for the project folder", "triage --global --to studio --dry-run",
+			"POST", start + "/preflight", `{"phase":"preflight","eligible":false,"blockers":[` +
+				`{"code":"uncommitted_work","session_id":"main"},{"code":"unpushed_work","session_id":"main"}]}`, 2,
+			[]string{"Commit the changes in the project folder", "Push the commits from the project folder", "main"}},
 		{"Should start a confirmed move", "triage --global --to studio --yes -o json",
 			"POST", start, `{"move_id":"im_1","phase":"freeze"}`, 0, []string{"im_1", "freeze"}},
 		{"Should report failure after acceptance", "status im_1 -o json",

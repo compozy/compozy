@@ -2,18 +2,27 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func TestSessionMoveWriters(t *testing.T) {
@@ -50,6 +59,74 @@ func TestSessionMoveWriters(t *testing.T) {
 // IT-018. Admission compares names through metadata. The message and journal exclude credentials.
 func TestInstanceMoveAccess(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check the main project checkout once and repeat the check after freeze", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		root := t.TempDir()
+		runner, err := worktree.NewRealGitRunner(10 * time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		git := func(args ...string) {
+			t.Helper()
+			if _, stderr, err := runner.Run(ctx, root, args...); err != nil {
+				t.Fatalf("git %v: %v, %s", args, err, stderr)
+			}
+		}
+		state, x := projectMoveFixture(t, root, runner)
+		check := func(code string) {
+			t.Helper()
+			plan, err := state.Preflight(ctx, &x)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code == "" && len(plan.Blockers) == 0 {
+				return
+			}
+			want := instancemove.Item{Code: code, Count: 1, SessionID: "source-main"}
+			if len(plan.Blockers) != 1 || plan.Blockers[0] != want {
+				t.Fatalf("project blockers = %+v, want %q", plan.Blockers, code)
+			}
+		}
+		check("")
+		git("init", "-b", "main")
+		git("config", "user.name", "Move Test")
+		git("config", "user.email", "move@example.test")
+		git("config", "commit.gpgsign", "false")
+		git("remote", "add", "origin", "https://example.test/project.git")
+		git("add", "-A")
+		git("commit", "--allow-empty", "-m", "initial")
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		git("branch", "--set-upstream-to=origin/main", "main")
+		check("")
+		path := filepath.Join(root, "project.txt")
+		if err := os.WriteFile(path, []byte("local"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check("uncommitted_work")
+		git("add", "project.txt")
+		git("commit", "-m", "local")
+		check("unpushed_work")
+		git("update-ref", "refs/remotes/origin/main", "HEAD")
+		check("")
+		journal := &instancemove.Journal{Transfer: x, Role: instancemove.Source, Phase: instancemove.Freeze, Attempt: 1}
+		if err := state.repo.InsertMove(ctx, journal); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := state.repo.FreezeMove(ctx, &x, "user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := state.Export(ctx, &x, snap); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("changed during freeze"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := state.Export(ctx, &x, snap); instancemove.Code(err) != instancemove.Blocked {
+			t.Fatalf("export with a late edit = %v", err)
+		}
+	})
 	t.Run("Should include only shared servers admitted to the main session", func(t *testing.T) {
 		t.Parallel()
 		manager := new(session.Manager)
@@ -133,4 +210,76 @@ func TestInstanceMoveAccess(t *testing.T) {
 			t.Fatalf("unresolved item = %+v", item)
 		}
 	}
+}
+
+func projectMoveFixture(
+	t *testing.T, root string, runner worktree.GitRunner,
+) (*instanceMoveState, instancemove.Transfer) {
+	t.Helper()
+	ctx := t.Context()
+	db := openDaemonTestGlobalDB(t)
+	home := testHomePaths(t)
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	const project = "ws-move"
+	if err := db.InsertWorkspace(ctx, workspace.Workspace{ID: project, Name: "move", RootDir: root,
+		CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := workspace.NewResolver(db, workspace.WithHomePaths(home), workspace.WithProfileConfigLoader(
+		func(string, string) (config.Config, error) { return config.DefaultWithHome(home), nil }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := profile.NewManager(profile.WithStore(db), profile.WithHomePaths(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := session.NewManager(session.WithHomePaths(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := manager.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	trees := worktree.NewService(nil, runner)
+	t.Cleanup(trees.Close)
+	catalog := newResourceCatalog(cloneAgentDef)
+	catalog.Replace(1, []resources.Record[config.AgentDef]{{
+		Scope: resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
+		Spec: config.AgentDef{
+			Name: "reviewer", Kind: config.AgentKindAlwaysOn, Provider: "claude", Prompt: "Review work.",
+		},
+	}})
+	for _, id := range []string{"source-main", "another-session"} {
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{ID: id, ProfileID: store.DefaultProfileID, AgentName: "reviewer",
+				Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: "active",
+				CreatedAt: now, UpdatedAt: now},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID:         store.DefaultProfileID,
+		AgentName:         "reviewer",
+		WorkspaceID:       project,
+		PermissionCeiling: "{}",
+		CreatedByKind:     "human",
+	}, "source-main", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().ExecContext(ctx, `UPDATE sessions SET spend_instance_id=? WHERE id='another-session'`,
+		instance.ID); err != nil {
+		t.Fatal(err)
+	}
+	state := &instanceMoveState{repo: db.Instances(), state: &bootState{profiles: profiles, workspaceResolver: resolver,
+		agentCatalog: catalog, agentMemory: agentmemory.NewStore(home.HomeDir), worktrees: trees, sessions: manager}}
+	return state, instancemove.Transfer{MoveID: "move", InstanceID: instance.ID, AgentName: instance.AgentName,
+		Generation: 1, MaxPayloadBytes: 1 << 20,
+		Source: instancemove.Endpoint{ComputerID: "A", WorkspaceID: project, ProfileID: store.DefaultProfileID},
+		Target: instancemove.Endpoint{ComputerID: "B", WorkspaceID: "target", ProfileID: store.DefaultProfileID}}
 }

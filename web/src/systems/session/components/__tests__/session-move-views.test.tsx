@@ -524,6 +524,31 @@ describe("UT-043: move of an always-on agent", () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
+  it("Should explain each Git action and open the main session for a project without a worktree", () => {
+    const { onOpenBlocker } = renderMove({
+      plan: {
+        ...AGENT_MOVE_BLOCKED,
+        blockers: [
+          { code: "uncommitted_work", count: 1, session_id: AGENT_MOVE_MAIN },
+          { code: "unpushed_work", count: 2, session_id: AGENT_MOVE_MAIN },
+        ],
+      },
+    });
+    const blockers = screen.getByTestId("agent-move-blockers");
+    expect(blockers).toHaveTextContent("Commit the changes in the project folder");
+    expect(blockers).toHaveTextContent("Push the commits from the project folder");
+    const links = within(blockers).getAllByRole("button", { name: "Open changes" });
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      fireEvent.click(link);
+      expect(onOpenBlocker).toHaveBeenLastCalledWith({
+        kind: "session",
+        sessionId: AGENT_MOVE_MAIN,
+        panel: "review",
+      });
+    }
+  });
+
   it("Should count equal work of one place in one row, and the same Loop once", () => {
     const loop = { code: "loop", count: 1, resource_id: "run-nightly" };
     renderMove({
