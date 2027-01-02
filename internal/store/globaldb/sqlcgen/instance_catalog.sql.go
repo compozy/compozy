@@ -47,7 +47,8 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
-       AND unixepoch(r.created_at) * 1000000 + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
@@ -77,7 +78,8 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
-       AND unixepoch(r.created_at) * 1000000 + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
+       AND unixepoch(substr(r.created_at, 1, 19)) * 1000000
+           + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
