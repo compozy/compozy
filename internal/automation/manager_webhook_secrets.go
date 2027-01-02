@@ -82,8 +82,14 @@ func ownedAutomationWebhookSecretRef(trigger Trigger) string {
 	return defaultAutomationWebhookSecretRef(trigger.ID)
 }
 
+func movedWebhookSecretRef(trigger *Trigger) string {
+	return defaultAutomationWebhookSecretRef(trigger.ID + "/" + trigger.WebhookID)
+}
+
 func isOwnedAutomationWebhookSecretRef(trigger Trigger) bool {
-	return strings.TrimSpace(trigger.WebhookSecretRef) == ownedAutomationWebhookSecretRef(trigger)
+	ref := strings.TrimSpace(trigger.WebhookSecretRef)
+	return ref == ownedAutomationWebhookSecretRef(trigger) ||
+		(trigger.ID != "" && trigger.WebhookID != "" && ref == movedWebhookSecretRef(&trigger))
 }
 
 func (m *Manager) applyWebhookSecretWritePointer(

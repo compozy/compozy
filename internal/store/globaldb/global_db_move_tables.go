@@ -159,7 +159,7 @@ var portableTables = []moveTable{
 	{"automation_change_effects",
 		"job_id,change_key,effect_digest,run_id,tool_id,target,state,result_json,at",
 		moveJob + " AND state='confirmed'", false},
-	{"automation_discarded_events",
+	{moveDiscards,
 		"id,trigger_id,job_id,delivery_id,rule_index,title,summary,content_digest,routing_json," +
 			"payload,replay_run_id,at",
 		moveJob + " OR " + moveTrigger, false},

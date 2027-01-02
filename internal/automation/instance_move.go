@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type MoveDefinitions struct {
@@ -39,7 +40,7 @@ func (m *Manager) ExportMoveDefinitions(
 		if err != nil {
 			return out, err
 		}
-		if tr.Source != JobSourceDynamic || tr.Event == "webhook" {
+		if tr.Source != JobSourceDynamic {
 			return out, ErrDefinitionReadOnly
 		}
 		tr.Enabled = enabled[id]
@@ -69,7 +70,7 @@ func (defs *MoveDefinitions) ValidateMove(x *instancemove.Transfer, jobs, trigge
 	for i := range defs.Triggers {
 		t := &defs.Triggers[i]
 		if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance || t.ID == "" ||
-			t.Event == "webhook" || t.WebhookID != "" || t.EndpointSlug != "" || t.WebhookSecretRef != "" ||
+			t.WebhookID != "" || t.EndpointSlug != "" || t.WebhookSecretRef != "" ||
 			!moveTarget(x, t.ProfileID, t.WorkspaceID, t.AgentName, t.TargetInstanceScope) {
 			return ErrDefinitionReadOnly
 		}
@@ -130,29 +131,23 @@ func (m *Manager) ImportMoveDefinitions(
 		revisions[j.ID] = actRevision(j.Job)
 	}
 	for i := range defs.Triggers {
-		t := &defs.Triggers[i]
+		t := cloneTrigger(defs.Triggers[i])
+		old, err := m.localMoveTrigger(ctx, x, &t)
+		if err != nil {
+			return nil, err
+		}
 		t.ProfileID, t.WorkspaceID, t.Scope = x.Target.ProfileID, x.Target.WorkspaceID, scope
 		if t.TargetInstanceScope == x.Source.WorkspaceID {
 			t.TargetInstanceScope = x.Target.WorkspaceID
 		}
-		version := int64(0)
-		old, err := m.triggerResources.Get(ctx, m.resourceActor, t.ID)
-		if err == nil {
-			if old.Spec.Source != JobSourceDynamic || old.Spec.ProfileID != t.ProfileID ||
-				old.Spec.AgentName != t.AgentName ||
-				old.Spec.WorkspaceID != t.WorkspaceID ||
-				old.Spec.TargetKind != t.TargetKind {
-				return nil, ErrDefinitionReadOnly
-			}
-			version = old.Version
-		} else if !errors.Is(err, resources.ErrNotFound) {
+		if err := bindMoveWebhook(&t, &old.Spec); err != nil {
 			return nil, err
 		}
 		_, err = m.triggerResources.Put(
 			ctx,
 			actor,
 			resources.Draft[Trigger]{ID: t.ID, Scope: ResourceScopeForAutomation(t.Scope, t.WorkspaceID),
-				ExpectedVersion: version, Spec: *t},
+				ExpectedVersion: old.Version, Spec: t},
 		)
 		if err != nil {
 			return nil, err
@@ -181,18 +176,48 @@ func (m *Manager) AdmitMoveDefinitions(ctx context.Context, x *instancemove.Tran
 		}
 	}
 	for i := range defs.Triggers {
-		old, err := m.triggerResources.Get(ctx, m.resourceActor, defs.Triggers[i].ID)
-		if errors.Is(err, resources.ErrNotFound) {
-			continue
-		}
-		if err != nil {
+		if _, err := m.localMoveTrigger(ctx, x, &defs.Triggers[i]); err != nil {
 			return err
 		}
-		t := &old.Spec
-		if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance || t.Event == "webhook" ||
-			t.ProfileID != x.Target.ProfileID || t.WorkspaceID != x.Target.WorkspaceID || t.AgentName != x.AgentName {
-			return ErrDefinitionReadOnly
-		}
 	}
+	return nil
+}
+
+func (m *Manager) localMoveTrigger(
+	ctx context.Context, x *instancemove.Transfer, incoming *Trigger,
+) (resources.Record[Trigger], error) {
+	old, err := m.triggerResources.Get(ctx, m.resourceActor, incoming.ID)
+	if errors.Is(err, resources.ErrNotFound) {
+		return resources.Record[Trigger]{}, nil
+	}
+	if err != nil {
+		return old, err
+	}
+	t := &old.Spec
+	if t.Source != JobSourceDynamic || t.TargetKind != TargetKindAgentInstance ||
+		t.ProfileID != x.Target.ProfileID || t.WorkspaceID != x.Target.WorkspaceID || t.AgentName != x.AgentName ||
+		(t.Event == triggerEventWebhook) != (incoming.Event == triggerEventWebhook) {
+		return old, ErrDefinitionReadOnly
+	}
+	return old, nil
+}
+
+func bindMoveWebhook(next, local *Trigger) error {
+	if next.Event != triggerEventWebhook {
+		return nil
+	}
+	if local.Event == triggerEventWebhook {
+		next.WebhookID, next.EndpointSlug = local.WebhookID, local.EndpointSlug
+		next.WebhookSecretRef = local.WebhookSecretRef
+		return nil
+	}
+	// A move preserves the trigger ID. Use fresh local entropy for the address and an empty vault slot.
+	slug, err := store.NewID("")
+	if err != nil {
+		return err
+	}
+	next.EndpointSlug = slug
+	next.WebhookID = stableConfigID("wbh", slug)
+	next.WebhookSecretRef = movedWebhookSecretRef(next)
 	return nil
 }
