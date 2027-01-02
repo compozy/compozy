@@ -925,6 +925,25 @@ func TestSessionPromptRejectsInvalidSpeed(t *testing.T) {
 func TestSessionNewWorkspaceOptions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should offer the original Auto key only within the retry window [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		cmd := newSessionCreateCommand(newTestDeps(t, nil))
+		if err := cmd.ParseFlags([]string{"--new-worktree", "--name", "two words"}); err != nil {
+			t.Fatal(err)
+		}
+		req := CreateSessionRequest{Workspace: "ws-one", IdempotencyKey: "original"}
+		api := &daemonAPIError{payload: contract.ErrorPayload{Code: "session_create_unconfirmed", Error: "Unconfirmed"}}
+		if got := autoCreateFailure(cmd, &req, api); got != api || strings.Contains(got.Error(), "original") {
+			t.Fatalf("expired key: %v", got)
+		}
+		api.payload.Retryable = true
+		got := autoCreateFailure(cmd, &req, api)
+		if !strings.Contains(got.Error(), "--new-worktree ") ||
+			!strings.Contains(got.Error(), "--idempotency-key original") {
+			t.Fatalf("missing retry command: %v", got)
+		}
+	})
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -941,6 +960,11 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 			request: CreateSessionRequest{Workspace: workspaceaccess.UserSelector},
 		},
 
+		{
+			name:    "Should forward the supplied session retry key [IT-002]",
+			args:    []string{"session", "new", "--workspace", "ws_abc", "--idempotency-key", "retry", "-o", "json"},
+			request: CreateSessionRequest{Workspace: "ws_abc", IdempotencyKey: "retry"},
+		},
 		{
 			name: "Should use a registered workspace",
 			args: []string{"session", "new", "--workspace", "ws_abc", "-o", "json"},
@@ -1000,6 +1024,7 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 				createSessionFn: func(_ context.Context, request CreateSessionRequest) (SessionRecord, error) {
 					if request.AgentName != tt.request.AgentName ||
 						request.Workspace != tt.request.Workspace ||
+						request.IdempotencyKey != tt.request.IdempotencyKey ||
 						request.WorkspacePath != tt.request.WorkspacePath ||
 						request.Worktree != tt.request.Worktree ||
 						!reflect.DeepEqual(request.NewWorktree, tt.request.NewWorktree) {

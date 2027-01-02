@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	shellquote "github.com/kballard/go-shellquote"
+
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cli"
@@ -761,6 +763,63 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 		if sends.Load() != 6 {
 			t.Fatalf("got %d sends, want two creates and four disconnected attempts", sends.Load())
 		}
+	})
+	t.Run("Should recover one target session with the CLI retry command [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		var sends atomic.Int32
+		first := make(chan string, 1)
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != controllerSessions || sends.Add(1) != 1 {
+					next.ServeHTTP(w, r)
+					return
+				}
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				var created contract.SessionResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
+					t.Errorf("target status %d, %v", rec.Code, err)
+				}
+				first <- created.Session.ID
+				w.WriteHeader(http.StatusCreated)
+			})
+		}, placementLabOptions())
+		preferPlacementTarget(t, &lab)
+		lab.source.uds(t, http.MethodPatch, contract.ComputersPath+"/local",
+			contract.PatchLocalComputerRequest{RunAgents: new(false)}).expect(t, 200, "run_agents")
+		var out, stderr bytes.Buffer
+		args := []string{"session", "new", "--computer", "auto", "--workspace", lab.sourceWorkspace,
+			"--agent", computerFixtureAgent, "--name", "Ada's session", "-o", "json"}
+		code := cli.ExecuteContextInHome(t.Context(), lab.source.home, args, &out, &stderr)
+		var failure contract.ErrorPayload
+		if err := json.Unmarshal(stderr.Bytes(), &failure); err != nil || code == 0 || out.Len() != 0 ||
+			failure.Code != "session_create_unconfirmed" || failure.Details["idempotency_key"] == "" {
+			t.Fatalf("first CLI call: exit %d, %s, %s", code, out.String(), stderr.String())
+		}
+		retry, err := shellquote.Split(failure.Details["retry_command"])
+		if err != nil || len(retry) < 2 || retry[0] != "compozy" ||
+			retry[len(retry)-1] != failure.Details["idempotency_key"] {
+			t.Fatalf("retry: %v, %v", retry, err)
+		}
+		stderr.Reset()
+		code = cli.ExecuteContextInHome(t.Context(), lab.source.home, retry[1:], &out, &stderr)
+		var got cli.SessionRecord
+		if err := json.Unmarshal(
+			out.Bytes(),
+			&got,
+		); err != nil || code != 0 || got.ID == "" ||
+			got.Name != "Ada's session" {
+			t.Fatalf("second CLI call: exit %d, %s, %s", code, out.String(), stderr.String())
+		}
+		select {
+		case id := <-first:
+			if got.ID != id || sends.Load() != 2 {
+				t.Fatalf("first session %q, retry %q, sends %d", id, got.ID, sends.Load())
+			}
+		default:
+			t.Fatal("target did not accept the first request")
+		}
+		lab.target.uds(t, http.MethodGet, contract.HostResourcesPath, nil).expect(t, 200, `"occupied":1`)
 	})
 	t.Run("Should keep the target across lost replies and a change of transport [IT-002]", func(t *testing.T) {
 		t.Parallel()
