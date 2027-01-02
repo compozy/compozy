@@ -51,14 +51,21 @@ jobs:
           type trace struct {
               mu sync.Mutex
               spans map[string][]int64
+              claimConn any
           }
           var current atomic.Pointer[trace]
           func Begin() { current.Store(&trace{spans: make(map[string][]int64)}) }
-          func SQL(phase, query string) func() {
-              if current.Load() == nil { return func() {} }
+          func SQL(phase, query string, conn any) func() {
+              t := current.Load()
+              if t == nil { return func() {} }
               label := "other"
               if text, ok := strings.CutPrefix(query, "-- name: "); ok {
                   label, _, _ = strings.Cut(text, " ")
+              }
+              if phase == "execute" && label == "ClaimSessionInput" {
+                  t.mu.Lock()
+                  t.claimConn = conn
+                  t.mu.Unlock()
               }
               return Span(phase+"."+label)
           }
@@ -73,13 +80,13 @@ jobs:
                   t.mu.Unlock()
               }
           }
-          func End() string {
+          func End() (string, any) {
               t := current.Swap(nil)
               t.mu.Lock()
               defer t.mu.Unlock()
               data, err := json.Marshal(t.spans)
               if err != nil { panic(err) }
-              return string(data)
+              return string(data), t.claimConn
           }
           """
           names = set("""
@@ -110,7 +117,7 @@ jobs:
               ]:
                   if text.count(statement) != 1:
                       raise RuntimeError(f"Expected one driver operation: {statement}")
-                  text = text.replace(statement, f'finishProbe := steerprobe.SQL("{phase}", {sql})\n{statement}\nfinishProbe()')
+                  text = text.replace(statement, f'finishProbe := steerprobe.SQL("{phase}", {sql}, c)\n{statement}\nfinishProbe()')
               cache.write_text(text)
               for package in ("session", "store/globaldb", "store/globaldb/sqlcgen"):
                   for file in (root / package).glob("*.go"):
@@ -153,9 +160,30 @@ jobs:
                   var round int
                   if _, err := fmt.Fscanln(os.Stdin, &round); err != nil { t.Fatal(err) }
               """)
+              # Repeat the full admission on the same session after the first prompt drains.
+              startCase = test.index("registerManagerInputQueueSession(t, queueStore, h, sess)")
+              prefix, test = test[:startCase], test[startCase:]
+              stop = test[test.index("t.Cleanup("):test.index("t.Cleanup(", test.index("t.Cleanup(")+1)]
+              patch(stop, "")
+              patch("activeEntered := make(chan struct{})", stop + """
+                  var firstConn any
+                  for use, suffix := range []string{"", "-warm"} {
+                      mode := string(tc.mode) + suffix
+                      activeEntered := make(chan struct{})""")
+              for identity in ('"message-busy-retry"', '"idem-busy-retry"'):
+                  test = test.replace(identity, identity + '+suffix')
+              patch("h.driver.promptHook = func", "h.driver.mu.Lock()\n h.driver.promptHook = func")
+              patch("active, err := h.manager.SendPrompt", "h.driver.mu.Unlock()\n active, err := h.manager.SendPrompt")
+              patch("got := len(managerPromptCalls(h)); got != 1", "got := len(managerPromptCalls(h)); got != 2*use+1")
+              patch("if len(promptCalls) != 2", "if len(promptCalls) != 2*use+2")
+              patch("promptCalls[1].TurnID", "promptCalls[2*use+1].TurnID")
+              patch("assertManagerBusyInputDispatchedIdentity(t, sess, &entry)", """
+                  assertManagerBusyInputDispatchedIdentity(t, sess, &entry)
+                  if err := h.manager.WaitForPromptDrains(t.Context()); err != nil { t.Fatal(err) }
+                  }""")
               patch("dispatched := make(chan struct{})",
-                    "dispatched := make(chan struct{}); var dispatchedAt time.Time; var steps string")
-              patch("close(dispatched)", "dispatchedAt = time.Now(); steps = steerprobe.End(); close(dispatched)")
+                    "dispatched := make(chan struct{}); var dispatchedAt time.Time; var steps string; var conn any")
+              patch("close(dispatched)", "dispatchedAt = time.Now(); steps, conn = steerprobe.End(); close(dispatched)")
               patch("releaseActiveOnce.Do(func() { close(releaseActive) })\n\t\t\tcollectEvents(t, active.Events)",
                     """steerprobe.Begin()
                       released := time.Now()
@@ -164,11 +192,13 @@ jobs:
                       drained := time.Now()""")
               patch("case <-dispatched:\n\t\t\tcase <-time.After(time.Second):",
                     """case <-dispatched:
-                          fmt.Printf("STEPS %s %s\\n", tc.mode, steps)
-                          fmt.Printf("SAMPLE %s %d %d\\n", tc.mode, dispatchedAt.Sub(released).Nanoseconds(),
+                          if conn == nil { t.Fatal("No queue claim on the statement cache") }
+                          if use == 0 { firstConn = conn } else if conn != firstConn { t.Fatal("Queue claim changed connections") }
+                          fmt.Printf("STEPS %s %s\\n", mode, steps)
+                          fmt.Printf("SAMPLE %s %d %d\\n", mode, dispatchedAt.Sub(released).Nanoseconds(),
                               max(0, dispatchedAt.Sub(drained).Nanoseconds()))
                       case <-time.After(time.Until(released.Add(10*time.Second))):""")
-              path.write_text(source[:start] + test + source[end:])
+              path.write_text(source[:start] + prefix + test + source[end:])
           PY
 
       - name: Build the three session race binaries
@@ -266,7 +296,7 @@ jobs:
                       for rev, proc in runners.items():
                           print(i, file=proc.stdin, flush=True)
                           result = receive(proc, last=group == "loaded" and i == rounds)
-                          if set(result) != {"queue", "steer"}:
+                          if set(result) != {"queue", "steer", "queue-warm", "steer-warm"}:
                               raise RuntimeError(f"Invalid samples: {result}")
                           if group == "loaded" and background.poll() is not None:
                               raise RuntimeError("Background cases stopped: " + "".join(tail))
