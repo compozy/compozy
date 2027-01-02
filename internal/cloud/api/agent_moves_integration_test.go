@@ -37,9 +37,7 @@ func newAgentMoveLab(t *testing.T) agentMoveLab {
 
 func (h *agentMoveLab) request(name string, owner int64, target hostedComputer) remoteproto.AgentMoveRequest {
 	return remoteproto.AgentMoveRequest{
-		AgentMoveRef: remoteproto.AgentMoveRef{
-			AccountID: h.owner.account, OriginID: "origin", MoveID: name, Token: rand.Text(),
-		},
+		AccountID: h.owner.account, OriginID: "origin", MoveID: name, Token: rand.Text(),
 		OwnerGeneration:  owner,
 		TargetComputerID: target.id,
 	}
