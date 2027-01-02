@@ -821,6 +821,10 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
 		},
 		{
+			name: "Should disable agent notices on the phone without a daemon restart",
+			path: "remote.push.notices", value: "false", wantLifecycle: "live", wantApplied: true,
+		},
+		{
 			name:             "Should report daemon restart for the forwarding limit",
 			path:             "session.messaging.max_hops",
 			value:            "16",
