@@ -75,11 +75,6 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		invalidComputerBody(c)
 		return
 	}
-	if req.Placed != nil && req.NewWorktree != nil && strings.TrimSpace(req.IdempotencyKey) != "" {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), worktree.MoveProjectTimeout)
-		defer cancel()
-		c.Request = c.Request.WithContext(ctx)
-	}
 	if req.Placed != nil || h.admitLocalSessionCreation(c) {
 		h.createLocalSession(c, req, "", false)
 	}
@@ -121,6 +116,11 @@ func (h *BaseHandlers) createLocalSession(
 	if replay {
 		// A local replay without a stored session cannot reuse its consumed slot.
 		return placementAttempt{outcome: placementStale}
+	}
+	if computerID == "" && req.Placed != nil && req.NewWorktree != nil && strings.TrimSpace(req.IdempotencyKey) != "" {
+		ctx, cancel := claimedWorktreeContext(c.Request.Context())
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
 	}
 	if req.Placed != nil && h.Computers != nil && !h.Computers.LocalSettings().LocalRunAgents {
 		if req.Computer == computers.AutoPlacement {

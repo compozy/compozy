@@ -199,6 +199,11 @@ func (h *BaseHandlers) AcceptNativeSession(ctx context.Context, scope toolspkg.S
 		return render(info)
 	}
 	defer func() { settle(info, "") }()
+	if remote && request.NewWorktree != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = claimedWorktreeContext(ctx)
+		defer cancel()
+	}
 	ledger, ok := h.Sessions.(hostSlotLedger)
 	if !ok {
 		return toolspkg.ToolResult{}, errors.New("session slot ledger is unavailable")

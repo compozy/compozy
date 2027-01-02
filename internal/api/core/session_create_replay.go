@@ -30,6 +30,11 @@ func sessionCreateTTL(forwarded bool) time.Duration {
 	return sessionCreateReplayTTL
 }
 
+// Only the owner of a forwarded create key can finish a worktree after a disconnect.
+func claimedWorktreeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), worktree.MoveProjectTimeout)
+}
+
 var errSessionCreateKeyReused = errors.New("api: idempotency key belongs to another create request")
 
 type sessionCreateKey struct {
@@ -65,9 +70,9 @@ func (r *sessionCreateReplays) claim(
 	now time.Time,
 ) (*sessionCreateReplay, bool, error) {
 	for {
-		entry, owner := r.reserve(key, request, now)
-		if owner {
-			return entry, true, nil
+		entry, owner, err := r.reserve(ctx, key, request, now)
+		if err != nil || owner {
+			return entry, owner, err
 		}
 		if !reflect.DeepEqual(entry.request, request) {
 			return nil, false, errSessionCreateKeyReused
@@ -84,24 +89,32 @@ func (r *sessionCreateReplays) claim(
 }
 
 func (r *sessionCreateReplays) reserve(
+	ctx context.Context,
 	key sessionCreateKey,
 	request contract.CreateSessionRequest,
 	now time.Time,
-) (*sessionCreateReplay, bool) {
+) (*sessionCreateReplay, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A delayed retry can outlive the original result while it waits for this lock.
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
 	maps.DeleteFunc(r.entries, func(_ sessionCreateKey, entry *sessionCreateReplay) bool {
 		return entry.sessionID != "" && !entry.heldByPlacement && !now.Before(entry.expiresAt)
 	})
 	if entry, found := r.entries[key]; found {
-		return entry, false
+		return entry, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
 	}
 	if r.entries == nil {
 		r.entries = make(map[sessionCreateKey]*sessionCreateReplay)
 	}
 	entry := &sessionCreateReplay{request: request, done: make(chan struct{})}
 	r.entries[key] = entry
-	return entry, true
+	return entry, true, nil
 }
 
 // settle publishes the session of the owner. Without a session the key is free again.
