@@ -26,6 +26,9 @@ func (s *Service) EnsureMain(ctx context.Context, id string) (Instance, error) {
 	if err != nil {
 		return Instance{}, err
 	}
+	if err := MoveError(instance.PauseReason, instance.MovedToComputerID); err != nil {
+		return Instance{}, err
+	}
 	if instance.ArchivedAt != nil {
 		return Instance{}, ErrNotFound
 	}
@@ -91,6 +94,9 @@ func (s *Service) Reconcile(ctx context.Context) error {
 
 // reconcileInstance applies definition availability without weakening an operator-owned pause.
 func (s *Service) reconcileInstance(ctx context.Context, recovery ReconciliationSessions, instance Instance) error {
+	if MoveError(instance.PauseReason, instance.MovedToComputerID) != nil {
+		return nil
+	}
 	if instance.State == "starting" {
 		outcome, err := recovery.StartOutcome(ctx, instance)
 		if err != nil {

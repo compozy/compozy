@@ -203,6 +203,9 @@ func requireInstanceSessionActive(ctx context.Context, q *sqlcgen.Queries, sessi
 	if err != nil {
 		return err
 	}
+	if err := agentinstance.MoveError(instance.PauseReason, instance.MovedToComputerID); err != nil {
+		return err
+	}
 	if instance.State == goalStatusPaused {
 		return fmt.Errorf("%w: resume agent instance %s first", agentinstance.ErrPaused, id)
 	}

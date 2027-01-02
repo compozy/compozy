@@ -136,6 +136,9 @@ func (r *InstanceRepo) Resume(
 			if err != nil {
 				return err
 			}
+			if err := agentinstance.MoveError(row.PauseReason, row.MovedToComputerID); err != nil {
+				return err
+			}
 			if row.ArchivedAt.Valid {
 				return agentinstance.ErrNotFound
 			}
@@ -266,6 +269,16 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 		"archive instance wake",
 		func(tx globalSQLExecutor) error {
 			q := sqlcgen.New(tx)
+			row, err := q.GetAgentInstance(ctx, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if err := agentinstance.MoveError(row.PauseReason, row.MovedToComputerID); err != nil {
+				return err
+			}
 			at := sql.NullString{String: now, Valid: true}
 			if err := cancelQueuedAutoPicks(ctx, q, id, r.now()); err != nil {
 				return err
@@ -344,6 +357,9 @@ func (r *InstanceRepo) Unarchive(
 			if err != nil {
 				return agentinstance.Instance{}, err
 			}
+			if err := agentinstance.MoveError(row.PauseReason, row.MovedToComputerID); err != nil {
+				return agentinstance.Instance{}, err
+			}
 			if !row.ArchivedAt.Valid {
 				return instanceFromRow(row)
 			}
@@ -379,7 +395,7 @@ func checkInstanceRestore(
 	operator bool,
 	now time.Time,
 ) error {
-	_, err := q.FindLiveAgentInstance(ctx, sqlcgen.FindLiveAgentInstanceParams{
+	_, err := availableInstance(ctx, q, sqlcgen.FindOccupiedAgentInstanceParams{
 		ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID, AgentName: row.AgentName,
 	})
 	if err == nil {
@@ -408,60 +424,6 @@ func checkInstanceRestore(
 		return err
 	}
 	return checkDailyBudgetResume(ctx, q, row, now)
-}
-
-func (r *InstanceRepo) List(ctx context.Context, query agentinstance.ListQuery) ([]agentinstance.Instance, error) {
-	if err := r.checkReady(ctx, "list instances"); err != nil {
-		return nil, err
-	}
-	oneProfile := query.ProfileID != ""
-	if oneProfile == query.AllProfiles || query.Limit < 1 || query.Limit > 100 {
-		return nil, errors.New("instance list requires one profile or all profiles and limit from 1 to 100")
-	}
-	all, allProfiles, includeArchived := 0, 0, 0
-	if query.AllWorkspaces {
-		all = 1
-	}
-	if query.AllProfiles {
-		allProfiles = 1
-	}
-	if query.IncludeArchived {
-		includeArchived = 1
-	}
-	rows, err := r.readQueries.ListAgentInstances(
-		ctx,
-		sqlcgen.ListAgentInstancesParams{
-			AllProfiles:     allProfiles,
-			ProfileID:       query.ProfileID,
-			WorkspaceID:     query.WorkspaceID,
-			AllWorkspaces:   all,
-			AfterID:         query.AfterID,
-			AgentName:       query.AgentName,
-			State:           query.State,
-			IncludeArchived: includeArchived,
-			PageLimit:       int64(query.Limit),
-		},
-	)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]agentinstance.Instance, 0, len(rows))
-	for _, row := range rows {
-		instance, err := instanceFromRow(row.AgentInstance)
-		if err != nil {
-			return nil, err
-		}
-		instance.MoveID = row.MoveID
-		result = append(result, instance)
-	}
-	return result, nil
-}
-
-func (r *InstanceRepo) CountActive(ctx context.Context, profileID string) (int64, error) {
-	if err := r.checkReady(ctx, "count active instances"); err != nil {
-		return 0, err
-	}
-	return r.readQueries.CountActiveAgentInstances(ctx, profileID)
 }
 
 func (r *InstanceRepo) HeldWakes(ctx context.Context, instanceID string) (int64, error) {
