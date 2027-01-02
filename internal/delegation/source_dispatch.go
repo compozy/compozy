@@ -72,11 +72,7 @@ func (s *Source) dispatch(ctx context.Context, id string) error {
 }
 
 func (s *Source) admit(ctx context.Context, e *sendEntry) error {
-	g, _, err := s.currentGrant(ctx, e.grant.SessionID, e.row.ComputerID)
-	if err != nil {
-		return s.authorityFailure(ctx, e, err)
-	}
-	if err := e.grant.narrow(&g); err != nil {
+	if err := s.refreshGrant(ctx, e); err != nil {
 		return s.authorityFailure(ctx, e, err)
 	}
 	req := e.req.Wire
@@ -119,7 +115,39 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 	)
 }
 
+var errReachLost = errors.New("delegation: the parent can no longer use this computer")
+
+func (s *Source) refreshGrant(ctx context.Context, e *sendEntry) error {
+	if e.row.ComputerID == "" {
+		return errDenied
+	}
+	g, parent, err := s.parentGrant(ctx, e.grant.SessionID)
+	if errors.Is(err, errLocalOnly) {
+		return errDenied
+	}
+	if err != nil {
+		return err
+	}
+	// A replacement must inherit the reduced grant, even when the current computer is no longer reachable.
+	if err := e.grant.narrow(&g); err != nil {
+		return err
+	}
+	if !s.Reach(ctx, parent, e.row.ComputerID) {
+		return errReachLost
+	}
+	return nil
+}
+
 func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, errReachLost) {
+		if e.req.Wire.Choice == Automatic {
+			return s.reject(ctx, e, notPermitted, true)
+		}
+		err = errDenied
+	}
 	if !errors.Is(err, errDenied) && !errors.Is(err, session.ErrSessionNotFound) &&
 		!errors.Is(err, session.ErrSubagentParentNotActive) &&
 		!errors.Is(err, session.ErrSpawnLimitExceeded) {
@@ -130,6 +158,9 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 }
 
 func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
+	if err := s.refreshGrant(ctx, e); err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
 	if err := s.sendParts(ctx, e); err != nil {
 		if ctx.Err() != nil || errors.Is(err, store.ErrDelegationConflict) {
 			return err
@@ -147,11 +178,7 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		}
 		return s.reject(ctx, e, reason, true)
 	}
-	g, _, err := s.currentGrant(ctx, e.grant.SessionID, e.row.ComputerID)
-	if err != nil {
-		return s.authorityFailure(ctx, e, err)
-	}
-	if err := e.grant.narrow(&g); err != nil {
+	if err := s.refreshGrant(ctx, e); err != nil {
 		return s.authorityFailure(ctx, e, err)
 	}
 	next := e.row

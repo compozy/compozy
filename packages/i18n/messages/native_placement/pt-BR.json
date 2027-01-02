@@ -20,7 +20,7 @@
     "native_placement_named": "Selecionado pelo nome.",
     "native_placement_shared_checkout": "Usa este checkout.",
     "native_placement_local_checkout_state": "Este checkout tem um merge ou rebase em andamento.",
-    "native_placement_no_origin": "Este repositório não tem origem.",
+    "native_placement_no_origin": "Este repositório não tem um remote origin que outro computador possa usar.",
     "native_placement_lfs_changes": "Este checkout tem alterações no Git LFS.",
     "native_placement_submodule_changes": "Este checkout tem alterações em submódulos.",
     "native_placement_local_resource": "Usa uma worktree, uma pasta ou uma sessão pai deste computador.",
