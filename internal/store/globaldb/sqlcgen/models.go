@@ -228,6 +228,7 @@ type AgentInstance struct {
 	MonthlyLimitUsd    sql.NullString `json:"monthly_limit_usd"`
 	FollowUpsEnabled   int64          `json:"follow_ups_enabled"`
 	AutoMemoryEnabled  int64          `json:"auto_memory_enabled"`
+	IgnoreAfter        int64          `json:"ignore_after"`
 }
 
 type AgentInstanceCheckPreview struct {
@@ -540,6 +541,16 @@ type AgentMemoryTidy struct {
 	AgentName string `json:"agent_name"`
 	Digest    string `json:"digest"`
 	LastRun   int64  `json:"last_run"`
+}
+
+type AgentNotice struct {
+	NoticeID   string `json:"notice_id"`
+	InstanceID string `json:"instance_id"`
+	Producer   string `json:"producer"`
+	Day        string `json:"day"`
+	Decision   string `json:"decision"`
+	Counted    int64  `json:"counted"`
+	At         int64  `json:"at"`
 }
 
 type AgentProposalKind struct {

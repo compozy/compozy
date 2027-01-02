@@ -76,7 +76,7 @@ func (p ProposalKind) Holds(created time.Time) bool {
 func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now time.Time) ProposalKind {
 	result := ProposalKind{Kind: kind, ReleasedAt: released}
 	seen := make(map[ProposalRef]ProposalOutcome)
-	answered := make(map[ProposalRef]bool)
+	answered := make(map[ProposalRef]time.Time)
 	var events []ProposalOutcome
 	for _, r := range rows {
 		if r.Kind != kind || r.At.Before(now.Add(-14*24*time.Hour)) || r.At.After(now) {
@@ -89,7 +89,9 @@ func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now 
 			continue
 		}
 		_, visible := seen[r.ProposalRef]
-		answered[r.ProposalRef] = true
+		if _, ok := answered[r.ProposalRef]; !ok {
+			answered[r.ProposalRef] = r.At
+		}
 		if r.Outcome == "picked" {
 			if visible {
 				result.Picked++
@@ -103,21 +105,30 @@ func ProposalPace(kind string, rows []ProposalOutcome, released *time.Time, now 
 	if result.Seen > 0 {
 		result.PickRate = float64(result.Picked) / float64(result.Seen)
 	}
-	for ref, r := range seen {
-		if r.BeforeUpgrade || answered[ref] {
-			continue
-		}
-		r.At = r.At.Add(24 * time.Hour)
-		if !r.At.After(now) {
-			events = append(events, r)
-		}
-	}
+	events = appendIgnored(events, seen, answered, now)
 	if released != nil {
 		events = append(events, ProposalOutcome{Outcome: "release", At: *released})
 	}
 	slices.SortStableFunc(events, func(a, b ProposalOutcome) int { return a.At.Compare(b.At) })
 	result.applyHolds(events, now)
 	return result
+}
+
+func appendIgnored(events []ProposalOutcome, seen map[ProposalRef]ProposalOutcome,
+	answered map[ProposalRef]time.Time, now time.Time) []ProposalOutcome {
+	for ref, r := range seen {
+		if r.BeforeUpgrade {
+			continue
+		}
+		r.At = r.At.Add(24 * time.Hour)
+		if answer, ok := answered[ref]; ok && !answer.After(r.At) {
+			continue
+		}
+		if !r.At.After(now) {
+			events = append(events, r)
+		}
+	}
+	return events
 }
 
 func (p *ProposalKind) applyHolds(events []ProposalOutcome, now time.Time) {

@@ -844,6 +844,8 @@ export type AgentInstanceProposalDisposition = {
 
 export type AgentInstanceProposalKindsResponse = {
   kinds: Array<ProposalKind>;
+  notices_per_day: number;
+  notices_today: number;
   routine_model?: RoutineModel | null;
 };
 
@@ -10377,6 +10379,8 @@ export type PromptRuntimeSelectionPayload = {
 
 export type ProposalKind = {
   held_until?: string | null;
+  hold_reason?: string;
+  ignored: number;
   kind: string;
   pick_rate: number;
   picked: number;
@@ -14167,6 +14171,7 @@ export type SettingsAlwaysOnConfigPayload = {
   memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
+  notices_per_day: number;
   push_enabled: boolean;
   quiet_hours: string;
   reminder_delays: Array<string>;
@@ -14194,6 +14199,7 @@ export type SettingsAlwaysOnPatch = {
   memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
+  notices_per_day?: number | null;
   quiet_hours?: string | null;
   reminder_delays?: Array<string> | null;
   repeat_limit?: number | null;

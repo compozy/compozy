@@ -956,6 +956,7 @@ delivery_check = true
 repeat_limit = 4
 routine_suggestions = true
 memory_tidy = true
+notices_per_day = 6
 monthly_usd_limit = 0
 monthly_token_limit = 0
 
@@ -998,6 +999,7 @@ in `roles.background.provider` or `roles.action_review.provider`. The triage pro
 - `hold_timeout` sets the expiry of new held actions. Blocking approvals keep `approval_timeout` (default `"12h"`).
 - `delivery_check` checks whether a main session delivered the requested result.
 - `repeat_limit` stops repeated actions. Set 2–20 or use 0 to disable the limit.
+- `notices_per_day` applies immediately to each agent. Use 0 to 50. The default is 6. Zero removes the limit.
 - `memory_tidy` controls model suggestions for similar notes. The setting applies immediately. Equal notes still join when it is off.
 - `routine_suggestions` enables suggestions from repeated work. The operator decides whether to create a job.
 - `reminder_delays` accepts up to two increasing positive durations from the original request.

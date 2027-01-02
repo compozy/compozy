@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// RemoteDevicePatchRequest is a daemon API value.
+type RemoteDevicePatchRequest struct {
+	Scopes     *[]Scope `json:"scopes,omitempty"`
+	Approved   *bool    `json:"approved,omitempty"`
+	ApprovalID string   `json:"approval_id,omitempty"`
+}
+
 // RemoteDeviceResponse is a daemon API value.
 type RemoteDeviceResponse struct {
 	ID              DeviceID   `json:"id"`

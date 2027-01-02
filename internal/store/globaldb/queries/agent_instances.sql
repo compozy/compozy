@@ -8,8 +8,8 @@ SELECT * FROM agent_instances WHERE profile_id = ? AND agent_name = ? AND worksp
 SELECT count(*) FROM agent_instances WHERE profile_id = ? AND archived_at IS NULL AND state IN ('starting', 'active');
 
 -- name: InsertAgentInstance :exec
-INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO agent_instances (id, profile_id, agent_name, workspace_id, state, grant_ceiling, permission_ceiling, creator_limits, depth, created_by_kind, created_by_id, created_at, updated_at, ignore_after)
+VALUES (?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: BindAgentInstanceMain :execrows
 UPDATE agent_instances SET main_session_id = sqlc.arg(session_id), state = 'active', updated_at = sqlc.arg(updated_at)

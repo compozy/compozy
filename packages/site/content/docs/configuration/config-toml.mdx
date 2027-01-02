@@ -454,6 +454,7 @@ monthly_usd_limit = 0
 monthly_token_limit = 0
 routine_suggestions = true
 memory_tidy = true
+notices_per_day = 6
 
 [agents.always_on.swarm]
 enabled = true
@@ -3563,7 +3564,7 @@ See [User scope](/docs/user-scope) for the walkthrough.
 
 The `[agents.always_on]` section bounds instance lifecycle and triage execution. Changes to
 `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls`,
-`check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `memory_tidy`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
+`check_in_audit_retention`, `hold_timeout`, `monthly_token_limit`, `monthly_usd_limit`, `routine_suggestions`, `memory_tidy`, `notices_per_day`, `delivery_check` and `repeat_limit` apply live. The other settings apply after a daemon restart.
 
 v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
 `[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
@@ -3579,6 +3580,7 @@ old config paths, and the error names the `agents.always_on` replacement. See
 | `monthly_token_limit`      | `0`         | Nonnegative integer. All agents in the profile share this token limit. Zero disables it.                              |
 | `monthly_usd_limit`        | `0`         | Finite, nonnegative USD amount for all agents in the profile. Zero disables it.                                       |
 | `memory_tidy`              | `true`      | Let the background model suggest similar notes. The daemon still joins equal notes when this setting is off.          |
+| `notices_per_day`          | `6`         | Daily notice limit per agent in its local time zone. Use 0 to 50. Set 0 for no limit. |
 | `routine_suggestions`      | `true`      | Suggest schedules for repeated requests. The operator decides whether to create each schedule.                        |
 | `delivery_check`           | `true`      | Check whether the main turn delivered the requested result.                                                           |
 | `repeat_limit`             | `4`         | Refuse this consecutive identical tool call if the previous results match. Use 2–20 or `0` to disable.                |

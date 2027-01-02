@@ -1,0 +1,281 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/notifications"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+type noticePolicy struct {
+	limit    func() int
+	location func(context.Context, string) (*time.Location, error)
+}
+
+func (g *SessionRepo) SetNoticePolicy(
+	limit func() int,
+	location func(context.Context, string) (*time.Location, error),
+) {
+	g.noticePolicy.Store(&noticePolicy{limit: limit, location: location})
+}
+
+func (g *SessionRepo) noticeLimit() int {
+	if policy := g.noticePolicy.Load(); policy != nil && policy.limit != nil {
+		return policy.limit()
+	}
+	return config.DefaultAlwaysOnConfig().NoticesPerDay
+}
+
+func (g *SessionRepo) noticeLocation(ctx context.Context, id string) (*time.Location, error) {
+	if policy := g.noticePolicy.Load(); policy != nil && policy.location != nil {
+		return policy.location(ctx, id)
+	}
+	return time.Local, nil
+}
+
+func (r *InstanceRepo) NoticeUsage(ctx context.Context, id string) (int, int, error) {
+	zone, err := r.sessions.noticeLocation(ctx, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	n, err := r.readQueries.CountAgentNotices(ctx, sqlcgen.CountAgentNoticesParams{
+		InstanceID: id, Day: r.now().In(zone).Format(time.DateOnly),
+	})
+	return int(n), r.sessions.noticeLimit(), err
+}
+
+func (r *InstanceRepo) IgnoreAfter(ctx context.Context, id string) (time.Time, error) {
+	at, err := r.readQueries.GetInstanceIgnoreAfter(ctx, id)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.UnixMicro(at).UTC(), nil
+}
+
+func (r *InstanceRepo) Notice(ctx context.Context, id, noticeID string) (agentinstance.Notice, error) {
+	row, err := r.readQueries.GetAgentNotice(ctx, sqlcgen.GetAgentNoticeParams{InstanceID: id, NoticeID: noticeID})
+	if err != nil {
+		return agentinstance.Notice{}, err
+	}
+	return agentinstance.Notice{ID: row.NoticeID, InstanceID: row.InstanceID, Producer: row.Producer, Day: row.Day,
+		Decision: row.Decision, Counted: row.Counted != 0, At: time.UnixMicro(row.At).UTC()}, nil
+}
+
+type noticeRequest struct {
+	id, instance, day, zone, producer string
+	at                                time.Time
+	limit                             int
+	requested, exempt, held, card     bool
+	title, body                       string
+}
+
+// ReserveNotice runs inside the producer's immediate transaction. The same writer owns the daily count and insert.
+func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (string, error) {
+	if n.day == "" {
+		n.day, n.zone = n.at.In(time.Local).Format(time.DateOnly), time.Local.String()
+	}
+	decision := agentinstance.NoticeNone
+	counted := false
+	switch {
+	case n.exempt:
+		decision = agentinstance.NoticeSent
+	case n.held:
+		decision = agentinstance.NoticeHeldKind
+	case n.requested:
+		count, err := q.CountAgentNotices(ctx, sqlcgen.CountAgentNoticesParams{InstanceID: n.instance, Day: n.day})
+		if err != nil {
+			return "", err
+		}
+		if n.limit > 0 && count >= int64(n.limit) {
+			decision = agentinstance.NoticeHeldDaily
+			if !n.card {
+				if err := addQuietNotice(ctx, q, n); err != nil {
+					return "", err
+				}
+			}
+		} else {
+			decision, counted = agentinstance.NoticeSent, true
+		}
+	}
+	err := q.InsertAgentNotice(ctx, sqlcgen.InsertAgentNoticeParams{
+		NoticeID: n.id, InstanceID: n.instance, Producer: n.producer, Day: n.day,
+		Decision: decision, Counted: int64(boolToInt(counted)), At: n.at.UnixMicro(),
+	})
+	return decision, err
+}
+
+// ReserveDirectNotice resolves the owning lineage before access to the daily counter.
+// The session manager supplies only sanitized text and the daemon's notification ID.
+func (g *SessionRepo) ReserveDirectNotice(
+	ctx context.Context,
+	notice notifications.OperatorNotice,
+) (string, string, error) {
+	id, err := g.readQueries.GetOriginatingInstanceID(ctx, notice.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil || id == "" {
+		return "", "", err
+	}
+	loc, err := g.noticeLocation(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	decision, err := executeWriteQueryResult(ctx, g.repoBase, "reserve direct notice",
+		func(ctx context.Context, q *sqlcgen.Queries) (string, error) {
+			owner, err := q.GetOriginatingInstanceID(ctx, notice.SessionID)
+			if err != nil {
+				return "", err
+			}
+			if owner != id {
+				return "", agentinstance.ErrNotFound
+			}
+			return ReserveNotice(ctx, q, &noticeRequest{id: notice.NotificationID, instance: id, producer: "direct",
+				at: notice.At, day: notice.At.In(loc).Format(time.DateOnly), zone: loc.String(),
+				requested: true, limit: g.noticeLimit(), title: notice.Title, body: notice.Body})
+		})
+	return id, decision, err
+}
+
+func reserveInteractionNotice(ctx context.Context, q *sqlcgen.Queries, sessionID, key string, at time.Time) error {
+	id, err := q.GetOriginatingInstanceID(ctx, sessionID)
+	if err != nil || id == "" {
+		return err
+	}
+	_, err = ReserveNotice(ctx, q, &noticeRequest{id: key, instance: id, producer: "direct", at: at, exempt: true})
+	return err
+}
+
+func insertReportWithNotice(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.InsertAgentInstanceReportParams,
+	n *noticeRequest) error {
+	inserted, err := q.InsertAgentInstanceReport(ctx, row)
+	if err != nil || inserted == 0 {
+		return err
+	}
+	at, err := store.ParseTimestamp(row.CreatedAt)
+	if err != nil {
+		return err
+	}
+	n.id, n.instance, n.producer, n.at = "report:"+row.ID, row.InstanceID, "report", at
+	return reserveReport(ctx, q, n, row.Kind, row.SourceKey, []byte(row.Payload))
+}
+
+func reserveReport(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	n *noticeRequest,
+	kind, source string,
+	payload []byte,
+) error {
+	switch kind {
+	case instanceReportKindFailure, "rotation_failed":
+		n.exempt = true
+	case agentinstance.ReportKindProposal:
+		n.requested = false
+		if strings.HasPrefix(source, "skill_review:") {
+			n.exempt = true
+		} else if err := proposalNotice(ctx, q, n, payload); err != nil {
+			return err
+		}
+	case instanceReportKindActivity:
+		if n.requested && !n.card {
+			var data struct {
+				Detail string `json:"detail"`
+			}
+			if err := json.Unmarshal(payload, &data); err != nil {
+				return err
+			}
+			n.title = data.Detail
+		}
+	}
+	_, err := ReserveNotice(ctx, q, n)
+	return err
+}
+
+func proposalNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest, payload []byte) error {
+	var data struct {
+		Proposals []struct {
+			Kind     string   `json:"kind"`
+			Title    string   `json:"title"`
+			Body     string   `json:"body"`
+			ItemKeys []string `json:"item_keys"`
+		} `json:"proposals"`
+	}
+	if err := json.Unmarshal(payload, &data); err != nil {
+		return err
+	}
+	kinds, err := proposalKinds(ctx, q, n.instance, n.at)
+	if err != nil {
+		return err
+	}
+	waits := make(map[string]agentinstance.ProposalKind)
+	for _, k := range kinds {
+		if k.Holds(n.at) {
+			waits[k.Kind] = k
+		}
+	}
+	for _, p := range data.Proposals {
+		if agentinstance.ExemptProposal(p.ItemKeys) {
+			n.exempt = true
+			continue
+		}
+		if p.Kind == "" {
+			p.Kind = agentinstance.ProposalSourceKind(p.ItemKeys)
+		}
+		if k, held := waits[p.Kind]; held {
+			// Keep the catalog projection current on writes. A proposal read never writes a hold.
+			if err := savePace(ctx, q, n.instance, k, n.at); err != nil {
+				return err
+			}
+			continue
+		}
+		if !n.requested {
+			n.title, n.body = p.Title, p.Body
+		}
+		n.requested = true
+	}
+	n.held = !n.requested && len(data.Proposals) > 0
+	return nil
+}
+
+func addQuietNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) error {
+	row, err := q.GetDayCard(ctx, sqlcgen.GetDayCardParams{InstanceID: n.instance, Day: n.day})
+	card := agentinstance.DayCard{InstanceID: n.instance, Day: n.day, TimeZone: n.zone}
+	if err == nil {
+		card, err = dayCardFromRow(row)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if card.AnchorReportID == "" && n.producer == "report" {
+		card.AnchorReportID = strings.TrimPrefix(n.id, "report:")
+	}
+	section := agentinstance.DayCardSection{JobID: "_notices"}
+	for _, s := range card.Sections {
+		if s.JobID == section.JobID {
+			section = s
+			break
+		}
+	}
+	title := []rune(n.title)
+	section.Title = string(title[:min(len(title), 200)])
+	body := []rune(n.body)
+	section.Body = string(body[:min(len(body), 240)])
+	item := agentinstance.DayCardItem{Key: n.id, Title: section.Title, State: "info"}
+	section.Items = append([]agentinstance.DayCardItem{item}, section.Items[:min(19, len(section.Items))]...)
+	merged, _, err := heartbeat.MergeDayCard(card, section, nil, n.at.UTC())
+	if err != nil {
+		return err
+	}
+	merged.Revision = card.Revision
+	return saveDayCard(ctx, q, &merged, nil)
+}

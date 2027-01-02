@@ -27,6 +27,7 @@ var ErrInvalidNotification = errors.New("session: invalid operator notification"
 type NotifyOutcome string
 
 const (
+	NotifyOutcomeHeldDaily      NotifyOutcome = "held-daily"
 	NotifyOutcomeDelivered      NotifyOutcome = "delivered"
 	NotifyOutcomeNoClient       NotifyOutcome = "no-client"
 	NotifyOutcomeMutedWorkspace NotifyOutcome = "muted-workspace"
@@ -219,6 +220,25 @@ func (m *Manager) publishOperatorNotification(
 		return result, nil
 	}
 
+	if req.RateLimitSessionID != "" {
+		if repo, ok := m.promptAdmissionStore.(interface {
+			ReserveDirectNotice(context.Context, OperatorNotification) (string, string, error)
+		}); ok {
+			id, decision, err := repo.ReserveDirectNotice(ctx, notification)
+			if err != nil {
+				m.releaseNotificationRateSlot(rateLimitSessionID, notification.At)
+				return NotifyResult{}, err
+			}
+			if id != "" {
+				m.PublishInstanceCatalogChanged(notification.ProfileID, notification.WorkspaceID, id)
+			}
+			if decision == "held_daily" {
+				result := NotifyResult{Outcome: NotifyOutcomeHeldDaily}
+				m.logNotificationOutcome(ctx, notification, result, 0)
+				return result, nil
+			}
+		}
+	}
 	delivered := m.publishSessionCatalogEventCount(CatalogEvent{
 		Name:                 CatalogEventNameOperatorNotification,
 		ProfileID:            notification.ProfileID,

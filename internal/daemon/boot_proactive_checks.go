@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -50,6 +51,14 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		hooks:      state.notifier,
 		workspaces: workspaces,
 	}
+	provider.SetNoticePolicy(func() int { return state.currentConfig().Agents.AlwaysOn.NoticesPerDay },
+		func(ctx context.Context, id string) (*time.Location, error) {
+			target, err := environment.ResolveCheck(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return target.Policy.Preferences.DayLocation()
+		})
 	if poller, ok := state.extensions.(source.ExtensionPoller); ok {
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller

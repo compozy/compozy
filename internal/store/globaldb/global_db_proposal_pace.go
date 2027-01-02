@@ -25,6 +25,10 @@ func proposalKinds(
 	id string,
 	now time.Time,
 ) ([]agentinstance.ProposalKind, error) {
+	after, err := q.GetInstanceIgnoreAfter(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	kinds, err := q.ListProposalKinds(ctx, id)
 	if err != nil {
 		return nil, err
@@ -47,8 +51,8 @@ func proposalKinds(
 	for _, row := range history {
 		ref := agentinstance.ProposalRef{ReportID: row.ReportID, ProposalIndex: int(row.ProposalIndex)}
 		groups[row.Kind] = append(groups[row.Kind], agentinstance.ProposalOutcome{
-			ProposalRef: ref,
-			Kind:        row.Kind, Outcome: row.Outcome, At: time.UnixMicro(row.At),
+			ProposalRef: ref, BeforeUpgrade: row.At <= after,
+			Kind: row.Kind, Outcome: row.Outcome, At: time.UnixMicro(row.At).UTC(),
 		})
 	}
 	names := make([]string, 0, len(groups))
@@ -79,6 +83,10 @@ func savePace(
 ) error {
 	params := sqlcgen.SaveProposalKindParams{InstanceID: id, Kind: kind.Kind, UpdatedAt: now.UnixMicro()}
 	if kind.HeldUntil != nil {
+		// The catalog compares the effective start with the creation time of each proposal.
+		if kind.LastHoldStart != nil {
+			params.UpdatedAt = kind.LastHoldStart.UnixMicro()
+		}
 		params.HeldUntil = sql.NullInt64{Int64: kind.HeldUntil.UnixMicro(), Valid: true}
 	}
 	if kind.ReleasedAt != nil {

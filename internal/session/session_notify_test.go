@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/agentinstance"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/observe/attention"
 	"github.com/compozy/compozy/internal/store"
@@ -21,6 +22,70 @@ import (
 func TestPublishOperatorNotification(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should count a direct notice offline and keep the excess out of the bell [IT-009]", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		main := createSession(t, h.harness)
+		other := createSession(t, h.harness)
+		instance, err := h.db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID:         store.DefaultProfileID,
+			AgentName:         main.AgentName,
+			WorkspaceID:       h.workspaceID,
+			PermissionCeiling: "{}",
+			CreatedByKind:     "human",
+		}, main.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.db.SetNoticePolicy(func() int { return 1 }, nil)
+		sender, advance := newNotifyTestManager()
+		WithSessionPromptAdmissionStore(h.db)(sender)
+		WithOperatorNoticeOutbox(h.db)(sender)
+		sender.newNotificationID = func() (string, error) { return store.NewID("ntf") }
+		req := NotifyRequest{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, SessionID: main.ID,
+			RateLimitSessionID: main.ID, Title: "First"}
+		if result, err := sender.PublishOperatorNotification(
+			ctx,
+			req,
+		); err != nil ||
+			result.Outcome != NotifyOutcomeNoClient {
+			t.Fatal(result, err)
+		}
+		advance(NotificationRateWindow)
+		req.Title = "  Second  "
+		req.Body = "token=ghp_abcdefghijklmnopqrstuv"
+		if result, err := sender.PublishOperatorNotification(
+			ctx,
+			req,
+		); err != nil ||
+			result.Outcome != NotifyOutcomeHeldDaily {
+			t.Fatal(result, err)
+		}
+		cards, err := h.db.Instances().ListDayCards(ctx, instance.ID, 1)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 1 || cards[0].Sections[0].Title != "Second" ||
+			cards[0].Sections[0].Body != "token=[REDACTED]" {
+			t.Fatal(cards, err)
+		}
+		scope := attention.Scope{
+			ProfileID:  store.DefaultProfileID,
+			ActorKind:  "operator",
+			ActorID:    "operator",
+			Population: "bell",
+		}
+		notices, err := sender.ListUnreadOperatorNotices(ctx, scope)
+		if err != nil || len(notices) != 1 || notices[0].Title != "First" {
+			t.Fatal(notices, err)
+		}
+		req.SessionID, req.RateLimitSessionID = other.ID, other.ID
+		if result, err := sender.PublishOperatorNotification(
+			ctx,
+			req,
+		); err != nil ||
+			result.Outcome != NotifyOutcomeNoClient {
+			t.Fatal(result, err)
+		}
+	})
 	t.Run("Should sanitize and deliver to a live catalog subscriber", func(t *testing.T) {
 		t.Parallel()
 		manager, _ := newNotifyTestManager()

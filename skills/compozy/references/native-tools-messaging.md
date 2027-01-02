@@ -14,8 +14,10 @@ it or escalates with `compozy__notify`. The daemon sanitizes and redacts title a
 delivery, enforces the per-caller-session rate limit (one send per second, including workspace
 mutes), and returns exactly one provable outcome: `delivered` when at least one live operator
 catalog-stream subscriber accepted the event, `no-client` when the notice was saved for the sender
-profile's attention bell, `muted-workspace`, or `rate-limited` with `retry_after_ms`. CLI
-fallback: `compozy notify` (`--target-session <id>` for child escalation).
+profile's attention bell, `muted-workspace`, `held-daily` or `rate-limited` with `retry_after_ms`.
+An always-on agent shares one daily limit across reports, direct notices and notices for child sessions.
+For `held-daily`, the day card contains the notice. Do not repeat the request.
+CLI fallback: `compozy notify` (`--target-session <id>` for child escalation).
 
 ## Session message origin
 

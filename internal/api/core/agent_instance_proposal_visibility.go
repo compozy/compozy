@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/json/v2"
-	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -91,24 +89,4 @@ func (v proposalVisibility) resolvedProposals(report *contract.AgentInstanceRepo
 		}
 	}
 	return resolved
-}
-
-// SuppressProposalNotification preserves the durable event when all proposals are on hold.
-func (api *AgentInstanceAPI) SuppressProposalNotification(
-	ctx context.Context,
-	report agentinstance.Report,
-) (bool, error) {
-	if report.Kind != agentinstance.ReportKindProposal || strings.HasPrefix(report.SourceKey, "skill_review:") {
-		return false, nil
-	}
-	view, err := api.proposalVisibility(ctx, report.InstanceID)
-	if err != nil {
-		return false, err
-	}
-	var payload contract.AgentInstanceReportPayload
-	if err := json.Unmarshal(report.Payload, &payload); err != nil {
-		return false, err
-	}
-	payload.Kind, payload.CreatedAt = report.Kind, report.CreatedAt
-	return !view.apply(&payload, nil), nil
 }

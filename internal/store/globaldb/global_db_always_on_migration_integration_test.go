@@ -578,3 +578,87 @@ func TestFirstTaskScopeMigration(t *testing.T) {
 		assertCompleteMigrationStream(t, status, MigrationStream())
 	})
 }
+
+func TestNoticeMigration(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should preserve earlier decisions and count only new impressions across two restarts [IT-009]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := globalMigrationTestContext(t)
+			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+			db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00306_schema.sql"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().UTC().Add(-26 * time.Hour)
+			stamp := store.FormatTimestamp(old)
+			insertPrefixRow(
+				t,
+				db,
+				"agent_instances",
+				map[string]any{"id": "agent", "profile_id": store.DefaultProfileID,
+					"agent_name": "coder", "state": "active", "created_by_kind": "human", "created_by_id": "operator",
+					"created_at": stamp, "updated_at": stamp},
+			)
+			insertPrefixRow(
+				t,
+				db,
+				"agent_proposal_outcomes",
+				map[string]any{"report_id": "earlier", "proposal_index": 0,
+					"instance_id": "agent", "kind": "mail", "outcome": "seen", "at": old.UnixMicro()},
+			)
+			insertPrefixRow(t, db, "agent_instance_reports", map[string]any{
+				"id":               "earlier",
+				"instance_id":      "agent",
+				"source_key":       "occ:earlier",
+				"kind":             "proposal",
+				"created_at":       stamp,
+				"event_session_id": "prior",
+				"event_seq":        1,
+				"payload":          `{"proposals":[{"kind":"mail","title":"Review","body":"Read"}]}`,
+			})
+			if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now().Add(-time.Second)
+			upgraded, err := openGlobalMigrationUpgrade(t, path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := upgraded.Instances().IgnoreAfter(ctx, "agent")
+			if err != nil || after.Before(start) || after.After(time.Now()) {
+				t.Fatal(after, err)
+			}
+			if _, err := upgraded.DB().ExecContext(ctx, `INSERT INTO agent_proposal_outcomes
+   (report_id,proposal_index,instance_id,kind,outcome,at) VALUES('later',0,'agent','mail','seen',?)`,
+				after.UnixMicro()+1); err != nil {
+				t.Fatal(err)
+			}
+			closeGlobalDBForTest(t, upgraded)
+			for range 2 {
+				current, err := openGlobalMigrationUpgrade(t, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				repo := current.Instances()
+				repo.now = func() time.Time { return after.Add(25 * time.Hour) }
+				got, err := repo.IgnoreAfter(ctx, "agent")
+				if err != nil || !got.Equal(after) {
+					t.Fatal(got, err)
+				}
+				kinds, err := repo.ProposalKinds(ctx, "agent")
+				if err != nil || len(kinds) != 1 || kinds[0].Seen != 2 || kinds[0].Ignored != 1 ||
+					kinds[0].HeldUntil == nil {
+					t.Fatal(kinds, err)
+				}
+				var n int
+				if err := current.DB().QueryRowContext(ctx, `SELECT count(*) FROM agent_instance_reports
+    WHERE id='earlier' AND event_seq=1 AND NOT EXISTS(SELECT 1 FROM agent_notices)`).Scan(&n); err != nil || n != 1 {
+					t.Fatal(n, err)
+				}
+				closeGlobalDBForTest(t, current)
+			}
+		},
+	)
+}

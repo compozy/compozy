@@ -26,6 +26,7 @@ export interface AlwaysOnDraft {
   tidy: boolean;
   swarm: boolean;
   members: string;
+  notices: string;
 }
 
 // Quote one argument at a time. An argument with whitespace must survive a round trip.
@@ -66,6 +67,7 @@ export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft 
     tidy: c.memory_tidy,
     swarm: c.swarm_enabled,
     members: String(c.swarm_max_live_members),
+    notices: String(c.notices_per_day),
   };
 }
 
@@ -140,6 +142,10 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
       errors.expiry = m.settings_forms_ao_expiry_error({}, { locale });
     if (!/^\d+$/.test(draft.members) || members < 1 || members > MAX_TEAM_MEMBERS)
       errors.members = m.settings_forms_ao_members_error({ max: MAX_TEAM_MEMBERS }, { locale });
+    const notices = Number(draft.notices);
+    if (!/^\d+$/.test(draft.notices) || notices > 50)
+      errors.notices = m.settings_forms_ao_notices_error({}, { locale });
+    config.notices_per_day = notices;
     config.monthly_token_limit = tokens;
     config.monthly_usd_limit = usd;
     config.hold_timeout = draft.expiry;

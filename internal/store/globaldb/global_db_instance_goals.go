@@ -285,13 +285,13 @@ func (r *InstanceRepo) FinishGoal(ctx context.Context, g InstanceGoal, result Go
 		if err != nil || n == 0 {
 			return err
 		}
-		return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+		return insertReportWithNotice(ctx, q, sqlcgen.InsertAgentInstanceReportParams{
 			ID:         reportID,
 			InstanceID: g.InstanceID,
 			Kind:       kind,
 			SourceKey:  source,
 			Payload:    string(payload),
 			CreatedAt:  now,
-		})
+		}, &noticeRequest{})
 	})
 }

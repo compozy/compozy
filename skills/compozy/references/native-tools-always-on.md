@@ -79,15 +79,18 @@ Use an instance `id` or the `agent` and `workspace` pair.
 - `compozy__agent_instance_decisions` with `{"id":"ins_41","since":"2026-12-29T00:00:00Z","limit":25}` returns redacted decisions.
   Each decision includes the verdict, source, risk, summary and reason.
 - `compozy__agent_instance_always_ask` with `{"id":"ins_41"}` returns operator rules in `subjects`, such as `command:git push`.
-- `compozy__agent_instance_proposal_kinds` with `{"id":"ins_41"}` returns proposal kinds, pick rates and `held_until`.
+- `compozy__agent_instance_proposal_kinds` with `{"id":"ins_41"}` returns `notices_today`, `notices_per_day` and `kinds`.
+  Each kind has a pick rate and an `ignored` count. Active waits include `held_until` and `hold_reason` (`ignored` or `dismissed`).
 
 For decisions, pass `next_cursor` as `cursor` with the same filters.
 Use RFC 3339 for `since`. The default page contains 50 entries. Set `limit` from 1 to 100.
 A decision records permission before execution. Check the tool result for completion.
 
+A seen proposal without an answer for 24 hours delays new proposals of that kind.
+The delays are 12, 24, 48 and then 72 hours. The later end applies if two delays overlap.
 Two consecutive observed dismissals hold that proposal kind for 24 hours.
 Further dismissals double the interval to seven days at most. A pick releases the hold.
-Login failures, approvals and due follow-ups remain visible.
+Questions, approvals, access failures, deadlines, failure reports and skill reviews bypass waits and the daily limit.
 Only the operator can change Always ask rules or manually release a kind.
 
 ## Track a follow-up

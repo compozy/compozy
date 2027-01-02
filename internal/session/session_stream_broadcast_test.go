@@ -1509,11 +1509,12 @@ func TestInstanceReportPublication(t *testing.T) {
 		t.Parallel()
 		report := InstanceReportEvent{
 			Kind:    "activity",
-			Payload: []byte(`{"day_card_notice":true,"title":"Inbox","detail":"Review"}`),
+			Payload: []byte(`{"day_card":{"revision":1},"title":"Inbox","detail":"Review"}`),
 		}
 		if title, body, err := instanceReportNotification(report); err != nil || title != "Inbox" || body != "Review" {
 			t.Fatal(title, body, err)
 		}
+		report.SuppressNotification = true
 		report.Payload = []byte(`{"day_card_ref":{"revision":1},"title":"Inbox","detail":"Review"}`)
 		if title, body, err := instanceReportNotification(report); err != nil || title != "" || body != "" {
 			t.Fatal(title, body, err)

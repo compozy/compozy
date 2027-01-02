@@ -181,25 +181,18 @@ func mergeBriefingReport(
 	req *heartbeat.FinishRequest,
 	id string,
 	payload []byte,
-) error {
+) (bool, bool, error) {
 	if req.Schedule == nil || req.DeliveryMode != heartbeat.CheckModeReportAlways ||
 		req.Result == instanceWakeCanceledResult {
-		return nil
-	}
-	// A replay can hit the unique source key without inserting the proposed report ID.
-	saved, err := q.GetAgentInstanceReportBySource(ctx, sqlcgen.GetAgentInstanceReportBySourceParams{
-		SourceKey: "occ:" + req.OccurrenceID, InstanceID: req.InstanceID,
-	})
-	if err != nil || saved.ID != id {
-		return err
+		return false, false, nil
 	}
 	incomplete := req.ReadStatus == heartbeat.ReasonIncompleteRead || req.Reason == heartbeat.ReasonIncompleteRead
 	var b heartbeat.Briefing
 	if err := json.Unmarshal(payload, &b); err != nil {
-		return err
+		return false, false, err
 	}
 	if b.Summary == nil && !incomplete {
-		return nil
+		return false, false, nil
 	}
 	row, err := q.GetDayCard(ctx, sqlcgen.GetDayCardParams{InstanceID: req.InstanceID, Day: req.Day})
 	var card agentinstance.DayCard
@@ -212,31 +205,33 @@ func mergeBriefingReport(
 			AnchorReportID: id,
 		}
 	case err != nil:
-		return err
+		return false, false, err
 	default:
 		card, err = dayCardFromRow(row)
 		if err != nil {
-			return err
+			return false, false, err
 		}
+	}
+	if card.AnchorReportID == "" {
+		card.AnchorReportID = id
 	}
 	refs, err := confirmedDayResources(ctx, q, req)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	next := b.Section(&card, req.Schedule.JobID, refs, incomplete)
 	announced, err := announcedDayKeys(ctx, q, &card, next)
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	merged, keys, err := heartbeat.MergeDayCard(card, next, announced, req.Now.UTC())
 	if err != nil {
-		return err
+		return false, false, err
 	}
 	if err := saveDayCard(ctx, q, &merged, keys); err != nil {
-		return err
+		return false, false, err
 	}
-	// Reserve the notice here, after the report and the card share a durable identity.
-	return attachDayCard(ctx, q, id, payload, &merged, merged.Revision > card.Revision)
+	return true, merged.Revision > card.Revision, attachDayCard(ctx, q, id, payload, &merged)
 }
 
 func attachDayCard(
@@ -245,7 +240,6 @@ func attachDayCard(
 	id string,
 	payload []byte,
 	card *agentinstance.DayCard,
-	notify bool,
 ) error {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal(payload, &fields); err != nil {
@@ -261,9 +255,6 @@ func attachDayCard(
 	}
 	if err != nil {
 		return err
-	}
-	if notify {
-		fields["day_card_notice"] = jsontext.Value("true")
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {

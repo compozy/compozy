@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/heartbeat/source"
+	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 	"github.com/compozy/compozy/internal/telemetry"
@@ -68,11 +70,14 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 		if _, err := agentinstance.ReadSkillDraft(t.Context(), review.DraftPath, review.Digest); err != nil {
 			t.Fatal(err)
 		}
-		var payload string
-		if err := db.DB().
-			QueryRowContext(ctx, "SELECT payload FROM agent_instance_reports WHERE source_key = ?", "skill_review:"+review.ID).
-			Scan(&payload); err != nil {
+		var payload, reportID string
+		if err := db.DB().QueryRowContext(ctx, "SELECT payload,id FROM agent_instance_reports WHERE source_key = ?",
+			"skill_review:"+review.ID).Scan(&payload, &reportID); err != nil {
 			t.Fatal(err)
+		}
+		notice, err := db.Instances().Notice(ctx, instance.ID, "report:"+reportID)
+		if err != nil || notice.Counted || notice.Decision != agentinstance.NoticeSent {
+			t.Fatal(notice, err)
 		}
 		var report struct {
 			SkillReviewID string `json:"skill_review_id"`
@@ -665,6 +670,8 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
+	t.Run("Should serialize the final notice across reports and direct notices [IT-009]", testNoticeRace)
+	t.Run("Should derive a wait from unanswered impressions and clear it after an action [IT-009]", testIgnoredWait)
 	t.Run("Should remember all daily keys across midnight, rotation and restart [IT-007]", testBriefingDay)
 	t.Run("Should isolate command rules and page decisions with identical timestamps", func(t *testing.T) {
 		t.Parallel()
@@ -1030,6 +1037,10 @@ func TestPendingInteractionReportsAtomicity(t *testing.T) {
 			)
 			if err != nil {
 				t.Fatal(err)
+			}
+			notice, err := db.Instances().Notice(t.Context(), instance.ID, "interaction:pending-report")
+			if err != nil || notice.Counted || notice.Decision != agentinstance.NoticeSent {
+				t.Fatal(notice, err)
 			}
 			_, err = db.DB().
 				ExecContext(t.Context(), `CREATE TRIGGER reject_report BEFORE INSERT ON agent_instance_reports BEGIN SELECT RAISE(ABORT, 'injected report failure'); END`)
@@ -3270,13 +3281,14 @@ func testBriefingDay(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Key == first.Sections[0].Items[0].Key {
 		t.Fatal(items, err)
 	}
-	var notices, keys int
+	var notices, held, keys int
 	err = db.DB().
-		QueryRowContext(ctx, `SELECT count(*),(SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id=?)
- FROM agent_instance_reports WHERE instance_id=? AND json_extract(payload,'$.day_card_notice')=1`, id, id).
-		Scan(&notices, &keys)
-	if err != nil || notices != 12 || keys != 221 {
-		t.Fatalf("notices=%d keys=%d %v", notices, keys, err)
+		QueryRowContext(ctx, `SELECT sum(counted),sum(decision='held_daily'),
+ (SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id=?)
+ FROM agent_notices WHERE instance_id=? AND day='2030-05-01'`, id, id).
+		Scan(&notices, &held, &keys)
+	if err != nil || notices != 6 || held != 6 || keys != 221 {
+		t.Fatalf("notices=%d held=%d keys=%d %v", notices, held, keys, err)
 	}
 	if err := db.RegisterSession(
 		ctx,
@@ -3338,5 +3350,253 @@ func testBriefingDay(t *testing.T) {
 		Scan(&keys); err != nil ||
 		keys != 1 {
 		t.Fatal(keys, err)
+	}
+}
+
+func testNoticeRace(t *testing.T) {
+	t.Parallel()
+	for _, producer := range []string{"report", "main", "child"} {
+		t.Run("Should share the last slot with a "+producer+" without a phone", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db := openTestGlobalDB(t)
+			owner := adoptCheckedInstance(t, db, "notices")
+			id := owner.ID
+			repo := db.Instances()
+			at := time.Date(2030, 1, 4, 0, 30, 0, 0, time.UTC)
+			zone := time.FixedZone("West", -3*3600)
+			day := at.In(zone).Format(time.DateOnly)
+			repo.now = func() time.Time { return at }
+			limit := 1
+			db.SetNoticePolicy(
+				func() int { return limit },
+				func(context.Context, string) (*time.Location, error) { return zone, nil },
+			)
+			sessionID := owner.MainSessionID
+			if producer == "child" {
+				sessionID = "child"
+				registerSubagentSession(
+					t,
+					db,
+					owner.WorkspaceID,
+					sessionID,
+					owner.MainSessionID,
+					store.SubagentSpawnRole,
+					at,
+				)
+			}
+			reports := db.InstanceReports()
+			reports.now = func() time.Time { return at.In(zone) }
+			input := agentinstance.ReportInput{SourceKey: "occ:second", Kind: "proposal",
+				Payload: []byte(`{"proposals":[{"title":"Second","body":"Review B","item_keys":["two"]}]}`)}
+			accepted, err := repo.Admit(
+				ctx,
+				heartbeat.AdmitRequest{InstanceID: id, OccurrenceID: "first", Now: at, ManualCheck: true,
+					MaxConcurrent: 1, Day: day, TimeZone: zone.String()},
+			)
+			if err != nil || !accepted {
+				t.Fatal(accepted, err)
+			}
+			req := heartbeat.FinishRequest{
+				InstanceID:   id,
+				OccurrenceID: "first",
+				Source:       "timer",
+				Result:       "reported",
+				Reason:       "reported",
+				Now:          at,
+				ExpiresAt:    at.Add(time.Hour),
+				Preferences:  heartbeat.Preferences{Timezone: "Asia/Tokyo"},
+				Report: &agentinstance.ReportInput{Kind: "proposal", Payload: []byte(
+					`{"proposals":[{"title":"First","body":"Review A","item_keys":["one"]}]}`)},
+			}
+			var wg sync.WaitGroup
+			var firstErr, secondErr error
+			gate := make(chan struct{})
+			wg.Go(func() { <-gate; _, firstErr = repo.Finish(ctx, &req) })
+			wg.Go(func() {
+				<-gate
+				if producer == "report" {
+					_, secondErr = reports.AppendReport(ctx, id, input)
+					return
+				}
+				_, _, secondErr = db.ReserveDirectNotice(ctx, notifications.OperatorNotice{NotificationID: "second",
+					SessionID: sessionID, Title: "Second", Body: "Review B", At: at})
+			})
+			close(gate)
+			wg.Wait()
+			if firstErr != nil || secondErr != nil {
+				t.Fatal(firstErr, secondErr)
+			}
+			if replay, err := repo.Finish(ctx, &req); err != nil || replay.Changed {
+				t.Fatal(replay, err)
+			}
+			if producer == "report" {
+				if _, err := reports.AppendReport(ctx, id, input); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var total, sent, held int
+			err = db.DB().QueryRowContext(ctx, `SELECT count(*),sum(counted),sum(decision='held_daily')
+    FROM agent_notices WHERE instance_id=? AND day=?`, id, day).Scan(&total, &sent, &held)
+			if err != nil || total != 2 || sent != 1 || held != 1 {
+				t.Fatalf("total=%d sent=%d held=%d %v", total, sent, held, err)
+			}
+			cards, err := repo.ListDayCards(ctx, id, 1)
+			if err != nil || len(cards) != 1 || cards[0].Day != day || cards[0].Revision != 0 ||
+				len(cards[0].Sections) != 1 || len(cards[0].Sections[0].Items) != 1 {
+				t.Fatal(cards, err)
+			}
+			notice := notifications.OperatorNotice{
+				NotificationID: "extra",
+				SessionID:      sessionID,
+				At:             at,
+				Title:          "Quiet",
+			}
+			got, decision, err := db.ReserveDirectNotice(ctx, notice)
+			if err != nil || got != id || decision != agentinstance.NoticeHeldDaily {
+				t.Fatal(got, decision, err)
+			}
+			cards, err = repo.ListDayCards(ctx, id, 1)
+			if err != nil || len(cards) != 1 || len(cards[0].Sections) != 1 || cards[0].Sections[0].Title != "Quiet" {
+				t.Fatal(cards, err)
+			}
+			report, err := reports.AppendReport(
+				ctx,
+				id,
+				agentinstance.ReportInput{SourceKey: "turn:failure", Kind: "failure",
+					Payload: []byte(`{"reason":"unattended","detail":"Paused"}`)},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failure, err := repo.Notice(ctx, id, "report:"+report.ID)
+			if err != nil || failure.Counted || failure.Decision != agentinstance.NoticeSent {
+				t.Fatal(failure, err)
+			}
+			if count, maxDaily, err := repo.NoticeUsage(ctx, id); err != nil || count != 1 || maxDaily != 1 {
+				t.Fatal(count, maxDaily, err)
+			}
+			zone = time.UTC
+			if count, _, err := repo.NoticeUsage(ctx, id); err != nil || count != 0 {
+				t.Fatal(count, err)
+			}
+			limit = 0
+			for _, key := range []string{"unlimited1", "unlimited2"} {
+				notice.NotificationID = key
+				if _, result, err := db.ReserveDirectNotice(
+					ctx,
+					notice,
+				); err != nil ||
+					result != agentinstance.NoticeSent {
+					t.Fatal(result, err)
+				}
+			}
+			if count, maxDaily, err := repo.NoticeUsage(ctx, id); err != nil || count != 2 || maxDaily != 0 {
+				t.Fatal(count, maxDaily, err)
+			}
+			if _, err := reports.SweepTerminalReports(ctx, at.AddDate(0, 0, 91), 48*time.Hour, 100); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.DB().QueryRowContext(ctx, "SELECT count(*) FROM agent_notices WHERE instance_id=?", id).
+				Scan(&total); err != nil || total != 0 {
+				t.Fatal(total, err)
+			}
+		})
+	}
+}
+
+func testIgnoredWait(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	owner := adoptCheckedInstance(t, db, "pace")
+	repo := db.Instances()
+	after, err := repo.IgnoreAfter(ctx, owner.ID)
+	if err != nil || after.UnixMicro() != owner.CreatedAt.UnixMicro() {
+		t.Fatal(after, owner.CreatedAt, err)
+	}
+	now := owner.CreatedAt.Add(time.Second)
+	repo.now = func() time.Time { return now }
+	reports := db.InstanceReports()
+	reports.now = repo.now
+	appendProposal := func(key string) agentinstance.Report {
+		t.Helper()
+		row, err := reports.AppendReport(
+			ctx,
+			owner.ID,
+			agentinstance.ReportInput{
+				SourceKey: "occ:" + key,
+				Kind:      "proposal",
+				Payload: []byte(
+					`{"proposals":[{"title":"Mail","kind":"mail","body":"Check mail","item_keys":["mail"]}]}`,
+				),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	read := func() agentinstance.ProposalKind {
+		t.Helper()
+		list, err := repo.ProposalKinds(ctx, owner.ID)
+		if err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		return list[0]
+	}
+	first := appendProposal("first")
+	appendProposal("unseen")
+	now = now.Add(25 * time.Hour)
+	if list, err := repo.ProposalKinds(ctx, owner.ID); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	see := func(id string) {
+		t.Helper()
+		if err := repo.SeeProposals(ctx, owner.ID, []agentinstance.ProposalRef{{ReportID: id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	see(first.ID)
+	now = now.Truncate(time.Microsecond).Add(24*time.Hour - time.Microsecond)
+	if k := read(); k.Ignored != 0 || k.HeldUntil != nil {
+		t.Fatal(k)
+	}
+	now = now.Add(time.Microsecond)
+	k := read()
+	if k.Ignored != 1 || k.HoldReason != "ignored" || k.HeldUntil == nil ||
+		!k.HeldUntil.Equal(now.Add(12*time.Hour)) || k.Holds(first.CreatedAt) {
+		t.Fatal(k)
+	}
+	next := appendProposal("next")
+	n, err := repo.Notice(ctx, owner.ID, "report:"+next.ID)
+	if err != nil || n.Counted || n.Decision != agentinstance.NoticeHeldKind {
+		t.Fatal(n, err)
+	}
+	if err := repo.ReleaseProposalKind(ctx, owner.ID, "mail"); err != nil {
+		t.Fatal(err)
+	}
+	if k := read(); k.HeldUntil != nil || k.Ignored != 0 {
+		t.Fatal(k)
+	}
+	now = now.Add(time.Minute)
+	see(next.ID)
+	now = now.Add(24 * time.Hour)
+	if k := read(); k.Ignored != 1 || k.HeldUntil == nil {
+		t.Fatal(k)
+	}
+	if _, err := repo.PickProposal(ctx, agentinstance.PickRequest{InstanceID: owner.ID, ReportID: next.ID,
+		Actor: "operator", QueueCap: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if k := read(); k.Ignored != 0 || k.HeldUntil != nil {
+		t.Fatal(k)
+	}
+	var count int
+	if err := db.DB().
+		QueryRowContext(ctx, `SELECT count(*) FROM agent_proposal_outcomes WHERE instance_id=?`, owner.ID).
+		Scan(&count); err != nil ||
+		count != 3 {
+		t.Fatal(count, err)
 	}
 }

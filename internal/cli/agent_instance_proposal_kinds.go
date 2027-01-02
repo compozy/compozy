@@ -95,19 +95,37 @@ func newAgentInstanceProposalKindsCommand(deps commandDeps) *cobra.Command {
 }
 
 func proposalKindsText(result contract.AgentInstanceProposalKindsResponse) string {
-	if len(result.Kinds) == 0 {
-		return humanLabel("No proposal kinds.\n")
-	}
 	var text strings.Builder
-	text.WriteString(humanLabel("Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\n"))
+	if len(result.Kinds) == 0 {
+		text.WriteString(humanLabel("No proposal kinds.\n"))
+	} else {
+		text.WriteString(humanLabel("Kind\tSeen\tPicked\tPick rate\tHeld until\tReleased at\tIgnored\tReason\n"))
+	}
 	for _, item := range result.Kinds {
 		rate := strconv.FormatFloat(item.PickRate*100, 'f', 1, 64)
 		if usePortuguese() {
 			rate = portugueseAmount(rate)
 		}
-		fmt.Fprintf(&text, "%s\t%s\t%s\t%s%%\t%s\t%s\n", item.Kind,
-			humanNumber(int64(item.Seen)), humanNumber(int64(item.Picked)), rate,
-			humanTimePtr(item.HeldUntil), humanTimePtr(item.ReleasedAt))
+		fmt.Fprintf(
+			&text,
+			"%s\t%s\t%s\t%s%%\t%s\t%s\t%s\t%s\n",
+			item.Kind,
+			humanNumber(int64(item.Seen)),
+			humanNumber(int64(item.Picked)),
+			rate,
+			humanTimePtr(
+				item.HeldUntil,
+			),
+			humanTimePtr(item.ReleasedAt),
+			humanNumber(int64(item.Ignored)),
+			humanLabel(item.HoldReason),
+		)
+	}
+	today := humanNumber(int64(result.NoticesToday))
+	if result.NoticesPerDay == 0 {
+		fmt.Fprintf(&text, humanLabel("Notices today: %s (no limit)\n"), today)
+	} else {
+		fmt.Fprintf(&text, humanLabel("Notices today: %s of %s\n"), today, humanNumber(int64(result.NoticesPerDay)))
 	}
 	return text.String()
 }

@@ -900,6 +900,36 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should apply the daily notice limit live and preserve zero", func(t *testing.T) {
+		t.Parallel()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionAlwaysOn, Scope: ScopeUser}
+		first, err := svc.GetSection(t.Context(), req)
+		if err != nil || first.AlwaysOn == nil || first.AlwaysOn.Config.NoticesPerDay != 6 {
+			t.Fatalf("notice default: %+v, %v", first.AlwaysOn, err)
+		}
+		revision := first.Revision
+		for _, limit := range []int{-1, 51, 1, 50, 0} {
+			patch := SectionUpdateRequest{SectionRequest: req, ExpectedRevision: revision, AlwaysOn: &AlwaysOnPatch{
+				Config: compozyconfig.AlwaysOnOverlay{NoticesPerDay: &limit},
+			}}
+			saved, err := svc.ApplySection(t.Context(), patch)
+			if limit < 0 || limit > 50 {
+				if !errors.Is(err, ErrValidation) {
+					t.Fatalf("limit %d returned %v", limit, err)
+				}
+				continue
+			}
+			if err != nil || saved.RestartRequired || !saved.Applied {
+				t.Fatalf("limit %d: %+v, %v", limit, saved, err)
+			}
+			revision = saved.Revision
+			active, err := svc.ActiveConfig(t.Context())
+			if err != nil || active.Agents.AlwaysOn.NoticesPerDay != limit {
+				t.Fatalf("live limit %d: %v", limit, err)
+			}
+		}
+	})
 	t.Run("Should apply the repeat limit live and preserve zero", func(t *testing.T) {
 		t.Parallel()
 		svc := testSectionRevisionService(t, testHomePaths(t))

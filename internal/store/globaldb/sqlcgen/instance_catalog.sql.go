@@ -12,7 +12,7 @@ import (
 
 const readInstanceCatalog = `-- name: ReadInstanceCatalog :many
 WITH RECURSIVE authorized AS (
- SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled FROM agent_instances i
+ SELECT i.id, i.profile_id, i.agent_name, i.workspace_id, i.state, i.pause_reason, i.main_session_id, i.grant_ceiling, i.permission_ceiling, i.checks_enabled, i.depth, i.created_by_kind, i.created_by_id, i.created_at, i.updated_at, i.archived_at, i.skill_auto_approve, i.creator_limits, i.monthly_limit_tokens, i.monthly_limit_usd, i.follow_ups_enabled, i.auto_memory_enabled, i.ignore_after FROM agent_instances i
  WHERE i.id IN (SELECT value FROM json_each(?4))
 ), lineage(instance_id, session_id, profile_id) AS (
  SELECT a.id, s.id, a.profile_id FROM authorized a
@@ -47,13 +47,14 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND unixepoch(r.created_at) * 1000000 + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)
@@ -76,13 +77,14 @@ SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?1 AS INTEGER)
+       AND unixepoch(r.created_at) * 1000000 + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
    AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
     WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)

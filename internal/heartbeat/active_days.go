@@ -40,7 +40,7 @@ func matchesWeekday(days []Weekday, local time.Time) bool {
 	return days == nil || slices.Contains(days, weekdays[(int(local.Weekday())+6)%7])
 }
 
-func (p Preferences) dayLocation() (*time.Location, error) {
+func (p Preferences) DayLocation() (*time.Location, error) {
 	zone := p.Timezone
 	if zone == "" && len(p.ActiveHours) > 0 {
 		zone = p.ActiveHours[0].Timezone
@@ -57,7 +57,7 @@ func (p Preferences) dayLocation() (*time.Location, error) {
 const preferenceTimezone = "timezone"
 
 func (p Preferences) AllowsAtDetailed(now time.Time) (bool, string, error) {
-	loc, err := p.dayLocation()
+	loc, err := p.DayLocation()
 	if err != nil {
 		return false, "", err
 	}
@@ -99,7 +99,7 @@ func NextAllowedCheckTime(now time.Time, cadence time.Duration, id string, prefs
 	if allowed, err := prefs.AllowsAt(due); allowed || err != nil {
 		return due
 	}
-	loc, err := prefs.dayLocation()
+	loc, err := prefs.DayLocation()
 	if err != nil {
 		return due
 	}

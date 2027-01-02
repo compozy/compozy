@@ -1,16 +1,16 @@
--- name: InsertAgentInstanceReport :exec
+-- name: InsertAgentInstanceReport :execrows
 INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, fingerprint, created_at, picks_tracked)
 VALUES (sqlc.arg(id), sqlc.arg(instance_id), sqlc.arg(source_key), sqlc.arg(kind), sqlc.arg(payload),
         sqlc.arg(fingerprint), sqlc.arg(created_at),
         CASE WHEN sqlc.arg(kind) = 'proposal' AND sqlc.arg(source_key) NOT LIKE 'skill_review:%' THEN 1 ELSE 0 END) ON CONFLICT(source_key) DO NOTHING;
 
--- name: InsertLostInstanceMonitorReport :exec
+-- name: InsertLostInstanceMonitorReport :one
 INSERT INTO agent_instance_reports (id, instance_id, source_key, kind, payload, created_at)
 SELECT sqlc.arg(id), i.id, sqlc.arg(source_key), 'failure', sqlc.arg(payload), sqlc.arg(created_at)
 FROM agent_instances i
 WHERE i.main_session_id = sqlc.arg(session_id) AND i.profile_id = sqlc.arg(profile_id)
 AND i.workspace_id = sqlc.arg(workspace_id) AND i.archived_at IS NULL
-ON CONFLICT(source_key) DO NOTHING;
+ON CONFLICT(source_key) DO NOTHING RETURNING instance_id;
 
 -- name: GetAgentInstanceReportBySource :one
 SELECT * FROM agent_instance_reports WHERE source_key = ? AND instance_id = ?;
@@ -28,7 +28,9 @@ WHERE instance_id = sqlc.arg(instance_id)
 ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ListUnpublishedAgentInstanceReports :many
-SELECT r.*, i.main_session_id FROM agent_instance_reports r
+SELECT r.*, i.main_session_id, CAST(COALESCE(n.decision, 'none') AS TEXT) AS notice_decision
+FROM agent_instance_reports r
+LEFT JOIN agent_notices n ON n.notice_id = 'report:' || r.id AND n.instance_id = r.instance_id
 JOIN agent_instances i ON i.id = r.instance_id
 WHERE r.id > sqlc.arg(after_id) AND i.main_session_id IS NOT NULL
 AND (r.event_session_id = '' OR (r.state = 'pending' AND r.event_session_id <> i.main_session_id))

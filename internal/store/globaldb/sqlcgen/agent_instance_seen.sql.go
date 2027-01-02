@@ -97,13 +97,14 @@ WHERE r.instance_id = ?1 AND r.created_at <= ?2
    AND NOT EXISTS (
      SELECT 1 FROM agent_proposal_kinds pace
      WHERE pace.instance_id = r.instance_id AND pace.held_until > CAST(?3 AS INTEGER)
+       AND unixepoch(r.created_at) * 1000000 + CAST(substr(r.created_at, 21, 6) AS INTEGER) >= pace.updated_at
        AND pace.kind = COALESCE(NULLIF(json_extract(proposal.value, '$.kind'), ''), (
          SELECT 'source/' || substr(k.value, 8, instr(substr(k.value, 8) || ':', ':') - 1)
          FROM json_each(proposal.value, '$.item_keys') k
          WHERE k.value GLOB 'source:[^:]*' LIMIT 1
        ))
        AND NOT EXISTS (SELECT 1 FROM json_each(proposal.value, '$.item_keys') due
-                       WHERE due.value GLOB 'source:follow_ups:*')
+                       WHERE due.value GLOB 'source:follow_ups:*' OR due.value GLOB 'source:*:failing:*')
    )
  AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks pick
    WHERE pick.report_id = r.id AND pick.proposal_index = proposal.key)

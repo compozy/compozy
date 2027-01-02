@@ -215,15 +215,12 @@ const INPUT_MODE = {
   usd: "decimal",
   expiry: "text",
   members: "numeric",
+  notices: "numeric",
 } as const;
 
 function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Props) {
   const locale = useLocale();
-  const field = (
-    name: "tokens" | "usd" | "expiry" | "members",
-    label: string,
-    description: string
-  ) => (
+  const field = (name: keyof typeof INPUT_MODE, label: string, description: string) => (
     <SettingRow
       label={label}
       description={description}
@@ -270,6 +267,11 @@ function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Prop
         "usd",
         m.settings_forms_ao_usd({}, { locale }),
         m.settings_forms_ao_limit_help({}, { locale })
+      )}
+      {field(
+        "notices",
+        m.settings_forms_ao_notices({}, { locale }),
+        m.settings_forms_ao_notices_help({}, { locale })
       )}
       {field(
         "expiry",

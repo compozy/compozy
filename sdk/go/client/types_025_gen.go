@@ -47,6 +47,8 @@ type ProposalDispositionState string
 // ProposalKind is a daemon API value.
 type ProposalKind struct {
 	Kind       string     `json:"kind"`
+	Ignored    int        `json:"ignored"`
+	HoldReason string     `json:"hold_reason,omitempty"`
 	Seen       int        `json:"seen"`
 	Picked     int        `json:"picked"`
 	PickRate   float64    `json:"pick_rate"`
@@ -436,15 +438,4 @@ type ProviderUsageRefreshRequest struct {
 type ProviderUsageSource struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
-}
-
-// ProviderUsageSpendCap is a daemon API value.
-type ProviderUsageSpendCap struct {
-	ID          string               `json:"id"`
-	Label       string               `json:"label"`
-	Used        ProviderUsageAmount  `json:"used"`
-	Limit       *ProviderUsageAmount `json:"limit"`
-	UsedPercent *float64             `json:"used_percent"`
-	ResetsAt    *time.Time           `json:"resets_at"`
-	Enabled     *bool                `json:"enabled"`
 }

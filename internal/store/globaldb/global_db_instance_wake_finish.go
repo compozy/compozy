@@ -25,6 +25,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 		"finish instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			req := *input
+			req.NoticesPerDay = r.sessions.noticeLimit()
 			req.Schedule = nil
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
@@ -188,7 +189,7 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 	if err != nil {
 		return err
 	}
-	if err := q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+	inserted, err := q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
 		ID:         reportID,
 		InstanceID: req.InstanceID,
 		SourceKey:  report.SourceKey,
@@ -198,10 +199,17 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 		),
 		Fingerprint: report.Fingerprint,
 		CreatedAt:   store.FormatTimestamp(req.Now),
-	}); err != nil {
+	})
+	if err != nil || inserted == 0 {
 		return err
 	}
-	return mergeBriefingReport(ctx, q, req, reportID, report.Payload)
+	card, changed, err := mergeBriefingReport(ctx, q, req, reportID, report.Payload)
+	if err != nil {
+		return err
+	}
+	n := noticeRequest{id: "report:" + reportID, instance: req.InstanceID, producer: "report", at: req.Now,
+		day: req.Day, zone: req.TimeZone, limit: req.NoticesPerDay, card: card, requested: changed || req.HasWrites}
+	return reserveReport(ctx, q, &n, report.Kind, report.SourceKey, report.Payload)
 }
 
 const instanceWakeCanceledResult = "cancelled" //nolint:misspell // Matches the persisted wake result.
@@ -377,7 +385,8 @@ func finalizeCheckInActivity(
 	if err != nil {
 		return quiet, err
 	}
-	if req.Report == nil && summary.WritesDone+summary.WritesMaybe > 0 {
+	req.HasWrites = summary.WritesDone+summary.WritesMaybe > 0
+	if req.Report == nil && req.HasWrites {
 		payload, err := json.Marshal(
 			map[string]any{
 				loopRunEventPayloadKeyReason: "check_in_activity",

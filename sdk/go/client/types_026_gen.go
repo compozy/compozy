@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ProviderUsageSpendCap is a daemon API value.
+type ProviderUsageSpendCap struct {
+	ID          string               `json:"id"`
+	Label       string               `json:"label"`
+	Used        ProviderUsageAmount  `json:"used"`
+	Limit       *ProviderUsageAmount `json:"limit"`
+	UsedPercent *float64             `json:"used_percent"`
+	ResetsAt    *time.Time           `json:"resets_at"`
+	Enabled     *bool                `json:"enabled"`
+}
+
 // ProviderUsageStreamEvent is a daemon API value.
 type ProviderUsageStreamEvent struct {
 	Revision uint64 `json:"revision"`
@@ -434,11 +445,4 @@ type RemoteCaller struct {
 	Hop            int           `json:"hop"`
 	ReplyRequestID string        `json:"reply_request_id,omitempty"`
 	Ceiling        CallerCeiling `json:"ceiling"`
-}
-
-// RemoteDevicePatchRequest is a daemon API value.
-type RemoteDevicePatchRequest struct {
-	Scopes     *[]Scope `json:"scopes,omitempty"`
-	Approved   *bool    `json:"approved,omitempty"`
-	ApprovalID string   `json:"approval_id,omitempty"`
 }

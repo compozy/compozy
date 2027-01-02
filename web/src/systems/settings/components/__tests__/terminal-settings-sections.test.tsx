@@ -429,6 +429,26 @@ describe("Always-on controls", () => {
       act(() => setLocalePreference(previous));
     }
   });
+  it("Should set a daily notice limit for each agent and accept zero", async () => {
+    const user = userEvent.setup();
+    render(<AlwaysOnHarness panel="agents" />);
+    const input = screen.getByRole("textbox", { name: "Daily notices per agent" });
+    expect(input).toHaveValue("6");
+    await user.clear(input);
+    await user.type(input, "0");
+    expect(input).toHaveValue("0");
+    const draft = alwaysOnDraft(alwaysOnFixture.config, "en");
+    for (const notices of ["0", "50"]) {
+      const patch = alwaysOnPatch("agents", { ...draft, notices }, "en");
+      expect(patch.errors).toEqual({});
+      expect(patch.config.notices_per_day).toBe(Number(notices));
+    }
+    for (const notices of ["", "-1", "51", "1.2"]) {
+      expect(alwaysOnPatch("agents", { ...draft, notices }, "pt-BR").errors.notices).toBe(
+        "Digite um número inteiro de 0 a 50."
+      );
+    }
+  });
   it("Should turn off only the memory step that uses a model", async () => {
     const user = userEvent.setup();
     render(<AlwaysOnHarness panel="agents" />);
@@ -515,6 +535,7 @@ describe("Always-on controls", () => {
       delivery_check: true,
       routine_suggestions: true,
       memory_tidy: true,
+      notices_per_day: 6,
       swarm_enabled: true,
       swarm_max_live_members: 4,
     });

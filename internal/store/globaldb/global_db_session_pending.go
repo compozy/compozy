@@ -56,6 +56,10 @@ status, created_at, expires_at, resolution, resolved_by
 			}
 			return fmt.Errorf("store: insert pending interaction: %w", insertErr)
 		}
+		if err := reserveInteractionNotice(ctx, sqlcgen.New(exec), normalized.SessionID,
+			"interaction:"+normalized.InteractionID, normalized.CreatedAt); err != nil {
+			return err
+		}
 		if updateErr := bumpPendingInteractionProjection(
 			ctx,
 			exec,
