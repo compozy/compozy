@@ -758,10 +758,14 @@ export type AgentInstancePayload = {
   limit_fallback?: LimitFallbackPayload | null;
   main_session_id: string;
   monthly_budget?: AgentInstanceMonthlyBudget | null;
+  move_id?: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   needs_attention: boolean;
   next_wake?: AgentInstanceNextWake | null;
   next_wake_at: string;
   now: string;
+  owner_generation?: number;
   pause_reason: string;
   profile_id: string;
   profile_name: string;
@@ -14172,6 +14176,8 @@ export type SettingsAlwaysOnConfigPayload = {
   memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
+  move_max_payload_bytes: number;
+  move_phase_timeout: string;
   notices_per_day: number;
   push_enabled: boolean;
   quiet_hours: string;
@@ -14200,6 +14206,8 @@ export type SettingsAlwaysOnPatch = {
   memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
+  move_max_payload_bytes?: number | null;
+  move_phase_timeout?: string | null;
   notices_per_day?: number | null;
   quiet_hours?: string | null;
   reminder_delays?: Array<string> | null;

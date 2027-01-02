@@ -12944,10 +12944,15 @@ export interface components {
       limit_fallback?: components["schemas"]["LimitFallbackPayload"] | null;
       main_session_id: string;
       monthly_budget?: components["schemas"]["AgentInstanceMonthlyBudget"] | null;
+      move_id?: string;
+      moved_to_computer_id?: string;
+      moved_to_computer_name?: string;
       needs_attention: boolean;
       next_wake?: components["schemas"]["AgentInstanceNextWake"] | null;
       next_wake_at: string;
       now: string;
+      /** Format: int64 */
+      owner_generation?: number;
       pause_reason: string;
       profile_id: string;
       profile_name: string;
@@ -26436,6 +26441,9 @@ export interface components {
       monthly_token_limit: number;
       /** Format: double */
       monthly_usd_limit: number;
+      /** Format: int64 */
+      move_max_payload_bytes: number;
+      move_phase_timeout: string;
       notices_per_day: number;
       push_enabled: boolean;
       quiet_hours: string;
@@ -26467,6 +26475,9 @@ export interface components {
       monthly_token_limit?: number | null;
       /** Format: double */
       monthly_usd_limit?: number | null;
+      /** Format: int64 */
+      move_max_payload_bytes?: number | null;
+      move_phase_timeout?: string | null;
       notices_per_day?: number | null;
       quiet_hours?: string | null;
       reminder_delays?: string[] | null;

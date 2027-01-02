@@ -2803,6 +2803,15 @@
               }
             ]
           },
+          "move_id": {
+            "type": "string"
+          },
+          "moved_to_computer_id": {
+            "type": "string"
+          },
+          "moved_to_computer_name": {
+            "type": "string"
+          },
           "needs_attention": {
             "type": "boolean"
           },
@@ -2824,6 +2833,10 @@
           },
           "now": {
             "type": "string"
+          },
+          "owner_generation": {
+            "format": "int64",
+            "type": "integer"
           },
           "pause_reason": {
             "type": "string"
@@ -52475,6 +52488,13 @@
             "format": "double",
             "type": "number"
           },
+          "move_max_payload_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "move_phase_timeout": {
+            "type": "string"
+          },
           "notices_per_day": {
             "type": "integer"
           },
@@ -52530,6 +52550,8 @@
           "memory_tidy",
           "monthly_token_limit",
           "monthly_usd_limit",
+          "move_max_payload_bytes",
+          "move_phase_timeout",
           "notices_per_day",
           "push_enabled",
           "quiet_hours",
@@ -52606,6 +52628,15 @@
             "format": "double",
             "nullable": true,
             "type": "number"
+          },
+          "move_max_payload_bytes": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "move_phase_timeout": {
+            "nullable": true,
+            "type": "string"
           },
           "notices_per_day": {
             "nullable": true,

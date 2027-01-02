@@ -35,6 +35,8 @@ type SettingsActionMetadataPayload struct {
 
 // SettingsAlwaysOnConfigPayload is a daemon API value.
 type SettingsAlwaysOnConfigPayload struct {
+	MoveMaxPayloadBytes   int64                       `json:"move_max_payload_bytes"`
+	MovePhaseTimeout      string                      `json:"move_phase_timeout"`
 	SwarmEnabled          bool                        `json:"swarm_enabled"`
 	SwarmMaxLiveMembers   int                         `json:"swarm_max_live_members"`
 	InspectionBuiltins    []string                    `json:"inspection_builtins"`
@@ -65,6 +67,8 @@ type SettingsAlwaysOnConfigPayload struct {
 
 // SettingsAlwaysOnPatch is a daemon API value.
 type SettingsAlwaysOnPatch struct {
+	MoveMaxPayloadBytes   *int64                       `json:"move_max_payload_bytes,omitempty"`
+	MovePhaseTimeout      *string                      `json:"move_phase_timeout,omitempty"`
 	SwarmEnabled          *bool                        `json:"swarm_enabled,omitempty"`
 	SwarmMaxLiveMembers   *int                         `json:"swarm_max_live_members,omitempty"`
 	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
