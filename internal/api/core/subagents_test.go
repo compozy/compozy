@@ -306,6 +306,47 @@ func TestListSessionSubagentsUserScope(t *testing.T) {
 	})
 }
 
+func TestTargetSessionArchive(t *testing.T) {
+	t.Parallel()
+	child := testutil.NewSessionInfo("sess-target")
+	child.ProfileID = store.DefaultProfileID
+	child.WorkspaceID = "ws-workspace"
+	child.Type = session.SessionTypeSpawned
+	child.Lineage = &store.SessionLineage{
+		Kind:          store.LineageKindSpawn,
+		SpawnRole:     store.SubagentSpawnRole,
+		SpawnDepth:    1,
+		RootSessionID: child.ID,
+	}
+	child.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+	live := true
+	manager := &testutil.StubSessionManager{
+		StatusFn: func(context.Context, string) (*session.Info, error) { return child, nil },
+		ArchiveWithStopFn: func(context.Context, string, string) (*session.Info, error) {
+			if live {
+				return nil, store.ErrSubagentArchiveRequiresSettled
+			}
+			return child, nil
+		},
+		UnarchiveFn: func(context.Context, string, string) (*session.Info, error) { return child, nil },
+	}
+	fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+	const path = "/workspaces/ws-workspace/sessions/sess-target/"
+	response := performRequest(t, fixture.Engine, http.MethodPost, path+"archive", nil)
+	if response.Code != http.StatusConflict ||
+		!strings.Contains(response.Body.String(), "subagent_archive_requires_settled") {
+		t.Fatalf("live target = %d %s", response.Code, response.Body)
+	}
+	live = false
+	child.State = session.StateStopped
+	for _, action := range []string{"archive", "unarchive"} {
+		response = performRequest(t, fixture.Engine, http.MethodPost, path+action, nil)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), child.ID) {
+			t.Fatalf("%s = %d %s", action, response.Code, response.Body)
+		}
+	}
+}
+
 func TestUserScopeSubagentRoutesAndPolicy(t *testing.T) {
 	t.Parallel()
 	gin.SetMode(gin.TestMode)

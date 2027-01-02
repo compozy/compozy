@@ -70,6 +70,10 @@ func (g *SessionRepo) SourceDelegations(ctx context.Context) ([]store.SourceDele
 	return result, nil
 }
 
+func (g *SessionRepo) HasLiveTargetDelegation(ctx context.Context, sessionID string) (bool, error) {
+	return g.readQueries.HasLiveTargetDelegation(ctx, sessionID)
+}
+
 func (g *SessionRepo) TargetDelegations(ctx context.Context) ([]store.TargetDelegation, error) {
 	rows, err := g.readQueries.ListTargetDelegations(ctx)
 	if err != nil {

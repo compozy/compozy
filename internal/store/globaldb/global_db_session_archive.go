@@ -192,6 +192,23 @@ func guardIndependentSubagentArchive(
 		return nil
 	}
 	q := sqlcgen.New(exec)
+	if current.Lineage.RemoteSubagentRoot(current.ID) {
+		by := current.StartedBy
+		if by.Kind != "computer" || by.ComputerID == "" || by.SessionID == "" {
+			return store.ErrSubagentNotArchivable
+		}
+		live, err := q.HasLiveTargetDelegation(ctx, current.ID)
+		if err != nil {
+			return err
+		}
+		if live {
+			return store.ErrSubagentArchiveRequiresSettled
+		}
+		if archived && current.State != globalDBSessionStateStopped {
+			return store.ErrSubagentArchiveNeedsIdleStop
+		}
+		return nil
+	}
 	row, err := q.GetSubagentByChild(ctx, sql.NullString{String: current.ID, Valid: true})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Deleting a parent without its children also removes their roster rows.

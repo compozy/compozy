@@ -4717,6 +4717,98 @@ func TestGlobalDBSubagentArchive(t *testing.T) {
 			}
 		},
 	)
+	t.Run(
+		"Should guard target archives until settlement and allow restore after journal expiry R6",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, ws, parent, now := subagentFixture(t)
+			remote := sessionInfoForWorkspaceStateIndexTest("remote", ws, globalDBSessionStateStopped, now)
+			remote.SessionType = "spawned"
+			remote.Lineage = &store.SessionLineage{
+				Kind:          store.LineageKindSpawn,
+				SpawnRole:     store.SubagentSpawnRole,
+				RootSessionID: remote.ID,
+				SpawnDepth:    1,
+			}
+			remote.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+			if err := db.RegisterSession(ctx, &remote); err != nil {
+				t.Fatal(err)
+			}
+			registerSubagentSession(t, db, ws, "orphan", parent, store.SubagentSpawnRole, now)
+			if _, err := db.SetSessionArchived(
+				ctx,
+				ws,
+				"orphan",
+				true,
+			); !errors.Is(
+				err,
+				store.ErrSubagentNotArchivable,
+			) {
+				t.Fatal(err)
+			}
+			at := store.FormatTimestamp(now)
+			journal := store.TargetDelegation{
+				SourceComputerID: "source",
+				DelegationID:     "id",
+				Phase:            "running",
+				SessionID:        remote.ID,
+				WorkspaceID:      ws,
+				CreatedAt:        at,
+				UpdatedAt:        at,
+				LastSeenAt:       at,
+			}
+			if err := db.InsertTargetDelegation(ctx, &journal); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.SetSessionArchived(
+				ctx,
+				ws,
+				remote.ID,
+				true,
+			); !errors.Is(
+				err,
+				store.ErrSubagentArchiveRequiresSettled,
+			) {
+				t.Fatal(err)
+			}
+			if _, err := db.ArchiveSessionTree(
+				ctx,
+				ws,
+				remote.ID,
+			); !errors.Is(
+				err,
+				store.ErrSubagentArchiveRequiresSettled,
+			) {
+				t.Fatal(err)
+			}
+			settled := journal
+			settled.Phase = "settled"
+			if err := db.SaveTargetDelegation(ctx, &journal, &settled); err != nil {
+				t.Fatal(err)
+			}
+			set := func(archive bool) {
+				t.Helper()
+				got, err := db.SetSessionArchived(ctx, ws, remote.ID, archive)
+				if err != nil || (got.ArchivedAt != nil) != archive {
+					t.Fatalf("archive %t = %#v, %v", archive, got, err)
+				}
+			}
+			set(true)
+			set(false)
+			closed := settled
+			closed.Phase = "closed"
+			if err := db.SaveTargetDelegation(ctx, &settled, &closed); err != nil {
+				t.Fatal(err)
+			}
+			set(true)
+			if err := db.DeleteExpiredTargetDelegation(ctx, &closed); err != nil {
+				t.Fatal(err)
+			}
+			set(false)
+			set(true)
+		},
+	)
 	t.Run("Should archive a settled child and preserve its claimed result", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
