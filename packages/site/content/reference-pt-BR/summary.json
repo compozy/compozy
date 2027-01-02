@@ -1,4 +1,10 @@
 {
+    "Check whether an agent can move to another computer": "Verificar se é possível mover um agente para outro computador",
+    "Move an agent to another computer": "Mover um agente para outro computador",
+    "Read the status of an agent move": "Consultar o estado da transferência de um agente",
+    "Cancel an agent move before confirmation": "Cancelar a transferência de um agente antes da confirmação",
+    "Restore the local copy of an agent": "Restaurar a cópia local de um agente",
+    "Exchange agent move data between linked computers": "Trocar dados de transferência do agente entre computadores vinculados",
     "List daily briefings for an agent instance": "Listar resumos diários de uma instância de agente",
     "List local agents available for import": "Listar agentes locais disponíveis para importação",
     "Preview an agent import": "Ver a prévia da importação de um agente",

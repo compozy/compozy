@@ -32,6 +32,8 @@ func agentInstanceDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentInstanceProposalPick, "proposal_pick", false},
 		{toolspkg.ToolIDAgentInstanceProposalSnooze, "proposal_snooze", false},
 		{toolspkg.ToolIDAgentInstanceProposalUnsnooze, "proposal_unsnooze", false},
+		{toolspkg.ToolIDAgentInstanceMovePropose, "move_propose", true},
+		{toolspkg.ToolIDAgentInstanceMoveStatus, "move_status", true},
 		{toolspkg.ToolIDAgentInstanceDayCards, "day_cards", true},
 		{toolspkg.ToolIDAgentInstanceReports, "reports", true},
 		{toolspkg.ToolIDAgentInstanceGet, "get", true},
@@ -89,6 +91,12 @@ func instanceOperationSchema(id toolspkg.ToolID) string {
 	schema := agentInstanceInputSchema
 	required := ""
 	switch id {
+	case toolspkg.ToolIDAgentInstanceMovePropose:
+		return instanceInputStart + `"id":{"type":"string","minLength":1},"target_computer_id":{"type":"string","minLength":1},` +
+			`"target_profile_id":{"type":"string"},"target_workspace_id":{"type":"string"}},` +
+			`"required":["id","target_computer_id"],"additionalProperties":false}`
+	case toolspkg.ToolIDAgentInstanceMoveStatus:
+		return instanceInputStart + `"move_id":{"type":"string","minLength":1}},"required":["move_id"],"additionalProperties":false}`
 	case toolspkg.ToolIDAgentInstanceDayCards:
 		return instanceInputStart + `"agent":{"type":"string"},"workspace":{"type":"string"},"id":{"type":"string"},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":90,"default":14}},"additionalProperties":false}`
@@ -127,6 +135,10 @@ func agentInstanceDescription(name string) string {
 	case "occurrence":
 		return "Read a check or preview by occurrence_id. " +
 			"Inspect read_status, read_evidence, unsatisfied_reads, preview_proposals, preview_summary and tool_calls."
+	case "move_propose":
+		return "Prepare a move proposal for an always-on agent. Only the operator can start the move."
+	case "move_status":
+		return "Read the state and recovery options of an agent move by move_id."
 	case "day_cards":
 		return "Read daily briefings for this instance. The newest day comes first. Use limit to request 1 to 90 days."
 	case "decisions":

@@ -8,6 +8,7 @@ import (
 
 func agentInstanceOperations() []OperationSpec {
 	operations := append(agentInstanceCheckOperations(), agentInstanceCatalogOperations()...)
+	operations = append(operations, agentMoveOperations()...)
 	operations = append(operations, agentInstanceProposalOperations()...)
 	operations = append(operations, suspiciousContentOperations()...)
 	operations = append(operations, agentInstanceDecisionOperations()...)

@@ -172,6 +172,12 @@ func requestBodyLimitMiddlewareWithUploadLimits(maxBytes int64, uploadLimits map
 			return
 		}
 		limit := maxBytes
+		if c.Request.Method == http.MethodPost && strings.HasPrefix(c.FullPath(), "/api/agent-instance-moves/peer/") {
+			limit = 8 << 20
+			if strings.HasSuffix(c.FullPath(), "/payload") {
+				limit = 256 << 20
+			}
+		}
 		if uploadLimit := uploadLimits[c.FullPath()]; c.Request.Method == http.MethodPost && uploadLimit > 0 {
 			limit = uploadLimit
 		}

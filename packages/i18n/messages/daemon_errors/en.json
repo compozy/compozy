@@ -1,4 +1,9 @@
 {
+    "daemon_errors_move_blocked": "Resolve the blockers before you move the agent.",
+    "daemon_errors_move_superseded": "Another computer owns this agent.",
+    "daemon_errors_move_in_progress": "A linked computer is moving this agent.",
+    "daemon_errors_instance_moving": "The agent is moving. Try again when the move ends.",
+    "daemon_errors_instance_moved": "Open the agent on its new computer.",
     "daemon_errors_import_changed": "The source changed. Review the new import plan.",
     "daemon_errors_agent_import_conflict": "This name is in use. Choose another agent name.",
     "daemon_errors_native_apps_unavailable": "Desktop apps are unavailable. Check the desktop app status.",
