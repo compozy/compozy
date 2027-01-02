@@ -23,7 +23,7 @@ CREATE TABLE agent_instances (
     follow_ups_enabled INTEGER NOT NULL DEFAULT 1 CHECK (follow_ups_enabled IN (0, 1)),
     auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1)),
     ignore_after INTEGER NOT NULL DEFAULT 0,
-    owner_generation INTEGER NOT NULL DEFAULT 1 CHECK (owner_generation > 0),
+    owner_generation INTEGER NOT NULL DEFAULT 1,
     moved_to_computer_id TEXT NOT NULL DEFAULT '',
     moved_to_computer_name TEXT NOT NULL DEFAULT ''
 );
@@ -439,3 +439,25 @@ CREATE TABLE agent_notices (
 );
 
 CREATE INDEX idx_agent_notices_daily ON agent_notices(instance_id, day, counted);
+
+CREATE TABLE notice_pushes (
+    notice_id TEXT PRIMARY KEY,
+    collapse_id TEXT NOT NULL,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('direct', 'report', 'card', 'summary')),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    urgent INTEGER NOT NULL CHECK (urgent IN (0, 1)),
+    state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'sending', 'sent', 'canceled')),
+    reason TEXT NOT NULL DEFAULT '',
+    event_id TEXT NOT NULL DEFAULT '',
+    recipients_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(recipients_json)),
+    created_at INTEGER NOT NULL,
+    claimed_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_notice_pushes_pending ON notice_pushes(profile_id, state, created_at);
+CREATE INDEX idx_notice_pushes_instance ON notice_pushes(instance_id, collapse_id);
