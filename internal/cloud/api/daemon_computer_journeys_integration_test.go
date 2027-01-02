@@ -791,19 +791,25 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 			},
 			{Workspace: lab.sourceWorkspace, AgentName: computerFixtureAgent, Computer: "auto", IdempotencyKey: "full"},
 		}
-		for _, delta := range []time.Duration{0, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
-			lab.clock.Advance(delta)
-			offline.Store(delta == 8*time.Minute)
+		start := lab.clock.Now()
+		ages := []time.Duration{
+			0, 8 * time.Minute, 16 * time.Minute, 24 * time.Minute,
+			32*time.Minute - time.Second, 33 * time.Minute,
+		}
+		for _, age := range ages {
+			lab.clock.Advance(start.Add(age).Sub(lab.clock.Now()))
+			disconnected := age > 0 && age <= 24*time.Minute
+			offline.Store(disconnected)
 			for _, req := range requests {
 				reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
 				reply.expect(t, http.StatusServiceUnavailable, "session_create_unconfirmed")
-				if got := authJSON[contract.ErrorPayload](t, reply); got.Retryable != (delta != 6*time.Minute) {
-					t.Fatalf("retry after %v: %+v", delta, got)
+				if got := authJSON[contract.ErrorPayload](t, reply); got.Retryable != (age == 0 || disconnected) {
+					t.Fatalf("retry after %v: %+v", age, got)
 				}
 			}
 		}
-		if sends.Load() != 6 {
-			t.Fatalf("got %d sends, want two creates and four disconnected attempts", sends.Load())
+		if sends.Load() != 8 {
+			t.Fatalf("got %d sends, want two creates and six disconnected attempts", sends.Load())
 		}
 	})
 	t.Run("Should recover one target session with the CLI retry command [IT-002]", func(t *testing.T) {

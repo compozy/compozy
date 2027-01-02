@@ -175,7 +175,9 @@ O campo `placement_runtime` informa o provider e o modelo para a escolha. O prim
 O Auto gera uma chave para `session new` se você omitir `--idempotency-key`.
 Se a CLI mostrar um comando para repetir a tentativa, use esse comando em até dez minutos. Ele contém a chave original.
 Na API, repita a mesma chamada com a mesma `idempotency_key` somente quando `retryable` for verdadeiro.
-Se a chave não puder mais identificar a sessão, consulte as sessões existentes antes de tentar novamente.
+O destino guarda a chave encaminhada por 32 minutos. Esse prazo cobre duas solicitações de worktree e os dez minutos para nova tentativa.
+Se o timeout da solicitação exceder o tempo restante, o controlador não envia outra solicitação.
+Se `session_create_unconfirmed` não permitir nova tentativa, consulte as sessões existentes antes de tentar novamente.
 O controlador mantém o destino mesmo se a carga mudar. Se o destino não responder, a API retorna `503 session_create_unconfirmed`.
 Uma falha confirmada antes da criação libera a chave. Se a reserva terminou e a sessão não existe, o modo automático seleciona de novo.
 Reiniciar um dos daemons encerra essa garantia. Sem chave, consulte as sessões existentes antes de tentar novamente.

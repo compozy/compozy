@@ -2,7 +2,9 @@ package worktree
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 )
 
 // PlacementBase pins the remote default before asynchronous worktree creation.
@@ -15,13 +17,16 @@ func (s *Service) PlacementBase(ctx context.Context, workspaceID, profileID stri
 	if err != nil {
 		return "", false, err
 	}
-	fetch, args, err := s.originFetch(ctx, git)
+	fetch, args, origin, err := s.originFetch(ctx, git)
 	if err != nil {
 		return "", false, err
 	}
-	// Fetch the advertised HEAD directly. Its private ref also preserves the last
-	// successful result offline without changing origin/HEAD or the user's branches.
-	const cachedHead = "refs/compozy/placement/origin-head"
+	// Use the effective URL from this fetch. The checkout can change origins between requests.
+	key, err := NormalizeRepoKey(origin)
+	if err != nil {
+		return "", false, err
+	}
+	cachedHead := fmt.Sprintf("refs/compozy/placement/%x", sha256.Sum256([]byte(key)))
 	args = append([]string{"-c", "remote.origin.followRemoteHEAD=never"}, args...)
 	args = append(
 		args,
