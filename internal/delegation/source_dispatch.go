@@ -237,6 +237,7 @@ func (s *Source) retarget(ctx context.Context, e *sendEntry, d *computers.Placem
 }
 
 func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.PlacementDecision) error {
+	transferred := false
 	next := e.row
 	next.Attached = 0
 	next.Phase = admitting
@@ -253,7 +254,7 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 		}
 		ctx = session.WithSubagentSlot(ctx, slot, d.Chosen.Limit)
 		defer func() {
-			if e.row.Attached == 0 {
+			if transferred {
 				return
 			}
 			if err := s.Slots.ReleaseSlot(slot.Owner, slot.ID); err != nil {
@@ -277,16 +278,28 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 			MCPServers: slices.Clone(g.MCPServers.Names),
 		},
 	}
-	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() error {
+	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() (*store.SessionSubagent, error) {
+		previous := e.transfer.Decision
 		e.transfer.Decision = *d
-		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+		var saved *store.SessionSubagent
+		err := s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+			if r.Status != store.SubagentStatusQueued || r.RemoteJSON == "" || r.SettledAt != nil {
+				return store.ErrDelegationConflict
+			}
 			if e.req.Wire.Pack.Requested {
 				r.FileReturnJSON = `{"state":"pending"}`
 			}
+			saved = r
 			return place(r, &e.req, d)
 		})
+		if err != nil {
+			e.transfer.Decision = previous
+			return nil, err
+		}
+		transferred = true
+		return saved, nil
 	})
-	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
+	if err != nil && !transferred && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Cannot admit the local subagent", "error", err, "subagent_id", e.row.SubagentID)
 		e.attempts = append(e.attempts, attempt{Computer: string(computers.LocalID), Reason: err.Error()})
 		return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: noEligible})

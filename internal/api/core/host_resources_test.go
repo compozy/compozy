@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/sessionmove"
 	"github.com/compozy/compozy/internal/settings"
 	"github.com/compozy/compozy/internal/skills"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
@@ -260,6 +262,53 @@ func (s *hostCapacityCache) ListCollection(
 
 func TestPlacementProtocol(t *testing.T) {
 	t.Parallel()
+	t.Run("Should report a definite HTTP and native refusal after a competing start (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		home, err := config.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := m.Shutdown(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		h := BaseHandlers{Sessions: m, SessionCreateRegistry: &SessionCreateRegistry{}}
+		grant, err := m.ReserveSlot(session.SlotRequest{Owner: "local", RequestID: "auto"}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, release, err := m.BeginSlot(t.Context(), "local", "", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/sessions", nil)
+		req := contract.CreateSessionRequest{
+			Computer:       computers.AutoPlacement,
+			ReservationID:  grant.ID,
+			IdempotencyKey: "auto",
+		}
+		if _, ok, refusal := h.beginHostSession(c, &req); ok || refusal != computers.AutomaticLimitReached {
+			t.Fatalf("HTTP admission = %v, refusal = %s", ok, refusal)
+		}
+		placement := NativeSessionPlacement{Owner: grant.Owner, ReservationID: grant.ID}
+		_, err = h.AcceptNativeSession(t.Context(), toolspkg.Scope{}, req, placement, nil, nil)
+		if failure, ok := errors.AsType[*toolspkg.ToolError](err); !ok || failure.Code != nativeAutomaticLimit ||
+			failure.HTTPStatus != http.StatusConflict {
+			t.Fatalf("native admission = %v", err)
+		}
+		if err := m.ReleaseSlot(grant.Owner, grant.ID); err != nil || m.OccupiedSlots() != 1 {
+			t.Fatalf("grant release = %v, occupied = %d", err, m.OccupiedSlots())
+		}
+	})
 	t.Run("Should skip an old identity before it discloses the project [IT-012]", func(t *testing.T) {
 		t.Parallel()
 		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {

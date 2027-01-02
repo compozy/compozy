@@ -307,9 +307,12 @@ func (s *subagentService) retryWakeAfter(parent string, delay time.Duration) {
 			s.retryFailedWake(parent)
 			return
 		}
+		published := s.retryRemoteTerminals(s.ctx, parent)
 		if err := s.successor(s.ctx, parent); err != nil && s.ctx.Err() == nil {
 			s.logError(s.ctx, "wake_retry", err)
 			s.retryFailedWake(parent)
+		} else if published {
+			s.logError(s.ctx, "remote_settle", s.settleParent(s.ctx, parent))
 		}
 	})
 }
@@ -343,20 +346,26 @@ func (s *subagentService) successor(ctx context.Context, parent string) error {
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for i := range pending {
-		row := &pending[i]
-		if row.ParentSessionID == parent {
-			ids = append(ids, row.ID)
-		}
-	}
-	if len(ids) == 0 {
+	if len(pending) == 0 {
 		s.clearWakeFailures(parent)
 		return nil
 	}
 	snap, err := s.runtime.Snapshot(ctx, parent)
 	if err != nil && !errors.Is(err, ErrSessionNotFound) {
 		return err
+	}
+	var ids []string
+	for i := range pending {
+		row := &pending[i]
+		if row.ParentSessionID != parent ||
+			row.RemoteJSON != "" && planSubagentDelivery(row, snap, false) == subagentPlanNone {
+			continue
+		}
+		ids = append(ids, row.ID)
+	}
+	if len(ids) == 0 {
+		s.clearWakeFailures(parent)
+		return nil
 	}
 	if snap.Info != nil && snap.Info.State == StateStopping && !parentStoppingByRequest(snap.Info) {
 		return nil

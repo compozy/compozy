@@ -647,14 +647,18 @@ func (q *localQueue) ScheduleLocal(
 	_ context.Context,
 	req session.SubagentRequest,
 	id string,
-	detach func() error,
+	detach func() (*store.SessionSubagent, error),
 ) error {
 	if req.BaseRef != "head" || id != "sub" {
 		return errInvalid
 	}
 	q.calls++
 	q.mode = req.PermissionMode
-	return detach()
+	row, err := detach()
+	if err == nil && (row == nil || row.ID != id || row.RemoteJSON != "" || row.Status != store.SubagentStatusQueued) {
+		return errInvalid
+	}
+	return err
 }
 func (*localQueue) RemoteChanged(context.Context, *store.SessionSubagent) {}
 

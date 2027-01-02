@@ -137,6 +137,26 @@ func TestSlotLedger(t *testing.T) {
 		}
 	})
 
+	t.Run("Should refuse an automatic grant when a normal start takes the last slot (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		m := &Manager{agentLimit: newAgentLimit(1), now: time.Now}
+		grant, err := m.ReserveSlot(SlotRequest{Owner: "device:controller", RequestID: "auto"}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, release, err := m.BeginSlot(t.Context(), "local", "", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if _, _, err := m.BeginSlot(t.Context(), grant.Owner, grant.ID, 1); !errors.Is(err, ErrAutomaticLimit) {
+			t.Fatalf("automatic start: %v", err)
+		}
+		if err := m.ReleaseSlot(grant.Owner, grant.ID); err != nil || m.OccupiedSlots() != 1 {
+			t.Fatalf("release after refusal: %v, occupied %d", err, m.OccupiedSlots())
+		}
+	})
+
 	t.Run("Should reclaim expired grants only when a slot is free (UT-011, UT-051)", func(t *testing.T) {
 		t.Parallel()
 		now := time.Unix(1000, 0)
