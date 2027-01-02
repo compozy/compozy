@@ -6518,11 +6518,13 @@ func TestComputerAddProject(t *testing.T) {
 				t.Fatalf("exit %d, stdout %s, stderr %s", code, &out, &stderr)
 			}
 			raw, _, err := executeRootCommand(t, newTestDeps(t, client), append(args, "-o", "json")...)
-			var got, want any
-			if err != nil || json.Unmarshal([]byte(raw), &got) != nil ||
-				json.Unmarshal([]byte(tc.body), &want) != nil ||
-				!reflect.DeepEqual(got, want) {
+			var got, want map[string]any
+			if err != nil || json.Unmarshal([]byte(raw), &got) != nil || json.Unmarshal([]byte(tc.body), &want) != nil {
 				t.Fatalf("JSON = %s, %v", raw, err)
+			}
+			want["resolution_source"] = workspaceResolutionFlag
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("JSON = %s, want %v", raw, want)
 			}
 		})
 	}

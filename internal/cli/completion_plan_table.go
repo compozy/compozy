@@ -278,13 +278,14 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"extension component render": singleArgSpec(kindExtensionComponent),
 
 	// Computer commands
-	"computer status":  singleArgSpec(kindComputer),
-	"computer enable":  singleArgSpec(kindComputer),
-	"computer disable": singleArgSpec(kindComputer),
-	"computer remove":  singleArgSpec(kindComputer),
-	"computer rename":  singleArgSpec(kindComputer),
-	"computer routes":  singleArgSpec(kindComputer),
-	"computer update":  singleArgSpec(kindComputer),
+	"computer add-project": singleArgSpec(kindComputer),
+	"computer status":      singleArgSpec(kindComputer),
+	"computer enable":      singleArgSpec(kindComputer),
+	"computer disable":     singleArgSpec(kindComputer),
+	"computer remove":      singleArgSpec(kindComputer),
+	"computer rename":      singleArgSpec(kindComputer),
+	"computer routes":      singleArgSpec(kindComputer),
+	"computer update":      singleArgSpec(kindComputer),
 
 	// Browser policy references use the same Vault identifiers as the vault commands.
 	"browser vault-policy set":    singleArgSpec(kindVault),
