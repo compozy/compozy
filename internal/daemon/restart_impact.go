@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	restartImpactEnds   = "ends"
 	restartInputKind    = "input"
 	restartTerminalKind = "terminal"
 )
@@ -56,10 +57,10 @@ func projectImpact(rows []impactRecord, scope tools.Scope) contract.RestartImpac
 		func(a, b impactRecord) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID)) },
 	)
 	counts := map[contract.RestartImpactEffect]*int{
-		"continues":  &result.Counts.Continues,
-		"reopens":    &result.Counts.Reopens,
-		"ends":       &result.Counts.Ends,
-		"comes_back": &result.Counts.ComesBack,
+		"continues":       &result.Counts.Continues,
+		"reopens":         &result.Counts.Reopens,
+		restartImpactEnds: &result.Counts.Ends,
+		"comes_back":      &result.Counts.ComesBack,
 	}
 	for _, r := range rows {
 		if !r.visible(scope) {
@@ -171,7 +172,7 @@ func applyRestartPolicy(
 				continue
 			}
 			key = owner{info.WorkspaceID, cmp.Or(info.ProfileID, store.DefaultProfileID)}
-		} else if row.Kind != "turn" || row.claimed {
+		} else if row.Kind != store.RestartItemTurn || row.claimed {
 			// A committed claim already belongs to queue recovery.
 			continue
 		}
@@ -179,7 +180,7 @@ func applyRestartPolicy(
 			allowed[key] = restartAutoContinue(ctx, resolver, profiles, key.workspaceID, key.profileID)
 		}
 		if !allowed[key] {
-			row.Effect = "ends"
+			row.Effect = restartImpactEnds
 		}
 	}
 }
@@ -220,7 +221,7 @@ func addImpactNames(ctx context.Context, registry Registry, rows []impactRecord,
 		if parent := byID[row.SessionID]; parent != nil && parent.ProfileID == row.profile &&
 			parent.WorkspaceID == row.WorkspaceID {
 			row.SessionName = redact.String(parent.Name)
-		} else if row.Kind == restartInputKind || row.Kind == "turn" {
+		} else if row.Kind == restartInputKind || row.Kind == store.RestartItemTurn {
 			row.SessionName = redact.String(row.Label)
 		}
 	}
@@ -233,7 +234,7 @@ func liveSessionImpact(infos []*session.Info, byID map[string]*session.Info, inc
 		byID[info.ID] = info
 		if info.Prompting {
 			rows = append(rows, restartItem(
-				info.ProfileID, info.WorkspaceID, info.ID, "turn", cmp.Or(info.ActiveTurnID, info.ID),
+				info.ProfileID, info.WorkspaceID, info.ID, store.RestartItemTurn, cmp.Or(info.ActiveTurnID, info.ID),
 				info.Name, "continues", "running_turn",
 			))
 		}
@@ -243,7 +244,7 @@ func liveSessionImpact(infos []*session.Info, byID map[string]*session.Info, inc
 		for _, pending := range info.PendingInteractions {
 			kind, effect := "question", "reopens"
 			if pending.Kind == store.PendingInteractionKindPermission {
-				kind, effect = "permission", "ends"
+				kind, effect = "permission", restartImpactEnds
 			}
 			rows = append(
 				rows,
@@ -279,7 +280,7 @@ func pendingWorkImpact(
 			return nil, err
 		}
 		for _, item := range work {
-			kind, id, reason := "turn", item.TurnID, "continuation"
+			kind, id, reason := store.RestartItemTurn, item.TurnID, "continuation"
 			if id == "" {
 				queue, err := sessions.InputQueueSummary(ctx, item.SessionID)
 				if err != nil {
@@ -472,7 +473,7 @@ func terminalImpact(item terminal.Info) impactRecord {
 	if item.Restartable {
 		return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "comes_back", "")
 	}
-	return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, "ends", "")
+	return restartItem(item.ProfileID, item.WS, sid, restartTerminalKind, string(item.ID), label, restartImpactEnds, "")
 }
 
 func (n *daemonNativeTools) restartImpact(
