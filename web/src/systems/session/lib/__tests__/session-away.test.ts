@@ -144,6 +144,23 @@ describe("deriveAwayDigest", () => {
     });
   });
 
+  it("Should leave the runs of a day card to the card", () => {
+    const at = "2026-11-01T02:00:00Z";
+    const runs: AgentInstanceReport[] = ["d1", "d2"].map(id => ({
+      ...report(id, "activity", at),
+      reason: "scheduled_briefing",
+      day_card_ref: { day: "2026-11-01", anchor_report_id: "d1", revision: 1 },
+    }));
+    const digest = deriveAwayDigest(
+      { ...AWAY, reports: [...AWAY.reports, ...runs] },
+      "Triage Lead",
+      NOW
+    );
+    expect(digest?.foldedIds).toEqual(new Set(["f1", "e1"]));
+    expect(digest?.events.map(event => event.id)).toEqual(["f1", "e1"]);
+    expect(digest?.key.find(item => item.beat === "reported")?.count).toBe(2);
+  });
+
   it("Should not count the check of a finished turn as a check-in", () => {
     const checks = (["activity", "delivery_unchecked"] as const).map((kind, index) => ({
       ...report(`d${index}`, kind, "2026-11-01T00:10:00Z"),
