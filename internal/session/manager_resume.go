@@ -20,6 +20,7 @@ const (
 	resumeWithoutDispatch
 	// An orphan answer can reopen a recoverable crash. The answer transaction owns dispatch.
 	resumeForQuestion
+	resumeInterruptedTurn
 	resumeUnboundAfterShutdown
 	// resumeAcceptedAndDispatch refuses a session that stopped after the caller read it.
 	resumeAcceptedAndDispatch
@@ -248,7 +249,7 @@ func (m *Manager) resumeSession(
 	if mode == resumeForQuestion && !canResumeForQuestion(&meta) {
 		return nil, ErrSessionNotActive
 	}
-	if mode == resumeWithoutDispatch &&
+	if (mode == resumeWithoutDispatch || mode == resumeInterruptedTurn) &&
 		(State(meta.State) != StateStopped ||
 			!isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail)) {
 		return nil, ErrMonitorOwnerStopped
@@ -271,6 +272,12 @@ func (m *Manager) resumeSession(
 	spec, err := m.prepareResumeStart(ctx, &meta)
 	if err != nil {
 		return nil, err
+	}
+	if mode == resumeInterruptedTurn {
+		spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
+		if err := m.pinRestartRuntime(ctx, &spec, meta.RestartBoundary); err != nil {
+			return nil, err
+		}
 	}
 	spec.resumeRecorder = prepared
 	var resumed *Session
@@ -372,7 +379,7 @@ func (m *Manager) startResumedSession(
 	if err == nil {
 		return session, nil
 	}
-	return m.recoverFailedResumeStart(ctx, target, meta, optionSource.guide(err))
+	return m.recoverFailedResumeStart(ctx, target, meta, optionSource.guide(err), spec.restartRuntimePinned)
 }
 
 func (m *Manager) recoverFailedResumeStart(
@@ -380,6 +387,7 @@ func (m *Manager) recoverFailedResumeStart(
 	target string,
 	meta *store.SessionMeta,
 	startErr error,
+	pinned bool,
 ) (*Session, error) {
 	// Only a classified load failure clears the stored provider session id: an unsupported
 	// or missing session, or one that belongs to another provider account or backend.
@@ -390,18 +398,32 @@ func (m *Manager) recoverFailedResumeStart(
 		errors.Is(startErr, acp.ErrLoadSessionFailed) {
 		clearACP = true
 	}
-	metaPath := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
-	restoredMeta, err := m.restoreFailedResumeStart(metaPath, meta, clearACP)
-	if err != nil {
-		return nil, errors.Join(startErr, err)
+	prior := *meta
+	if pinned && clearACP {
+		// Discard the unusable native ID. A failed replay must retain the shutdown
+		// checkpoint and accepted route for the next bounded attempt.
+		prior.ACPSessionID = nil
 	}
-	if err := m.persistSessionCatalogFromMeta(ctx, &restoredMeta); err != nil {
+	restoredMeta, err := m.restoreResumeSnapshot(ctx, target, &prior, clearACP && !pinned)
+	if err != nil {
 		return nil, errors.Join(startErr, err)
 	}
 	if !clearACP {
 		return nil, startErr
 	}
-	return m.resumeWithContextReplay(ctx, meta, &restoredMeta, startErr)
+	return m.resumeWithContextReplay(ctx, meta, &restoredMeta, startErr, pinned)
+}
+
+func (m *Manager) restoreResumeSnapshot(
+	ctx context.Context, target string, prior *store.SessionMeta, clearACP bool,
+) (store.SessionMeta, error) {
+	path := store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, target))
+	restored, err := m.restoreFailedResumeStart(path, prior, clearACP)
+	if err != nil {
+		return store.SessionMeta{}, err
+	}
+	err = m.persistSessionCatalogFromMeta(ctx, &restored)
+	return restored, err
 }
 
 func (m *Manager) resumeWithContextReplay(
@@ -409,6 +431,7 @@ func (m *Manager) resumeWithContextReplay(
 	meta *store.SessionMeta,
 	restoredMeta *store.SessionMeta,
 	startErr error,
+	pinned bool,
 ) (*Session, error) {
 	m.resumeLogger(meta).Info(
 		"session.resume.context_replay_fallback",
@@ -421,13 +444,24 @@ func (m *Manager) resumeWithContextReplay(
 	if err != nil {
 		return nil, errors.Join(startErr, err)
 	}
+	if pinned {
+		// A fresh native thread still belongs to the route that accepted this turn.
+		fallbackSpec.acceptedRoute = store.CloneSessionAcceptedRoute(restoredMeta.AcceptedRoute)
+		if err := m.pinRestartRuntime(ctx, &fallbackSpec, restoredMeta.RestartBoundary); err != nil {
+			return nil, errors.Join(startErr, err)
+		}
+	}
 	fallbackSpec.resumeReplay = true
 	fallbackSpec.resumeReplayReason = resumeFallbackReason(startErr)
 
 	optionSource := captureResumeOptionSource(&fallbackSpec)
 	session, err := m.startSession(ctx, &fallbackSpec)
 	if err != nil {
-		return nil, errors.Join(startErr, optionSource.guide(err))
+		var restoreErr error
+		if pinned {
+			_, restoreErr = m.restoreResumeSnapshot(ctx, restoredMeta.ID, restoredMeta, false)
+		}
+		return nil, errors.Join(startErr, optionSource.guide(err), restoreErr)
 	}
 	return session, nil
 }

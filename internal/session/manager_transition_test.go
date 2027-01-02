@@ -4022,10 +4022,11 @@ func newScopedOrphanResolutionHarness(
 	if _, err := restarted.Resume(ctx, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !restarted.claimRestartInput(target.ID) {
+	hold := restarted.claimRestartInput(target.ID)
+	if hold == nil {
 		t.Fatal("could not hold the answer queue")
 	}
-	t.Cleanup(func() { restarted.finishRestartInput(testutil.Context(t), target.ID, false) })
+	t.Cleanup(func() { restarted.finishRestartInput(testutil.Context(t), target.ID, hold, false, false) })
 	return h, restarted, catalog, target.ID
 }
 

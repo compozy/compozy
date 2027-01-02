@@ -446,12 +446,12 @@ type SessionInputQueueStore interface {
 	) (SessionInputQueueEntry, bool, error)
 	ClaimSelectedSessionInput(
 		ctx context.Context, sessionID, expectedID string, now time.Time,
-		deferredWakeIDs ...string,
+		deferredInputIDs ...string,
 	) (SessionInputQueueEntry, bool, error)
 	PeekNextSessionInput(
 		ctx context.Context,
 		sessionID string,
-		deferredWakeIDs ...string,
+		deferredInputIDs ...string,
 	) (SessionInputQueueEntry, bool, error)
 	GetSessionInputQueueEntry(
 		ctx context.Context,

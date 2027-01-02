@@ -1003,6 +1003,7 @@ type restartSkipFaultRecorder struct {
 	query, slow   bool
 	beforeCapture func()
 	skipID        string
+	failType      string
 	attempts      atomic.Int32
 	entered       chan struct{}
 	release       <-chan struct{}
@@ -1022,7 +1023,7 @@ func (r *restartSkipFaultRecorder) AppendEventIfAbsent(
 	if event.Type == restartInterruptedEvent && r.beforeCapture != nil {
 		r.beforeCapture()
 	}
-	if !r.query && event.ID == r.skipID && r.attempts.Add(1) == 1 {
+	if !r.query && (event.ID == r.skipID || event.Type == r.failType) && r.attempts.Add(1) == 1 {
 		if !r.slow {
 			return store.SessionEvent{}, false, errors.New("transient restart skip write failure")
 		}
@@ -4100,7 +4101,13 @@ func TestResumeRouteChangeRebuildsEffectiveOptions(t *testing.T) {
 			acpOptions:      []acp.SessionConfigOptionSelection{{ID: "mode", ValueID: "plan"}},
 			selectedRuntime: &RuntimeSelection{Provider: agyProviderName},
 		}
-		(&Manager{}).applyResumeRouteAffinity(testutil.Context(t), spec, compozyconfig.AgentDef{})
+		if err := (&Manager{}).applyResumeRouteAffinity(
+			testutil.Context(t),
+			spec,
+			compozyconfig.AgentDef{},
+		); err != nil {
+			t.Fatal(err)
+		}
 		if len(spec.acpOptions) != 0 || spec.resumeReplay {
 			t.Fatalf("resume spec = options %+v replay %v, want the confirmed empty selection without replay",
 				spec.acpOptions, spec.resumeReplay)

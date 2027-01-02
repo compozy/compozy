@@ -30,7 +30,7 @@ func (m *Manager) enqueueDurableSyntheticPrompt(
 		return store.SessionInputQueueEntry{}, fmt.Errorf("session: encode synthetic input: %w", err)
 	}
 	return m.inputQueue.EnqueueSynthetic(ctx, inputqueue.InputRequest{
-		MessageID: opts.MessageID, Priority: opts.Priority,
+		MessageID: opts.MessageID, Priority: opts.Priority, Runtime: storeRuntimeSelection(req.runtime),
 		SessionID: session.ID, Text: req.message, TargetTurnID: session.CurrentTurnID(), Generation: generation,
 		Coalesce: opts.Coalesce,
 	}, req.turnID, &store.SessionInputSyntheticPrompt{

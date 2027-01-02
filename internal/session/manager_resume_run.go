@@ -56,6 +56,9 @@ func (m *Manager) closeSessionResumes() {
 	m.resumeLifecycle.mu.Lock()
 	m.resumeLifecycle.closing = true
 	m.resumeLifecycle.mu.Unlock()
+	if m.resumeLifecycle.cancelRetries != nil {
+		m.resumeLifecycle.cancelRetries()
+	}
 }
 
 // HasActiveResumeOrLive reports whether a session currently owns an in-flight resume,

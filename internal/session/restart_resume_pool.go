@@ -53,13 +53,19 @@ func (m *Manager) admitRestartResumes(ctx context.Context, infos []*Info, blocke
 // both pairs contend on the same owner state. Every dependency points to an earlier item.
 func planRestartResumes(infos []*Info) []restartResumeItem {
 	candidates := make([]*Info, 0, len(infos))
-	byID := make(map[string]*Info, len(infos))
 	for _, info := range infos {
 		if info == nil || info.ReplacedBySessionID != "" ||
 			!restartResumeOwns(info.Type, info.Lineage) || info.StopReason != store.StopShutdown {
 			continue
 		}
 		candidates = append(candidates, info)
+	}
+	return orderRestartResumes(candidates)
+}
+
+func orderRestartResumes(candidates []*Info) []restartResumeItem {
+	byID := make(map[string]*Info, len(candidates))
+	for _, info := range candidates {
 		byID[info.ID] = info
 	}
 	depths := make(map[string]int, len(candidates))

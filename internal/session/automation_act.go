@@ -125,7 +125,7 @@ func (m *Manager) enqueueAutomationAct(
 
 func (m *Manager) prepareReceiptInput(req promptRequest, messageID string) (store.SessionInputQueueInsert, error) {
 	insert, err := m.inputQueue.PrepareQueue(inputqueue.InputRequest{
-		SessionID: req.target, MessageID: messageID, Text: req.message,
+		SessionID: req.target, MessageID: messageID, Text: req.message, Runtime: storeRuntimeSelection(req.runtime),
 	})
 	if err != nil {
 		return insert, err

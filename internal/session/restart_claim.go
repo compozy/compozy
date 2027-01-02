@@ -52,11 +52,12 @@ func (m *Manager) ClaimInterruption(ctx context.Context, claim InterruptionClaim
 func (m *Manager) claimOpenInterruption(
 	ctx context.Context, repo interruptionStore, row *store.SessionInterruption, claim InterruptionClaim,
 ) (ClaimResult, error) {
-	if !m.claimRestartInput(claim.SessionID) {
+	hold := m.claimRestartInput(claim.SessionID)
+	if hold == nil {
 		return ClaimResult{}, ErrPromptInProgress
 	}
 	var started bool
-	defer func() { m.finishRestartInput(ctx, claim.SessionID, started) }()
+	defer func() { m.finishRestartInput(ctx, claim.SessionID, hold, started, false) }()
 	meta, err := m.readMetaWithContext(ctx, claim.SessionID)
 	if err != nil {
 		return ClaimResult{}, err
@@ -243,4 +244,64 @@ func missingRestartDirectory(root string, meta *store.SessionMeta) string {
 		return cwd
 	}
 	return ""
+}
+
+func (m *Manager) startRestartClaim(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+	claim InterruptionClaim,
+) (bool, error) {
+	id := meta.ID
+	if err := m.appendRestartEvent(ctx, meta, restartAttemptEvent, checkpoint, ""); err != nil {
+		return false, err
+	}
+	active, err := m.resume(ctx, id, resumeInterruptedTurn)
+	if err != nil {
+		return false, m.recordRestartStartFailure(ctx, meta, checkpoint, err)
+	}
+	current := active.Meta()
+	digest, digestErr := restartPolicyDigest(active.AgentDefinition())
+	if digestErr != nil || !sameRestartBinding(checkpoint, &current) ||
+		(checkpoint.PolicyDigest != "" && digest != checkpoint.PolicyDigest) {
+		return false, errors.Join(m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review."),
+			digestErr, m.skipRestartContinuation(ctx, &current, checkpoint, "binding_changed_during_resume"))
+	}
+	result, err := m.admitRestartContinuation(ctx, active, checkpoint, claim)
+	if err != nil {
+		if claim.Question != nil && !m.daemonShuttingDown() {
+			return false, m.stopUnclaimedQuestion(ctx, claim, err)
+		}
+		if m.daemonShuttingDown() || errors.Is(err, store.ErrStaleInterruption) {
+			return false, err
+		}
+		if errors.Is(err, ErrPromptInProgress) {
+			return false, m.skipRestartContinuation(ctx, &current, checkpoint, restartSupersededReason)
+		}
+		stopErr := m.StopWithCause(ctx, id, CauseShutdown, "Restart continuation needs review.")
+		return false, errors.Join(err, stopErr,
+			m.skipRestartContinuation(ctx, &current, checkpoint, "continuation_dispatch_uncertain"))
+	}
+	if result.Events != nil {
+		m.startTrackedPromptTask(func() {
+			drainPromptSource(result.Events)
+		})
+	}
+	m.publishRestartChange(&current)
+	if result.MessageID == "interruption:"+claim.InterruptionID {
+		// The sent receipt records the resume. A queued claim can still lose to a human message.
+		return true, nil
+	}
+	settleCtx, finish := detachedPromptStopContext(ctx, m)
+	defer finish()
+	if err := m.appendRestartEvent(
+		settleCtx,
+		&current,
+		restartResumedEvent,
+		checkpoint,
+		"Resumed after CompozyOS restart.",
+	); err != nil {
+		return true, err
+	}
+	return true, nil
 }

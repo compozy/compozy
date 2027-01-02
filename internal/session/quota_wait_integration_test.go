@@ -657,8 +657,13 @@ func TestQuotaWaitRestartRecoveryAndWorkerTTLIntegration(t *testing.T) {
 			restarted.quotaGate.staggerSpacing = 10 * time.Millisecond
 			cleanupTestManager(t, restarted)
 
-			// Boot recovery while pool is still waiting must NOT start a provider process.
-			restarted.recoverQuotaWaitSessionsForBoot(ctx)
+			// The ordinary restart pool must leave quota rows to the gate.
+			if err := restarted.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, live := restarted.Get(sess.ID); live {
+				t.Fatal("boot reopened a session before the provider pool opened")
+			}
 			h.driver.mu.Lock()
 			startsAfterBoot := len(h.driver.startCalls)
 			h.driver.mu.Unlock()

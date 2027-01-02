@@ -320,6 +320,7 @@ type Session struct {
 	creationIdentity    *store.SessionCreationIdentity
 	providerRoute       compozyconfig.ResolvedAgent
 	acceptedRoute       *store.SessionAcceptedRoute
+	restartConfig       compozyconfig.SessionRestartConfig
 	restartBoundary     *store.SessionRestartCheckpoint
 	restartNoticeRead   atomic.Bool
 	earlyStopRetry      store.SessionEarlyStopRetry
@@ -332,8 +333,7 @@ type Session struct {
 	pendingResumeReplay string
 	// pendingDeriveReceipt is taken by the first catalog registration of a derived child.
 	pendingDeriveReceipt *store.SessionDerivationReceipt
-	// deriveCommitted marks the irreversible commit of a derived child's registration
-	// transaction; from then on a failed start retains the child instead of sweeping it.
+	// A failed start retains a derived child once its registration commits.
 	deriveCommitted bool
 	// acceptedCommand keeps the explicit route command in memory for automatic recovery.
 	acceptedCommand        string

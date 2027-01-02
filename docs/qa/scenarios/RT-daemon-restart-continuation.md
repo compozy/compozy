@@ -27,8 +27,10 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 4. Restart during a blocking question. Answer it or select Cancel. Verify that exactly one turn continues.
    Repeat with a permission request. Verify that restart cancels it and the agent requests permission again.
    Approve only the new request. Verify that the old request stays canceled.
-5. Repeat with changed provider command, selected runtime, tool permissions, or worktree; an
-   archived session; and an interrupted maintenance command. Each requires review.
+5. Change the model or reasoning effort during a turn. Restart before the turn ends.
+   Verify that the interrupted turn uses its original runtime. Send a message and verify the new selection.
+   Change the provider command, tool permissions or worktree. Each change must prevent automatic continuation.
+   Repeat with an archived session and an interrupted maintenance command. Both require review.
 6. Set `session.restart.auto_continue = false`, then restart; no continuation runs. Restore the
    default and request four planned restarts within five minutes. The per-session limit pauses the fourth attempt.
 7. Explicitly stop a session and then stop the daemon. Start again: neither automatically resumes.
@@ -99,6 +101,25 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     Repeat with a session stop, archive and deletion. Verify that each operation prevents automatic recovery.
 17. Queue input before the last turn finishes during shutdown. Verify that recovery dispatches it without repeating the completed turn.
     If a newer turn wins, verify `session.restart_skipped` with reason `superseded` and the next prompt's interruption notice.
+
+18. Make a provider or MCP start fail once. Confirm that readiness and another session proceed.
+    Check `session.restart_attempt_failed` for a cause code without credentials. Restore the dependency.
+    Verify one continuation after readiness. Repeat with a persistent failure and two allowed attempts.
+    Check one `session.restart_skipped` with the last cause and one session warning. Send a message to continue.
+    Block the final refusal write. Send a prompt after the capture timeout. Verify that the prompt stays queued.
+    Restore storage. Expect one refusal, one warning and no extra automatic start.
+    Block the queue cancellation write. Resume the session and send a new manual prompt. Queue another prompt during that turn.
+    Verify that both new prompts run in order while the refused prompt stays queued.
+    Restore queue writes. Check that the refused prompt is canceled. Repeat with immediate cancellation and compare the provider calls.
+    Block the failed-start event write. Verify that recovery saves the event before another provider start.
+    Set the limit to five. Block workspace resolution for three attempts. Restore access and verify one continuation.
+    Repeat with a limit of two. Verify one refusal after the second failure.
+    Block three move journal reads. Restore access and verify that the first attempt still runs.
+    Block the parent metadata read for a side session descendant. Restore access. Verify that no warning appears.
+    Repeat with a missing directory. Expect immediate refusal. Check the warning in English and Brazilian Portuguese.
+19. Interrupt a Loop action. Make its workspace unavailable during boot.
+    Verify that the node pauses for review and the daemon reaches readiness.
+20. Restart while a queued prompt waits for quota. Verify that its provider starts only after quota becomes available.
 
 ## System interruption and explicit stop
 

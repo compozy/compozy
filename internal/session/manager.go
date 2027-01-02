@@ -151,7 +151,7 @@ func (m *Manager) startRuntime(ctx context.Context) error {
 		defer cancel()
 		return errors.Join(err, m.shutdownProcessWatchers(cleanup), m.shutdownQueryStoreRuntime(cleanup))
 	}
-
+	m.resumeLifecycle.retryCtx, m.resumeLifecycle.cancelRetries = context.WithCancel(ctx)
 	return nil
 }
 

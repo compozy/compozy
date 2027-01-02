@@ -204,6 +204,7 @@ type Manager struct {
 	restartBoot                   restartBootPolicy
 	restartMaxAge                 time.Duration
 	restartInputsHeld             sync.Map
+	refusedRestartInputs          sync.Map // Queue entry IDs awaiting cancellation after a final refusal.
 	restartInputTimeout           time.Duration
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
