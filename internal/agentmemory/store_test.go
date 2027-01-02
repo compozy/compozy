@@ -987,6 +987,7 @@ func TestMemoryChangeUndo(t *testing.T) {
 	key := Key{ProfileID: "p", Origin: "workspace-one", Agent: "helper"}
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	const rule = "- [rule] Never publish  · until 2020-01-01  \n"
+	const preference = "Ana prefers short messages"
 	setup := func(t *testing.T, similar bool) (*Store, *learningLedger, Document, string) {
 		t.Helper()
 		s := NewStore(t.TempDir())
@@ -1004,7 +1005,7 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i := range 2 {
-			text := "Ana prefers short messages"
+			text := preference
 			if similar && i == 1 {
 				text += " for work"
 			}
@@ -1251,6 +1252,98 @@ func TestMemoryChangeUndo(t *testing.T) {
 		if err != nil || !slices.Contains(changes[0].After, entry.Text) {
 			t.Fatalf("restored line = %+v, %v", changes, err)
 		}
+	})
+	assertChangedAgain := func(t *testing.T, s *Store, id string) {
+		t.Helper()
+		history, err := s.Changes(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(history, func(item Change) bool { return item.ID == id })
+		if i < 0 || history[i].CanUndo || history[i].UndoReason != ErrChangedAgain.Error() {
+			t.Fatalf("expected a conflict for %s in %+v", id, history)
+		}
+		if _, err := s.Undo(key, id); !errors.Is(err, ErrChangedAgain) {
+			t.Fatalf("undo = %v", err)
+		}
+	}
+	t.Run("Should protect a later copy until both intervening changes are undone", func(t *testing.T) {
+		t.Parallel()
+		s := NewStore(t.TempDir())
+		ledger := &learningLedger{removed: map[[2]string]bool{}}
+		s.BindLedger(ledger)
+		previous := digest("")
+		for _, content := range []string{"A\n", "", "A\n", "A\nB\n"} {
+			doc, err := s.Write(key, content, previous)
+			if err != nil {
+				t.Fatal(err)
+			}
+			previous = doc.Digest
+		}
+		writes := ledger.changes
+		if len(writes) != 4 {
+			t.Fatalf("expected four writes, got %d", len(writes))
+		}
+		first := writes[3].ID
+		assertChangedAgain(t, s, first)
+		if doc, err := s.Read(key); err != nil || doc.Digest != previous {
+			t.Fatalf("refusal changed memory = %+v, %v", doc, err)
+		}
+		for _, id := range []string{writes[1].ID, writes[2].ID} {
+			if _, err := s.Undo(key, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		history, err := s.Changes(key)
+		if err != nil || len(history) != 6 || !history[5].CanUndo {
+			t.Fatalf("history after undo = %+v, %v", history, err)
+		}
+		if doc, err := s.Undo(key, first); err != nil || doc.Content != "B\n" {
+			t.Fatalf("unrelated note = %+v, %v", doc, err)
+		}
+	})
+	t.Run("Should protect a later copy of an archived note", func(t *testing.T) {
+		t.Parallel()
+		s, _, before, id := setup(t, false)
+		edited, err := s.EditEntry(key, before.Entries[8].EntryDigest, "Different preference")
+		if err != nil || len(edited.Entries) != 1 {
+			t.Fatalf("archive edit = %+v, %v", edited, err)
+		}
+		if _, err := s.EditEntry(key, edited.Entries[0].EntryDigest, preference); err != nil {
+			t.Fatal(err)
+		}
+		assertChangedAgain(t, s, id)
+	})
+	t.Run("Should protect a manual addition that acquired sources in a later merge", func(t *testing.T) {
+		t.Parallel()
+		s, ledger, _, _ := setup(t, false)
+		later := now.AddDate(0, 0, 2)
+		if _, err := s.Add(key, later, "Global", preference, ""); err != nil {
+			t.Fatal(err)
+		}
+		id := ledger.changes[0].ID
+		if err := s.Tidy(t.Context(), key, later, nil); err != nil {
+			t.Fatal(err)
+		}
+		assertChangedAgain(t, s, id)
+	})
+	t.Run("Should protect a later source replacement even when the same sources return", func(t *testing.T) {
+		t.Parallel()
+		s, ledger, before, id := setup(t, false)
+		entry := before.Entries[9].EntryDigest
+		original := ledger.changes[0].Sources.After[entry]
+		for i, replacement := range [][]Source{original[:1], original} {
+			all, err := s.sources(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			change := Record{ID: fmt.Sprintf("source-%d", i), Kind: kindEdit, Sources: newSources()}
+			change.Sources.set(all, entry, replacement)
+			if err := ledger.ApplyMemoryChange(key, &change); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertChangedAgain(t, s, id)
 	})
 	t.Run("Should refuse when a removed line returned", func(t *testing.T) {
 		t.Parallel()
