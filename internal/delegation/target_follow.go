@@ -176,43 +176,43 @@ func (t *Target) stopCreatedChild(ctx context.Context, e *entry) (Answer, error)
 }
 
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
-	var err error
-	if e.progress.MessageID != "" && t.Trees != nil && !e.progress.PinsReleased &&
-		(e.progress.PinRoot != "" || e.progress.Child || e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
-		err = t.dropPins(ctx, e)
-	}
-	return errors.Join(err, os.RemoveAll(t.directory(e)))
+	return errors.Join(t.dropPins(ctx, e), os.RemoveAll(t.directory(e)))
 }
 
 func (t *Target) dropPins(ctx context.Context, e *entry) error {
-	root := e.progress.PinRoot
+	p := &e.progress
+	if p.MessageID == "" || t.Trees == nil || p.PinsReleased ||
+		(p.PinRoot == "" && !p.Child && !e.prepared.NeedsBundle && len(e.prepared.KnownCommits) == 0) {
+		return nil
+	}
+	root := p.PinRoot
 	if root == "" {
-		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, p.ProfileID)
 		if errors.Is(err, workspace.ErrWorkspaceNotFound) || errors.Is(err, workspace.ErrWorkspaceRootMissing) ||
 			errors.Is(err, os.ErrNotExist) {
-			e.progress.PinsReleased = true
 			return nil
 		}
 		if err != nil {
-			return err
+			return errMissing
 		}
 		root = ws.Root
 	}
-	if want := e.progress.PinRepository; want != "" {
-		actual, err := t.Trees.PinRepositoryIdentity(ctx, root)
-		switch {
-		case errors.Is(err, os.ErrNotExist),
-			errors.Is(err, worktree.ErrWorkspaceNotGitBacked),
-			err == nil && actual != want:
-			e.progress.PinsReleased = true
-			return nil
-		case err != nil:
-			return errMissing
-		}
+	var result Result
+	if err := decode(e.row.ResultJSON, &result); err != nil {
+		return errInvalid
 	}
-	if err := dropProjectPins(ctx, t.Trees, root, e.progress.MessageID); err != nil {
+	known := append([]string{e.admission.Request.Head}, e.prepared.KnownCommits...)
+	if result.Output != nil {
+		known = append(known, result.Output.Code.Head)
+	}
+	err := t.Trees.DropSubagentPins(ctx, root, p.MessageID, known...)
+	if errors.Is(err, worktree.ErrWorkspaceNotGitBacked) {
+		// Close normally. The volume can be back at the end of retention.
+		return nil
+	}
+	if err != nil {
 		return errMissing
 	}
-	e.progress.PinsReleased = true
+	p.PinsReleased = true
 	return nil
 }

@@ -47,7 +47,7 @@ func (s *Source) reconcileInputPin(ctx context.Context, id string) error {
 	return os.RemoveAll(dir)
 }
 
-func dropProjectPins(ctx context.Context, trees *worktree.Service, root, id string) error {
+func dropProjectPins(ctx context.Context, trees *worktree.Service, root, id string, known ...string) error {
 	if !filepath.IsAbs(root) || trees == nil {
 		return errInvalid
 	}
@@ -56,5 +56,5 @@ func dropProjectPins(ctx context.Context, trees *worktree.Service, root, id stri
 	} else if err != nil {
 		return err
 	}
-	return trees.DropSubagentPins(ctx, root, id)
+	return trees.DropSubagentPins(ctx, root, id, known...)
 }
