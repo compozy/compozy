@@ -277,6 +277,7 @@ describe("AgentProfileHome", () => {
     expect(setupTitles()).toEqual([
       "Instructions",
       "Model",
+      "Reserve models",
       "Heartbeat",
       "Memory",
       "Tools",
@@ -310,6 +311,7 @@ describe("AgentProfileHome", () => {
     expect(setupTitles()).toEqual([
       "Instructions",
       "Model",
+      "Reserve models",
       "Heartbeat",
       "Memory",
       "Tools",
@@ -355,7 +357,13 @@ describe("AgentProfileHome", () => {
       />
     );
     expect(screen.queryByText("Where it's working")).not.toBeInTheDocument();
-    expect(setupTitles()).toEqual(["Instructions", "Model", "Tools", "Permissions"]);
+    expect(setupTitles()).toEqual([
+      "Instructions",
+      "Model",
+      "Reserve models",
+      "Tools",
+      "Permissions",
+    ]);
     expect(screen.getByTestId("agent-page-new-session")).toBeVisible();
     expect(screen.getByTestId("agent-profile-kind")).toHaveTextContent("On-demand");
   });
