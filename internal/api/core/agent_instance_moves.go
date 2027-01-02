@@ -22,6 +22,17 @@ func (h *BaseHandlers) RegisterInstanceMoves(api gin.IRouter) {
 	api.POST("/agent-instance-moves/:id/restore-here", h.instanceMoveAction("restore"))
 }
 
+func (h *BaseHandlers) instanceMoveOperator(c *gin.Context) bool {
+	if !projectOperator(c) {
+		c.AbortWithStatusJSON(http.StatusForbidden, contract.ErrorPayload{
+			Code: personOnlyErrorCode, Error: "Only the operator can move or restore an agent.",
+		})
+		return false
+	}
+	// Also reject remote principals and app bearers before authentication on UDS.
+	return h.moveOperator(c)
+}
+
 func (h *BaseHandlers) instanceMoveReady(c *gin.Context) bool {
 	c.Header(cacheControlHeader, cacheControlNoStore)
 	if h.AgentInstances != nil && h.AgentInstances.Moves != nil {
@@ -34,7 +45,7 @@ func (h *BaseHandlers) instanceMoveReady(c *gin.Context) bool {
 
 func (h *BaseHandlers) instanceMovePlan(start bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !h.instanceMoveReady(c) || start && !h.moveOperator(c) {
+		if !h.instanceMoveReady(c) || start && !h.instanceMoveOperator(c) {
 			return
 		}
 		instance, ok := h.instanceTarget(c, "list")
@@ -92,7 +103,7 @@ func (a *AgentInstanceAPI) MovePlan(ctx context.Context, instance agentinstance.
 
 func (h *BaseHandlers) instanceMoveAction(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !h.instanceMoveReady(c) || op != "status" && !h.moveOperator(c) {
+		if !h.instanceMoveReady(c) || op != "status" && !h.instanceMoveOperator(c) {
 			return
 		}
 		ctx, id := c.Request.Context(), c.Param("id")
@@ -212,7 +223,7 @@ func respondInstanceMoveError(c *gin.Context, err error, blockers []instancemove
 func (h *BaseHandlers) authorizeMoveJournal(c *gin.Context, j *instancemove.Journal) bool {
 	if j.Role == instancemove.Target && (j.Phase == instancemove.Canceled || j.Phase == instancemove.Superseded ||
 		j.Phase == instancemove.Arriving) {
-		if !h.moveOperator(c) {
+		if !h.instanceMoveOperator(c) {
 			return false
 		}
 		scope, err := h.instanceProfileScope(c)
