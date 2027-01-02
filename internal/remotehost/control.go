@@ -38,18 +38,19 @@ type controlCloud interface {
 }
 
 type controlLink struct {
-	cloud     controlCloud
-	id        remoteproto.ComputerID
-	key       ed25519.PrivateKey
-	logger    *slog.Logger
-	sessions  *Sessions
-	verifier  *remoteproto.JWSVerifier
-	outgoing  chan remoteproto.ControlMessage
-	minted    chan struct{}
-	connected atomic.Bool
-	unlink    func(context.Context) error
-	onLease   func(context.Context)
-	peers     atomic.Pointer[[]remoteproto.HostedPeer]
+	onConnected func()
+	cloud       controlCloud
+	id          remoteproto.ComputerID
+	key         ed25519.PrivateKey
+	logger      *slog.Logger
+	sessions    *Sessions
+	verifier    *remoteproto.JWSVerifier
+	outgoing    chan remoteproto.ControlMessage
+	minted      chan struct{}
+	connected   atomic.Bool
+	unlink      func(context.Context) error
+	onLease     func(context.Context)
+	peers       atomic.Pointer[[]remoteproto.HostedPeer]
 	// The worker of the link owns the last logged state.
 	up        bool
 	changedAt time.Time
@@ -214,6 +215,9 @@ func (c *controlLink) readUpdates(ctx context.Context, socket *websocket.Conn) (
 			}
 			ready = true
 			c.connected.Store(true)
+			if c.onConnected != nil {
+				c.onConnected()
+			}
 			c.logState(ctx, true, nil)
 			c.signalMint()
 		}

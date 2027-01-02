@@ -63,6 +63,7 @@ const (
 	AttrTool           attribute.Key = "compozy.tool"
 	AttrToolRisk       attribute.Key = "compozy.tool.risk"
 	AttrOutcome        attribute.Key = "compozy.outcome"
+	AttrMovePhase      attribute.Key = "compozy.agent.move.phase"
 	AttrBackgroundRole attribute.Key = "role"
 	AttrTokenType      attribute.Key = "compozy.token.type" // #nosec G101 -- attribute key, not a credential.
 	AttrCostStatus     attribute.Key = "compozy.cost.status"
@@ -161,6 +162,7 @@ const (
 	MetricFollowUpAnswers      = "compozy.follow_up.answers"
 	MetricActionReview         = "compozy.action.review"
 	MetricActionReviewFailures = "compozy.action.review.failures"
+	MetricMovePhases           = "compozy.agent.move.phases"
 	MetricBackgroundUsage      = "compozy.background.tokens"
 	MetricTokens               = "compozy.tokens" // #nosec G101 -- metric name, not a credential.
 	MetricCost                 = "compozy.cost"
@@ -264,6 +266,25 @@ var (
 		MCPProjectionReasonInventory,
 	)
 	caseTransitions = newValueSet(caseTransitionNames...)
+	movePhases      = newValueSet(
+		"preflight",
+		"freeze",
+		"export",
+		"prepare",
+		"reserve",
+		"confirm",
+		"archive",
+		"activate",
+		"complete",
+		"completed",
+		"arriving",
+		"prepared",
+		"restoring",
+		"canceling",
+		"canceled",
+		"failed",
+		"superseded",
+	)
 	backgroundRoles = newValueSet("action_review", "background")
 	tokenTypes      = newValueSet(TokenInput, TokenOutput, TokenCacheRead, TokenCacheWrite)
 	costStatuses    = newValueSet(CostActual, CostEstimated)
@@ -394,6 +415,7 @@ var instruments = map[string]instrument{
 	MetricFollowUpAnswers:      {kind: kindCounter, unit: "{answer}", keys: newKeySet(AttrOutcome)},
 	MetricActionReview:         {kind: kindHistogram, unit: "s", keys: newKeySet()},
 	MetricActionReviewFailures: {kind: kindCounter, unit: "{failure}", keys: newKeySet()},
+	MetricMovePhases:           {kind: kindCounter, unit: "{phase}", keys: newKeySet(AttrMovePhase)},
 	MetricBackgroundUsage:      {kind: kindCounter, unit: "{token}", keys: newKeySet(AttrBackgroundRole)},
 	MetricTokens: {
 		kind: kindCounter, unit: "{token}",

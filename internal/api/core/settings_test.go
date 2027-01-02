@@ -6033,8 +6033,10 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 				ApplySectionFn: func(_ context.Context, req settingspkg.SectionUpdateRequest) (settingspkg.ApplyResult, error) {
 					if req.Section != settingspkg.SectionAlwaysOn || tc.status != 200 || req.ExpectedRevision != "v1" ||
 						req.AlwaysOn == nil ||
-						req.AlwaysOn.Config.Move.MaxPayloadBytes == nil || *req.AlwaysOn.Config.Move.MaxPayloadBytes != 32<<20 ||
-						req.AlwaysOn.Config.Move.PhaseTimeout == nil || *req.AlwaysOn.Config.Move.PhaseTimeout != 3*time.Minute ||
+						req.AlwaysOn.Config.Move.MaxPayloadBytes == nil ||
+						*req.AlwaysOn.Config.Move.MaxPayloadBytes != 32<<20 ||
+						req.AlwaysOn.Config.Move.PhaseTimeout == nil ||
+						*req.AlwaysOn.Config.Move.PhaseTimeout != 3*time.Minute ||
 						req.AlwaysOn.Notices == nil || *req.AlwaysOn.Notices ||
 						req.AlwaysOn.ReminderDelays == nil || len(*req.AlwaysOn.ReminderDelays) != 0 ||
 						req.AlwaysOn.QuietHours == nil || *req.AlwaysOn.QuietHours != "" ||

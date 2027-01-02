@@ -44,6 +44,10 @@ func testMobileOperationGate(t *testing.T) {
 		for _, route := range router.Routes() {
 			registered[route.Method+" "+route.Path] = true
 			if _, admitted := remotehost.MobileOperationFor(route.Method, route.Path); admitted {
+				if strings.HasPrefix(route.Path, "/api/agent-instance-moves/") ||
+					strings.HasPrefix(route.Path, "/api/agent-instances/:id/computer-move") {
+					t.Fatalf("phone admitted to an agent move: %s", route.Path)
+				}
 				continue
 			}
 			path := remoteRouteFixturePath(route.Path)

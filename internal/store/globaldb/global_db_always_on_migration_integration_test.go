@@ -662,3 +662,65 @@ func TestNoticeMigration(t *testing.T) {
 		},
 	)
 }
+
+// IT-017. Existing agents start at generation one. A move receipt outlives its agent.
+func TestAgentInstanceMoveMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve a paused agent and retain its move after deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00308_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, db, "agent_instances", map[string]any{
+			"id":              "existing",
+			"profile_id":      store.DefaultProfileID,
+			"agent_name":      "coder",
+			"state":           "paused",
+			"pause_reason":    "manual",
+			"created_by_kind": "human",
+			"created_by_id":   "operator",
+			"created_at":      now,
+			"updated_at":      now,
+		})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+			t.Fatal(err)
+		}
+		next, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := next.Instances().Get(ctx, "existing")
+		if err != nil || a.OwnerGeneration != 1 || a.MovedToComputerID != "" || a.MovedToComputerName != "" ||
+			a.State != "paused" || a.PauseReason != "manual" {
+			t.Fatal("migration changed ownership or pause", err)
+		}
+		_, err = next.DB().ExecContext(ctx, `INSERT INTO agent_instance_moves
+			(move_id,role,instance_id,profile_id,workspace_id,phase,generation,deadline,source_computer_id,
+			target_computer_id,decision_token,created_at,updated_at)
+			VALUES ('im_receipt','source','existing',?,'','completed',2,0,'first','second','test',1,1)`, a.ProfileID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := next.DB().ExecContext(ctx, "DELETE FROM agent_instances WHERE id='existing'"); err != nil {
+			t.Fatal(err)
+		}
+		closeGlobalDBForTest(t, next)
+		reopened, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeGlobalDBForTest(t, reopened)
+		if queryString(
+			ctx,
+			t,
+			reopened.DB(),
+			"SELECT phase FROM agent_instance_moves WHERE move_id='im_receipt'",
+		) != "completed" {
+			t.Fatal("lost journal after restart")
+		}
+	})
+}
