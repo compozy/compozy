@@ -486,7 +486,7 @@ func (placementWorktrees) PlacementBase(context.Context, string, string) (string
 }
 
 // CheckReceivedWorktreeRetry uses the authenticated desktop fixture from the external API test package.
-func CheckReceivedWorktreeRetry(t *testing.T, desktop context.Context) {
+func CheckReceivedWorktreeRetry(desktop context.Context, t *testing.T) {
 	t.Helper()
 	now := time.Unix(1000, 0)
 	first, disconnect := context.WithCancel(desktop)
@@ -496,8 +496,12 @@ func CheckReceivedWorktreeRetry(t *testing.T, desktop context.Context) {
 	manager := struct {
 		sessionManagerStub
 		hostSlotLedger
-	}{hostSlotLedger: newPlacementManager(t, 2)}
-	manager.status = func(context.Context, string) (*session.Info, error) { return created, nil }
+	}{
+		sessionManagerStub: sessionManagerStub{
+			status: func(context.Context, string) (*session.Info, error) { return created, nil },
+		},
+		hostSlotLedger: newPlacementManager(t, 2),
+	}
 	h := BaseHandlers{
 		SessionCreateRegistry: &SessionCreateRegistry{},
 		Now:                   func() time.Time { return now },

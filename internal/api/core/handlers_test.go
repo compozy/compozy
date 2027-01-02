@@ -637,7 +637,7 @@ func TestBaseHandlersSessionEndpoints(t *testing.T) {
 
 	t.Run("Should reject a canceled worktree retry after key expiry [IT-002]", func(t *testing.T) {
 		t.Parallel()
-		core.CheckReceivedWorktreeRetry(t, testutil.RemoteRequestContext(t, remoteproto.ScopeSessions))
+		core.CheckReceivedWorktreeRetry(testutil.RemoteRequestContext(t, remoteproto.ScopeSessions), t)
 	})
 
 	for _, tc := range []struct {
