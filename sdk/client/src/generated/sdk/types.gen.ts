@@ -4202,6 +4202,7 @@ export type DayCardSection = {
   incomplete: boolean;
   items: Array<DayCardItem>;
   job_id: string;
+  quiet: boolean;
   title: string;
 };
 

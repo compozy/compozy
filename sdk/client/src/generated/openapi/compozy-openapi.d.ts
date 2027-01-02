@@ -16370,6 +16370,7 @@ export interface components {
       incomplete: boolean;
       items: components["schemas"]["DayCardItem"][];
       job_id: string;
+      quiet: boolean;
       title: string;
     };
     DecideRequest: {

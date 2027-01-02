@@ -16019,6 +16019,9 @@
           "job_id": {
             "type": "string"
           },
+          "quiet": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string"
           }
@@ -16028,6 +16031,7 @@
           "incomplete",
           "items",
           "job_id",
+          "quiet",
           "title"
         ],
         "type": "object"
