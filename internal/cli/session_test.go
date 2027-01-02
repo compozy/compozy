@@ -8626,6 +8626,18 @@ func TestSessionPullRequestErrorLanguage(t *testing.T) {
 }
 
 func TestSessionGoalErrorLanguage(t *testing.T) {
+	t.Run("Should identify the current run after a refused control", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &goalCommandAPIError{result: contract.GoalCommandResult{
+			Outcome: contract.GoalOutcomeError, ReasonCode: new(contract.GoalReasonControlStale),
+			Snapshot: &contract.GoalSnapshot{RunID: "run-new"},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "run_id=run-new") || !strings.Contains(err.Error(), "run_id=run-new") {
+			t.Fatalf("human Goal conflict = %q, %v", got, err)
+		}
+	})
+
 	t.Run("Should keep the operation and field names in Goal validation", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		request := contract.SessionGoalCommandRequest{

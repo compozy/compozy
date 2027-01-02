@@ -138,7 +138,8 @@ func (s *daemonLoopAPIService) controlInstanceGoal(ctx context.Context, instance
 	}
 	decision, err := s.dispatchSessionGoalControl(ctx, ws, link.SessionID, cmd, runtime, actor)
 	if err == nil && decision.Result != nil {
-		if decision.Result.Outcome == session.GoalOutcomeStopped || decision.Result.Outcome == session.GoalOutcomeCleared {
+		if decision.Result.Outcome == session.GoalOutcomeStopped ||
+			decision.Result.Outcome == session.GoalOutcomeCleared {
 			err = s.settleInstanceGoal(ctx, &link)
 		}
 		annotateGoal(decision.Result.Snapshot, link)

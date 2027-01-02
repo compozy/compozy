@@ -39,6 +39,10 @@ Reutilize o ID e o objetivo para repetir o pedido após uma reinicialização.
 - Após `instance_paused`, retome o agente. Após `instance_budget_exhausted`, aguarde a renovação do orçamento.
 - Daemons antigos podem retornar `goal_on_instance_main`. Atualize o daemon para usar uma meta vinculada. Os clientes mantêm esse código até a versão v0.10.0.
 
+Para `pause`, `resume` e `stop`, você pode informar o `run_id` exibido em `--expected-run-id`.
+Em HTTP, UDS e `compozy__goal_control`, use `expected_run_id`.
+Se a execução mudou, o daemon preserva a meta atual e retorna `goal_control_stale` (HTTP 409) com o snapshot atual.
+
 Consulte o histórico em `GET /api/agent-instances/{id}/goals` por HTTP ou UDS. A resposta contém `goals` e `next_offset`.
 Cada página traz 50 metas por padrão. Defina `limit` entre 1 e 100. Use `next_offset` em `offset` ou na opção `--offset` até receber `null`.
 Agentes podem usar `compozy__agent_instance_goals`.

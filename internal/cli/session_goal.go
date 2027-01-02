@@ -201,7 +201,7 @@ func renderSessionGoalExecutionError(err error) (string, bool) {
 		*goal.result.ReasonCode != contract.GoalReasonInstanceBudgetExhausted) {
 		return "", false
 	}
-	return humanLabel(humanErrorPrefix) + code + ": " + label, true
+	return humanLabel(humanErrorPrefix) + code + ": " + label + goal.currentRunDetail(), true
 }
 
 func sessionGoalBundle(result contract.GoalCommandResult) outputBundle {

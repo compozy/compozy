@@ -3294,6 +3294,12 @@ func testBriefingDay(t *testing.T) {
 	for i := 2; i < 11; i++ {
 		read(0, i*20, 20, day, zone)
 	}
+	// A card from an older daemon has timestamps but no per-item revisions.
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE agent_instance_day_cards SET sections_json = json_remove(sections_json, '$[0].items[0].new_revision')
+		 WHERE instance_id = ? AND day = ?`, id, day); err != nil {
+		t.Fatal(err)
+	}
 	second := read(1, 0, 1, day, zone)
 	if second.Revision != 12 || len(second.Sections) != 2 || second.Sections[0].JobID != jobs[0] {
 		t.Fatal(second)

@@ -106,6 +106,8 @@ Use `instance_id` or the `agent` and `workspace` pair in one profile.
 - `compozy__follow_up_list` accepts `{"instance_id":"ins_41","state":"open"}`.
   Filter by `open`, `snoozed`, `done` or `dismissed`.
 - `compozy__follow_up_add` requires a title. Use the original source when available.
+  Set a unique `request_id` before the first attempt. If the response is lost, repeat the same input and ID.
+  A different request with that ID for the same instance returns a conflict.
   Specify `commitment` or `reply` for `kind` and `person`, `agent` or `third_party` for `owner`.
 
 ```json
@@ -374,6 +376,7 @@ Use instance get (CLI `agent instance show`) to inspect without starting a sessi
 
 Use `compozy__agent_instance_day_cards` with `id` or with `agent` and `workspace`.
 The tool returns `day_cards` in descending day order. The default limit is 14. Specify 1 to 90.
+Use `today` for the current date in the agent's time zone. Only a visible card receipt clears its new items.
 Use `limit: 1` for the latest card. The local start date determines the day.
 A section with `quiet: true` had no matches at its last complete reading. An incomplete reading preserves this value.
 Each section identifies its schedule by `job_id`. If `incomplete` is true, the section retains the previous items.

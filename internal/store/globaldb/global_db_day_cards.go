@@ -27,8 +27,19 @@ func dayCardFromRow(row sqlcgen.AgentInstanceDayCard) (agentinstance.DayCard, er
 	if card.UpdatedAt, err = store.ParseTimestamp(row.UpdatedAt); err != nil {
 		return card, err
 	}
-	err = json.Unmarshal([]byte(row.SectionsJson), &card.Sections)
-	return card, err
+	if err := json.Unmarshal([]byte(row.SectionsJson), &card.Sections); err != nil {
+		return card, err
+	}
+	// Pin older items to the first known revision before the next check advances the card.
+	for _, section := range card.Sections {
+		for i := range section.Items {
+			item := &section.Items[i]
+			if item.NewRevision == 0 && !item.NewAt.IsZero() {
+				item.NewRevision = card.Revision
+			}
+		}
+	}
+	return card, nil
 }
 
 func (r *InstanceRepo) ListDayCards(ctx context.Context, id string, limit int) ([]agentinstance.DayCard, error) {
@@ -84,9 +95,7 @@ func markDayCardSeen(ctx context.Context, q *sqlcgen.Queries, sessionID, noticeI
 	for _, section := range card.Sections {
 		for i := range section.Items {
 			item := &section.Items[i]
-			// Older cards have no item revision. Only their current revision proves visibility.
-			if item.NewAt.IsZero() || item.NewRevision > revision ||
-				(item.NewRevision == 0 && revision != card.Revision) {
+			if item.NewAt.IsZero() || item.NewRevision > revision {
 				continue
 			}
 			item.NewAt, item.NewRevision = time.Time{}, 0

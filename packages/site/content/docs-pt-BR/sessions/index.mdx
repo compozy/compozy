@@ -519,6 +519,7 @@ Clientes visíveis do operador mantêm uma concessão individual por `POST /api/
 O desktop envia `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` com `notice_id` após uma interação na janela em foco com o aviso visível.
 Essa solicitação do operador retorna 204. A presença na sessão, por si só, não cancela avisos no celular.
 O cartão do dia usa `card:<anchor_report_id>:<revision>`.
+O recibo do cartão remove **Novo** apenas dos itens que surgiram até essa revisão.
 Desktops e celulares vinculados precisam de `sessions:operate`. O recibo de um relatório cancela apenas a revisão do cartão registrada nesse relatório.
 
 Clientes de navegador podem assinar uma vez `GET /api/sessions/catalog-stream?all_workspaces=true` ou usar `workspace_id=<id>` para um único workspace. É obrigatório indicar exatamente um escopo. O servidor aplica o mesmo escopo aos eventos reproduzidos e aos eventos ao vivo. Assim, quem assina um workspace não recebe sessões de outro. Cada evento `session_catalog_changed` identifica uma sessão `upserted` ou `deleted` e inclui o `workspace_id` oficial. Use `Last-Event-ID` para retomar a transmissão a partir de um número de sequência não negativo no mesmo escopo.

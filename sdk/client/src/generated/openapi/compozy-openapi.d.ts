@@ -12766,6 +12766,7 @@ export interface components {
       kind?: string;
       owner?: string;
       person?: string;
+      request_id?: string;
       source_account?: string;
       source_ref?: string;
       source_tool?: string;
@@ -13092,6 +13093,7 @@ export interface components {
     };
     AgentInstanceDayCardsResponse: {
       day_cards: components["schemas"]["DayCard"][];
+      today?: string;
     };
     AgentInstanceDecisionsResponse: {
       decisions: components["schemas"]["ActionDecision"][];
@@ -16702,6 +16704,8 @@ export interface components {
       key: string;
       /** Format: date-time */
       new_at?: string;
+      /** Format: int64 */
+      new_revision?: number;
       resource_ref?: string;
       state: string;
       title: string;

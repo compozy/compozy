@@ -305,6 +305,13 @@ The weekly limit is one false new item per agent. Do not average across agents.
 8. Compare the counts for two agents. Confirm that a new local day starts a separate count.
 9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
 
+## Retry a manual follow-up after a lost response
+
+1. Create an approval with `follow-ups add` and a unique `--request-id`. Discard the response.
+2. Restart the daemon. Repeat the request with the same ID through UDS. Verify one row and one ID.
+3. Edit the deadline. Repeat the original request through `compozy__follow_up_add`. Expect the same ID and the edited deadline.
+4. Change the subject and repeat the POST with the same ID. Expect HTTP 409 and no second approval.
+
 ## Read the day in the companion panel (always-on-parity S26)
 
 Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
@@ -323,6 +330,11 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 12. Set the limit to 0. Expect the count only, without a limit.
 13. Do not answer two proposals of one kind. Expect the kind in **Needs you** and in the check-in editor, with the reason and the end time. Select **Return to normal pace**. Expect the kind to leave the list. Dismiss proposals of another kind, and expect the other reason.
 14. Repeat steps 2, 4, 10 and 13 at 390 px in Portuguese with the keyboard only.
+15. Open a remote agent just after midnight on its host. Keep the browser one day behind.
+16. Verify that **Today** matches `today` from the host, even with `time_zone` set to `Local`.
+17. Close the panel. Leave the chat with the card outside the viewport. Reload and verify **New**.
+18. Send the previous card revision receipt. Verify **New** on the latest addition and the pending phone alert.
+19. View the current revision. Reload and verify that **New** and the alert have cleared.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
 

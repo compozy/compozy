@@ -147,6 +147,13 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 				replay.FollowUp.ID != created.FollowUp.ID {
 				t.Fatalf("retry = %d %s", status, raw)
 			}
+			retry, retryErr := d.toolRegistry.Call(t.Context(), scope, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDFollowUpAdd, ToolCallID: "retry-add", ApprovalGranted: true,
+				Input: []byte(`{"instance_id":"` + instance.ID + `","title":"Call the bank","request_id":"add-bank"}`),
+			})
+			if retryErr != nil || !bytes.Contains(retry.Structured, []byte(created.FollowUp.ID)) {
+				t.Fatalf("native retry = %s, %v", retry.Structured, retryErr)
+			}
 			status, raw = call(uds, "http://unix", http.MethodPost, followPath,
 				`{"title":"Another task","request_id":"add-bank"}`)
 			if status != http.StatusConflict || len(raw) == 0 {
