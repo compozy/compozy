@@ -27,7 +27,7 @@ import type { AgentTeamPlace } from "../../lib/agent-team";
 import type { AgentInstanceCapacity } from "../../lib/agent-instance";
 import { AgentScopePicker } from "../agent-add-pickers";
 import type { AgentAddPlaceActions } from "../agent-team/agent-team-parts";
-import { AgentPlaceCard, type AgentPlaceActions } from "./agent-place-card";
+import { AgentPlaceCard, AgentPlaceMove, type AgentPlaceActions } from "./agent-place-card";
 
 const HOME_CARDS = 4;
 
@@ -222,6 +222,7 @@ export function AgentWhereItWorks({
           ))}
         </div>
       )}
+      <AgentPlaceMove held={actions.held} />
     </div>
   );
 }

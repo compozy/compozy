@@ -12,6 +12,7 @@ import type { AgentTeamPlace } from "../../lib/agent-team";
 import { AgentCasesLink } from "@/systems/cases";
 import { AgentDeliveriesLink } from "../agent-deliveries/agent-deliveries-link";
 import { AgentDiagnosticsBanner } from "../agent-diagnostics-banner";
+import { AgentPlaceMove } from "./agent-place-card";
 import {
   AgentActivitySection,
   AgentActivityUnavailable,
@@ -184,6 +185,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
           />
         </aside>
       </div>
+      <AgentPlaceMove held={page.placeActions.held} />
       <AgentProfilePanels
         label={identity.label}
         name={identity.name}

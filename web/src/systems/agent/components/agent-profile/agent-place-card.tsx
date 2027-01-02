@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 /** One place an agent works: what it's doing there right now, with pause and resume at hand. */
 import { Archive, MessagesSquare, MoreHorizontal, Pause, Play } from "@compozy/ui/icons";
-import { useId, useState } from "react";
+import { useId, useState, type ComponentProps } from "react";
 
 import {
   Button,
@@ -18,13 +18,20 @@ import {
   useRelativeTick,
 } from "@compozy/ui";
 
+import { LazyHeldAgentDialog } from "@/systems/session/components/agent-move/agent-move-on-demand";
+
 import { agentInstanceMoving } from "../../lib/agent-instance";
 import { agentCanResume, agentPlaceStatus, agentPlaceTimes } from "../../lib/agent-profile";
 import { AGENT_STATE_DOT, type AgentTeamPlace } from "../../lib/agent-team";
 import { AgentProjectMark } from "../agent-add-pickers";
 
+/** The move of a copy that has no main session to open. */
+export type AgentPlaceHeld = ComponentProps<typeof LazyHeldAgentDialog>;
+
 export interface AgentPlaceActions {
   onOpen: (place: AgentTeamPlace) => void;
+  /** The place whose move **Open** shows. */
+  held?: AgentPlaceHeld | null;
   onToggle: (place: AgentTeamPlace) => void;
   onArchive: (place: AgentTeamPlace) => void;
   /** One field per PATCH: only `skill_auto_approve`. */
@@ -82,6 +89,11 @@ export function AgentPlaceSkillAutoApprove({
       />
     </div>
   );
+}
+
+/** The dialog of `held`. The page shows it one time, and not each card. */
+export function AgentPlaceMove({ held }: Pick<AgentPlaceActions, "held">) {
+  return held ? <LazyHeldAgentDialog {...held} /> : null;
 }
 
 export function AgentPlaceCard({
