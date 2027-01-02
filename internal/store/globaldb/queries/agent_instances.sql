@@ -108,8 +108,8 @@ SELECT sqlc.embed(agent_instances), CAST(COALESCE((
  SELECT m.move_id FROM agent_instance_moves m WHERE m.instance_id = agent_instances.id
  ORDER BY m.created_at DESC, m.move_id DESC LIMIT 1
 ), '') AS TEXT) AS move_id
-FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR profile_id = sqlc.arg(profile_id))
-AND (sqlc.arg(all_workspaces) = 1 OR workspace_id = sqlc.arg(workspace_id))
+FROM agent_instances WHERE (sqlc.arg(all_profiles) = 1 OR agent_instances.profile_id = sqlc.arg(profile_id))
+AND (sqlc.arg(all_workspaces) = 1 OR agent_instances.workspace_id = sqlc.arg(workspace_id))
 AND (sqlc.arg(agent_name) = '' OR agent_name = sqlc.arg(agent_name))
 AND ((sqlc.arg(state) = 'archived' AND sqlc.arg(include_archived) = 1 AND archived_at IS NOT NULL)
  OR ((sqlc.arg(state) = '' OR state = sqlc.arg(state))

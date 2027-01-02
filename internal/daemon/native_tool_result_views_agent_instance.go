@@ -22,6 +22,10 @@ type compactAgentInstanceRecord struct {
 	MainSessionID        string                                   `json:"main_session_id"`
 	State                string                                   `json:"state"`
 	PauseReason          string                                   `json:"pause_reason"`
+	OwnerGeneration      int64                                    `json:"owner_generation,omitempty"`
+	MovedToComputerID    string                                   `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName  string                                   `json:"moved_to_computer_name,omitempty"`
+	MoveID               string                                   `json:"move_id,omitempty"`
 	Activity             string                                   `json:"activity"`
 	NeedsAttention       bool                                     `json:"needs_attention"`
 	AttentionDismissible bool                                     `json:"attention_dismissible"`
@@ -59,6 +63,10 @@ func compactAgentInstance(p contract.AgentInstancePayload) compactAgentInstanceR
 		MainSessionID:        p.MainSessionID,
 		State:                p.State,
 		PauseReason:          p.PauseReason,
+		OwnerGeneration:      p.OwnerGeneration,
+		MovedToComputerID:    p.MovedToComputerID,
+		MovedToComputerName:  p.MovedToComputerName,
+		MoveID:               p.MoveID,
 		Activity:             p.Activity,
 		NeedsAttention:       p.NeedsAttention,
 		AttentionDismissible: p.AttentionDismissible,
