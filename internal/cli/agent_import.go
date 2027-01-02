@@ -129,7 +129,7 @@ func applyAgentImport(
 	if !result.Created {
 		summary += "\n" + commandLabel(
 			cmd,
-			"This agent was already here. Its heartbeat and its settings did not change.",
+			"This agent was already here. The import added the selected items.",
 		)
 	}
 	if result.CatalogPending {

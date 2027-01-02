@@ -2105,6 +2105,7 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 				capabilities,
 				[]string{
 					contract.CapabilityCredentials,
+					contract.CapabilityFollowUpRequestID,
 					contract.CapabilitySessionRows,
 					contract.CapabilityToolDetails,
 				},

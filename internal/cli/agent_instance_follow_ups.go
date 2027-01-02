@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -173,6 +174,9 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 			if err != nil {
 				return err
 			}
+			if err := requireFollowUpRequestID(cmd.Context(), client); err != nil {
+				return err
+			}
 			input.RequestID = requestID
 		}
 		if o.due != "" {
@@ -182,8 +186,19 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 			}
 			input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
 		}
-		return writeFollowUp(cmd, client, http.MethodPost, path+"/follow-ups", input)
+		return writeFollowUp(cmd, client, http.MethodPost, path+"/follow-ups", input, "")
 	}
+}
+
+func requireFollowUpRequestID(ctx context.Context, client followUpClient) error {
+	var identity contract.RuntimeIdentityPayload
+	if err := client.doJSON(ctx, http.MethodGet, "/api/status/identity", nil, nil, &identity); err != nil {
+		return wrapCLIError("Cannot confirm support for --request-id. The CLI did not send the follow-up.", err)
+	}
+	if !slices.Contains(identity.Capabilities, contract.CapabilityFollowUpRequestID) {
+		return cliErrorf("Update the daemon to use --request-id. The CLI did not send the follow-up.")
+	}
+	return nil
 }
 
 func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, action, id string) error {
@@ -203,7 +218,13 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 	case proposalDismiss:
 		input.State = "dismissed"
 	case followUpReschedule:
-		input.Expects = strings.TrimSpace(o.expects)
+		if cmd.Flags().Changed(followUpExpects) {
+			expects, err := changedNonEmptyStringFlag(cmd, followUpExpects, o.expects)
+			if err != nil {
+				return err
+			}
+			input.Expects = expects
+		}
 		if input.Expects == "" || cmd.Flags().Changed("due") {
 			due, dateOnly, zone, err := followUpTime(o.due)
 			if err != nil {
@@ -218,13 +239,24 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 		http.MethodPatch,
 		"/api/agent-instances/@owner/follow-ups/"+url.PathEscape(id),
 		input,
+		input.Expects,
 	)
 }
 
-func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any) error {
+func writeFollowUp(cmd *cobra.Command, client followUpClient, method, path string, input any, expects string) error {
 	var result contract.FollowUpResponse
 	if err := client.doJSON(cmd.Context(), method, path, nil, input, &result); err != nil {
 		return err
+	}
+	if expects != "" && result.FollowUp.Expects != expects {
+		if due := followUpDeadline(&result.FollowUp, localizedCommand(cmd)); due != "" {
+			return cliErrorf(
+				"The daemon did not confirm the expected answer %q. The saved deadline is %s.",
+				expects,
+				due,
+			)
+		}
+		return cliErrorf("The daemon did not confirm the expected answer %q.", expects)
 	}
 	return writeInstanceResult(cmd, result, func() string { return followUpText([]followups.Item{result.FollowUp}) })
 }
@@ -239,6 +271,27 @@ func followUpTime(raw string) (*time.Time, bool, string, error) {
 	return nil, false, "", cliErrorf("Specify a date, a local time or an RFC 3339 timestamp.")
 }
 
+func followUpDeadline(item *followups.Item, localized bool) string {
+	if item.DueAt == nil {
+		return ""
+	}
+	if !item.DueDateOnly {
+		if localized {
+			return humanTimePtr(item.DueAt)
+		}
+		return item.DueAt.UTC().Format(time.RFC3339)
+	}
+	zone, err := time.LoadLocation(item.Timezone)
+	if err != nil {
+		zone = time.Local
+	}
+	day := item.DueAt.In(zone).Format(time.DateOnly)
+	if localized {
+		return humanDateOnly(day)
+	}
+	return day
+}
+
 func followUpText(items []followups.Item) string {
 	if len(items) == 0 {
 		return humanLabel("No follow-ups.\n")
@@ -246,14 +299,7 @@ func followUpText(items []followups.Item) string {
 	var out strings.Builder
 	out.WriteString(humanLabel("ID\tDue\tType\tTitle\tState\n"))
 	for _, item := range items {
-		due := humanTimePtr(item.DueAt)
-		if item.DueDateOnly && item.DueAt != nil {
-			zone, err := time.LoadLocation(item.Timezone)
-			if err != nil {
-				zone = time.Local
-			}
-			due = humanDateOnly(item.DueAt.In(zone).Format(time.DateOnly))
-		}
+		due := followUpDeadline(&item, true)
 		state := humanState("follow_up.", item.State)
 		if item.SnoozedUntil != nil {
 			state += " " + humanTimePtr(item.SnoozedUntil)

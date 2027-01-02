@@ -258,6 +258,8 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
 8. Import the same agent again with a new note. Expect the number of items that entered and "This agent was already here."
    Expect no sentence about a heartbeat that is off. That sentence appears only for a new agent.
 9. Repeat steps 1 to 6 with the keyboard, at 390px and in Brazilian Portuguese.
+10. Add a heartbeat to the source. Repeat the import with `compozy agent import --from openclaw --yes`.
+11. Expect the CLI to report an existing agent and the added items. Expect no claim about the heartbeat.
 
 ## Agent deliveries in the web app (US-021)
 
