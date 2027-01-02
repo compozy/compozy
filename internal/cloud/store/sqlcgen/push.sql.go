@@ -45,6 +45,24 @@ func (q *Queries) AccountPushAttestations(ctx context.Context, accountID string)
 	return items, nil
 }
 
+const beginNoticeDispatch = `-- name: BeginNoticeDispatch :execrows
+UPDATE push_outbox SET dispatch_possible = true
+WHERE id = $1 AND attempts = $2 AND kind = 'notice' AND state = 'sending'
+`
+
+type BeginNoticeDispatchParams struct {
+	ID       string
+	Attempts int32
+}
+
+func (q *Queries) BeginNoticeDispatch(ctx context.Context, arg BeginNoticeDispatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, beginNoticeDispatch, arg.ID, arg.Attempts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const claimPushOutbox = `-- name: ClaimPushOutbox :many
 UPDATE push_outbox AS outbox
 SET state = 'sending', attempts = outbox.attempts + 1, next_attempt_at = $1
@@ -215,7 +233,7 @@ func (q *Queries) DropDevicePushAlerts(ctx context.Context, arg DropDevicePushAl
 
 const expirePushOutbox = `-- name: ExpirePushOutbox :execrows
 UPDATE push_outbox SET state = 'dropped',
-    reason = CASE WHEN kind = 'notice' AND state = 'sending' THEN 'delivery_unknown' ELSE 'expired' END,
+    reason = CASE WHEN dispatch_possible THEN 'delivery_unknown' ELSE 'expired' END,
     payload = NULL, terminal_at = $1
 WHERE state IN ('queued', 'sending') AND created_at <= $2
 `
@@ -493,7 +511,7 @@ func (q *Queries) PushOutboxDepth(ctx context.Context) (int64, error) {
 }
 
 const pushOutboxState = `-- name: PushOutboxState :one
-SELECT state, reason FROM push_outbox WHERE event_id = $1 AND device_id = $2
+SELECT state, reason, dispatch_possible FROM push_outbox WHERE event_id = $1 AND device_id = $2
 `
 
 type PushOutboxStateParams struct {
@@ -502,19 +520,20 @@ type PushOutboxStateParams struct {
 }
 
 type PushOutboxStateRow struct {
-	State  string
-	Reason pgtype.Text
+	State            string
+	Reason           pgtype.Text
+	DispatchPossible bool
 }
 
 func (q *Queries) PushOutboxState(ctx context.Context, arg PushOutboxStateParams) (PushOutboxStateRow, error) {
 	row := q.db.QueryRow(ctx, pushOutboxState, arg.EventID, arg.DeviceID)
 	var i PushOutboxStateRow
-	err := row.Scan(&i.State, &i.Reason)
+	err := row.Scan(&i.State, &i.Reason, &i.DispatchPossible)
 	return i, err
 }
 
 const pushOutcome = `-- name: PushOutcome :many
-SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.kind, outbox.attempts,
+SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.dispatch_possible,
     COALESCE(registration.platform, '')::text AS platform
 FROM push_outbox AS outbox
 LEFT JOIN push_registrations AS registration ON registration.device_id = outbox.device_id
@@ -528,13 +547,12 @@ type PushOutcomeParams struct {
 }
 
 type PushOutcomeRow struct {
-	DeviceID     string
-	State        string
-	Reason       pgtype.Text
-	ProviderCode pgtype.Text
-	Kind         string
-	Attempts     int32
-	Platform     string
+	DeviceID         string
+	State            string
+	Reason           pgtype.Text
+	ProviderCode     pgtype.Text
+	DispatchPossible bool
+	Platform         string
 }
 
 func (q *Queries) PushOutcome(ctx context.Context, arg PushOutcomeParams) ([]PushOutcomeRow, error) {
@@ -551,8 +569,7 @@ func (q *Queries) PushOutcome(ctx context.Context, arg PushOutcomeParams) ([]Pus
 			&i.State,
 			&i.Reason,
 			&i.ProviderCode,
-			&i.Kind,
-			&i.Attempts,
+			&i.DispatchPossible,
 			&i.Platform,
 		); err != nil {
 			return nil, err

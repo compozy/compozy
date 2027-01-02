@@ -68,7 +68,7 @@ ON CONFLICT (event_id, device_id) DO NOTHING
 RETURNING state, reason;
 
 -- name: PushOutboxState :one
-SELECT state, reason FROM push_outbox WHERE event_id = $1 AND device_id = $2;
+SELECT state, reason, dispatch_possible FROM push_outbox WHERE event_id = $1 AND device_id = $2;
 
 -- name: NewerPushAlertExists :one
 SELECT EXISTS (
@@ -136,6 +136,10 @@ JOIN devices AS device ON device.id = registration.device_id AND device.revoked_
 JOIN computers AS computer ON computer.id = sqlc.arg(computer_id) AND computer.account_id = device.account_id
 WHERE registration.device_id = sqlc.arg(device_id);
 
+-- name: BeginNoticeDispatch :execrows
+UPDATE push_outbox SET dispatch_possible = true
+WHERE id = $1 AND attempts = $2 AND kind = 'notice' AND state = 'sending';
+
 -- name: FinishPushOutbox :exec
 UPDATE push_outbox SET state = sqlc.arg(state), reason = sqlc.narg(reason), provider_code = sqlc.narg(provider_code),
     payload = NULL, terminal_at = sqlc.arg(now)
@@ -148,7 +152,7 @@ WHERE id = sqlc.arg(id) AND state = 'sending';
 
 -- name: ExpirePushOutbox :execrows
 UPDATE push_outbox SET state = 'dropped',
-    reason = CASE WHEN kind = 'notice' AND state = 'sending' THEN 'delivery_unknown' ELSE 'expired' END,
+    reason = CASE WHEN dispatch_possible THEN 'delivery_unknown' ELSE 'expired' END,
     payload = NULL, terminal_at = sqlc.arg(now)
 WHERE state IN ('queued', 'sending') AND created_at <= sqlc.arg(cutoff);
 
@@ -161,7 +165,7 @@ WHERE (kind <> 'notice' AND terminal_at <= sqlc.arg(cutoff))
 DELETE FROM push_resolved_markers WHERE expires_at <= $1;
 
 -- name: PushOutcome :many
-SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.kind, outbox.attempts,
+SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.dispatch_possible,
     COALESCE(registration.platform, '')::text AS platform
 FROM push_outbox AS outbox
 LEFT JOIN push_registrations AS registration ON registration.device_id = outbox.device_id

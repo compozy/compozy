@@ -331,7 +331,8 @@ computer or browser, two profiles, and two agents that can run a session. Walk i
 Steps 16 to 18 need the same build on a Windows computer and on a Linux computer.
 
 1. Open **Settings → Desktop apps** before you enable it. Check that the switch is off and that each fixed refusal has a reason and no control.
-2. Enable the switch. Withhold one macOS permission. Check that only its row says **Missing**.
+2. Enable the switch without Input Monitoring on macOS. Let the detector exit during the first status read.
+   Check that all three permission rows remain visible during the retry delay. Only Input Monitoring must show **Missing**.
 3. Select **Open system settings** for each permission. Check that macOS opens the matching pane. Give the permission. Check the row within five seconds.
 4. Use the mouse on the page with no active agent. Check that the page never says that an agent waits.
 5. Add TextEdit for one agent in a project and for the other agent in User scope. Check two blocks. Change one access and check that the other block stays equal.

@@ -385,6 +385,37 @@ describe("The desktop apps page shows the real state", () => {
     );
   });
 
+  it("Should read Input Monitoring again after the person opens system settings without an active agent", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      status = {
+        ...nativeAppStatusFixture,
+        state: "permission_missing",
+        permissions: [
+          { name: "accessibility", granted: true },
+          { name: "screen_recording", granted: true },
+          { name: "input_monitoring", granted: false },
+        ],
+      };
+      renderPage();
+      const button = { name: "Open system settings for Input Monitoring" };
+      fireEvent.click(await screen.findByRole("button", button));
+      await waitFor(() =>
+        expect(openPermission).toHaveBeenCalledExactlyOnceWith("input_monitoring")
+      );
+      const row = () => screen.getByTestId("desktop-apps-permission-input_monitoring");
+      expect(row()).toHaveTextContent("Missing");
+      status = nativeAppStatusFixture;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => expect(row()).toHaveTextContent("Allowed"));
+      expect(screen.queryByRole("button", button)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Should show each fixed refusal with its reason and no control", async () => {
     renderPage();
     const refused = within(await screen.findByTestId("desktop-apps-refused"));

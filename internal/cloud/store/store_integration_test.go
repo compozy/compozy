@@ -264,6 +264,7 @@ func TestCloudMobileMigration(t *testing.T) {
 		var kept int
 		if err := conn.QueryRow(t.Context(), `SELECT count(*) FROM push_registrations JOIN push_outbox USING(device_id)
             WHERE NOT notices AND finished AND token = 'token' AND kind = 'reminder' AND state = 'queued'
+                AND NOT dispatch_possible
                 AND payload = '{"silent":true}'::jsonb`).Scan(&kept); err != nil || kept != 1 {
 			t.Fatalf("preserved rows = %d, %v", kept, err)
 		}
