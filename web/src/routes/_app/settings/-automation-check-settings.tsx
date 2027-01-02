@@ -21,7 +21,7 @@ interface CheckSettingsProps {
 }
 
 /** The daemon accepts 1 second to 5 minutes. */
-const TIMEOUTS = [5, 10, 30, 60, 120, 300];
+const TIMEOUTS = [1, 5, 10, 30, 60, 120, 300];
 /** The daemon accepts 10 seconds to 24 hours. */
 const INTERVALS = [10, 30, 60, 300, 900, 3600, 86_400];
 const MAX_AT_ONCE = 32;
