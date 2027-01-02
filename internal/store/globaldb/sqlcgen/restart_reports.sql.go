@@ -332,7 +332,9 @@ SELECT COALESCE(s.name,'') AS session_name, COALESCE(w.name,'') AS workspace_nam
     CAST(CASE WHEN t.not_runnable_reason <> '' OR NOT json_valid(t.launch_json) THEN COALESCE(t.not_runnable_reason,'')
         WHEN json_array_length(t.launch_json, '$.credentials') > 0 AND (
             s.id IS NULL OR s.archived_at IS NOT NULL OR
-            (s.state = 'stopped' AND COALESCE(s.stop_reason,'') NOT IN ('shutdown','agent_crashed')) OR
+            (s.state = 'stopped' AND COALESCE(s.stop_reason,'') NOT IN ('shutdown','agent_crashed')
+                AND NOT COALESCE(s.stop_reason = 'user_canceled' AND trim(s.stop_actor) = 'daemon'
+                    AND trim(s.stop_detail) = 'daemon stopped by user', 0)) OR
             EXISTS (SELECT 1 FROM session_replacements WHERE source_session_id = s.id)
         ) THEN 'credential_owner_unavailable' ELSE '' END AS TEXT) AS not_runnable_reason,
     COALESCE(t.state,'') AS terminal_state,

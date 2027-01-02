@@ -2711,13 +2711,22 @@ func TestTerminalRunAgain(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name                          string
+		stopActor, stopDetail         string
 		grant, revoke, deleted, ended bool
 	}{
 		{name: "Should use the original grant for one of two operator clicks after restart", grant: true},
 		{name: "Should wait for approval without consuming the saved run"},
 		{name: "Should request new access after revocation", grant: true, revoke: true},
+		{
+			name: "Should request new access after an explicit daemon stop", grant: true,
+			stopActor: "daemon", stopDetail: "daemon stopped by user",
+		},
 		{name: "Should refuse a deleted credential owner", deleted: true},
-		{name: "Should refuse a permanently stopped credential owner", ended: true},
+		{
+			name: "Should refuse an operator session stop", ended: true,
+			stopActor: "human", stopDetail: "daemon stopped by user",
+		},
+		{name: "Should refuse another daemon stop reason", stopActor: "daemon", stopDetail: "spawn_reaper", ended: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2752,12 +2761,13 @@ func TestTerminalRunAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 			ws := restartTerminalWorkspace{root: root}
-			stop := "shutdown"
-			if tc.ended {
-				stop = "user_canceled"
+			stop := store.StopShutdown
+			if tc.stopActor != "" {
+				stop = store.StopUserCanceled
 			}
-			if _, err := a.db.DB().ExecContext(ctx,
-				"UPDATE sessions SET state='stopped', stop_reason=? WHERE id=?", stop, row.SessionID); err != nil {
+			if _, err := a.db.DB().ExecContext(ctx, `UPDATE sessions
+				SET state='stopped', stop_reason=?, stop_actor=?, stop_detail=? WHERE id=?`,
+				stop, tc.stopActor, tc.stopDetail, row.SessionID); err != nil {
 				t.Fatal(err)
 			}
 			_, _, _, err = a.engine.ResolveUse(ctx, a.caller, dest, fields)
@@ -2794,35 +2804,48 @@ func TestTerminalRunAgain(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if tc.deleted || tc.ended {
-				info, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
-				if err != nil || info.Ended == nil || info.Ended.CanRunAgain ||
-					info.Ended.NotRunnableReason != credential.ErrOwnerUnavailable.Code {
-					t.Fatalf("unavailable owner on read: %v, %v", info, err)
-				}
-				list, err := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
-				if err != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain ||
-					list[0].Ended.NotRunnableReason != info.Ended.NotRunnableReason {
-					t.Fatalf("unavailable owner in list: %v, %v", list, err)
-				}
-				policy := restartCommandReport(t, a.db, row.ID, "planned")
-				d := &Daemon{}
-				d.registry = a.db
-				scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
-				report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
-				if err != nil || len(report.Items) != 1 || report.Items[0].CanRunAgain == nil ||
-					*report.Items[0].CanRunAgain || report.Items[0].Reason != credential.ErrOwnerUnavailable.Code {
-					t.Fatalf("unavailable owner in report: %v, %v", report, err)
-				}
+			available := !tc.deleted && !tc.ended
+			reason := ""
+			if !available {
+				reason = credential.ErrOwnerUnavailable.Code
+			}
+			info, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			if err != nil || info.Ended == nil || info.Ended.CanRunAgain != available ||
+				info.Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner on read: %v, %v", info, err)
+			}
+			list, err := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
+			if err != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain != available ||
+				list[0].Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner in list: %v, %v", list, err)
+			}
+			stage := "planned"
+			if tc.stopActor == "daemon" && available {
+				stage = store.RestartOperatorStop
+			}
+			policy := restartCommandReport(t, a.db, row.ID, stage)
+			d := &Daemon{}
+			d.registry = a.db
+			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
+			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if err != nil || len(report.Items) != 1 || report.Items[0].CanRunAgain == nil ||
+				*report.Items[0].CanRunAgain != available || report.Items[0].Reason != reason {
+				t.Fatalf("credential owner in report: %v, %v", report, err)
+			}
+			if !available {
 				response := click()
 				if response.Code != http.StatusConflict ||
 					!strings.Contains(response.Body.String(), credential.ErrOwnerUnavailable.Code) ||
 					len(m.LiveTerminals()) != 0 {
-					t.Fatalf("deleted owner returned HTTP %d", response.Code)
+					t.Fatalf("unavailable owner returned HTTP %d", response.Code)
 				}
 				return
 			}
-			if !tc.grant || tc.revoke {
+			if stage == store.RestartOperatorStop {
+				a.history(t, grant, credential.GrantEnded, 0)
+			}
+			needsApproval := !tc.grant || tc.revoke || stage == store.RestartOperatorStop
+			if needsApproval {
 				for range 2 {
 					response := click()
 					assertTerminalCredentialAbsent(t, "approval response", response.Body.Bytes())
@@ -2841,7 +2864,7 @@ func TestTerminalRunAgain(t *testing.T) {
 				}
 				grant = a.approve(t, pending[0], credential.ScopeSession)
 				decided, err := a.engine.Read(ctx, pending[0].RequestID, a.caller)
-				if err != nil || decided.WakeState != "none" || len(m.LiveTerminals()) != 0 {
+				if err != nil || decided.WakeState != credential.WakeNone || len(m.LiveTerminals()) != 0 {
 					t.Fatalf("operator approval caused a wake or a launch: %q, %v", decided.WakeState, err)
 				}
 			}
@@ -2879,7 +2902,7 @@ func TestTerminalRunAgain(t *testing.T) {
 				use.SessionID != row.SessionID || use.TerminalID != string(row.ID) {
 				t.Fatal("credential history does not match the original session and terminal")
 			}
-			if tc.grant && !tc.revoke {
+			if !needsApproval {
 				operator := terminalpkg.Actor{
 					Kind:      terminalpkg.ActorKindHuman,
 					ID:        terminalpkg.OperatorActorID,
@@ -3958,8 +3981,8 @@ func restartCommandReport(
 	ctx := t.Context()
 	const restartID = "rst-terminal"
 	kind := "crash"
-	if stage == "planned" {
-		kind = "planned"
+	if stage == "planned" || stage == store.RestartOperatorStop {
+		kind = stage
 	}
 	if err := db.OpenRestart(ctx, store.DaemonRestart{ID: restartID, Kind: kind}); err != nil {
 		t.Fatal(err)

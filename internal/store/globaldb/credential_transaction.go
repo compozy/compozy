@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
@@ -82,6 +83,11 @@ func credentialAffected(n int64, err error) error {
 }
 func (t *credentialTx) Session(id string) (credential.Session, error) {
 	r, err := t.q.CredentialSession(t.ctx, id)
+	// An explicit daemon stop leaves the session available for an operator retry.
+	reason := store.StopReason(r.StopReason.String)
+	daemonStop := reason == store.StopUserCanceled && strings.TrimSpace(r.StopActor.String) == "daemon" &&
+		strings.TrimSpace(r.StopDetail.String) == "daemon stopped by user"
+	resting := r.State == globalDBSessionStateStopped
 	return credential.Session{
 		SessionID:       id,
 		ProfileID:       r.ProfileID,
@@ -93,10 +99,9 @@ func (t *credentialTx) Session(id string) (credential.Session, error) {
 		ParentSessionID: r.ParentSessionID.String,
 		Pending:         r.PendingCredentialCount,
 		Active:          r.State == globalDBSessionStateActive,
-		Resting:         r.State == globalDBSessionStateStopped,
-		Ended: r.ArchivedAt.Valid ||
-			(r.State == globalDBSessionStateStopped &&
-				r.StopReason.String != "shutdown" && r.StopReason.String != "agent_crashed"),
+		Resting:         resting,
+		Ended: r.ArchivedAt.Valid || (resting && !daemonStop &&
+			reason != store.StopShutdown && reason != store.StopAgentCrashed),
 	}, credentialFound(
 		err,
 	)

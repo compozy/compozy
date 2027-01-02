@@ -105,6 +105,8 @@ surfaces that must never show the answer. Walk the section Password in the conve
 6. Approve the request. Expect no agent turn or process. Select **Run again** in two clients.
 7. Verify one process, the original session in credential history and the operator in the terminal event.
 8. Confirm that the saved command and output contain no credential value.
+   Repeat steps 4–8 with `compozy daemon stop` and a manual start. Verify that no process starts automatically.
+   Check **Run again** in the terminal and restart report. Stop the individual session. Verify that both refuse the command.
 9. Delete the original session. Verify that the terminal, list and restart report no longer offer **Run again**.
 10. Set `terminal.save_output` to false and restart again. Confirm that output is off.
 11. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
