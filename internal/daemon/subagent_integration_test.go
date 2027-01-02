@@ -31,6 +31,7 @@ import (
 	"github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -2011,6 +2012,71 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 
 // IT-015: descendants wake only their immediate parent; an idle child waits for its own live work.
 func TestSubagentRecursiveDaemonIntegration(t *testing.T) {
+	t.Run("Should allow an isolated grandchild when distribution has only this computer R13", func(t *testing.T) {
+		ctx := t.Context()
+		settings := compozyconfig.DefaultComputersConfig()
+		settings.LoadBalancing, settings.DistributeSubagents = true, true
+		d, manager, ws := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) { cfg.Computers = settings })
+		roster := d.SubagentService().(session.RemoteRoster)
+		roster.BindRemote(
+			&delegation.Source{
+				DB:      d.registry.(delegation.Journals),
+				Parents: manager,
+				Trees:   d.worktrees,
+				Slots:   manager,
+				Roster:  roster,
+				Now:     time.Now,
+				Reach:   func(context.Context, *session.Info, string) bool { return false },
+			},
+		)
+		project, err := d.workspaceResolver.Resolve(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := worktree.NewRealGitRunner(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "base"}} {
+			if _, stderr, err := runner.Run(ctx, project.RootDir, args...); err != nil {
+				t.Fatal(err, stderr)
+			}
+		}
+		_, caller := startSubagentIntegrationParent(t, manager, ws)
+		child, err := d.SubagentService().
+			Delegate(ctx, session.SubagentRequest{Caller: caller, Task: "hold parent", Title: "Child"})
+		if err != nil || child.ChildSessionID == nil {
+			t.Fatal(child, err)
+		}
+		active, ok := manager.Get(*child.ChildSessionID)
+		if !ok {
+			t.Fatal("missing child")
+		}
+		n := daemonNativeTools{
+			deps: &daemonNativeToolsDeps{
+				Sessions:  manager,
+				Computers: func() core.ComputersService { return &distributionSettings{settings: settings} },
+			},
+		}
+		scope := toolspkg.Scope{SessionID: active.ID, WorkspaceID: ws, ProfileID: store.DefaultProfileID}
+		req := session.SubagentRequest{
+			Caller: session.SubagentCaller{
+				WorkspaceID: ws,
+				SessionID:   active.ID,
+				TurnID:      active.CurrentTurnID(),
+				ToolCallID:  "grandchild",
+			},
+			Task:      "isolated child work",
+			Title:     "Grandchild",
+			Isolation: "worktree",
+		}
+		req.Place = func(ctx context.Context, r *session.SubagentRequest) error { return n.placeSubagent(ctx, scope, r) }
+		grand, err := d.SubagentService().Delegate(ctx, req)
+		if err != nil || grand.Depth != 2 || grand.ChildSessionID == nil || grand.WorktreeState().ID == "" ||
+			grand.PlacementJSON == "" {
+			t.Fatal(grand, err)
+		}
+	})
 	t.Run("Should wake each immediate parent in order", func(t *testing.T) {
 		d, manager, workspace := newSubagentDaemonIntegration(t)
 		_, caller := startSubagentIntegrationParent(t, manager, workspace)

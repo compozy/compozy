@@ -412,7 +412,6 @@ func (*grantParent) EffectiveMCPAuthority(context.Context, string) (store.Sessio
 		WorkspacePathsMode: store.PermissionInherit,
 	}, nil
 }
-func (*grantParent) RemoteChildDepth(context.Context, *session.Info) (int, error) { return 1, nil }
 
 func TestSourceRecovery(t *testing.T) {
 	t.Parallel()
