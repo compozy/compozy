@@ -64,7 +64,8 @@ func (s *Store) PublishImport(key Key, before, after, generation string, publish
 		return err
 	}
 	if err := publish(); err != nil {
-		return errors.Join(err, root.RemoveRegularFile(pendingImport))
+		// A failed rollback can leave the new receipt live. The next read checks its generation.
+		return err
 	}
 	// Once the agent is visible, a failed projection stays recoverable on read.
 	if err := s.finishImport(key, dir); err != nil {

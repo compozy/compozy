@@ -12,26 +12,39 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
-var errDisplacedTree = errors.New("the original agent directory requires recovery")
+var errDisplacedTree = errors.New("the displaced agent directory requires recovery")
 
 func (s *Service) replaceAgent(home *fileutil.Directory, temp, name, copied string) error {
+	completed, err := treeDigestAt(home, temp)
+	if err != nil {
+		return ErrConflict
+	}
 	stage := filepath.Join(filepath.Dir(s.agents), temp)
 	destination := filepath.Join(s.agents, name)
 	if err := s.exchange(stage, destination); err != nil {
 		return err
 	}
 	// Inspect the directory that actually moved, even if the destination changed identity.
-	if displaced, err := home.OpenDirectory(temp); err == nil {
-		digest, readErr := treeDigest(displaced)
-		closeImportFile(displaced)
-		if readErr == nil && digest == copied {
-			return nil
-		}
+	if digest, err := treeDigestAt(home, temp); err == nil && digest == copied {
+		return nil
 	}
 	if err := s.exchange(stage, destination); err != nil {
 		return errors.Join(ErrConflict, errDisplacedTree, err)
 	}
+	// An editor could have saved another change while the new agent was live.
+	if digest, err := treeDigestAt(home, temp); err != nil || digest != completed {
+		return errors.Join(ErrConflict, errDisplacedTree, err)
+	}
 	return ErrConflict
+}
+
+func treeDigestAt(home *fileutil.Directory, name string) (string, error) {
+	dir, err := home.OpenDirectory(name)
+	if err != nil {
+		return "", err
+	}
+	defer closeImportFile(dir)
+	return treeDigest(dir)
 }
 
 func treeDigest(dir *fileutil.Directory) (string, error) {

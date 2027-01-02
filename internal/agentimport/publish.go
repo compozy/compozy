@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -38,7 +39,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 	var copied string
 	defer func() {
 		if errors.Is(err, errDisplacedTree) {
-			slog.Error("The agent import could not restore the original directory.", "recovery_directory", temp)
+			slog.Error("The agent import kept a directory for recovery.", "recovery_directory", temp)
 			return
 		}
 		if err := home.RemoveAll(temp); err != nil {
@@ -85,6 +86,13 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 		}
 		return s.commitStage(home, agents, temp, t, target, &meta, copied)
 	})
+	return publicationError(err, temp)
+}
+
+func publicationError(err error, temp string) error {
+	if errors.Is(err, errDisplacedTree) {
+		return fmt.Errorf("%w: recover local changes from %s", ErrConflict, temp)
+	}
 	if errors.Is(err, agentmemory.ErrConflict) || errors.Is(err, ErrConflict) {
 		return ErrConflict
 	}
