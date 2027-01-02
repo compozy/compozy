@@ -60,7 +60,7 @@ type Input struct {
 	SnapshotID     string   `json:"snapshot_id,omitempty"`
 	Action         string   `json:"action,omitempty"`
 	ElementID      string   `json:"element_id,omitempty"`
-	Text           string   `json:"text,omitempty"`
+	Text           *string  `json:"text,omitzero"`
 	Key            string   `json:"key,omitempty"`
 	Menu           []string `json:"menu,omitempty"`
 	Direction      string   `json:"direction,omitempty"`

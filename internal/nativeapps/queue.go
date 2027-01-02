@@ -119,8 +119,8 @@ func (s *Service) outcomeLocked(a Scope, cmd Command, result *Result, err error,
 		return stale()
 	case result.Effect == "confirmed":
 		sent := 0
-		if cmd.Action == "type_text" {
-			sent = utf8.RuneCountInString(cmd.Text)
+		if cmd.Action == "type_text" && cmd.Text != nil {
+			sent = utf8.RuneCountInString(*cmd.Text)
 		}
 		failure = interrupted(sent, true)
 	default:

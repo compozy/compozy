@@ -2,6 +2,7 @@ package nativeapps
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -48,7 +49,7 @@ func inputFixture(t *testing.T, dispatch func(context.Context, Command) (Result,
 		return dispatch(ctx, c)
 	}}))
 	a := Scope{AgentName: "agent", SessionID: "session", ProfileID: "profile"}
-	in := Input{AppID: editor, WindowID: "w", SnapshotID: "s", Action: "type_text", Text: strings.Repeat("é", 64)}
+	in := Input{AppID: editor, WindowID: "w", SnapshotID: "s", Action: "type_text", Text: new(strings.Repeat("é", 64))}
 	if _, err := svc.Execute(t.Context(), a, "snapshot", in); err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +59,36 @@ func inputFixture(t *testing.T, dispatch func(context.Context, Command) (Result,
 // UT-025. Electron owns the live OS checks. These cases verify the daemon's fence and the relay refusals.
 func TestDesktopInput(t *testing.T) {
 	t.Parallel()
+	t.Run("Should send an empty value only when the caller supplies text", func(t *testing.T) {
+		t.Parallel()
+		calls := 0
+		svc, actor, _ := inputFixture(t, func(_ context.Context, cmd Command) (Result, error) {
+			calls++
+			raw, err := json.Marshal(frame{ID: "clear", Command: &cmd})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire struct {
+				Command map[string]any `json:"command"`
+			}
+			if err := json.Unmarshal(raw, &wire); err != nil || wire.Command["text"] != "" {
+				t.Fatalf("encoded command = %s, err = %v", raw, err)
+			}
+			return Result{Effect: "confirmed", Snapshot: &Snapshot{
+				AppID: editor, WindowID: "w", SnapshotID: "next", PID: 42, ProcessStartedAt: "now", Epoch: cmd.Epoch,
+			}}, nil
+		})
+		in := Input{AppID: editor, WindowID: "w", SnapshotID: "s", ElementID: "body", Action: "set_value"}
+		if _, err := svc.Execute(t.Context(), actor, OpAct, in); Failure(err).Code != NotAllowed || calls != 0 {
+			t.Fatalf("missing text: calls = %d, err = %v", calls, err)
+		}
+		if err := json.Unmarshal([]byte(`{"text":""}`), &in); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Execute(t.Context(), actor, OpAct, in); err != nil || calls != 1 {
+			t.Fatalf("empty text: calls = %d, err = %v", calls, err)
+		}
+	})
 	t.Run("Should release only the ended session and reject its queued input", func(t *testing.T) {
 		t.Parallel()
 		svc, a, in := inputFixture(t, nil)
@@ -422,7 +453,7 @@ func TestDesktopDeadlines(t *testing.T) {
 				},
 			}, nil
 		})
-		in.Text = strings.Repeat("😀", 1001)
+		in.Text = new(strings.Repeat("😀", 1001))
 		if err := svc.Authorize(t.Context(), a, "act", in); err == nil {
 			t.Fatal("oversized type_text")
 		}
@@ -431,7 +462,7 @@ func TestDesktopDeadlines(t *testing.T) {
 			t.Fatal(err)
 		}
 		in.Action = "type_text"
-		in.Text = strings.Repeat("😀", 1000)
+		in.Text = new(strings.Repeat("😀", 1000))
 		svc.queue <- struct{}{}
 		_, err := svc.Execute(t.Context(), a, "act", in)
 		if e := Failure(err); e.Reason != "queue_timeout" || !e.Retryable || e.EffectMayHaveCommitted {

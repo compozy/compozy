@@ -25,7 +25,8 @@ const (
 		"amount":{"type":"integer","minimum":1,"maximum":50}
 	},"additionalProperties":false,"required":["app_id","window_id","snapshot_id","action"],
 	"if":{"properties":{"action":{"const":"type_text"}}},
-	"then":{"properties":{"text":{"type":"string","minLength":1,"maxLength":1000}},"required":["text"]}}`
+	"then":{"properties":{"text":{"type":"string","minLength":1,"maxLength":1000}},"required":["text"]},
+	"else":{"if":{"properties":{"action":{"const":"set_value"}}},"then":{"required":["text"]}}}`
 )
 
 var nativeAppSpecs = []struct {
