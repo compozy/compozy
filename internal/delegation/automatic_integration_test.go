@@ -297,11 +297,12 @@ func (c *stalledRetirement) Send(
 
 func stopBeforeStart(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	link, client := newPeerLink(t)
 	call := link.seed(t, "first", nil)
 	source := link.source(t, client, call)
+	// The fixture migrates its databases. Only the stop has this limit.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	row, err := link.db.SourceDelegation(ctx, call.ID)
 	if err != nil {
 		t.Fatal(err)

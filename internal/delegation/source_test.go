@@ -424,13 +424,13 @@ func (b *blockedStartSave) SaveTargetDelegation(ctx context.Context, old, next *
 
 func lateStartAfterRevocation(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	s, db := seedSource(t, starting)
 	allowTestParent(s)
 	s.Reach = func(context.Context, *session.Info, string) bool { return false }
 	target, owner, call := testTarget(t)
 	preparedEntry(t, target, owner, call)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	gate := &blockedStartSave{Journals: target.DB, blocked: make(chan struct{}), resume: make(chan struct{})}
 	target.DB = gate
 	call.Grant = &call.Admission.Grant
