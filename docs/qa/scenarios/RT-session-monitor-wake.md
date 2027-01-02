@@ -45,6 +45,9 @@ story: As an operator I ask an agent to run something slow and report back, and 
     Keep the daemon offline for more than one minute past the timer deadline. Verify the wake shows the deadline and delay.
     With recovery disabled, check the refusal notice and the monitor result after one hour and before the next turn.
     Interrupt a pending delivery at shutdown. Verify one replay with the same message ID.
+    Stop the daemon after it claims a monitor wake and before it records the turn.
+    Restart twice with input paused. Verify the same queue position and message ID. Resume and verify one delivery.
+    Repeat with an operator message. Then stop after the input event or restart boundary. Verify neither input runs again.
     Stop several commands that ignore HUP. Verify all groups exit within three seconds and the journal contains each command.
 
 13. **Pull request monitor.** In an isolated lab with a forge that serves one open pull request on the session's

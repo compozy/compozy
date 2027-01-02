@@ -1218,6 +1218,110 @@ func (q *Queries) ListSessionInputQueueSummary(ctx context.Context, sessionID st
 	return items, nil
 }
 
+const listSessionInputRecoveryCandidates = `-- name: ListSessionInputRecoveryCandidates :many
+SELECT q.goal_input_batch_max_rowid, q.id, q.session_id, q.prompt_admission_id, q.message_id, q.idempotency_key, q.turn_id, q.target_turn_id, q.event_id, q.status, q.mode, q.delivery, q.superseded_by, q.steer_delivery, q.text, q.synthetic_prompt_json, q.skill_invocations_json, q.attachments_json, q.origin_json, q.runtime_provider, q.runtime_model, q.runtime_reasoning_effort, q.runtime_speed, q.runtime_acp_options_json, q.session_generation, q.execution_id, q.run_generation, q.attempt_count, q.enqueued_at, q.dispatch_started_at, q.sent_at, q.failed_at, q.failure_summary, q.canceled_at, q.updated_at, q.loop_run_id, q.owner_kind, q.owner_epoch, q.binding_epoch, q.prompt_id, q.prompt_kind, q.operation_usage_base_tokens, q.prompt_attempt, q.dispatchable, q.activated_at, q.dispatch_token_hash, q.fence_kind, q.fence_disposition, q.fence_reason_code, q.fenced_at, q.terminal_event_start_seq, q.terminal_event_end_seq, q.terminal_kind, q.terminal_stop_reason, q.terminal_disposition, q.terminal_reason_code, q.terminal_tokens_reported, q.terminal_tokens_used, q.terminal_at, q.priority, q.origin_class, q.origin_session_id, q.mentions_json, q.human_ingress, q.app_ingress, q.unattended_counted, q.browser_annotations_json, q.origin_sender_key, q.quota_wait_json, q.quota_restored_turn_id FROM session_input_queue AS q
+JOIN sessions AS s ON s.id = q.session_id
+WHERE q.status = 'dispatching' AND q.session_generation = s.input_generation AND s.archived_at IS NULL
+  AND (q.quota_wait_json IS NOT NULL OR
+       (q.mode = 'queue' AND (q.owner_kind IS NULL OR q.owner_kind = 'synthetic')))
+ORDER BY q.session_id, q.enqueued_at, q.id
+`
+
+// Only current claims in unarchived sessions can return to the queue.
+func (q *Queries) ListSessionInputRecoveryCandidates(ctx context.Context) ([]SessionInputQueue, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionInputRecoveryCandidates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SessionInputQueue{}
+	for rows.Next() {
+		var i SessionInputQueue
+		if err := rows.Scan(
+			&i.GoalInputBatchMaxRowid,
+			&i.ID,
+			&i.SessionID,
+			&i.PromptAdmissionID,
+			&i.MessageID,
+			&i.IdempotencyKey,
+			&i.TurnID,
+			&i.TargetTurnID,
+			&i.EventID,
+			&i.Status,
+			&i.Mode,
+			&i.Delivery,
+			&i.SupersededBy,
+			&i.SteerDelivery,
+			&i.Text,
+			&i.SyntheticPromptJson,
+			&i.SkillInvocationsJson,
+			&i.AttachmentsJson,
+			&i.OriginJson,
+			&i.RuntimeProvider,
+			&i.RuntimeModel,
+			&i.RuntimeReasoningEffort,
+			&i.RuntimeSpeed,
+			&i.RuntimeAcpOptionsJson,
+			&i.SessionGeneration,
+			&i.ExecutionID,
+			&i.RunGeneration,
+			&i.AttemptCount,
+			&i.EnqueuedAt,
+			&i.DispatchStartedAt,
+			&i.SentAt,
+			&i.FailedAt,
+			&i.FailureSummary,
+			&i.CanceledAt,
+			&i.UpdatedAt,
+			&i.LoopRunID,
+			&i.OwnerKind,
+			&i.OwnerEpoch,
+			&i.BindingEpoch,
+			&i.PromptID,
+			&i.PromptKind,
+			&i.OperationUsageBaseTokens,
+			&i.PromptAttempt,
+			&i.Dispatchable,
+			&i.ActivatedAt,
+			&i.DispatchTokenHash,
+			&i.FenceKind,
+			&i.FenceDisposition,
+			&i.FenceReasonCode,
+			&i.FencedAt,
+			&i.TerminalEventStartSeq,
+			&i.TerminalEventEndSeq,
+			&i.TerminalKind,
+			&i.TerminalStopReason,
+			&i.TerminalDisposition,
+			&i.TerminalReasonCode,
+			&i.TerminalTokensReported,
+			&i.TerminalTokensUsed,
+			&i.TerminalAt,
+			&i.Priority,
+			&i.OriginClass,
+			&i.OriginSessionID,
+			&i.MentionsJson,
+			&i.HumanIngress,
+			&i.AppIngress,
+			&i.UnattendedCounted,
+			&i.BrowserAnnotationsJson,
+			&i.OriginSenderKey,
+			&i.QuotaWaitJson,
+			&i.QuotaRestoredTurnID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaleDispatchingSessionInputs = `-- name: ListStaleDispatchingSessionInputs :many
 SELECT session_id, id FROM session_input_queue
 WHERE status = 'dispatching' AND (owner_kind IS NULL OR owner_kind = 'synthetic')

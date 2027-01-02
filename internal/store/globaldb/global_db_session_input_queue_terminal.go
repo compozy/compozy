@@ -262,6 +262,18 @@ func (g *SessionRepo) CancelPendingSessionInputs(
 	return int(rows), nil
 }
 
+// ListSessionInputRecoveryCandidates returns current claims for the boot evidence check.
+func (g *SessionRepo) ListSessionInputRecoveryCandidates(ctx context.Context) ([]store.SessionInputQueueEntry, error) {
+	if err := g.checkReady(ctx, "list session input recovery candidates"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListSessionInputRecoveryCandidates(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list session input recovery candidates: %w", err)
+	}
+	return sessionInputQueuesFromGenerated(rows)
+}
+
 // FailStaleDispatchingSessionInputs settles non-Goal leases left by a previous
 // daemon process. Their dispatch outcome is unknown, so they fail (marking any
 // admission receipt indeterminate) instead of requeueing and risking a
