@@ -206,6 +206,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"created_at",
 		"resolved_at",
 		"evidence_json",
+		"person_only",
 	})
 	assertIndexesPresent(
 		t,
