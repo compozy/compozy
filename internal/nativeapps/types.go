@@ -16,6 +16,7 @@ const (
 	OpAllow                       = "allow"
 	OpRevoke                      = "revoke"
 	GrantsPath                    = "grants"
+	stateRemoteSession            = "remote_session"
 	stateReady                    = "ready"
 	stateDriverStopped            = "driver_stopped"
 	stateDesktopAppUpdateRequired = "desktop_app_update_required"

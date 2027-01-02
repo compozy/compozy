@@ -109,7 +109,7 @@ func (s *Service) stateLocked(a Scope) string {
 	case !s.config().Enabled:
 		return stateOff
 	case a.Remote:
-		return "remote_session"
+		return stateRemoteSession
 	case !s.supported():
 		return stateUnsupportedPlatform
 	case s.driver != nil:
@@ -153,7 +153,7 @@ func (s *Service) readDriverStatus(ctx context.Context, d Driver, operator bool,
 	info := reply.Status
 	switch info.State {
 	case stateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired,
-		stateUnsupportedPlatform, "remote_session":
+		stateUnsupportedPlatform, stateRemoteSession:
 		status.State = info.State
 	default:
 		status.State = stateDriverStopped
@@ -196,7 +196,7 @@ func validText(in Input) bool {
 
 func (s *Service) authorizeLocked(ctx context.Context, a Scope, op string, in Input) ([]App, error) {
 	if a.Remote {
-		return nil, Disabled("remote_session")
+		return nil, Disabled(stateRemoteSession)
 	}
 	if op == OpStatus {
 		return nil, nil
@@ -423,7 +423,7 @@ func driverError(e *Error) *Error {
 	default:
 		if slices.Contains(
 			[]string{"permission_missing", stateDesktopAppUpdateRequired, "desktop_app_required",
-				stateUnsupportedPlatform, "remote_session"},
+				stateUnsupportedPlatform, stateRemoteSession},
 			e.Reason,
 		) {
 			return Disabled(e.Reason)

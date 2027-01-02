@@ -29,13 +29,14 @@ func (g *GlobalDB) NativeAppGrants(
 	}
 	grants := make([]nativeapps.Grant, 0, len(rows))
 	for _, row := range rows {
-		grants = append(
-			grants,
-			nativeapps.Grant{
-				App:       nativeapps.App{AppID: row.AppID, DisplayName: row.DisplayName, Access: row.Access},
-				CreatedAt: row.CreatedAt, WorkspaceID: row.WorkspaceID, AgentName: row.AgentName,
-			},
-		)
+		grants = append(grants, nativeapps.Grant{
+			AppID:       row.AppID,
+			DisplayName: row.DisplayName,
+			Access:      row.Access,
+			CreatedAt:   row.CreatedAt,
+			WorkspaceID: row.WorkspaceID,
+			AgentName:   row.AgentName,
+		})
 	}
 	return grants, nil
 }
