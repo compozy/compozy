@@ -93,6 +93,12 @@ Further dismissals double the interval to seven days at most. A pick releases th
 Questions, approvals, access failures, deadlines, failure reports and skill reviews bypass waits and the daily limit.
 Only the operator can change Always ask rules or manually release a kind.
 
+## Read the Goal history
+
+Use `compozy__agent_instance_goals` with `id`, or with `agent` and `workspace`, to list the Goals that started from the main session.
+The default limit is 50. Set `limit` from 1 to 100. Pass `next_offset` as `offset` until it is null.
+The tool is read-only. Use `compozy__goal_control` in the current main session to change the open Goal.
+
 ## Track a follow-up
 
 Use `instance_id` or the `agent` and `workspace` pair in one profile.

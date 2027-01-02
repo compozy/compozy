@@ -7741,6 +7741,28 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should direct the caller to the operator for both daily notice limit mutations", func(t *testing.T) {
+		t.Parallel()
+		registry := newDaemonNativeRegistry(
+			t,
+			&daemonNativeToolsDeps{HomePaths: testHomePaths(t)},
+			nativeApproveAllPolicyInputs(),
+		)
+		for _, req := range []toolspkg.CallRequest{
+			{
+				ToolID: toolspkg.ToolIDConfigSet,
+				Input:  json.RawMessage(`{"path":"agents.always_on.notices_per_day","value":0}`),
+			},
+			{ToolID: toolspkg.ToolIDConfigUnset, Input: json.RawMessage(`{"path":"agents.always_on.notices_per_day"}`)},
+		} {
+			_, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, req)
+			requireToolReason(t, err, toolspkg.ErrToolDenied, toolspkg.ReasonConfigPathForbidden)
+			if !strings.Contains(err.Error(), "agents.always_on.notices_per_day") ||
+				!strings.Contains(err.Error(), "Ask the operator") {
+				t.Fatalf("%s refusal = %v", req.ToolID, err)
+			}
+		}
+	})
 	t.Run("Should unset a retired config path in each scope and refuse to set it", func(t *testing.T) {
 		t.Parallel()
 

@@ -40,7 +40,7 @@
     "settings_forms_ao_notices": "Avisos diários por agente",
     "settings_forms_ao_notices_help": "Use 0 para remover o limite. Os avisos excedentes aparecem no cartão do dia.",
     "settings_forms_ao_notices_error": "Digite um número inteiro de 0 a 50.",
-    "settings_forms_ao_tidy": "Juntar notas semelhantes da memória",
+    "settings_forms_ao_tidy": "Unir notas semelhantes da memória",
     "settings_forms_ao_tidy_help": "Um modelo em segundo plano encontra essas notas. Notas iguais sempre são unidas.",
     "settings_forms_ao_swarm": "Equipes dos agentes",
     "settings_forms_ao_swarm_help": "Permita que um agente inicie um Swarm e lidere os membros.",

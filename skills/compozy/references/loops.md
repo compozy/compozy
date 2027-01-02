@@ -285,7 +285,7 @@ For `set` or `replace`, supply an optional `request_id` to `compozy__goal_contro
 The CLI flag is `--request-id`. Reuse the ID and objective for a retry, including after a restart.
 A different objective with that ID returns `goal_request_conflict`. An open Goal returns `goal_replace_required` for a new start.
 Wait for the agent to resume after `instance_paused`. Wait for a budget reset after `instance_budget_exhausted`.
-Read history with `GET /api/agent-instances/{id}/goals` or `compozy agent instance goals <id> -o json`.
+Read history with `compozy__agent_instance_goals`, `GET /api/agent-instances/{id}/goals` or `compozy agent instance goals <id> -o json`.
 Pass `next_offset` as `offset` to read the next page. Stop when `next_offset` is null.
 
 Use the current snapshot `run_id` for replacement. If `goal_replace_stale` returns a newer snapshot,
