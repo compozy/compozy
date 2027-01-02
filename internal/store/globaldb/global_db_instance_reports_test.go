@@ -2785,8 +2785,8 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 func TestObservedReadSettlement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, interveningJob               string
-		scheduled, proposal, possibleWrite bool
+		name, interveningJob                          string
+		scheduled, proposal, possibleWrite, doneWrite bool
 	}{
 		{name: "keep an ambient event and its digest open"},
 		{name: "skip a successful job between equal heartbeat failures", interveningJob: "ok"},
@@ -2794,6 +2794,8 @@ func TestObservedReadSettlement(t *testing.T) {
 		{name: "settle a briefing on the third failure", scheduled: true},
 		{name: "keep a new proposal on an equal retry", scheduled: true, proposal: true},
 		{name: "stop after a possible write", scheduled: true, possibleWrite: true},
+		{name: "consume a trigger after a possible write", possibleWrite: true},
+		{name: "consume a trigger after a completed write", doneWrite: true},
 	} {
 		t.Run("Should "+tc.name+" [IT-002]", func(t *testing.T) {
 			t.Parallel()
@@ -2862,7 +2864,7 @@ func TestObservedReadSettlement(t *testing.T) {
 				); err != nil {
 					t.Fatal(err)
 				}
-				if tc.possibleWrite {
+				if tc.possibleWrite || tc.doneWrite {
 					write, err := repo.Begin(
 						ctx,
 						toolspkg.CheckInAttempt{ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite},
@@ -2870,6 +2872,11 @@ func TestObservedReadSettlement(t *testing.T) {
 					)
 					if err != nil || !write.Allowed {
 						t.Fatalf("write: %+v %v", write, err)
+					}
+					if tc.doneWrite {
+						if err := repo.FinishToolCall(ctx, occ, write.Seq, "ok", "", time.Second); err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 				missing := []automation.UnsatisfiedRead{
@@ -2987,7 +2994,7 @@ func TestObservedReadSettlement(t *testing.T) {
 					}
 				}
 			}
-			run("first", "a", 1, 1, false, tc.possibleWrite)
+			run("first", "a", 1, 1, false, tc.possibleWrite || tc.doneWrite)
 			if tc.interveningJob != "" {
 				createEvent("between", true)
 				want := 1
@@ -3021,7 +3028,15 @@ func TestObservedReadSettlement(t *testing.T) {
 				run("first", "a", 2, want, false, false)
 				return
 			}
-			if tc.possibleWrite {
+			if tc.possibleWrite || tc.doneWrite {
+				if err := db.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				reopened := openGlobalDBForTest(t, db.Path())
+				_, facts, err := reopened.Instances().CollectorFacts(ctx, id, heartbeat.CollectorScope{})
+				if err != nil || len(facts.AutomationEvents) != 0 {
+					t.Fatalf("pending triggers after restart: %+v %v", facts.AutomationEvents, err)
+				}
 				return
 			}
 			if tc.proposal {
