@@ -54,10 +54,13 @@ func candidates(content string) []note {
 	return notes
 }
 
+// Keep unmatched quote marks case-sensitive too, including apostrophes in names.
+var quotedValue = regexp.MustCompile("\x60[^\x60]*\x60|" + `"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’|[\x60"'“”‘’]`)
+
 func normalized(text string) string {
 	value := norm.NFC.String(strings.Join(strings.Fields(text), " "))
 	// Case can distinguish paths, addresses and quoted values.
-	if strings.ContainsAny(value, "/@\\:`\"'“”") {
+	if strings.ContainsAny(value, "/@\\:") || quotedValue.MatchString(value) {
 		return value
 	}
 	return strings.ToLower(strings.TrimSuffix(value, "."))
@@ -124,7 +127,7 @@ func (p mergePlan) accept(pairs []Pair) {
 
 // Preserve case, punctuation inside identifiers, and the order of words in a name or address.
 var factTokens = regexp.MustCompile(
-	"\x60[^\x60]*\x60|" + `"[^"]*"|“[^”]*”|'[^']*'|‘[^’]*’|[+-]?[\pL\pM\pN]+(?:[.,/:@_'’+%#-]+[\pL\pM\pN]+)*[%]?|[^\s.,!?;:]`,
+	quotedValue.String() + `|[+-]?[\pL\pM\pN]+(?:[.,/:@_'’+%#-]+[\pL\pM\pN]+)*[%]?|[^\s.,!?;:]`,
 )
 
 func qualifiers(text string) []string {
