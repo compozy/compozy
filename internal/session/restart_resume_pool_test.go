@@ -47,7 +47,10 @@ func TestRestartResumePool(t *testing.T) {
 				func(h *harness, target *Session) {
 					if tc.proof != "" {
 						event := acp.AgentEvent{
-							TurnID: target.CurrentTurnID(), Type: tc.proof, Text: "accepted", Timestamp: h.manager.now(),
+							TurnID:    target.CurrentTurnID(),
+							Type:      tc.proof,
+							Text:      "accepted",
+							Timestamp: h.manager.now(),
 						}
 						if err := h.manager.recordEvent(ctx, target, event); err != nil {
 							t.Fatal(err)
@@ -120,7 +123,8 @@ func TestRestartResumePool(t *testing.T) {
 			}
 			for _, row := range rows[1:] {
 				event, err := transcript.UnmarshalAgentEvent(row.Content)
-				if err != nil || row.Type != acp.EventTypeSyntheticReentry || strings.Contains(event.Text, restartUncertainInput) {
+				if err != nil || row.Type != acp.EventTypeSyntheticReentry ||
+					strings.Contains(event.Text, restartUncertainInput) {
 					t.Fatalf("duplicate input = %+v, %v", row, err)
 				}
 			}
@@ -816,7 +820,12 @@ func leaseRestartInput(
 		Question:       question,
 	}
 	if question != nil && question.Status == store.PendingInteractionStatusResolved {
-		pending, err := m.interactionForResolution(ctx, row.SessionID, store.PendingInteractionKindClarify, row.QuestionID)
+		pending, err := m.interactionForResolution(
+			ctx,
+			row.SessionID,
+			store.PendingInteractionKindClarify,
+			row.QuestionID,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
