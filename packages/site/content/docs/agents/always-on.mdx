@@ -75,10 +75,15 @@ Open **Needs you** in the main session panel. Each group shows up to three items
 4. Check the fact and source of each proposal before you select its action.
 5. Review suspicious items and proposed skills.
 
-Only a proposal that appears on your screen counts as seen. Two consecutive dismissals pause that kind of proposal for 24 hours.
-Each further dismissal doubles the pause, up to seven days. The pause excludes approvals, login failures and follow-ups with deadlines.
-A pick of the same kind ends the pause. To end it manually, select **Show again**.
-The panel groups the proposals that still apply.
+A proposal counts as seen when it appears on your screen. It counts as ignored after 24 hours without an answer.
+The agent waits 12, 24, 48 and then 72 hours before it shows new proposals of that kind.
+Two consecutive dismissals start a separate 24-hour wait. Each further dismissal doubles that wait, up to seven days.
+If both waits apply, the later end time takes precedence.
+Pick a proposal of that kind or select **Return to normal pace** to end the wait.
+
+By default, each agent sends up to six notices per local day. Reports and direct notices share this limit.
+The day card shows excess notices without an alert. For a direct notice, `compozy__notify` then returns `held-daily`.
+Questions, approvals, access failures, follow-up deadlines, failure reports and skill reviews bypass both waits and the daily limit.
 
 List the kinds before you release one. Replace `source/calendar` with a kind from the list.
 

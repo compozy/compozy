@@ -35,8 +35,10 @@ type AgentInstanceProposalAction struct {
 
 // AgentInstanceProposalKindsResponse is a daemon API value.
 type AgentInstanceProposalKindsResponse struct {
-	RoutineModel *RoutineModel  `json:"routine_model,omitempty"`
-	Kinds        []ProposalKind `json:"kinds"`
+	RoutineModel  *RoutineModel  `json:"routine_model,omitempty"`
+	NoticesToday  int            `json:"notices_today"`
+	NoticesPerDay int            `json:"notices_per_day"`
+	Kinds         []ProposalKind `json:"kinds"`
 }
 
 // AgentInstanceProposalSource is a daemon API value.

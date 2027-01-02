@@ -13033,6 +13033,8 @@ export interface components {
     };
     AgentInstanceProposalKindsResponse: {
       kinds: components["schemas"]["ProposalKind"][];
+      notices_per_day: number;
+      notices_today: number;
       routine_model?: components["schemas"]["RoutineModel"] | null;
     };
     AgentInstanceProposalSource: {
@@ -16368,6 +16370,7 @@ export interface components {
       incomplete: boolean;
       items: components["schemas"]["DayCardItem"][];
       job_id: string;
+      quiet: boolean;
       title: string;
     };
     DecideRequest: {
@@ -22579,6 +22582,8 @@ export interface components {
     ProposalKind: {
       /** Format: date-time */
       held_until?: string | null;
+      hold_reason?: string;
+      ignored: number;
       kind: string;
       /** Format: double */
       pick_rate: number;
@@ -26431,6 +26436,7 @@ export interface components {
       monthly_token_limit: number;
       /** Format: double */
       monthly_usd_limit: number;
+      notices_per_day: number;
       push_enabled: boolean;
       quiet_hours: string;
       reminder_delays: string[];
@@ -26461,6 +26467,7 @@ export interface components {
       monthly_token_limit?: number | null;
       /** Format: double */
       monthly_usd_limit?: number | null;
+      notices_per_day?: number | null;
       quiet_hours?: string | null;
       reminder_delays?: string[] | null;
       repeat_limit?: number | null;

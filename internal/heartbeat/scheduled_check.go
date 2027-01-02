@@ -101,7 +101,7 @@ func (s *CheckService) checkScheduled(
 		return CheckResult{Gate: "would_run", Digest: &digest}, nil
 	}
 	now := s.now()
-	zone, err := target.Policy.Preferences.dayLocation()
+	zone, err := target.Policy.Preferences.DayLocation()
 	if err != nil {
 		return CheckResult{}, err
 	}

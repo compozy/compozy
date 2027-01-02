@@ -1706,6 +1706,7 @@ describe("Heartbeat", () => {
         kind,
         picked: 1,
         seen: 2,
+        ignored: 0,
         pick_rate: 0.5,
       }));
       const routine = (

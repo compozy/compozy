@@ -22,6 +22,7 @@ export const companionNeedsFixture: CompanionNeeds = {
       kind: "stale_sessions",
       seen: 8,
       picked: 0,
+      ignored: 0,
       pick_rate: 0,
       held_until: "2027-01-01T12:00:00Z",
     },

@@ -96,6 +96,7 @@ type SessionRepo struct {
 	rowTracker *sessionrows.Tracker
 	*repoBase
 	unattendedTurnLimit atomic.Int64
+	noticePolicy        atomic.Pointer[noticePolicy]
 }
 type LoopExecutionRepo struct {
 	*repoBase

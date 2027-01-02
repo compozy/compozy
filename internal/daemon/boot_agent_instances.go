@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/agentmemory"
@@ -23,6 +24,7 @@ const (
 
 type instanceRepositoryProvider interface {
 	SetUnattendedTurnLimit(int64) error
+	SetNoticePolicy(func() int, func(context.Context, string) (*time.Location, error))
 	Instances() *globaldb.InstanceRepo
 	InstanceReports() *globaldb.InstanceReportRepo
 	SkillReviews() *globaldb.SkillReviewRepo

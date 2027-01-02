@@ -2309,7 +2309,8 @@ func TestAlwaysOnInstanceTransportParity(t *testing.T) {
 					t.Fatalf("impression: %s, want visit %s, error %v", raw, visit, err)
 				}
 			}
-			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`)
+			p.both("GET", path, "", agent, 200, `"kind":"`+transport+`"`, `"seen":1`,
+				`"ignored":0`, `"notices_today":`, `"notices_per_day":6`)
 			raw := p.call(transport, "POST", path+"/"+transport+"/release", "", nil, 200)
 			var response compozycontract.AgentInstanceProposalKindsResponse
 			if err := json.Unmarshal(

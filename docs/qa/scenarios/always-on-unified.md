@@ -286,9 +286,22 @@ The resource IDs below are stable for the entire day. Confirm only the IDs that 
 5. Confirm that the late read updates day six. Compare the main prompt with the report history.
 6. Read the cards on a paired phone and after a cold open. Compare revisions with the CLI.
 
+Check that `quiet` is true after a complete reading without matches. An incomplete read preserves its previous value.
 Expect seven cards per agent and one section per job on each completed day.
 Record false positives, missing items and failed reads separately for each agent.
 The weekly limit is one false new item per agent. Do not average across agents.
+
+## Check proposal waits and the daily notice limit
+
+1. Open a proposal. Leave another kind unseen. After 24 hours, compare both kinds with `compozy agent instance proposal-kinds`.
+2. Expect one ignored proposal and a 12-hour wait for its kind. The original proposal stays visible.
+3. Repeat with new impressions. Expect waits of 24, 48 and 72 hours. Confirm that dismissals have a separate count.
+4. Check a mixed report during a wait. Expect the access failure and deadline immediately.
+5. Select **Return to normal pace**. Repeat with a pick. Each action ends both waits.
+6. In Always-on settings, set the daily notice limit to 1. Check both languages and save without a restart.
+7. Send a report and a direct notice concurrently. Expect one alert and one quiet item in the day card.
+8. Compare the counts for two agents. Confirm that a new local day starts a separate count.
+9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
 
 ## Read the day in the companion panel (always-on-parity S26)
 

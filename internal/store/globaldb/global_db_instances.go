@@ -14,11 +14,12 @@ import (
 
 type InstanceRepo struct {
 	*repoBase
+	sessions             *SessionRepo
 	mcpProjectionTimeout time.Duration
 }
 
 func (g *GlobalDB) Instances() *InstanceRepo {
-	return &InstanceRepo{
+	return &InstanceRepo{sessions: g.SessionRepo,
 		repoBase:             newRepoBase(g.db, g.readDB, g.now, &g.closed),
 		mcpProjectionTimeout: defaultMCPProjectionTimeout,
 	}
@@ -91,7 +92,8 @@ func (r *InstanceRepo) AdmitCreate(
 		if err != nil {
 			return err
 		}
-		now := store.FormatTimestamp(r.now())
+		createdAt := r.now()
+		now := store.FormatTimestamp(createdAt)
 		err = q.InsertAgentInstance(
 			ctx,
 			sqlcgen.InsertAgentInstanceParams{
@@ -105,6 +107,7 @@ func (r *InstanceRepo) AdmitCreate(
 				CreatedByKind: input.CreatedByKind,
 				CreatedByID:   input.CreatedByID,
 				CreatedAt:     now,
+				IgnoreAfter:   createdAt.UnixMicro(),
 				UpdatedAt:     now,
 			},
 		)

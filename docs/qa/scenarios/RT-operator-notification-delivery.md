@@ -43,3 +43,14 @@ QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. 
 
 - Close desktop and web clients. Keep the phone session list open and send a notice.
   Check for `no-client`. Open the desktop app and confirm that the bell shows the notice.
+
+## Share the daily limit with an always-on agent
+
+1. Set `agents.always_on.notices_per_day` to 1. Close all clients and disconnect the phone.
+2. Send a direct notice from the agent. Expect `no-client` and one entry in the bell.
+3. After one second, escalate a child notice from its parent with `target_session_id`.
+4. Expect `held-daily` and the sanitized notice in the day card. Confirm that the bell has no duplicate.
+5. Repeat from a session without an always-on agent. Expect the usual delivery result.
+6. Try a direct call from a linked Goal. Expect rejection and no change to the count.
+7. Forward that notice from the parent. Check the stored owner of the target session for the new count.
+8. Restore the previous limit.

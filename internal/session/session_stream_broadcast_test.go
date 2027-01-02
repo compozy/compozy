@@ -1427,7 +1427,7 @@ func TestInstanceReportPublication(t *testing.T) {
 		if err := h.manager.Shutdown(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		h.restartManager(t)
+		h.restartManager(t, func(db *globaldb.GlobalDB) Option { return WithAttentionWorkspaceMuteReader(db) })
 		events, cancel, err := h.manager.SubscribeSessionEvents(t.Context(), next.ID, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -1509,11 +1509,12 @@ func TestInstanceReportPublication(t *testing.T) {
 		t.Parallel()
 		report := InstanceReportEvent{
 			Kind:    "activity",
-			Payload: []byte(`{"day_card_notice":true,"title":"Inbox","detail":"Review"}`),
+			Payload: []byte(`{"day_card":{"revision":1},"title":"Inbox","detail":"Review"}`),
 		}
 		if title, body, err := instanceReportNotification(report); err != nil || title != "Inbox" || body != "Review" {
 			t.Fatal(title, body, err)
 		}
+		report.SuppressNotification = true
 		report.Payload = []byte(`{"day_card_ref":{"revision":1},"title":"Inbox","detail":"Review"}`)
 		if title, body, err := instanceReportNotification(report); err != nil || title != "" || body != "" {
 			t.Fatal(title, body, err)
@@ -1536,7 +1537,7 @@ func TestInstanceReportPublication(t *testing.T) {
 			}
 		}
 	})
-	for _, reason := range []string{"fatigue", "unattended"} {
+	for _, reason := range []string{"fatigue", "unattended", "failed"} {
 		t.Run("Should notify once for a "+reason+" report without prompting", func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
@@ -1729,6 +1730,7 @@ func TestInstanceReportPublication(t *testing.T) {
 	t.Run("Should publish once across stop and retry without starting a prompt", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
+		h.manager.attentionWorkspaceMutes = notifyMuteReader{}
 		active := createSession(t, h)
 		report := InstanceReportEvent{
 			ID:         "arpt-publication",

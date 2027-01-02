@@ -85,8 +85,8 @@ func appendPendingInteractionReport(
 	if err != nil {
 		return err
 	}
-	return queries.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+	return insertReportWithNotice(ctx, queries, sqlcgen.InsertAgentInstanceReportParams{
 		ID: id, InstanceID: instanceID, SourceKey: input.SourceKey, Kind: input.Kind,
 		Payload: string(input.Payload), CreatedAt: store.FormatTimestamp(transition.At),
-	})
+	}, &noticeRequest{})
 }

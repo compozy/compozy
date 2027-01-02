@@ -76,6 +76,9 @@ func (c AgentsConfig) Validate() error {
 }
 
 func (c AlwaysOnConfig) validateTeamAndCallLimits() error {
+	if n := c.NoticesPerDay; n < 0 || n > 50 {
+		return errors.New("agents.always_on.notices_per_day must be between 0 and 50")
+	}
 	if n := c.Swarm.MaxLiveMembers; n < 1 || n > 16 {
 		return errors.New("agents.always_on.swarm.max_live_members must be between 1 and 16")
 	}

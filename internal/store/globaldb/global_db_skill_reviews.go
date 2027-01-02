@@ -76,10 +76,10 @@ func (r *SkillReviewRepo) CreateReview(
 			if result, err = skillReview(row); err != nil {
 				return err
 			}
-			return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+			return insertReportWithNotice(ctx, q, sqlcgen.InsertAgentInstanceReportParams{
 				ID: reportID, InstanceID: input.InstanceID, SourceKey: report.SourceKey, Kind: report.Kind,
 				Payload: string(report.Payload), Fingerprint: report.Fingerprint, CreatedAt: createdAt,
-			})
+			}, &noticeRequest{})
 		},
 	)
 	if errors.Is(err, agentinstance.ErrSkillProposePreviouslyRejected) {

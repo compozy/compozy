@@ -13,12 +13,15 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-type InstanceReportRepo struct{ *repoBase }
+type InstanceReportRepo struct {
+	*repoBase
+	sessions *SessionRepo
+}
 
 var _ agentinstance.ReportStore = (*InstanceReportRepo)(nil)
 
 func (g *GlobalDB) InstanceReports() *InstanceReportRepo {
-	return &InstanceReportRepo{repoBase: newRepoBase(g.db, g.readDB, g.now, &g.closed)}
+	return &InstanceReportRepo{sessions: g.SessionRepo, repoBase: newRepoBase(g.db, g.readDB, g.now, &g.closed)}
 }
 
 func (r *InstanceReportRepo) AppendReport(
@@ -41,12 +44,22 @@ func (r *InstanceReportRepo) AppendReport(
 	if err != nil {
 		return agentinstance.Report{}, err
 	}
+	at := r.now()
+	n := noticeRequest{}
+	if input.Kind == agentinstance.ReportKindProposal {
+		loc, err := r.sessions.noticeLocation(ctx, instanceID)
+		if err != nil {
+			return agentinstance.Report{}, err
+		}
+		n.day, n.zone = at.In(loc).Format(time.DateOnly), loc.String()
+	}
 	err = r.executeWriteQuery(
 		ctx,
 		"globaldb.InsertAgentInstanceReport",
 		func(ctx context.Context, queries *sqlcgen.Queries) error {
-			return queries.InsertAgentInstanceReport(
-				ctx,
+			request := n
+			request.limit = r.sessions.noticeLimit()
+			return insertReportWithNotice(ctx, queries,
 				sqlcgen.InsertAgentInstanceReportParams{
 					ID:          id,
 					InstanceID:  instanceID,
@@ -54,8 +67,8 @@ func (r *InstanceReportRepo) AppendReport(
 					Kind:        input.Kind,
 					Payload:     string(input.Payload),
 					Fingerprint: input.Fingerprint,
-					CreatedAt:   store.FormatTimestamp(r.now()),
-				},
+					CreatedAt:   store.FormatTimestamp(at),
+				}, &request,
 			)
 		},
 	)
@@ -174,6 +187,7 @@ func (r *InstanceReportRepo) UnpublishedReports(
 		if err != nil {
 			return nil, err
 		}
+		report.NoticeDecision = row.NoticeDecision
 		if occurrence, ok := strings.CutPrefix(report.SourceKey, "occ:"); ok {
 			summary, err := r.readQueries.CheckInToolCallSummary(ctx, occurrence)
 			if err != nil {
@@ -294,6 +308,9 @@ func (r *InstanceReportRepo) SweepTerminalReports(
 // Closed history must also expire for agents with paused or disabled checks.
 // Extraction keys are durable deduplication records for the lifetime of the instance.
 func sweepAutonomyHistory(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	if err := q.PruneAgentNotices(ctx, now.AddDate(0, 0, -90).UnixMicro()); err != nil {
+		return err
+	}
 	if err := q.PruneDayCards(
 		ctx,
 		now.In(time.Local).AddDate(0, 0, 1-agentinstance.MaxDayCardLimit).Format(time.DateOnly),
@@ -343,14 +360,14 @@ func (r *SessionRepo) ReportContextExhaustion(ctx context.Context, sessionID, tu
 		"report exhausted context",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			if err := q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+			if err := insertReportWithNotice(ctx, q, sqlcgen.InsertAgentInstanceReportParams{
 				ID:         reportID,
 				InstanceID: id,
 				SourceKey:  "turn:" + turnID,
 				Kind:       instanceReportKindFailure,
 				Payload:    `{"reason":"context_exhausted","detail":"The provider refused the prompt because its context limit was reached."}`,
 				CreatedAt:  store.FormatTimestamp(r.now()),
-			}); err != nil {
+			}, &noticeRequest{}); err != nil {
 				return err
 			}
 			return q.MarkInstanceRotationDue(

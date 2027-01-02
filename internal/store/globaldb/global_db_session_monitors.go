@@ -122,11 +122,24 @@ func (g *SessionMonitorRepo) reportLostInstanceMonitor(
 	if err != nil {
 		return err
 	}
-	return q.InsertLostInstanceMonitorReport(ctx, sqlcgen.InsertLostInstanceMonitorReportParams{
+	at := g.now()
+	instance, err := q.InsertLostInstanceMonitorReport(ctx, sqlcgen.InsertLostInstanceMonitorReportParams{
 		ID: id, SourceKey: (monitor.Notification{Monitor: mon}).WakeMessageID(), Payload: string(payload),
-		CreatedAt: store.FormatTimestamp(g.now()), SessionID: sql.NullString{String: mon.SessionID, Valid: true},
+		CreatedAt: store.FormatTimestamp(at), SessionID: sql.NullString{String: mon.SessionID, Valid: true},
 		ProfileID: record.ProfileID, WorkspaceID: record.WorkspaceID,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = ReserveNotice(
+		ctx,
+		q,
+		&noticeRequest{id: "report:" + id, instance: instance, producer: "report", at: at, exempt: true},
+	)
+	return err
 }
 
 func (g *SessionMonitorRepo) LoadMonitors(ctx context.Context) ([]monitor.Record, error) {

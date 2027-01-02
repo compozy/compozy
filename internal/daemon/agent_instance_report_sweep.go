@@ -24,7 +24,6 @@ func sweepInstanceReports(ctx context.Context, state *bootState) error {
 	writerAdapter := instanceReportEventWriter{sessions: writer}
 	if state.agentInstances != nil {
 		writerAdapter.project = state.agentInstances.ProjectReport
-		writerAdapter.suppress = state.agentInstances.SuppressProposalNotification
 	}
 	publisher := agentinstance.ReportPublisher{
 		Store:     provider.InstanceReports(),

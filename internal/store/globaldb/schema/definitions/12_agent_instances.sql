@@ -21,7 +21,8 @@ CREATE TABLE agent_instances (
     monthly_limit_tokens INTEGER CHECK (monthly_limit_tokens IS NULL OR monthly_limit_tokens >= 0),
     monthly_limit_usd TEXT CHECK (monthly_limit_usd IS NULL OR length(trim(monthly_limit_usd)) > 0),
     follow_ups_enabled INTEGER NOT NULL DEFAULT 1 CHECK (follow_ups_enabled IN (0, 1)),
-    auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1))
+    auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1)),
+    ignore_after INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE UNIQUE INDEX idx_agent_instances_live_identity
@@ -423,3 +424,15 @@ CREATE TABLE agent_instance_day_card_keys (
     PRIMARY KEY (instance_id, day, key_digest),
     FOREIGN KEY (instance_id, day) REFERENCES agent_instance_day_cards(instance_id, day) ON DELETE CASCADE
 );
+
+CREATE TABLE agent_notices (
+    notice_id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id) ON DELETE CASCADE,
+    producer TEXT NOT NULL CHECK (producer IN ('report', 'direct')),
+    day TEXT NOT NULL CHECK (length(day) = 10),
+    decision TEXT NOT NULL CHECK (decision IN ('sent', 'held_kind', 'held_daily', 'none')),
+    counted INTEGER NOT NULL CHECK (counted IN (0, 1)),
+    at INTEGER NOT NULL
+);
+
+CREATE INDEX idx_agent_notices_daily ON agent_notices(instance_id, day, counted);

@@ -194,6 +194,10 @@ func TestBaseHandlersAgentNotify(t *testing.T) {
 			}
 		}
 
+		manager.publish = func(context.Context, session.NotifyRequest) (session.NotifyResult, error) {
+			t.Fatal("a refused child must not reach the notice reservation")
+			return session.NotifyResult{}, nil
+		}
 		childResp := performAgentNotifyAs(t, manager, []byte(`{"title":"Direct from child"}`), "sess-child")
 		if childResp.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("child caller status/body = %d/%s, want 422", childResp.Code, childResp.Body.String())
