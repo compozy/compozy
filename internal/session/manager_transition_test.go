@@ -1247,63 +1247,117 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
-	t.Run("Should expire both decision kinds after restart without allowing a late answer", func(t *testing.T) {
+	t.Run("Should cancel pending and legacy orphan permissions and reject late approval (UT-032)", func(t *testing.T) {
 		t.Parallel()
-		for _, kind := range []string{store.PendingInteractionKindPermission, store.PendingInteractionKindClarify} {
-			t.Run("Should expire "+kind, func(t *testing.T) {
-				t.Parallel()
-				_, restarted, catalog, sessionID := newOrphanResolutionHarness(
-					t,
-					kind,
-					store.PendingInteractionPayload{},
-				)
-				if _, err := catalog.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
-					InteractionID:     "interaction-pending",
-					SessionID:         sessionID,
-					Kind:              kind,
-					ProviderRequestID: "request-pending",
-					TurnID:            "turn-lost",
-					Title:             "Pending decision",
-					CreatedAt:         restarted.now(),
-				}); err != nil {
-					t.Fatal(err)
-				}
-				count, err := restarted.ExpireRestartInteractions(t.Context(), sessionID)
-				if err != nil || count != 2 {
-					t.Fatalf("expire = %d, %v", count, err)
-				}
-				rows, err := restarted.PendingInteractions(
-					t.Context(),
-					sessionID,
-					[]string{store.PendingInteractionStatusCanceled},
-				)
-				if err != nil || len(rows) != 2 {
-					t.Fatalf("expired decisions: %#v, %v", rows, err)
-				}
-				if rows[0].Resolution != "failed-by-restart" || rows[0].ResolvedBy != "system" ||
-					rows[0].ResolvedAt == nil {
-					t.Fatalf("restart attribution: %#v", rows[0])
-				}
-				late, err := restarted.transitionPendingInteraction(
-					t.Context(),
-					rows[0].SessionID,
-					store.PendingInteractionTransition{
-						InteractionID: rows[0].InteractionID, Status: store.PendingInteractionStatusResolved,
-						Resolution: "allow", ResolvedBy: "operator", At: restarted.now(),
-					},
-				)
-				if err != nil || late.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
-					late.Interaction.Status != store.PendingInteractionStatusCanceled {
-					t.Fatalf("late answer changed restart expiry: %#v, %v", late, err)
-				}
-				attention, err := catalog.GetSessionAttention(t.Context(), sessionID)
-				if err != nil || attention.PendingPermissionCount != 0 || attention.PendingClarifyCount != 0 {
-					t.Fatalf("expired attention: %#v, %v", attention, err)
-				}
-				if count, err := restarted.ExpireRestartInteractions(t.Context(), sessionID); err != nil || count != 0 {
-					t.Fatalf("repeated expiry: %d, %v", count, err)
-				}
-			})
+		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindPermission,
+			store.PendingInteractionPayload{},
+		)
+		if _, err := catalog.CreatePendingInteraction(t.Context(), store.PendingInteractionCreate{
+			InteractionID:     "interaction-pending",
+			SessionID:         sessionID,
+			Kind:              store.PendingInteractionKindPermission,
+			ProviderRequestID: "request-pending",
+			TurnID:            "turn-lost",
+			Title:             "Pending decision",
+			CreatedAt:         restarted.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		count, err := restarted.ExpireRestartInteractions(t.Context(), sessionID)
+		if err != nil || count != 2 {
+			t.Fatalf("expire = %d, %v", count, err)
+		}
+		rows, err := restarted.PendingInteractions(
+			t.Context(),
+			sessionID,
+			[]string{store.PendingInteractionStatusCanceled},
+		)
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("expired decisions: %#v, %v", rows, err)
+		}
+		if rows[0].Resolution != store.RestartPermissionCanceled || rows[0].ResolvedBy != "system" ||
+			rows[0].ResolvedAt == nil {
+			t.Fatalf("restart attribution: %#v", rows[0])
+		}
+		late, err := restarted.transitionPendingInteraction(
+			t.Context(),
+			rows[0].SessionID,
+			store.PendingInteractionTransition{
+				InteractionID: rows[0].InteractionID, Status: store.PendingInteractionStatusResolved,
+				Resolution: "allow", ResolvedBy: "operator", At: restarted.now(),
+			},
+		)
+		if err != nil || late.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			late.Interaction.Status != store.PendingInteractionStatusCanceled {
+			t.Fatalf("late answer changed restart expiry: %#v, %v", late, err)
+		}
+		attention, err := catalog.GetSessionAttention(t.Context(), sessionID)
+		if err != nil || attention.PendingPermissionCount != 0 || attention.PendingClarifyCount != 0 {
+			t.Fatalf("expired attention: %#v, %v", attention, err)
+		}
+		if count, err := restarted.ExpireRestartInteractions(t.Context(), sessionID); err != nil || count != 0 {
+			t.Fatalf("repeated expiry: %d, %v", count, err)
+		}
+	})
+	t.Run("Should expire a question orphaned after an empty boot scan (UT-030)", func(t *testing.T) {
+		h := newHarness(t)
+		cleanupTestManager(t, h.manager)
+		db := openManagerInputQueueStore(t)
+		registerManagerInputQueueWorkspace(t, db, h)
+		target := createSession(t, h)
+		id := target.ID
+		if err := h.manager.Stop(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		registerManagerInputQueueSession(t, db, h, target)
+		scan := &observedQuestionScan{GlobalDB: db, empty: make(chan struct{}, 1)}
+		manager := newManagerWithHarness(t, h, WithSessionCatalog(scan), WithSessionInputQueueStore(db))
+		cleanupTestManager(t, manager)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			manager.watchRestartQuestions(ctx)
+		}()
+		t.Cleanup(func() {
+			cancel()
+			<-done
+		})
+		select {
+		case <-scan.empty:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no initial question scan")
+		}
+
+		const questionID = "late-stop-question"
+		expiry := manager.now().Add(-time.Second)
+		if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: questionID, SessionID: id, Kind: store.PendingInteractionKindClarify,
+			ProviderRequestID: questionID, TurnID: "late-turn", CreatedAt: expiry.Add(-time.Hour), ExpiresAt: &expiry,
+			Title: "Which release?", Payload: store.PendingInteractionPayload{Mode: toolspkg.ClarifyModeBlocking},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.ProjectInterruption(ctx, store.InterruptionUpdate{
+			ID: interruptionID(id, "late-turn"), SessionID: id, TurnID: "late-turn", QuestionID: questionID,
+			State: store.InterruptionAsking, InterruptedAt: store.FormatTimestamp(expiry.Add(-time.Minute)),
+			Reason: restartPendingInteractionReason,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.cancelRecoveredSessionInteractions(ctx, id, CauseProcessExited); err != nil {
+			t.Fatal(err)
+		}
+		testutil.Eventually(t, "the late question expires without an answer", 5*time.Second, func() bool {
+			row, err := db.SessionInterruption(ctx, id, "")
+			return err == nil && row != nil && row.State == store.InterruptionNeedsYou &&
+				row.Reason == store.RestartQuestionExpired && row.QuestionID == questionID
+		})
+		question, err := manager.interactionForResolution(ctx, id, store.PendingInteractionKindClarify, questionID)
+		if err != nil || question.Status != store.PendingInteractionStatusTimedOut {
+			t.Fatalf("late question = %+v, %v", question, err)
 		}
 	})
 	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
@@ -1414,7 +1468,7 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		if count, err := restarted.RecoverPendingInteractions(t.Context(), sessionID); err != nil || count != 1 {
+		if count, err := restarted.RecoverPendingInteractions(t.Context(), sessionID); err != nil || count != 2 {
 			t.Fatalf("resume expiry = %d, %v", count, err)
 		}
 		rows, err := catalog.ListPendingInteractions(
@@ -1646,19 +1700,18 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 	t.Run("Should record the public identity of a remote agent that decides", func(t *testing.T) {
 		t.Parallel()
 
-		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
 			t,
-			store.PendingInteractionKindPermission,
-			store.PendingInteractionPayload{Decisions: []string{"allow-once", "reject-once"}},
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"allow-once", "reject-once"}},
 		)
 		caller := remoteMessageCaller("cmp_studio")
 		caller.Ceiling.Approvals = "once"
 		ctx := WithToolActor(testutil.Context(t), toolspkg.Scope{RemoteCaller: &caller})
-		if _, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
-			RequestID: "request-orphan",
-			Decision:  "allow-once",
-		}); err != nil {
-			t.Fatalf("ApprovePermission(remote) error = %v", err)
+		if _, err := restarted.ResolveOrphanedClarification(ctx,
+			toolspkg.Scope{SessionID: sessionID, WorkspaceID: h.workspaceID, Operator: true},
+			"request-orphan", toolspkg.ClarifyAnswerRequest{ChoiceIndex: new(0)}); err != nil {
+			t.Fatalf("ResolveOrphanedClarification(remote) error = %v", err)
 		}
 		resolved, err := catalog.ListPendingInteractions(
 			ctx, sessionID, []string{store.PendingInteractionStatusResolved},
@@ -1675,27 +1728,26 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
-	t.Run("Should atomically resolve an orphaned permission and preserve the first winner", func(t *testing.T) {
+	t.Run("Should preserve the acting session and the first answer to an orphaned question", func(t *testing.T) {
 		t.Parallel()
 
 		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
 			t,
-			store.PendingInteractionKindPermission,
-			store.PendingInteractionPayload{Decisions: []string{"allow-once", "reject-once"}},
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{Choices: []string{"allow-once", "reject-once"}},
 		)
 		creator := createSession(t, h)
 		registerManagerInputQueueSession(t, catalog, h, creator)
 		ctx := WithActingSession(testutil.Context(t), creator.ID)
-		result, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
-			RequestID: "request-orphan",
-			Decision:  "allow-once",
-		})
+		result, err := restarted.ResolveOrphanedClarification(ctx,
+			toolspkg.Scope{SessionID: sessionID, WorkspaceID: h.workspaceID, Operator: true},
+			"request-orphan", toolspkg.ClarifyAnswerRequest{ChoiceIndex: new(0)})
 		if err != nil {
-			t.Fatalf("ApprovePermission(orphan) error = %v", err)
+			t.Fatalf("ResolveOrphanedClarification(orphan) error = %v", err)
 		}
 		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
-			result.ResolvedDecision != "allow-once" {
-			t.Fatalf("ApprovePermission(orphan) = %#v", result)
+			result.ResolvedAnswer != "allow-once" {
+			t.Fatalf("ResolveOrphanedClarification(orphan) = %#v", result)
 		}
 		assertOrphanResolutionQueue(t, catalog, sessionID, "Response: allow-once")
 		assertOrphanContinuationOrigin(t, catalog, sessionID, creator.ID)
@@ -1717,16 +1769,15 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			t.Fatalf("resolver = %#v, want %#v", got, wantResolver)
 		}
 
-		duplicate, err := restarted.ApprovePermission(ctx, sessionID, acp.ApproveRequest{
-			RequestID: "request-orphan",
-			Decision:  "reject-once",
-		})
+		duplicate, err := restarted.ResolveOrphanedClarification(ctx,
+			toolspkg.Scope{SessionID: sessionID, WorkspaceID: h.workspaceID, Operator: true},
+			"request-orphan", toolspkg.ClarifyAnswerRequest{ChoiceIndex: new(1)})
 		if err != nil {
-			t.Fatalf("ApprovePermission(duplicate) error = %v", err)
+			t.Fatalf("ResolveOrphanedClarification(duplicate) error = %v", err)
 		}
 		if duplicate.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
-			duplicate.ResolvedDecision != "allow-once" {
-			t.Fatalf("ApprovePermission(duplicate) = %#v", duplicate)
+			duplicate.ResolvedAnswer != "allow-once" {
+			t.Fatalf("ResolveOrphanedClarification(duplicate) = %#v", duplicate)
 		}
 		assertOrphanResolutionQueue(t, catalog, sessionID, "Response: allow-once")
 	})
@@ -3854,6 +3905,22 @@ func (d *runtimeConfigRecordingDriver) configSnapshots() []acp.RuntimeConfig {
 	return result
 }
 
+type observedQuestionScan struct {
+	*globaldb.GlobalDB
+	empty chan struct{}
+}
+
+func (s *observedQuestionScan) NextRestartQuestion(ctx context.Context) (string, string, time.Time, error) {
+	id, question, deadline, err := s.GlobalDB.NextRestartQuestion(ctx)
+	if err == nil && question == "" {
+		select {
+		case s.empty <- struct{}{}:
+		default:
+		}
+	}
+	return id, question, deadline, err
+}
+
 func newOrphanResolutionHarness(
 	t *testing.T,
 	kind string,
@@ -3929,6 +3996,20 @@ func newScopedOrphanResolutionHarness(
 		append(restartOpts, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))...,
 	)
 	cleanupTestManager(t, restarted)
+	if kind == store.PendingInteractionKindPermission {
+		// Model a legacy row from a release that could orphan permission requests.
+		if _, err := catalog.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+			InteractionID: "interaction-orphan", Status: store.PendingInteractionStatusOrphaned, At: restarted.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := restarted.ApprovePermission(ctx, target.ID, acp.ApproveRequest{
+			RequestID: "request-orphan", Decision: "allow-once",
+		}); !errors.Is(err, ErrPendingPermissionCanceled) {
+			t.Fatalf("legacy orphan approval = %v", err)
+		}
+		return h, restarted, catalog, target.ID
+	}
 	orphaned, err := restarted.RecoverPendingInteractions(ctx, target.ID)
 	if err != nil {
 		t.Fatalf("RecoverPendingInteractions() error = %v", err)

@@ -42,6 +42,7 @@ type clarifyBridge struct {
 	keepalive         ClarifyKeepalive
 	newPingTicker     func(time.Duration) (<-chan time.Time, func())
 	closed            bool
+	suspended         atomic.Bool
 	waiters           sync.WaitGroup
 }
 
@@ -262,22 +263,23 @@ func (b *clarifyBridge) awaitClarifyResolution(
 		go b.runKeepalive(handle, done)
 	}
 	defer close(done)
-	for {
-		select {
-		case result := <-handle.result:
-			return result.answer, result.err
-		case <-timerC:
-			fallback := toolspkg.ClarifyAnswer{Fallback: true, ChoiceIndices: []int{}}
-			b.completeAutomatic(handle, toolspkg.ClarifyStatusTimedOut, fallback, nil)
-		case <-ctx.Done():
-			b.completeAutomatic(
-				handle,
-				toolspkg.ClarifyStatusCanceled,
-				toolspkg.ClarifyAnswer{},
-				toolspkg.ErrClarifyCanceled,
-			)
-		}
+	select {
+	case result := <-handle.result:
+		return result.answer, result.err
+	case <-timerC:
+		fallback := toolspkg.ClarifyAnswer{Fallback: true, ChoiceIndices: []int{}}
+		b.completeAutomatic(handle, toolspkg.ClarifyStatusTimedOut, fallback, nil)
+	case <-ctx.Done():
+		b.completeAutomatic(
+			handle,
+			toolspkg.ClarifyStatusCanceled,
+			toolspkg.ClarifyAnswer{},
+			toolspkg.ErrClarifyCanceled,
+		)
 	}
+	// During shutdown only Close releases the caller, after the provider has stopped.
+	result := <-handle.result
+	return result.answer, result.err
 }
 
 func (b *clarifyBridge) Pending(

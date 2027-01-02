@@ -1,4 +1,4 @@
-import { parseTimestamp } from "@compozy/client-core";
+import { isEarlierQuestion, parseTimestamp } from "@compozy/client-core";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 import { useLocale } from "@compozy/i18n/react";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -19,6 +19,17 @@ import { sessionTitle } from "./request-entry";
 
 /** Part of the screen height that the body of a dock can take before it scrolls. */
 const DOCK_BODY_SHARE = 0.4;
+
+/** Says that the agent asked before a restart, so an old question does not look new. */
+export function AskedBeforeRestart({ interaction }: Pick<NeedsYouEntry["item"], "interaction">) {
+  const locale = useLocale();
+  if (!isEarlierQuestion(interaction)) return null;
+  return (
+    <Text variant="meta" tone="muted">
+      {m.mobile_needs_you_asked_before_restart({}, { locale })}
+    </Text>
+  );
+}
 
 /** Which session asks, on which computer, and since when (US-017.AC-1). */
 export function CardHeader({

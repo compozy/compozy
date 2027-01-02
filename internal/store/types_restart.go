@@ -8,9 +8,11 @@ import (
 var ErrStaleInterruption = errors.New("store: the interruption is no longer open")
 
 const (
-	RestartItemPending  = "pending"
-	RestartItemTurn     = "turn"
-	RestartOperatorStop = "operator_stop"
+	RestartItemPending        = "pending"
+	RestartItemTurn           = "turn"
+	RestartOperatorStop       = "operator_stop"
+	RestartQuestionExpired    = "question_expired"
+	RestartPermissionCanceled = "canceled_by_restart"
 )
 
 type DaemonRestart struct {

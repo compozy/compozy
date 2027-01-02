@@ -9,6 +9,7 @@ import {
   QuestionnaireActions,
   QuestionnaireCancelDialog,
   QuestionnaireDismiss,
+  QuestionnaireOrigin,
   QuestionnaireRequestStatus,
   QuestionnaireStatus,
   QuestionnaireSteps,
@@ -152,6 +153,7 @@ function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDock
           </Button>
         </div>
       </Dock.Head>
+      <QuestionnaireOrigin model={model} />
       <QuestionnaireSteps model={model} />
     </div>
   );

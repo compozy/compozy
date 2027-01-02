@@ -3656,7 +3656,7 @@ test.describe("provider quota wait E2E-003", () => {
   });
 });
 
-/** An agent with one turn that ends, one that only a restart can end, and the reply after it. */
+/** An agent with a turn that ends, one that only a restart can end, one that asks, and the replies. */
 function writeRestartFixture(): string {
   const target = path.join(
     mkdtempSync(path.join(os.tmpdir(), "compozy-restart-fixture-")),
@@ -3680,6 +3680,28 @@ function writeRestartFixture(): string {
           { kind: "assistant", text: "Two of six coupon tests are migrated." },
           { kind: "driver_control", driver_control: { action: "block_until_cancel" } },
         ],
+      },
+      {
+        name: "asks",
+        match: { user_text: "refund order 4182" },
+        steps: [
+          {
+            kind: "native_tool_call",
+            tool_id: "compozy__clarify",
+            tool_call_id: "refund-currency",
+            raw_input: {
+              question: "Which currency does the refund use?",
+              choices: ["BRL, like the order", "USD, like the account"],
+            },
+          },
+          { kind: "assistant", text: "The refund went out before the restart." },
+        ],
+      },
+      {
+        // Only the turn that carries the answer of the operator gets this reply.
+        name: "answered",
+        match: { user_text_contains: "BRL, like the order" },
+        steps: [{ kind: "assistant", text: "The refund of order 4182 is in BRL." }],
       },
       {
         name: "continued",
@@ -3765,5 +3787,48 @@ test.describe("session status after a restart E2E-001", () => {
     await expect(sessionWin.getByTestId("session-restart")).toContainText("The agent continued.");
     await expect(rowOf(cut.session.id)).not.toContainText("Interrupted");
     await browserArtifacts.captureScreenshot("e2e-001-restart-continued", appPage);
+  });
+
+  test("E2E-003: a question from before a restart takes its answer in the dock, and the turn continues with it", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    test.setTimeout(240_000);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const { session, sessionWin, ui } = await openSessionWindow(
+      runtime,
+      appPage,
+      restartAgent,
+      workspace.id
+    );
+    const clarify = sessionClarifySelectors(sessionWin);
+    await ui.composerTextarea.fill("refund order 4182");
+    await ui.composerTextarea.press("Enter");
+    await expect(clarify.question).toContainText("Which currency does the refund use?");
+
+    await restartDaemon(runtime);
+    await appPage.goto(runtime.url(sessionPath(restartAgent, session.id)), {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(clarify.card).toHaveCount(1);
+    await expect(clarify.card).toContainText("Asked before a restart");
+    await expect(sessionWin.getByTestId("session-restart")).toContainText(
+      "The question still waits for you."
+    );
+    const row = sessionWin.getByTestId(`session-sidebar-session-${session.id}`).locator("..");
+    await expect(row.locator('[data-badge="waiting-for-input"]')).toBeVisible();
+    await browserArtifacts.captureScreenshot("e2e-003-question-after-restart", appPage);
+
+    await clarify.choice(0).click();
+    await clarify.submit.click();
+    await expect(clarify.card).toHaveCount(0);
+    await expect(ui.chatView).toContainText("The refund of order 4182 is in BRL.", {
+      timeout: 60_000,
+    });
+    await expect(ui.chatView).not.toContainText("The refund went out before the restart.");
+    await expect(sessionWin.getByTestId("session-restart")).toContainText("The agent continued.");
+    await browserArtifacts.captureScreenshot("e2e-003-question-answered", appPage);
   });
 });

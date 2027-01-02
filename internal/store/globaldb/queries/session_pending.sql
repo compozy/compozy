@@ -36,3 +36,19 @@ SELECT interaction_id, session_id, kind, provider_request_id, turn_id, title, pa
 FROM session_pending_interactions
 WHERE session_id = sqlc.arg(session_id) AND (status IN ('pending', 'orphaned') OR resolved_at >= sqlc.arg(since))
 ORDER BY created_at, interaction_id;
+
+-- name: NextRestartQuestion :one
+SELECT interaction_id, session_id, expires_at FROM session_pending_interactions
+WHERE status = 'orphaned' AND kind = 'clarify' AND expires_at IS NOT NULL
+ORDER BY expires_at, interaction_id LIMIT 1;
+
+-- name: RecordRestartPermissions :exec
+INSERT INTO daemon_restart_items(restart_id, kind, item_id, session_id, workspace_id, profile_id, outcome, reason, updated_at)
+SELECT r.id, 'permission', p.interaction_id, s.id, s.workspace_id, s.profile_id, 'ended', p.resolution, sqlc.arg(stamp)
+FROM session_restart_notes n JOIN sessions s ON s.id = n.session_id
+JOIN daemon_restarts r ON r.id = n.restart_id
+JOIN json_each(n.items_json, '$.items') j
+JOIN session_pending_interactions p ON p.session_id = n.session_id AND p.interaction_id = json_extract(j.value, '$.id')
+WHERE n.restart_id = sqlc.arg(restart_id) AND json_extract(j.value, '$.kind') = 'permission'
+ AND p.kind = 'permission' AND p.resolution = 'canceled_by_restart'
+ON CONFLICT DO NOTHING;

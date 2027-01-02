@@ -346,7 +346,7 @@ export interface PermissionExpiredReceiptCopy {
 
 /**
  * Why a permission ask settled without a decision: `restart` only when the daemon
- * recorded `failed-by-restart`; any other canceled row is a plain cancellation whose
+ * recorded one as the resolution; any other canceled row is a plain cancellation whose
  * cause the daemon did not name.
  */
 export type PermissionExpiredCause = "restart" | "canceled" | "expired";

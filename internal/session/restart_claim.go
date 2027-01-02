@@ -110,13 +110,16 @@ func (m *Manager) evaluateInterruption(
 	if claim.Actor != restartAgent && claim.Actor != restartOperator {
 		return restartPermissionsChangedReason, nil
 	}
+	if claim.Question != nil && row.State != store.InterruptionAsking {
+		return restartPendingInteractionReason, nil
+	}
 	if row.State == store.InterruptionAsking {
 		if claim.Question == nil || claim.Question.InteractionID != row.QuestionID {
 			return restartPendingInteractionReason, nil
 		}
 		cp.Reason = ""
 	}
-	if row.Reason == "question_expired" && restartOverride(claim.Actor, row.Reason) {
+	if row.Reason == store.RestartQuestionExpired && restartOverride(claim.Actor, row.Reason) {
 		cp.Reason = ""
 	}
 	if m.restartBoot.paused && !restartOverride(claim.Actor, restartCrashLoopReason) {
@@ -170,18 +173,25 @@ func (m *Manager) refreshContinueEligibility(ctx context.Context, info *Info) er
 		InterruptionClaim{Actor: restartOperator},
 	)
 	s.CanContinue = err == nil && reason == ""
+	if s.CanContinue {
+		s.Reason, s.MissingPath = "", ""
+	}
 	return err
 }
 
 // A human message must classify an upgraded session before admission. Only the
 // admission transaction can decide whether the message supersedes the old turn.
-func (m *Manager) prepareInterruptionInput(ctx context.Context, req *promptRequest, mode BusyInputMode) error {
+func (m *Manager) prepareInterruptionInput(
+	ctx context.Context,
+	req *promptRequest,
+	mode BusyInputMode,
+) (string, error) {
 	if !req.humanIngress {
-		return nil
+		return "", nil
 	}
 	row, err := m.checkedInterruption(ctx, req.target, false)
 	if err != nil || row == nil {
-		return err
+		return "", err
 	}
 	// A queued operator message can replace an interruption, even before the upgrade pass reaches it.
 	// A personal stop and input directed at a specific live turn still require an active session.
@@ -189,7 +199,7 @@ func (m *Manager) prepareInterruptionInput(ctx context.Context, req *promptReque
 		row.State != store.InterruptionUnchecked {
 		meta, err := m.readMetaWithContext(ctx, req.target)
 		if err != nil {
-			return err
+			return "", err
 		}
 		req.resumeStopped = State(meta.State) == StateStopped &&
 			isDaemonShutdownStop(sessionMetaStopReason(&meta), meta.StopActor, meta.StopDetail)
@@ -197,7 +207,10 @@ func (m *Manager) prepareInterruptionInput(ctx context.Context, req *promptReque
 	if !req.hasPromptAdmissionIdentity() {
 		req.messageID, req.idempotencyKey = req.turnID, req.turnID
 	}
-	return nil
+	if row.State == store.InterruptionAsking {
+		return row.QuestionID, nil
+	}
+	return "", nil
 }
 
 // A missing root also makes each child path look absent. Check the root first.

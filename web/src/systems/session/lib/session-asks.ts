@@ -29,7 +29,7 @@ import { sessionAskAction } from "./session-ask-action";
 export const SESSION_ASK_CHOICE_LIMIT = 3;
 
 /** A browser sign-in is stored as a question, but only the Browser can answer it. */
-const BROWSER_SIGN_IN_TOOL = "compozy__browser_request_login";
+export const BROWSER_SIGN_IN_TOOL = "compozy__browser_request_login";
 
 export interface SessionAskChoice {
   id: string;

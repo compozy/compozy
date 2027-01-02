@@ -34,7 +34,6 @@ export {
   pendingCredentialCount,
   pendingInteractionReason,
   pendingPermissionCount,
-  RESTART_EXPIRED_RESOLUTION,
 } from "./lib/session-pending-interactions";
 export {
   SessionBadgeGlyph,

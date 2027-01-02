@@ -154,9 +154,13 @@ func updateInterruptionItem(
 	if err != nil || !retained {
 		return err
 	}
+	kind := store.RestartItemTurn
+	if row.QuestionID != "" {
+		kind = "question"
+	}
 	if err := q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,
-		Kind:        store.RestartItemTurn,
+		Kind:        kind,
 		ItemID:      row.TurnID,
 		SessionID:   row.SessionID,
 		WorkspaceID: row.WorkspaceID,
@@ -193,17 +197,8 @@ func claimInterruptionInput(
 		return store.ErrStaleInterruption
 	}
 	if claim.Question != nil {
-		if row.QuestionID == "" || row.QuestionID != claim.Question.InteractionID {
-			return store.ErrStaleInterruption
-		}
-		change := claim.Question.Normalize()
-		change.ContinuationInput = nil
-		result, err := transitionPendingInteraction(ctx, exec, change)
-		if err != nil {
+		if err := claimRestartQuestion(ctx, exec, row, *claim.Question, now); err != nil {
 			return err
-		}
-		if result.Outcome == store.PendingInteractionOutcomeAlreadyResolved {
-			return store.ErrStaleInterruption
 		}
 	}
 	n, err := q.ClaimSessionInterruption(

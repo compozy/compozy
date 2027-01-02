@@ -34,6 +34,8 @@ export interface Questionnaire {
   batch: boolean;
   questions: readonly QuestionnaireQuestion[];
   deadline: string | null;
+  /** The agent asked before a restart. The answer starts the session again. */
+  askedBeforeRestart: boolean;
 }
 
 /** The operator's local draft for one question: a selected choice or written text. */
@@ -94,6 +96,7 @@ export function questionnaireFromPending(pending: ClarificationPending): Questio
         },
       ],
       deadline: pending.deadline ?? null,
+      askedBeforeRestart: pending.askedBeforeRestart === true,
     };
   }
   return {
@@ -102,6 +105,7 @@ export function questionnaireFromPending(pending: ClarificationPending): Questio
     batch,
     questions: items.map(questionFromItem),
     deadline: pending.deadline ?? null,
+    askedBeforeRestart: pending.askedBeforeRestart === true,
   };
 }
 

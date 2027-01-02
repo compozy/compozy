@@ -641,6 +641,20 @@ describe("attention block [UT-051]", () => {
     expect(screen.getByTestId("permission-allow-once")).toBeInTheDocument();
   });
 
+  it("Should answer a question from before a restart, which the clarification read does not have", async () => {
+    io.clarifications.mockResolvedValue([]);
+    io.answer.mockResolvedValueOnce({} as never);
+    const earlier = ask({ status: "orphaned", choices: ["Keep the column", "Drop the column"] });
+    io.sessions.set("sess-api", live(session("sess-api", { pending_interactions: [earlier] })));
+    renderBlocks([attentionBlock()]);
+
+    expect(await screen.findByTestId("clarification-dock-origin")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Keep the column"));
+    await userEvent.click(screen.getByTestId("clarification-dock-submit"));
+    await waitFor(() => expect(io.answer).toHaveBeenCalledTimes(1));
+    expect(io.clarifications).not.toHaveBeenCalled();
+  });
+
   it("Should only reject a permission whose action the computer does not send completely", async () => {
     const read = io.sessions.get("sess-web")!.data!;
     const asks = read.pending_interactions!.map(item => ({

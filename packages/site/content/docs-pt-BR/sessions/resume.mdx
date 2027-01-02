@@ -31,12 +31,16 @@ Após uma reinicialização, o app web e o celular podem mostrar estes estados d
 
 No app web, a conversa tem uma linha para cada turno interrompido. Se o turno não continuou, a linha informa o motivo. Ela também mostra **Continuar** quando o daemon pode continuar o turno. Sem **Continuar**, siga a orientação do motivo ou envie uma mensagem. Uma mensagem nova substitui o turno interrompido. Para manter a sessão sem mais trabalho, marque-a como vista. A sessão passa a mostrar **Ociosa**, e a conversa mantém **Continuar**.
 
+Uma pergunta do agente continua aberta após a reinicialização, com o prazo original. A sessão aguarda a sua resposta, e o cartão da pergunta mostra **Feita antes de uma reinicialização**. A sua resposta inicia a sessão novamente, e o agente continua com ela. Selecione **Cancelar** para continuar sem resposta. Se você enviar uma mensagem, ela é executada e a pergunta é encerrada. Se o prazo terminar antes, a sessão mostra **Interrompida** com **Continuar**.
+
+Uma reinicialização cancela um pedido de permissão pendente, e a conversa mostra o cancelamento. O turno continua, e o agente pede novamente se ainda precisar da permissão.
+
 Durante a recuperação, a sessão mantém os prompts e avisos aceitos na fila após o turno interrompido.
 Se o turno terminar durante o encerramento, as sessões elegíveis reabrem para processar a fila sem repetir o turno.
 Se outro turno começar antes da retomada, o daemon registra `session.restart_skipped` com o motivo `superseded`.
 O próximo prompt avisa o agente sobre a interrupção.
 
-A continuação automática pausa se houver solicitações de permissão ou esclarecimento pendentes ou mudanças de runtime, vínculo com o provider, permissões ou worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
+A continuação automática pausa se houver uma pergunta aberta ou mudanças de runtime, vínculo com o provider, permissões ou worktree. Também pausa para comandos de manutenção, sessões arquivadas ou quando se esgotam as tentativas. O CompozyOS nunca retoma um turno já concluído. O limite padrão é de três tentativas de recuperação em cinco minutos. Após uma pausa, inspecione a sessão antes de enviar outro prompt. Subagentes e Loops mantêm os respectivos responsáveis pela recuperação e aplicam as mesmas verificações de segurança na reinicialização.
 
 Workers criados com `compozy__session_spawn` também retomam o trabalho interrompido e recuperam os monitores. O TTL, os limites de criação, o estado de arquivamento e `auto_stop_on_parent` continuam valendo. Um worker expirado ou cuja sessão pai obrigatória não possa ser retomada permanece parado. Com `notify_creator`, o daemon aguarda a decisão de retomada. Se a sessão filha retomar o trabalho, a sessão pai não recebe aviso de encerramento. Caso contrário, o aviso informa o motivo da recusa ou confirma que nenhum turno precisava de retomada. O registro de parada persiste mesmo se houver outra reinicialização antes da decisão. Avisos já aceitos não reabrem uma sessão pai ociosa. Sessões filhas arquivadas ou expiradas não repetem avisos. Se não puder ler o comprovante da filha, o daemon registra o problema e continua a recuperação das demais sessões.
 

@@ -23,7 +23,7 @@ func (m *Manager) cancelOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, cancelErr
 	}
 	if commit.Interaction != nil && commit.Interaction.Status == store.PendingInteractionStatusCanceled {
-		if err := m.publishOrphanClarifyCancellation(ctx, *commit.Interaction); err != nil {
+		if err := m.publishOrphanClarification(ctx, *commit.Interaction); err != nil {
 			return toolspkg.ClarifyAnswerResult{}, err
 		}
 	}
@@ -41,7 +41,7 @@ func (m *Manager) cancelOrphanedClarification(
 	}, nil
 }
 
-func (m *Manager) publishOrphanClarifyCancellation(ctx context.Context, interaction store.PendingInteraction) error {
+func (m *Manager) publishOrphanClarification(ctx context.Context, interaction store.PendingInteraction) error {
 	meta, err := m.readMetaWithContext(ctx, interaction.SessionID)
 	if err != nil {
 		return err
@@ -70,8 +70,16 @@ func (m *Manager) publishOrphanClarifyCancellation(ctx context.Context, interact
 	if interaction.ResolvedAt != nil {
 		at = *interaction.ResolvedAt
 	}
+	status := toolspkg.ClarifyStatus(interaction.Status)
+	var answer *toolspkg.ClarifyAnswer
+	switch status {
+	case toolspkg.ClarifyStatusResolved:
+		answer = new(restoredClarifyAnswer(interaction.Payload.Answer))
+	case toolspkg.ClarifyStatusTimedOut:
+		answer = &toolspkg.ClarifyAnswer{Fallback: true}
+	}
 	return m.appendClarifyTranscriptEvent(ctx, toolspkg.ClarifyEvent{
-		Status:     toolspkg.ClarifyStatusCanceled,
+		Status: status, Answer: answer,
 		Request:    request,
 		ResolvedBy: interaction.ResolvedBy,
 		Resolver:   interaction.Payload.Resolver,

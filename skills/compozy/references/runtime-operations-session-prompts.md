@@ -41,18 +41,22 @@ badge, and `--all-workspaces` to read every project plus User. `--summary` retur
 `finished`, and per-workspace totals across the whole catalog. Attention lists default to
 `--sort attention`, ordered by the latest attention transition with a stable session-ID tie-break.
 
-`compozy session interactions <session-id>` lists the sanitized pending and restart-orphaned
-questions and permission requests. The same projection is available from
-`GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions` and is embedded in session
-detail and status payloads. Interaction IDs are durable across daemon restart; resolve the returned
-ID through the existing approve or clarify-answer surface instead of matching display text.
+`compozy session interactions <session-id>` lists pending requests and questions that survived a daemon restart.
+Session detail, `compozy session status <session-id> -o json` and
+`GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions` show the same sanitized requests.
 
-Resolution outcomes are explicit. A live permission decision reports `applied`, and a live
-clarification answer reports `answered`. Resolving an orphaned request reports
-`resolved-after-restart`; repeating that resolution reports `already-resolved` with the original
-winning decision or answer. `queue-full` leaves the interaction untouched and is safe to retry.
-`compozy session status <session-id> -o json` returns both the canonical badge and this same bounded
-pending-interaction projection.
+Use `provider_request_id` to answer a question. After a restart, a blocking question keeps its original deadline.
+An answer starts one continuation with the question, the answer and the restart note.
+Send `cancel: true` to skip the question and continue without an answer.
+A new operator message replaces the interrupted turn and cancels the question.
+After expiry, the reason is `question_expired`. Only the operator can use Continue for this reason.
+
+A daemon restart cancels pending permission requests with `canceled_by_restart`.
+The turn continues. Request permission again if the action is still necessary. Never approve the old request.
+
+A live permission decision returns `applied`. A live answer returns `answered`.
+An answer after a restart returns `resolved-after-restart`. A repeated answer returns `already-resolved` with the stored answer.
+If the result is `queue-full`, the question stays open. Retry the answer after the queue has space.
 
 When a provider ends its permission request early or its connection closes, the interaction becomes
 `timed_out` with `resolution: "expired-by-provider"` and `resolved_by: "provider"`. Cancellation of

@@ -35,7 +35,8 @@ describe("restart lifecycle events", () => {
 
   function renderRestart(
     restart: SessionPayload["restart"],
-    event: AgentEventPayload = interruption
+    event: AgentEventPayload = interruption,
+    questionTurnId?: string
   ) {
     const queryClient = new QueryClient();
     const reread = vi.spyOn(queryClient, "invalidateQueries");
@@ -44,6 +45,7 @@ describe("restart lifecycle events", () => {
         <SessionRuntimeRenderProvider
           sessionId={SESSION_ID}
           sessionProfileName="default"
+          sessionQuestionTurnId={questionTurnId}
           sessionRestart={current}
           workspaceId={WORKSPACE_ID}
         >
@@ -100,6 +102,18 @@ describe("restart lifecycle events", () => {
     });
     expect(screen.getByTestId("session-restart")).toHaveTextContent(
       "The project folder ~/dev/billing is missing. Put it back, and you can continue here."
+    );
+  });
+
+  // The daemon reports `continuing` while the question is open, and nothing runs before the answer.
+  it("says that the question still waits, not that the agent is continuing", () => {
+    renderRestart(
+      { ...interrupted("", false), state: "continuing" },
+      interruption,
+      interruption.turn_id
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /^CompozyOS restarted on July 7 at .+\. The question still waits for you\.$/
     );
   });
 
@@ -379,13 +393,20 @@ describe("CompozyEventDataRenderer", () => {
 });
 
 describe("CompozyPermissionDataRenderer", () => {
-  it("Should replace the waiting line with an expired receipt once the daemon expired the ask", () => {
-    renderPermissionWithContext(pendingTerminalPermission, new Map([["req-1", restartExpired()]]));
+  it.each([
+    "canceled_by_restart",
+    // Records of earlier versions keep this value.
+    "failed-by-restart",
+  ])("Should say that the restart closed the ask for the resolution %s", resolution => {
+    renderPermissionWithContext(
+      pendingTerminalPermission,
+      new Map([["req-1", restartExpired({ resolution })]])
+    );
 
     const receipt = screen.getByTestId("permission-expired-receipt");
     expect(receipt).toHaveAttribute("data-tone", "neutral");
     expect(receipt).toHaveAttribute("data-cause", "restart");
-    expect(receipt).toHaveAttribute("data-resolution", "failed-by-restart");
+    expect(receipt).toHaveAttribute("data-resolution", resolution);
     expect(receipt).toHaveAttribute("data-resolved-by", "system");
     expect(receipt).toHaveTextContent(
       "Not decided · CompozyOS restarted before you answered — bun test did not run · asked"

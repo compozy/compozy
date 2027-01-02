@@ -105,8 +105,8 @@ export interface PermissionExpiredReceiptProps {
 
 /**
  * Receipt for an ask settled without a decision, from its canonical event or durable row. Neutral tone — nobody
- * decided, nothing was refused. The restart is named only when the row's resolution is
- * `failed-by-restart`; any other canceled row reads as a plain cancellation.
+ * decided, nothing was refused. The restart is named only when the row's resolution
+ * names it; any other canceled row reads as a plain cancellation.
  */
 export function PermissionExpiredReceipt({
   permission,

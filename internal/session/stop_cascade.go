@@ -57,7 +57,7 @@ func (m *Manager) onStopCommitted(ctx context.Context, target *Session, run *ses
 			m.sessionLogger(target).WarnContext(cleanup, "session: cancel stop waits failed", "error", err)
 		}
 	}
-	if err := m.cancelSessionInteractions(cleanup, target.ID, "session-stopped"); err != nil {
+	if err := m.cancelSessionInteractions(cleanup, target.ID, interactionSessionStopped); err != nil {
 		m.sessionLogger(target).WarnContext(cleanup, "session: cancel pending interactions failed", "error", err)
 	}
 }

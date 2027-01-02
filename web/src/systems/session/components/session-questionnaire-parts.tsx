@@ -42,6 +42,18 @@ export function QuestionnaireRequestStatus({ model }: ModelProps) {
   );
 }
 
+/** Says that the question is from before a restart, so an old request does not look new. */
+export function QuestionnaireOrigin({ model }: ModelProps) {
+  const locale = useLocale();
+
+  if (!model.questionnaire.askedBeforeRestart) return null;
+  return (
+    <p className="text-meta text-subtle" data-testid="clarification-dock-origin">
+      {m.composer_asked_before_a_restart({}, { locale })}
+    </p>
+  );
+}
+
 /** One segment per question: answered, unanswered or current. A segment opens its question. */
 export function QuestionnaireSteps({ model }: ModelProps) {
   const locale = useLocale();

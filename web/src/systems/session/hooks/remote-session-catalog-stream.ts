@@ -5,6 +5,7 @@ import type { ComputerId } from "@/lib/computer-scope";
 import { invalidateAgentInstances, type AgentInstanceWirePayload } from "@/systems/agent";
 
 import { sessionKeys } from "../lib/query-keys";
+import { isLiveQuestionRead } from "../lib/session-catalog-change-scope";
 import { sessionCatalogStreamURL } from "../lib/session-catalog-stream-coverage";
 import {
   AGENT_INSTANCE_UPDATED_EVENT,
@@ -115,6 +116,9 @@ export function openRemoteSessionCatalogStream(
     wakeLayouts();
     wakeInstances();
     wakeMessages();
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => isLiveQuestionRead(queryKey, keys),
+    });
   };
   const wakeCatalog = (payload: SessionCatalogEventPayload) => {
     if (payload.activity_only !== true) {

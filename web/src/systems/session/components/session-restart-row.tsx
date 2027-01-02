@@ -28,7 +28,13 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
   const record = useRestartRecord(events);
   const nowMs = useRelativeTick(record?.turnId ?? "");
   const view = record
-    ? restartLineView({ record, restart: session?.sessionRestart, nowMs, locale })
+    ? restartLineView({
+        record,
+        restart: session?.sessionRestart,
+        questionTurnId: session?.sessionQuestionTurnId,
+        nowMs,
+        locale,
+      })
     : null;
   const interruptionId = view?.kind === "notice" ? view.interruptionId : null;
   const { rowRef, onAction } = useRestartRowFocus(interruptionId !== null);

@@ -1953,6 +1953,7 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 		t.Parallel()
 		admissions := openManagerInputQueueStore(t)
 		h := newHarness(t, WithSessionPromptAdmissionStore(admissions),
+			WithSessionInputQueueStore(admissions),
 			WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 			WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 		registerManagerInputQueueWorkspace(t, admissions, h)
@@ -1978,6 +1979,7 @@ func TestResumeInterruptedSessionCrashLoop(t *testing.T) {
 				t.Fatal(err)
 			}
 			h.manager = newManagerWithHarness(t, h, WithSessionPromptAdmissionStore(admissions),
+				WithSessionInputQueueStore(admissions),
 				WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
 				WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace))
 			resumed, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID)

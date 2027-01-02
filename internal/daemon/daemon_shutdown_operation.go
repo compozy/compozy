@@ -99,6 +99,9 @@ func (d *Daemon) runShutdownOperation(
 	checkpointErr := d.timeShutdownPhase(shutdownCtx, "drain_and_checkpoint_sessions", func() error {
 		return d.prepareShutdownSessions(shutdownCtx, targets.sessions)
 	})
+	if targets.clarify != nil {
+		targets.clarify.Suspend()
+	}
 	shutdownErr := d.shutdownDetached(shutdownCtx, operation, targets)
 	operation.sessionShutdownIncomplete = targets.sessionShutdownIncomplete
 	// An injected logger may already be closed. The default logger still records the total.

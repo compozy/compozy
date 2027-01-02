@@ -544,6 +544,40 @@ func TestClarifyBridgeFailurePaths(t *testing.T) {
 		})
 	}
 
+	t.Run("Should release the caller without a terminal event on daemon shutdown (UT-030)", func(t *testing.T) {
+		t.Parallel()
+		publisher := newClarifyPublisherStub()
+		bridge := newTestClarifyBridge(t, time.Minute, publisher)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		scope := testClarifyScope()
+		result := askClarificationWithContext(ctx, bridge, scope, toolspkg.ClarifyQuestion{Question: "Continue?"})
+		publisher.await(t)
+		bridge.Suspend()
+		cancel()
+		bridge.CancelSession(scope.SessionID)
+		assertClarifyBlocked(t, result)
+		if _, err := bridge.Ask(
+			t.Context(),
+			scope,
+			toolspkg.ClarifyQuestion{Question: "New?"},
+		); !errors.Is(
+			err,
+			toolspkg.ErrClarifyClosed,
+		) {
+			t.Fatalf("new question during shutdown = %v", err)
+		}
+		if err := bridge.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := awaitClarifyResult(t, result); !errors.Is(got.err, toolspkg.ErrClarifyClosed) {
+			t.Fatalf("suspended caller = %v", got.err)
+		}
+		if got := publisher.statuses(); len(got) != 1 || got[0] != toolspkg.ClarifyStatusPending {
+			t.Fatalf("suspension published a result: %v", got)
+		}
+	})
+
 	t.Run("Should cancel and join callers before closing", func(t *testing.T) {
 		t.Parallel()
 

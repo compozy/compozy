@@ -149,17 +149,8 @@ func transitionPendingInteraction(
 	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if normalized.Status == store.PendingInteractionStatusResolved &&
-		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
-			strings.HasPrefix(normalized.ResolvedBy, "device:")) {
-		if err := resetLineageUnattended(
-			ctx,
-			sqlcgen.New(exec),
-			interaction.SessionID,
-			store.FormatTimestamp(normalized.At),
-		); err != nil {
-			return store.SessionAttentionCommit{}, err
-		}
+	if err := recordInteractionEffects(ctx, sqlcgen.New(exec), interaction, normalized); err != nil {
+		return store.SessionAttentionCommit{}, err
 	}
 	delta := 0
 	if normalized.Status != store.PendingInteractionStatusOrphaned {
@@ -192,6 +183,41 @@ func transitionPendingInteraction(
 	return store.SessionAttentionCommit{
 		Before: before, After: after, Interaction: &updated, Outcome: outcome,
 	}, nil
+}
+
+func recordInteractionEffects(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	interaction store.PendingInteraction,
+	normalized store.PendingInteractionTransition,
+) error {
+	// A crash must not separate the cancellation from the note for the next provider.
+	if interaction.Kind == store.PendingInteractionKindPermission &&
+		normalized.Status == store.PendingInteractionStatusCanceled &&
+		normalized.Resolution == store.RestartPermissionCanceled {
+		item, err := json.Marshal(struct {
+			Kind string `json:"kind"`
+			ID   string `json:"id"`
+		}{Kind: interaction.Kind, ID: interaction.InteractionID})
+		if err != nil {
+			return err
+		}
+		_, err = q.AddRestartNoteItem(ctx, sqlcgen.AddRestartNoteItemParams{
+			SessionID: interaction.SessionID, RestartID: normalized.RestartID,
+			Item: string(item), Stamp: store.FormatTimestamp(normalized.At),
+		})
+		return err
+	}
+	if normalized.Status == store.PendingInteractionStatusTimedOut &&
+		interaction.Kind == store.PendingInteractionKindClarify {
+		return expireQuestionInterruption(ctx, q, interaction, normalized.At)
+	}
+	if normalized.Status == store.PendingInteractionStatusResolved &&
+		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||
+			strings.HasPrefix(normalized.ResolvedBy, "device:")) {
+		return resetLineageUnattended(ctx, q, interaction.SessionID, store.FormatTimestamp(normalized.At))
+	}
+	return nil
 }
 
 func enqueueInteractionContinuation(

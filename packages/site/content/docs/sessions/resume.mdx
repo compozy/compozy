@@ -42,15 +42,24 @@ gives the reason. It also shows **Continue** when the daemon can continue the tu
 what the reason says, or send a message. A new message replaces the interrupted turn. To keep a session
 without more work, mark it as seen. The session then shows **Idle**, and the transcript keeps **Continue**.
 
+A question of the agent stays open after a restart, with its original deadline. The session needs your input,
+and the question card says **Asked before a restart**. Your answer starts the session again, and the agent
+continues with it. Select **Cancel** to continue without an answer. If you send a message instead, the
+message runs and the question closes. If the deadline passes first, the session shows **Interrupted** with
+**Continue**.
+
+A restart cancels a pending permission request, and the transcript shows it. The turn continues, and the
+agent asks again if it still needs the permission.
+
 During recovery, the session queues accepted prompts and wakes behind the interrupted turn.
 If a turn finishes during shutdown, eligible sessions reopen for queued input without repeating that turn.
 If a newer turn starts first, the daemon records `session.restart_skipped` with reason `superseded`.
 The next prompt tells the agent about the interruption.
 
-Automatic continuation pauses for pending permission or clarification requests, changed runtime
-selection, provider binding, permissions or worktree, maintenance commands, archived sessions, or
-an exhausted retry budget. A completed turn is never continued again. The default limit is three
-recovery attempts in five minutes; inspect the session before sending a fresh prompt after a pause.
+Automatic continuation pauses for an open question, changed runtime selection, provider binding,
+permissions or worktree, maintenance commands, archived sessions, or an exhausted retry budget. A
+completed turn is never continued again. The default limit is three recovery attempts in five minutes;
+inspect the session before sending a fresh prompt after a pause.
 Subagents and Loops retain their existing recovery owners and apply the same restart safety checks.
 
 Workers created with `compozy__session_spawn` also continue interrupted work and recover their

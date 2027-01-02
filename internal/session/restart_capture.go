@@ -68,8 +68,11 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	// Settle an older interruption before a new capture becomes the latest one.
-	checkpoint, pending, err := m.pendingRestartCheckpoint(ctx, &meta)
+	if sessionMetaStopReason(&meta) != store.StopShutdown {
+		return nil
+	}
+	// A pause prevents dispatch, but the report must include a checkpoint that survived a crash.
+	checkpoint, pending, err := m.unsettledRestartCheckpoint(ctx, &meta)
 	if err != nil {
 		return err
 	}
@@ -77,14 +80,19 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 		if err := m.captureRestartInterruption(ctx, &meta, ""); err != nil {
 			return err
 		}
-		checkpoint, pending, err = m.pendingRestartCheckpoint(ctx, &meta)
+		checkpoint, pending, err = m.unsettledRestartCheckpoint(ctx, &meta)
 	}
-	if err != nil || !pending || !restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+	if err != nil || !pending || checkpoint.Reason == restartUserStopReason {
 		return err
 	}
 	// Repair a crash between the durable checkpoint and the catalog update before qualification.
 	if err := m.projectRestartEvent(ctx, &meta, restartInterruptedEvent, checkpoint); err != nil {
 		return err
+	}
+	// Child owners decide when to resume, but their parents still need the interruption record.
+	if !m.bootProcessesCheckpoint(&meta, checkpoint) ||
+		!restartResumeOwns(normalizeSessionType(Type(meta.SessionType)), meta.Lineage) {
+		return nil
 	}
 	// Leave manual admission available when recovery already requires operator input.
 	// A stopped parent can still reopen before its child enters the pool.
@@ -132,7 +140,7 @@ func (m *Manager) captureRestartInterruption(ctx context.Context, meta *store.Se
 	if reason == "" && PromptDelivery(checkpoint.Delivery).isCommand() {
 		checkpoint.Reason = restartMaintenanceCommandReason
 	}
-	if m.attentionStore != nil && checkpoint.Reason == "" {
+	if m.attentionStore != nil && (checkpoint.Reason == "" || reason == restartUserStopReason) {
 		interactions, err := m.PendingInteractions(ctx, meta.ID, []string{
 			store.PendingInteractionStatusPending, store.PendingInteractionStatusOrphaned,
 		})

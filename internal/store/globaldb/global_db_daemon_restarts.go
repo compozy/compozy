@@ -104,6 +104,13 @@ func (g *SessionRepo) MarkRestartReady(ctx context.Context, id string, at time.T
 		return err
 	}
 	return g.executeWriteQuery(ctx, "globaldb.MarkRestartReady", func(ctx context.Context, q *sqlcgen.Queries) error {
+		stamp := store.FormatTimestamp(at)
+		if err := q.RecordRestartPermissions(
+			ctx,
+			sqlcgen.RecordRestartPermissionsParams{RestartID: id, Stamp: stamp},
+		); err != nil {
+			return err
+		}
 		return q.MarkDaemonRestartReady(
 			ctx,
 			sqlcgen.MarkDaemonRestartReadyParams{ID: id, ReadyAt: store.FormatTimestamp(at)},
