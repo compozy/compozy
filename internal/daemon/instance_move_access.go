@@ -9,9 +9,15 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
+)
+
+const (
+	moveCheckOnTarget = "check_on_target"
+	moveMCPLogins     = "mcp_logins"
 )
 
 func (s *instanceMoveState) describeMove(ctx context.Context, x *instancemove.Transfer, d *moveDefinition,
@@ -30,7 +36,7 @@ func (s *instanceMoveState) describeMove(ctx context.Context, x *instancemove.Tr
 	if n := len(active.Entries) + len(archive.Entries); n > 0 {
 		plan.Moves = append(plan.Moves, instancemove.Item{Code: "memory", Count: int64(n)})
 	}
-	s.moveAccessNames(ctx, x.Source, d.agent, res, &plan.Definition)
+	s.moveAccessNames(ctx, x.Source, d.agent, res, plan)
 	if s.state.toolRegistry != nil {
 		scope := tools.Scope{
 			AgentName:   x.AgentName,
@@ -40,7 +46,7 @@ func (s *instanceMoveState) describeMove(ctx context.Context, x *instancemove.Tr
 		}
 		view, err := s.state.toolRegistry.Get(ctx, scope, tools.ToolIDBrowserOpen)
 		if err == nil && view.Availability.Enabled && view.Availability.Authorized {
-			plan.Missing = append(plan.Missing, instancemove.Item{Code: "browser_logins", Detail: "check_on_target"})
+			plan.Missing = append(plan.Missing, instancemove.Item{Code: "browser_logins", Detail: moveCheckOnTarget})
 		}
 	}
 	return nil
@@ -58,7 +64,8 @@ func moveMCPSource(e instancemove.Endpoint, name string) tools.SourceRef {
 
 // Inspect only reference fields. Commands, headers, input values and environment values stay local.
 func (s *instanceMoveState) moveAccessNames(ctx context.Context, e instancemove.Endpoint, agent *config.AgentDef,
-	res *globaldb.MoveResources, def *instancemove.Definition) {
+	res *globaldb.MoveResources, plan *instancemove.Plan) {
+	def := &plan.Definition
 	names := map[string]bool{}
 	add := func(ref string) {
 		ref = vault.NormalizeRef(ref)
@@ -82,22 +89,9 @@ func (s *instanceMoveState) moveAccessNames(ctx context.Context, e instancemove.
 	for _, ref := range res.VaultRefs {
 		add(ref)
 	}
-	servers := map[string]config.MCPServer{}
-	for i := range agent.MCPServers {
-		server := &agent.MCPServers[i]
-		servers[server.Name] = *server
-	}
-	for _, id := range append(slices.Clone(agent.Tools), res.CheckTools...) {
-		if prefix, ok := strings.CutSuffix(id, "*"); ok {
-			id = prefix + "x"
-		}
-		name, err := tools.MCPToolOwner(tools.ToolID(id))
-		if err != nil {
-			continue
-		}
-		if _, ok := servers[name]; !ok {
-			servers[name] = config.MCPServer{Name: name, Reference: true}
-		}
+	servers, complete := s.moveMCPServers(ctx, agent, res)
+	if !complete {
+		plan.Missing = append(plan.Missing, instancemove.Item{Code: moveMCPLogins, Detail: moveCheckOnTarget})
 	}
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		server := servers[name]
@@ -126,6 +120,45 @@ func (s *instanceMoveState) moveAccessNames(ctx context.Context, e instancemove.
 		}
 	}
 	def.VaultNames = slices.Sorted(maps.Keys(names))
+}
+
+// Keep explicit declarations when a tool or a session grant names the same server.
+func (s *instanceMoveState) moveMCPServers(ctx context.Context, agent *config.AgentDef,
+	res *globaldb.MoveResources) (map[string]config.MCPServer, bool) {
+	servers := map[string]config.MCPServer{}
+	for i := range agent.MCPServers {
+		server := &agent.MCPServers[i]
+		servers[server.Name] = *server
+	}
+	addReference := func(name string) {
+		if _, exists := servers[name]; !exists && name != "" {
+			servers[name] = config.MCPServer{Name: name, Reference: true}
+		}
+	}
+	for _, id := range append(slices.Clone(agent.Tools), res.CheckTools...) {
+		if prefix, ok := strings.CutSuffix(id, "*"); ok {
+			id = prefix + "x"
+		}
+		name, err := tools.MCPToolOwner(tools.ToolID(id))
+		if err == nil {
+			addReference(name)
+		}
+	}
+	if res.Main == "" {
+		return servers, true
+	}
+	authority, ok := s.state.sessions.(session.MCPAuthorityResolver)
+	if !ok {
+		return servers, false
+	}
+	policy, err := authority.EffectiveMCPAuthority(ctx, res.Main)
+	if err != nil {
+		return servers, false
+	}
+	for _, name := range policy.MCPServers {
+		addReference(name)
+	}
+	return servers, true
 }
 
 func moveHasSignIn(ctx context.Context, auth tools.MCPAuthStatusProvider, source tools.SourceRef) bool {
@@ -164,7 +197,7 @@ func missingMoveAccess(ctx context.Context, e instancemove.Endpoint, def *instan
 	var missing []instancemove.Item
 	for _, name := range def.VaultNames {
 		ref := "vault:" + name
-		item := instancemove.Item{Code: "vault", Name: name, Detail: "check_on_target"}
+		item := instancemove.Item{Code: "vault", Name: name, Detail: moveCheckOnTarget}
 		if metadata != nil && vault.ValidateSecretRef(ref) == nil {
 			meta, err := metadata(ctx, ref)
 			if err == nil && meta.Present {
@@ -177,7 +210,7 @@ func missingMoveAccess(ctx context.Context, e instancemove.Endpoint, def *instan
 		missing = append(missing, item)
 	}
 	for _, name := range def.MCPLogins {
-		item := instancemove.Item{Code: "mcp_logins", Name: name, Detail: "check_on_target"}
+		item := instancemove.Item{Code: moveMCPLogins, Name: name, Detail: moveCheckOnTarget}
 		if auth != nil {
 			status, err := auth.Status(ctx, moveMCPSource(e, name), "")
 			if err == nil && status.Status == "authenticated" && !status.Disabled {
