@@ -162,6 +162,7 @@ var completionCommandTable = map[string]completionCommandSpec{
 	"agent instance adopt":              singleArgSpec(kindAgent),
 	"agent instance ensure-main":        singleArgSpec(kindAgent),
 	"agent instance clear-main":         singleArgSpec(kindAgent),
+	"agent instance move-to-computer":   singleArgSpec(kindAgent),
 	"agent instance day-cards":          singleArgSpec(kindAgent),
 	"agent instance reports":            singleArgSpec(kindAgent),
 	"agent instance check":              singleArgSpec(kindAgent),

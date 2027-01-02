@@ -45,7 +45,7 @@ func newAgentInstanceCommand(deps commandDeps) *cobra.Command {
 	parent.AddCommand(
 		newInstanceOperationsCommand(deps), newInstanceDecisionsCommand(deps), newInstanceAlwaysAskCommand(deps),
 		newInstanceGoalsCommand(deps), newInstanceDayCardsCommand(deps),
-		newInstanceSuspiciousContentCommand(deps),
+		newInstanceMoveCommand(deps), newInstanceSuspiciousContentCommand(deps),
 		newAgentInstanceProposalKindsCommand(deps),
 		newInstanceAutomationCommand(deps, followUpsCommand), newInstanceAutomationCommand(deps, autoMemoryCommand),
 		newAgentInstanceProposalCommand(deps, proposalPick, "Pick a proposal"),

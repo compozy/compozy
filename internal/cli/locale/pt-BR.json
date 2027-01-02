@@ -1,4 +1,13 @@
 {
+    "Move an always-on agent to another computer": "Transferir um agente sempre ativo para outro computador",
+    "Target computer name or ID": "Nome ou ID do computador de destino",
+    "Target profile ID": "ID do perfil de destino",
+    "Target workspace ID": "ID do workspace de destino",
+    "Show the plan without moving the agent": "Mostrar o plano sem transferir o agente",
+    "Show the agent move status": "Mostrar o estado da transferência do agente",
+    "Cancel the agent move before confirmation": "Cancelar a transferência do agente antes da confirmação",
+    "Restore the local copy of the agent": "Restaurar a cópia local do agente",
+    "Confirm the restore": "Confirmar a restauração",
     "Show daily briefings": "Mostrar resumos diários",
     "Number of day cards (1-90)": "Número de cartões diários (1-90)",
     "Preview or import a local agent": "Ver a prévia ou importar um agente local",
