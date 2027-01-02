@@ -25,10 +25,11 @@ func (g *SessionRepo) NextRestartQuestion(ctx context.Context) (string, string, 
 // The expiry and the invitation to continue must become visible in the same snapshot.
 func expireQuestionInterruption(
 	ctx context.Context,
-	q *sqlcgen.Queries,
+	exec globalSQLExecutor,
 	question store.PendingInteraction,
 	at time.Time,
 ) error {
+	q := sqlcgen.New(exec)
 	row, err := q.GetOpenSessionInterruption(ctx, question.SessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -54,7 +55,7 @@ func expireQuestionInterruption(
 	if err := markInterruptionAttention(ctx, q, row.SessionID, now); err != nil {
 		return err
 	}
-	return updateInterruptionItem(ctx, q, row, store.InterruptionNeedsYou, store.RestartQuestionExpired, now)
+	return updateInterruptionItem(ctx, exec, row, store.InterruptionNeedsYou, store.RestartQuestionExpired, now)
 }
 
 func claimRestartQuestion(

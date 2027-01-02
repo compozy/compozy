@@ -149,7 +149,7 @@ func transitionPendingInteraction(
 	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if err := recordInteractionEffects(ctx, sqlcgen.New(exec), interaction, normalized); err != nil {
+	if err := recordInteractionEffects(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	delta := 0
@@ -187,10 +187,11 @@ func transitionPendingInteraction(
 
 func recordInteractionEffects(
 	ctx context.Context,
-	q *sqlcgen.Queries,
+	exec globalSQLExecutor,
 	interaction store.PendingInteraction,
 	normalized store.PendingInteractionTransition,
 ) error {
+	q := sqlcgen.New(exec)
 	// A crash must not separate the cancellation from the note for the next provider.
 	if interaction.Kind == store.PendingInteractionKindPermission &&
 		normalized.Status == store.PendingInteractionStatusCanceled &&
@@ -210,7 +211,7 @@ func recordInteractionEffects(
 	}
 	if normalized.Status == store.PendingInteractionStatusTimedOut &&
 		interaction.Kind == store.PendingInteractionKindClarify {
-		return expireQuestionInterruption(ctx, q, interaction, normalized.At)
+		return expireQuestionInterruption(ctx, exec, interaction, normalized.At)
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
 		(normalized.ResolvedBy == pickActorOperator || strings.HasPrefix(normalized.ResolvedBy, "operator:") ||

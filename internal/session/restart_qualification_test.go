@@ -852,62 +852,105 @@ func restartNoteSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session) {
 
 // The provider is fake. The question, interruption, admission and queue share the production database.
 func TestRestartBlockingQuestion(t *testing.T) {
-	t.Run("Should dispatch the answer to a stopped session without an interruption (UT-030)", func(t *testing.T) {
-		ctx := t.Context()
-		db := openManagerInputQueueStore(t)
-		h := newHarness(t, WithSessionCatalog(db), WithSessionInputQueueStore(db), WithSessionPromptAdmissionStore(db))
-		registerManagerInputQueueWorkspace(t, db, h)
-		active := createSession(t, h)
-		t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
-		stream, err := h.manager.Prompt(ctx, active.ID, "complete the first turn")
-		if err != nil {
-			t.Fatal(err)
-		}
-		collectEvents(t, stream)
-		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
-			t.Fatal(err)
-		}
-		at := h.manager.now().UTC()
-		request := toolspkg.ClarifyPending{
-			RequestID: "independent", SessionID: active.ID, AgentName: active.Info().AgentName,
-			WorkspaceID: h.workspaceID, Mode: toolspkg.ClarifyModeBlocking,
-			Question: "Which currency?", AskedAt: at, Deadline: at.Add(time.Hour),
-		}
-		if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
-			Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
-			t.Fatal(err)
-		}
-		if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
-			t.Fatal(err)
-		}
-		simulateDaemonRestart(h.manager)
-		if row, err := db.SessionInterruption(ctx, active.ID, ""); err != nil || row != nil {
-			t.Fatalf("unexpected interruption = %+v, %v", row, err)
-		}
-		scope := toolspkg.Scope{Operator: true, SessionID: active.ID, WorkspaceID: h.workspaceID}
-		result, err := h.manager.ResolveOrphanedClarification(
-			ctx,
-			scope,
-			request.RequestID,
-			toolspkg.ClarifyAnswerRequest{Text: "BRL"},
+	for _, scenario := range []string{"shutdown", "crash", "terminal process failure"} {
+		t.Run(
+			"Should dispatch the answer to a stopped session without an interruption (UT-030)/"+scenario,
+			func(t *testing.T) {
+				ctx := t.Context()
+				db := openManagerInputQueueStore(t)
+				h := newHarness(
+					t,
+					WithSessionCatalog(db),
+					WithSessionInputQueueStore(db),
+					WithSessionPromptAdmissionStore(db),
+				)
+				registerManagerInputQueueWorkspace(t, db, h)
+				active := createSession(t, h)
+				t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+				stream, err := h.manager.Prompt(ctx, active.ID, "complete the first turn")
+				if err != nil {
+					t.Fatal(err)
+				}
+				collectEvents(t, stream)
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				at := h.manager.now().UTC()
+				request := toolspkg.ClarifyPending{
+					RequestID: "independent", SessionID: active.ID, AgentName: active.Info().AgentName,
+					WorkspaceID: h.workspaceID, Mode: toolspkg.ClarifyModeBlocking,
+					Question: "Which currency?", AskedAt: at, Deadline: at.Add(time.Hour),
+				}
+				if scenario != "shutdown" {
+					request.Mode = toolspkg.ClarifyModeNonblocking
+				}
+				if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+					Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon restart"); err != nil {
+					t.Fatal(err)
+				}
+				simulateDaemonRestart(h.manager)
+				if scenario != "shutdown" {
+					meta := readMeta(t, active.MetaPath())
+					meta.StopReason = new(store.StopAgentCrashed)
+					meta.StopDetail = resumeStopDetailAgentCrashed
+					if scenario == "terminal process failure" {
+						meta.Failure = &store.SessionFailure{
+							Kind:    store.FailureProcess,
+							Summary: "Provider process exited.",
+						}
+					}
+					if err := store.WriteSessionMeta(active.MetaPath(), &meta); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if row, err := db.SessionInterruption(ctx, active.ID, ""); err != nil || row != nil {
+					t.Fatalf("unexpected interruption = %+v, %v", row, err)
+				}
+				scope := toolspkg.Scope{Operator: true, SessionID: active.ID, WorkspaceID: h.workspaceID}
+				result, err := h.manager.ResolveOrphanedClarification(
+					ctx,
+					scope,
+					request.RequestID,
+					toolspkg.ClarifyAnswerRequest{Text: "BRL"},
+				)
+				if scenario == "terminal process failure" {
+					if !errors.Is(err, store.ErrSessionNotAttachable) || result.Outcome != "" {
+						t.Fatalf("answer on dead runtime = %+v, %v", result, err)
+					}
+					rows, err := db.ListPendingInteractions(ctx, active.ID, nil)
+					if err != nil || len(rows) != 1 || rows[0].Status != store.PendingInteractionStatusOrphaned {
+						t.Fatalf("refused answer changed the question = %+v, %v", rows, err)
+					}
+					if queued, err := db.ListPendingSessionInputs(ctx, active.ID); err != nil || len(queued) != 0 {
+						t.Fatalf("refused answer queued input = %+v, %v", queued, err)
+					}
+					return
+				}
+				if err != nil || result.ResolvedAnswer != "BRL" {
+					t.Fatalf("answer = %+v, %v", result, err)
+				}
+				testutil.Eventually(t, "dispatch the independent answer", 5*time.Second, func() bool {
+					return len(managerPromptCalls(h)) >= 2
+				})
+				if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if calls := managerPromptCalls(
+					h,
+				); len(calls) != 2 ||
+					!strings.Contains(calls[1].Message, "Response: BRL") {
+					t.Fatalf("provider prompts = %+v", calls)
+				}
+			},
 		)
-		if err != nil || result.ResolvedAnswer != "BRL" {
-			t.Fatalf("answer = %+v, %v", result, err)
-		}
-		testutil.Eventually(t, "dispatch the independent answer", 5*time.Second, func() bool {
-			return len(managerPromptCalls(h)) >= 2
-		})
-		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if calls := managerPromptCalls(h); len(calls) != 2 || !strings.Contains(calls[1].Message, "Response: BRL") {
-			t.Fatalf("provider prompts = %+v", calls)
-		}
-	})
+	}
 	for _, action := range []string{"answer", "skip", "replace", "expire", "provider done", "answer before stop", "cancel before stop"} {
 		t.Run("Should settle a question once on "+action+" (UT-030, UT-031, UT-033)", func(t *testing.T) {
 			ctx := t.Context()

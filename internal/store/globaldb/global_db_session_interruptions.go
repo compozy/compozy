@@ -156,7 +156,7 @@ func updateInterruptionItem(
 	}
 	kind := store.RestartItemTurn
 	if row.QuestionID != "" {
-		kind = "question"
+		kind = store.RestartItemQuestion
 	}
 	if err := q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 		RestartID:   row.RestartID,

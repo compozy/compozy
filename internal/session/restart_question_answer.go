@@ -69,6 +69,12 @@ func (m *Manager) answerRestartQuestion(
 	return result, true, err
 }
 
+func canResumeForQuestion(meta *store.SessionMeta) bool {
+	reason := sessionMetaStopReason(meta)
+	return State(meta.State) == StateStopped &&
+		(reason == store.StopAgentCrashed || isDaemonShutdownStop(reason, meta.StopActor, meta.StopDetail))
+}
+
 // A question can survive a completed turn without an interruption. Start its provider
 // before accepting the answer, then dispatch the input committed with the resolution.
 func (m *Manager) resolveIndependentQuestion(
@@ -79,14 +85,17 @@ func (m *Manager) resolveIndependentQuestion(
 	answer toolspkg.ClarifyAnswer,
 ) (PendingInteractionResolution, error) {
 	orphan := interaction.Status == store.PendingInteractionStatusOrphaned
-	resume := orphan && State(meta.State) == StateStopped &&
-		isDaemonShutdownStop(sessionMetaStopReason(meta), meta.StopActor, meta.StopDetail)
+	_, active := m.Get(meta.ID)
+	resume := orphan && !active
 	if resume {
 		if interaction.ExpiresAt != nil && !m.now().Before(*interaction.ExpiresAt) {
 			err := m.expireRestartQuestion(ctx, meta.ID, interaction.InteractionID, m.now().UTC())
 			return PendingInteractionResolution{}, errors.Join(toolspkg.ErrClarifyCanceled, err)
 		}
-		if _, err := m.resumeUnlessHeld(ctx, meta.ID, resumeWithoutDispatch); err != nil {
+		if !canResumeForQuestion(meta) {
+			return PendingInteractionResolution{}, toolspkg.ErrClarifyCanceled
+		}
+		if _, err := m.resumeUnlessHeld(ctx, meta.ID, resumeForQuestion); err != nil {
 			return PendingInteractionResolution{}, err
 		}
 	}
@@ -102,7 +111,7 @@ func (m *Manager) resolveIndependentQuestion(
 	if err == nil && resolution.Outcome == store.PendingInteractionOutcomeResolvedAfterRestart {
 		if resume {
 			m.afterSessionResumed(ctx, meta.ID)
-		} else if _, active := m.Get(meta.ID); active {
+		} else if active {
 			m.startNextQueuedInputPromptWithContext(ctx, meta.ID)
 		}
 	}

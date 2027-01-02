@@ -18,6 +18,8 @@ type resumeMode uint8
 const (
 	resumeAndDispatch resumeMode = iota
 	resumeWithoutDispatch
+	// An orphan answer can reopen a recoverable crash. The answer transaction owns dispatch.
+	resumeForQuestion
 	resumeUnboundAfterShutdown
 	// resumeAcceptedAndDispatch refuses a session that stopped after the caller read it.
 	resumeAcceptedAndDispatch
@@ -242,6 +244,9 @@ func (m *Manager) resumeSession(
 		if err := requireUnboundShutdownResume(&meta); err != nil {
 			return nil, err
 		}
+	}
+	if mode == resumeForQuestion && !canResumeForQuestion(&meta) {
+		return nil, ErrSessionNotActive
 	}
 	if mode == resumeWithoutDispatch &&
 		(State(meta.State) != StateStopped ||

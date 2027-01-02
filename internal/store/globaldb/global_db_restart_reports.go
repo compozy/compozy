@@ -180,7 +180,7 @@ func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newe
 			entry.Outcome, entry.Reason = store.RestartItemPending, ""
 		}
 		if entry.State == store.InterruptionAsking || v.QuestionID != "" {
-			entry.Kind = "question"
+			entry.Kind = store.RestartItemQuestion
 		}
 		entries = append(entries, entry)
 	}
@@ -195,7 +195,7 @@ func readRestartEntries(ctx context.Context, q *sqlcgen.Queries, id string, newe
 		v := &older[i]
 		kind := store.RestartItemTurn
 		if v.State == store.InterruptionAsking || v.QuestionID != "" {
-			kind = "question"
+			kind = store.RestartItemQuestion
 		}
 		entries = append(
 			entries,
