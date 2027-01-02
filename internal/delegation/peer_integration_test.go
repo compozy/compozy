@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,7 @@ type peerLink struct {
 	db                    *globaldb.GlobalDB
 	lost                  bool
 	fullGrant             bool
+	inheritedTools        []string
 	offline               bool
 	checkout, childPath   string
 	projectRoot           string
@@ -193,6 +195,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		Tools:       delegation.Bound{Mode: store.PermissionList},
 		Skills:      delegation.Bound{Mode: store.PermissionList},
 		MCPServers:  delegation.Bound{Mode: store.PermissionList},
+	}
+	if l.inheritedTools != nil {
+		grant.Tools = delegation.Bound{Mode: store.PermissionInherit, Names: l.inheritedTools}
 	}
 	if l.fullGrant {
 		grant.Level = config.PermissionModeApproveAll
@@ -355,7 +360,7 @@ func (h *peerSpawnPolicy) DispatchSpawnPreCreate(
 	h.calls++
 	h.payload = p
 	p.Denied, p.DenyReason = h.deny, "private diagnostic"
-	p.ChildPermissions = &hooks.PermissionSet{Tools: []string{"compozy__session_status"}}
+	p.ChildPermissions = &hooks.PermissionSet{Tools: []string{spawnStatusTool}}
 	return p, nil
 }
 
@@ -371,6 +376,13 @@ func bindPeerSpawnWorker(t *testing.T, link *peerLink, manager *session.Manager)
 	return &workers
 }
 
+const (
+	spawnCreateTool = "compozy__session_create"
+	spawnListTool   = "compozy__session_list"
+	spawnStatusTool = "compozy__session_status"
+	retrySpawnSave  = "retry decision write"
+)
+
 type peerHookGates struct {
 	calls                   atomic.Int32
 	resume, waiting, finish chan struct{}
@@ -385,6 +397,7 @@ func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookG
 				return hooks.SpawnCreatePatch{}, errors.New("hook inherited the peer request deadline")
 			}
 			var gate <-chan struct{}
+			var patch hooks.SpawnCreatePatch
 			switch gates.calls.Add(1) {
 			case 1:
 				disconnect()
@@ -392,12 +405,13 @@ func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookG
 			case 2:
 				close(gates.waiting)
 				gate = gates.finish
+				patch.ChildPermissions = &hooks.PermissionSet{Tools: []string{spawnListTool, spawnStatusTool}}
 			default:
 				return hooks.SpawnCreatePatch{}, errors.New("spawn hook ran twice")
 			}
 			select {
 			case <-gate:
-				return hooks.SpawnCreatePatch{}, nil
+				return patch, nil
 			case <-ctx.Done():
 				return hooks.SpawnCreatePatch{}, ctx.Err()
 			}
@@ -419,34 +433,87 @@ func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookG
 	return policy
 }
 
+type failSpawnSave struct {
+	delegation.Journals
+	failed atomic.Bool
+}
+
+func (db *failSpawnSave) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if next.RequestJSON != "" && !db.failed.Swap(true) {
+		return errors.New("cannot save the first spawn decision")
+	}
+	return db.Journals.SaveTargetDelegation(ctx, old, next)
+}
+
+func retryPendingSpawn(t *testing.T, client *delegation.Client, call *delegation.Call) {
+	t.Helper()
+	grant := *call.Grant
+	retry := &delegation.Call{ID: call.ID, Grant: &grant}
+	grant.SessionID = "other-parent"
+	answer, err := client.Send(t.Context(), "target", "start", retry, "")
+	if err != nil || answer.Refusal != "not_permitted" {
+		t.Fatal(answer, err)
+	}
+	grant.SessionID = call.Grant.SessionID
+	grant.Tools.Names = []string{spawnCreateTool, spawnStatusTool}
+	if _, err := client.Send(t.Context(), "target", "start", retry, ""); !errors.Is(err, computers.ErrRequestFailed) {
+		t.Fatalf("expected a retryable response during the second hook, got %v", err)
+	}
+}
+
 func assertPeerSpawnOutcome(
 	t *testing.T,
 	link *peerLink,
 	client *delegation.Client,
 	call *delegation.Call,
 	outcome string,
-	calls int32,
 ) {
 	t.Helper()
+	want := []string{spawnStatusTool}
+	if outcome == retrySpawnSave {
+		// A different reduction after a failed write must not restore the lost tool.
+		grant := *call.Grant
+		grant.Tools.Names = []string{spawnCreateTool, spawnListTool}
+		retry := &delegation.Call{ID: call.ID, Grant: &grant}
+		answer, err := client.Send(t.Context(), "target", "start", retry, "")
+		if err != nil || answer.State == nil || answer.State.Phase != "starting" {
+			t.Fatal(answer, err)
+		}
+		want = nil
+	}
 	answer, err := client.Send(t.Context(), "target", "start", call, "")
-	if err != nil || calls != 2 {
-		t.Fatal(answer, err, calls)
+	if err != nil {
+		t.Fatal(err)
 	}
 	row, err := link.db.TargetDelegation(t.Context(), "source", call.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if outcome == "allow" {
-		if row.RequestJSON == "" || answer.State == nil || answer.State.Phase != "starting" {
+	if outcome == "stop" || outcome == "expire" {
+		if row.RequestJSON != "" || row.Phase != "closed" || answer.Refusal != "canceled" {
 			t.Fatal(answer, row)
 		}
-	} else if row.RequestJSON != "" || row.Phase != "closed" || answer.Refusal != "canceled" {
-		t.Fatal(answer, row)
+		return
+	}
+	var accepted delegation.Admission
+	if err := json.Unmarshal([]byte(row.RequestJSON), &accepted); err != nil {
+		t.Fatal(err)
+	}
+	tools := accepted.Grant.Tools
+	if answer.State == nil || answer.State.Phase != "starting" || tools.Mode != store.PermissionList ||
+		!slices.Equal(tools.Names, want) {
+		t.Fatal(answer, tools)
+	}
+	child := &peerChild{expectedID: row.SessionID}
+	link.target.Children, link.target.Slots = child, child
+	link.runUntil(t, "running")
+	if child.creates.Load() != 1 || child.prompts.Load() != 1 {
+		t.Fatal(child.creates.Load(), child.prompts.Load())
 	}
 }
 
 func peerSlowSpawn(t *testing.T) {
-	for _, outcome := range []string{"allow", "stop", "expire"} {
+	for _, outcome := range []string{"allow", retrySpawnSave, "stop", "expire"} {
 		t.Run(outcome, func(t *testing.T) {
 			link, client := newPeerLink(t)
 			live := link.ctx
@@ -458,7 +525,12 @@ func peerSlowSpawn(t *testing.T) {
 				Task:    "Inspect",
 				Runtime: session.SubagentTarget{Agent: "worker"},
 			}
+			link.inheritedTools = []string{spawnCreateTool, spawnListTool, spawnStatusTool}
 			call := link.seed(t, "slow-spawn", nil)
+			journal := &failSpawnSave{Journals: link.db}
+			if outcome == retrySpawnSave {
+				link.target.DB = journal
+			}
 			gates := &peerHookGates{
 				resume:  make(chan struct{}),
 				waiting: make(chan struct{}),
@@ -487,14 +559,17 @@ func peerSlowSpawn(t *testing.T) {
 			case "expire":
 				link.target.Now = func() time.Time { return time.Now().Add(25 * time.Hour) }
 			default:
-				_, err := client.Send(t.Context(), "target", "start", call, "")
-				if !errors.Is(err, computers.ErrRequestFailed) {
-					t.Fatalf("expected a retryable response during the second hook, got %v", err)
-				}
+				retryPendingSpawn(t, client, call)
 			}
 			close(gates.finish)
 			workers.Wait()
-			assertPeerSpawnOutcome(t, link, client, call, outcome, gates.calls.Load())
+			if outcome == retrySpawnSave && !journal.failed.Load() {
+				t.Fatal("the target did not attempt the first decision write")
+			}
+			assertPeerSpawnOutcome(t, link, client, call, outcome)
+			if gates.calls.Load() != 2 {
+				t.Fatalf("expected each of the two hooks once, got %d calls", gates.calls.Load())
+			}
 		})
 	}
 }
@@ -517,7 +592,7 @@ func peerSpawnDecision(t *testing.T) {
 				Approvals:   "none",
 				Tools: delegation.Bound{
 					Mode:  store.PermissionInherit,
-					Names: []string{"compozy__session_status", "compozy__session_list"},
+					Names: []string{spawnStatusTool, spawnListTool},
 				},
 				Skills:     delegation.Bound{Mode: store.PermissionInherit, Names: []string{"review"}},
 				MCPServers: delegation.Bound{Mode: store.PermissionInherit, Names: []string{"server"}},
@@ -589,7 +664,7 @@ func peerSpawnDecision(t *testing.T) {
 			g := accepted.Grant
 			if answer.State == nil || answer.State.Phase != "starting" || g.Tools.Mode != store.PermissionList ||
 				len(g.Tools.Names) != 1 ||
-				g.Tools.Names[0] != "compozy__session_status" ||
+				g.Tools.Names[0] != spawnStatusTool ||
 				g.MCPServers.Mode != store.PermissionList ||
 				len(g.MCPServers.Names) != 0 ||
 				g.Skills.Mode != store.PermissionList ||
