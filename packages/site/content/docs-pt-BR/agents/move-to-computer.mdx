@@ -67,6 +67,8 @@ Um cancelamento ou uma falha antes da confirmação restaura o estado anterior n
 Após a confirmação, só o destino pode iniciar o agente. Se ele não responder, selecione **Tentar de novo**.
 Quando `can_retry` for verdadeiro, repita o comando de início com o ID da instância e o mesmo destino.
 
+Para encontrar uma transferência que passou do prazo, execute `compozy doctor --only runtime.agent_moves`. Reconecte os dois computadores e confira o estado da transferência.
+
 ## Recupere uma cópia se perder um computador
 
 Use **Restaurar aqui** somente se o outro computador não voltar. O fim do prazo de espera nunca muda o computador responsável.

@@ -67,6 +67,8 @@ Cancellation or failure before confirmation restores the previous state on the s
 After confirmation, only the destination can start the agent. If it does not answer, select **Try again**.
 When `can_retry` is true, you can repeat the start command with the instance ID and the same destination.
 
+To find a move that passed its time limit, run `compozy doctor --only runtime.agent_moves`. Reconnect both computers and check the move status.
+
 ## Recover a copy after losing a computer
 
 Use **Restore here** only if the other computer will not return. A timeout never transfers ownership.

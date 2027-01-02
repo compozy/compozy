@@ -28,7 +28,8 @@
   New `/api/agent-instances/{id}/computer-move` with `/preflight`, and `/api/agent-instance-moves/{id}` with `/cancel` and `/restore-here`. Linked computers use the signed routes below `/api/agent-instance-moves/peer/`.
   A computer without the capability `agent_instance_move/1` gets `move_unsupported_version`. Work for an agent during or after a move gets `instance_moving` or `instance_moved`.
   `/api/settings/always-on` reads and changes `notices`, `move_max_payload_bytes` and `move_phase_timeout`. Existing payloads get optional fields: `expects`, `answer_*`, `gap`, `next_action`, `evidence`, `read_status`, `action_state`, `precheck_result`, `limit_fallback`, `quota_wait.all_limited`, `day_card_ref`, `goal_session_id` and `instance_team`.
-- **Doctor.** New codes `automation_precheck_failed` and `native_app_permission`. The second one names no app and no window.
+- **Doctor.** New codes `automation_precheck_failed`, `native_app_permission` and `agent_move_unfinished`. The second one names no app and no window.
+  The third one comes from the probe `runtime.agent_moves`, which only the operator can read. It has the move ID and the phase, and no decision token.
 - **Hooks.** New async `automation.job.prechecked` with the result and the counts. It has no source content.
   New async `agent_instance.moved` after the confirmation, with the move ID in `action_id` and the destination computer ID in `reason`. `turn.delivery_checked` omits the gap, the next step and the evidence.
   `remote.push.sent` and `remote.push.failed` can have the kind `notice`. They have no notice text.
