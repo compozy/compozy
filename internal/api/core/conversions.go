@@ -101,12 +101,6 @@ func (parts sessionRowParts) payload(info *session.Info, spawnMaxChildren int, n
 	if activity := RuntimeActivityPayloadFromSessionMeta(info.Liveness, now); activity != nil {
 		payload.Activity = activity
 	}
-	payload.Derivation = sessionDerivationPayload(info)
-	payload.ParentTitle = info.ParentTitle
-	if info.StartedBy.Kind != "" {
-		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
-	}
-	payload.TreeParentSessionID = info.TreeParentSessionID
 	if info.BoardColumn != "" {
 		payload.BoardColumn = info.BoardColumn
 	}
@@ -128,6 +122,12 @@ func (parts sessionRowParts) populateRuntimeAndLineage(
 		compact.EffectiveMCPServers = nil
 		lineage = &compact
 	}
+	payload.Derivation = sessionDerivationPayload(info)
+	payload.ParentTitle = info.ParentTitle
+	if info.StartedBy.Kind != "" {
+		payload.StartedBy = &contract.SessionStartedBy{Hidden: true}
+	}
+	payload.TreeParentSessionID = info.TreeParentSessionID
 	payload.Lineage = contract.SessionLineagePayloadWithSpawnDefault(lineage, spawnMaxChildren)
 }
 

@@ -12,7 +12,7 @@ export interface PreviewNotification {
   body?: string;
   time: string;
   /** Android shows the channel name. iOS has no channels. */
-  channel: "Needs you" | "Finished";
+  channel: "Needs you" | "Finished" | "Agent notices";
 }
 
 /**

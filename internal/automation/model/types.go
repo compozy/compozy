@@ -171,12 +171,11 @@ type LoopTarget struct {
 
 // Job is the canonical scheduled automation definition used by runtime and storage layers.
 type Job struct {
-	Precheck            *Precheck          `json:"precheck,omitempty"`
-	ActionLinkedBy      string             `json:"action_linked_by,omitempty"`
-	AuthoredBy          string             `json:"authored_by,omitempty"`
-	AuthorLevel         string             `json:"author_level,omitempty"`
-	AuthorInstanceID    string             `json:"-"`
-	AuthorWordsJSON     string             `json:"-"`
+	Precheck            *Precheck `json:"precheck,omitempty"`
+	ActionLinkedBy      string    `json:"action_linked_by,omitempty"`
+	AuthoredBy          string    `json:"authored_by,omitempty"`
+	AuthorLevel         string    `json:"author_level,omitempty"`
+	authorEvidence      *jobAuthorEvidence
 	Warning             string             `json:"warning,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`

@@ -1,13 +1,20 @@
-import { act, render, screen, userEvent } from "@testing-library/react-native";
+import { act, render, renderHook, screen, userEvent } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
 import { DataSourceProvider } from "@/data/data-source-context";
 import { createFixtureDataSource } from "@/data/fixture-data-source";
+import {
+  dayReportMessage,
+  fixtureDayCard,
+  fixtureDayCards,
+  fixtureDayReportsTranscript,
+} from "@/data/fixture-day-cards";
 import { fixtureAgentTalkTranscript } from "@/data/fixture-transcript-events";
 import { agentMessage, fixtureTranscript, textPart, userMessage } from "@/data/fixture-transcripts";
+import { openLink } from "@/lib/links";
 import { diagnosticsText } from "@/features/diagnostics/last-error";
 
 import { SubagentsRow } from "../subagents-row";
@@ -19,10 +26,12 @@ import { agentMessagesOf } from "../agent-messages";
 import { OutgoingMessage } from "../outgoing-message";
 import { transcriptRows, type TranscriptRow } from "../transcript-model";
 import { TranscriptPart, type TranscriptView } from "../transcript-part";
+import { useDayCards } from "../use-day-cards";
 
 // The image over the whole screen uses native gestures that Jest does not have.
 jest.mock("../image-viewer", () => ({ ImageViewer: () => null }));
 jest.mock("expo-image", () => ({ Image: "ExpoImage" }));
+jest.mock("@/lib/links", () => ({ ...jest.requireActual("@/lib/links"), openLink: jest.fn() }));
 
 const ANSWER = "Read `import.go`:\n\n- **Two** files changed.";
 const ROWS = transcriptRows(
@@ -34,7 +43,7 @@ const ROWS = transcriptRows(
   "en"
 );
 
-function Parts(actions: Partial<TranscriptView>) {
+function Parts({ rows = ROWS, ...actions }: Partial<TranscriptView> & { rows?: TranscriptRow[] }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const view: TranscriptView = {
     isOpen: key => open.has(key),
@@ -44,7 +53,7 @@ function Parts(actions: Partial<TranscriptView>) {
     forkDisabled: false,
     ...actions,
   };
-  return ROWS.map(row => <TranscriptPart key={row.key} row={row} view={view} />);
+  return rows.map(row => <TranscriptPart key={row.key} row={row} view={view} />);
 }
 
 beforeEach(() => jest.useFakeTimers());
@@ -135,6 +144,123 @@ describe("Subagent attention", () => {
     expect(roster).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Review changes")).toBeOnTheScreen();
     expect(screen.queryByRole("button", { name: "Mark seen" })).toBeNull();
+  });
+});
+
+// UT-048
+describe("the day cards of an always-on agent", () => {
+  const AGENT = { computerId: "cmp_studio", workspaceId: "ws_platform", sessionId: "ses_main" };
+  const MONDAY = fixtureDayCard.anchor_report_id;
+  const mondayOnly = fixtureTranscript([dayReportMessage(MONDAY, fixtureDayCard)]);
+
+  async function setup(entries = mondayOnly) {
+    const source = createFixtureDataSource();
+    const read = jest.spyOn(source.sessions, "dayCards").mockResolvedValue([fixtureDayCard]);
+    const watch = jest.spyOn(source.sessions, "watchList");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DataSourceProvider value={source}>{children}</DataSourceProvider>
+    );
+    const open = () =>
+      renderHook(({ loaded }) => useDayCards(AGENT, loaded), {
+        wrapper,
+        initialProps: { loaded: entries },
+      });
+    return { read, watch, open };
+  }
+
+  it("Should read the cards again for a new report, a change of the agent, and a new stream", async () => {
+    const { read, watch, open } = await setup();
+    const { result, rerender } = await open();
+    await act(async () => {});
+    expect(read.mock.calls).toEqual([["cmp_studio", "inst_ledger", 14]]);
+    expect(result.current).toMatchObject({ loading: false });
+    expect(result.current.cards.get(MONDAY)).toBe(fixtureDayCard);
+
+    const next = { ...fixtureDayCard, revision: 4 };
+    read.mockResolvedValue([next]);
+    await rerender({
+      loaded: [...mondayOnly, ...fixtureTranscript([dayReportMessage("rep_live", next)])],
+    });
+    await act(async () => {});
+    expect(result.current.cards.get(MONDAY)).toBe(next);
+    expect(read).toHaveBeenCalledTimes(2);
+
+    const { onEvent, onClose } = watch.mock.calls[0]![1];
+    await act(async () => onEvent({ sessionIds: ["ses_other"], alwaysOn: true }));
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => onEvent({ sessionIds: [AGENT.sessionId], alwaysOn: true }));
+    expect(read).toHaveBeenCalledTimes(3);
+
+    await act(async () => onClose());
+    await act(async () => jest.advanceTimersByTimeAsync(4_000));
+    expect(watch).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it("Should read all kept days only when a loaded day is older than the recent ones", async () => {
+    const recent = Array.from({ length: 14 }, (_, index) => ({
+      ...fixtureDayCard,
+      anchor_report_id: `rep_recent_${index}`,
+    }));
+    const { read, open } = await setup();
+    read.mockResolvedValueOnce(recent).mockResolvedValueOnce([...recent, fixtureDayCard]);
+    const { result } = await open();
+    await act(async () => {});
+    expect(read.mock.calls.map(([, , limit]) => limit)).toEqual([14, 90]);
+    expect(result.current.cards.has(MONDAY)).toBe(true);
+  });
+
+  it("Should keep the last cards through a lost connection, and stop after a refusal", async () => {
+    const { read, watch, open } = await setup();
+    const { result } = await open();
+    await act(async () => {});
+    const change = () =>
+      act(async () =>
+        watch.mock.calls[0]![1].onEvent({ sessionIds: [AGENT.sessionId], alwaysOn: true })
+      );
+
+    read.mockRejectedValueOnce(new ComputerApiError({ status: 0, code: "unreachable" }));
+    await change();
+    expect(result.current.cards.has(MONDAY)).toBe(true);
+    await act(async () => jest.advanceTimersByTimeAsync(4_000));
+    expect(read).toHaveBeenCalledTimes(3);
+
+    read.mockRejectedValue(new ComputerApiError({ status: 404 }));
+    await change();
+    expect(result.current).toMatchObject({ loading: false });
+    expect(result.current.cards.size).toBe(0);
+    await act(async () => jest.advanceTimersByTimeAsync(10_000));
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
+  it("Should read nothing for a transcript without a day", async () => {
+    const { read, watch, open } = await setup(
+      fixtureTranscript([agentMessage("msg_1", [textPart("Hello.")])])
+    );
+    const { result } = await open();
+    expect(result.current.loading).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    expect(watch).not.toHaveBeenCalled();
+  });
+
+  it("Should name the new items, open the page of an item, and show the finished ones on a tap", async () => {
+    const cards = new Map(fixtureDayCards.map(card => [card.anchor_report_id, card]));
+    const rows = transcriptRows(fixtureDayReportsTranscript, false, "en", undefined, true, {
+      cards,
+      loading: false,
+    });
+    await render(<Parts rows={rows} />);
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("header", { name: "Monday, December 21" })).toBeOnTheScreen();
+    expect(screen.getByText("1 new")).toBeOnTheScreen();
+    expect(screen.getByText(/^The roadmap call moved .* New$/)).toBeOnTheScreen();
+    await user.press(screen.getByRole("link", { name: /^Purchase order 1182/ }));
+    expect(openLink).toHaveBeenCalledWith("https://example.com/orders/1182");
+
+    expect(screen.queryByText("Confirm the room for Wednesday")).toBeNull();
+    await user.press(screen.getByRole("button", { name: "2 done" }));
+    expect(screen.getByText("Confirm the room for Wednesday")).toBeOnTheScreen();
   });
 });
 

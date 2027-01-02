@@ -2,6 +2,7 @@ import type { PromptAttachmentRef, PromptSend, SendPromptResult } from "@compozy
 
 import { ComputerApiError } from "./api-error";
 import { fixtureAlwaysOnSessions } from "./fixture-always-on";
+import { fixtureDayCards, fixtureDayReportsTranscript } from "./fixture-day-cards";
 import { fixtureImageUri } from "./fixture-image";
 import {
   createFixtureSessionActions,
@@ -42,6 +43,12 @@ const TOKEN_MS = 120;
 const REPLY =
   "I read the project and started with the smallest change. The importer now keeps the event, and " +
   "its test covers the case from your prompt. Next I run the full test suite and report the result.";
+
+/** The always-on agent of the ledger has two day cards. */
+const TRANSCRIPTS: Readonly<Record<string, FixtureEntry[]>> = {
+  ...fixtureTranscriptsBySession,
+  ses_ledger_guard: fixtureDayReportsTranscript,
+};
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -120,7 +127,7 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
   }
 
   for (const session of [...fixtureStudioSessions, ...fixtureAlwaysOnSessions]) {
-    add(toToday(session, startedAt), [...(fixtureTranscriptsBySession[session.id] ?? [])]);
+    add(toToday(session, startedAt), [...(TRANSCRIPTS[session.id] ?? [])]);
   }
 
   async function reach(computerId: string): Promise<void> {
@@ -281,6 +288,10 @@ export function createFixtureSessionsApi(latencyMs: number): SessionsApi {
     async subagents(ref) {
       await open(ref);
       return { subagents: [], next_cursor: null };
+    },
+    async dayCards(computerId, instanceId, limit) {
+      await reach(computerId);
+      return fixtureDayCards.filter(card => card.instance_id === instanceId).slice(0, limit);
     },
     async markFamilySeen(ref) {
       const root = await open(ref);

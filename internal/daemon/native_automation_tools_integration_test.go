@@ -791,7 +791,8 @@ func TestScheduledAutomationJobsParity(t *testing.T) {
 		if err := json.Unmarshal(
 			act,
 			&acting,
-		); err != nil || acting.Job.DeliveryMode != "act" || acting.Job.AuthoredBy != "operator" ||
+		); err != nil || acting.Job.DeliveryMode != "act" || acting.Job.JobAuthorPayload == nil ||
+			acting.Job.AuthoredBy != "operator" ||
 			strings.Contains(string(act), "author_words_json") {
 			t.Fatalf("Act job: %s %v", act, err)
 		}

@@ -23,7 +23,7 @@ func (api *AgentInstanceAPI) DayCards(
 	var result contract.AgentInstanceDayCardsResponse
 	reader, ok := api.Store.(dayCardReader)
 	if !ok {
-		return result, errors.New("Day cards are unavailable.")
+		return result, errors.New("day cards are unavailable")
 	}
 	if limit == 0 {
 		limit = agentinstance.DefaultDayCardLimit
@@ -46,7 +46,7 @@ func (h *BaseHandlers) ListAgentInstanceDayCards(c *gin.Context) {
 		var err error
 		limit, err = strconv.Atoi(values[0])
 		if err != nil || len(values) != 1 || limit < 1 || limit > agentinstance.MaxDayCardLimit {
-			h.respondError(c, http.StatusUnprocessableEntity, errors.New("The day card limit must be from 1 to 90."))
+			h.respondError(c, http.StatusUnprocessableEntity, errors.New("the day card limit must be from 1 to 90"))
 			return
 		}
 	}

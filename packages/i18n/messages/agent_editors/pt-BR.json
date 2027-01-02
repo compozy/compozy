@@ -21,8 +21,8 @@
     "agent_editors_routine_proposals": "Propostas nos últimos 14 dias",
     "agent_editors_routine_rate": "Você escolheu {percent} · {picked} de {seen} vistas",
     "agent_editors_routine_unseen": "Nenhuma visualização",
-    "agent_editors_routine_until": "Em pausa até",
-    "agent_editors_routine_release": "Mostrar de novo",
+    "agent_editors_routine_until": "Até",
+    "agent_editors_routine_release": "Voltar ao ritmo normal",
     "agent_editors_routine_month": "Limite mensal deste agente",
     "agent_editors_routine_month_hint": "Defina um ou os dois limites. Zero ou um campo vazio remove o limite.",
     "agent_editors_routine_usage": "Neste mês · {amount} · {tokens} tokens",
@@ -828,5 +828,10 @@
     "agent_editors_this_check_is_incomplete": "Esta verificação está incompleta",
     "agent_editors_incomplete_check_cannot_say_nothing_new": "Algumas fontes não responderam. Por isso, esta verificação não pode afirmar que não há novidades.",
     "agent_editors_incomplete_check_kept_proposals": "O que esta verificação encontrou continua aqui. Algumas fontes não responderam, e pode haver mais.",
-    "agent_editors_it_could_not_read_sources": "Não foi possível ler {sources}."
+    "agent_editors_it_could_not_read_sources": "Não foi possível ler {sources}.",
+    "agent_editors_routine_pace_ignored_one": "Mais devagar, porque você não respondeu à última.",
+    "agent_editors_routine_pace_ignored_other": "Mais devagar, porque você não respondeu às últimas {count}.",
+    "agent_editors_routine_pace_dismissed": "Mais devagar, porque você dispensou as últimas.",
+    "agent_editors_routine_pace_slower": "Mais devagar por enquanto.",
+    "agent_editors_routine_source_kind": "Fonte: {source}"
 }

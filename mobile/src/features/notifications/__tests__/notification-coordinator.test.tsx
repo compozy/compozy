@@ -150,7 +150,7 @@ describe("a tap on a notification", () => {
     );
   });
 
-  it.each(["finished", "reminder"] as const)(
+  it.each(["finished", "reminder", "notice"] as const)(
     "Should open the transcript of %s while the app is open",
     async kind => {
       const opens = createOpens();
@@ -184,6 +184,7 @@ describe("a tap on a notification", () => {
   it.each<[NotificationTarget["kind"] & `${string}_list`, string]>([
     ["needs_you_list", "/needs-you"],
     ["finished_list", "/sessions"],
+    ["notice_list", "/sessions"],
   ])("Should go back to the list of a group: %s", async (kind, list) => {
     mockRoute = { pathname: "/needs-you/request", params: {} };
     await renderCoordinator({ notifications: { opens: createOpens({ kind }) } });

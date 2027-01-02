@@ -7,7 +7,7 @@ import (
 
 type SessionRestartConfig struct {
 	AutoContinue bool          `toml:"auto_continue"`
-	MaxAttempts  int           `toml:"max_attempts"`
+	MaxAttempts  int32         `toml:"max_attempts"`
 	Window       time.Duration `toml:"window"`
 }
 
@@ -27,7 +27,7 @@ func (c SessionRestartConfig) Validate() error {
 
 type sessionRestartOverlay struct {
 	AutoContinue *bool          `toml:"auto_continue"`
-	MaxAttempts  *int           `toml:"max_attempts"`
+	MaxAttempts  *int32         `toml:"max_attempts"`
 	Window       *time.Duration `toml:"window"`
 }
 
