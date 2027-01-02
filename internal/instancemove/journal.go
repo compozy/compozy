@@ -55,7 +55,7 @@ type Journal struct {
 	Digest         string
 	Preparation    string
 	Confirmation   string
-	Timeout        time.Duration `json:"Timeout,format:nano"`
+	Timeout        time.Duration
 	Attempt        int64
 	Deadline       time.Time
 	Code           string
