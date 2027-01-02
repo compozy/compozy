@@ -17,7 +17,7 @@ var portableTables = []moveTable{
 		"sources_asked,source_outcomes_failed,instance_id,next_wake_at,last_wake_at,last_digest," +
 			"last_digest_at,automation_cursor,unattended_turns,engaged_at,events_omitted,quiet_streak," +
 			"failure_streak,occurrence_id,triage_session_id,occurrence_started_at,rotation_due_session," +
-			"occurrence_cancelled,occurrence_day,occurrence_zone",
+			"occurrence_" + instanceWakeCanceledResult + ",occurrence_day,occurrence_zone",
 		moveOwned, false},
 	{"agent_instance_seen",
 		"instance_id,operator_id,last_seen_at",
@@ -79,7 +79,7 @@ var portableTables = []moveTable{
 		"id,session_id,instance_id,tool_id,account,effect_digest,request_key,state,receipt_json," +
 			"created_at,sent_at,finished_at",
 		moveOwned + " AND state='uncertain'", false},
-	{"cases",
+	{moveCasesTable,
 		"id,profile_id,workspace_id,origin_kind,origin_label,source_id,source_ref,instance_id,title," +
 			"state,worked,needs_operator,sessions,attempts,failures,retries,again,stalls," +
 			"waiting_operator,gaps,last_agent,last_agent_role,outcome_kind,opened_at,updated_at," +
@@ -139,7 +139,7 @@ var portableTables = []moveTable{
 	{"agent_deliveries",
 		"dedupe_key,kind,title,ref,digest,file_size,first_at,last_at",
 		"dedupe_key IN (SELECT delivery_id FROM agent_delivery_sources WHERE " + moveDelivery + ")", true},
-	{"agent_delivery_sources",
+	{moveDeliverySources,
 		"delivery_id,profile_id,workspace_id,agent_name,source_agent,session_id,session_title," +
 			"turn_id,title,proof,forge_account,repo_key,branch,pr_number,at",
 		moveDelivery, true},

@@ -135,7 +135,7 @@ func nativeAgentInstanceViewFixtures(t *testing.T) []nativeResultViewFixture {
 			nativeResultViewFixture{
 				ToolID: id,
 				Name:   "paused with source failure",
-				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) { return views.result(view, instance) },
+				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) { return views.result(view, &instance) },
 				MustKeep: []string{
 					"instance.id",
 					"instance.main_session_id",

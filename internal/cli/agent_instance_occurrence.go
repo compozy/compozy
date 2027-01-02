@@ -98,7 +98,8 @@ func newAgentInstanceOccurrenceCommand(deps commandDeps) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				for _, instance := range page.Instances {
+				for i := range page.Instances {
+					instance := &page.Instances[i]
 					result, err := reader.AgentInstanceOccurrence(cmd.Context(), instance.ID, args[0])
 					if err == nil {
 						if observedReadFailure(result) {

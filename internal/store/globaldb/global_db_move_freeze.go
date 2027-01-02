@@ -125,7 +125,7 @@ func (r *InstanceRepo) FreezeMove(
 			return err
 		}
 		if len(blockers) > 0 {
-			return errors.New("The agent has open work.")
+			return errors.New("the agent has open work")
 		}
 		var undo moveUndo
 		undo.Held, err = moveIDs(tx.QueryContext(ctx, moveSessions+`SELECT id FROM session_input_queue

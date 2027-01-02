@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -153,7 +154,7 @@ func (d *moveDefinition) readFiles(dir string, remaining int64) error {
 			return err
 		}
 		raw, err := io.ReadAll(io.LimitReader(f, remaining+1))
-		if err = errors.Join(err, f.Close()); err != nil {
+		if err := errors.Join(err, f.Close()); err != nil {
 			return err
 		}
 		remaining -= int64(len(raw))
@@ -228,7 +229,7 @@ func (d *moveDefinition) validate(files map[string][]byte) error {
 		return moveBlocked()
 	}
 	sanitized, err := portableAgent(&agent)
-	if err != nil || string(sanitized) != string(files[config.AgentDefinitionFileName]) {
+	if err != nil || !bytes.Equal(sanitized, files[config.AgentDefinitionFileName]) {
 		return moveBlocked()
 	}
 	for name, raw := range files {
@@ -282,7 +283,7 @@ func writeMoveFile(root *os.Root, name string, content []byte) error {
 		if err != nil {
 			return err
 		}
-		if string(old) != string(content) {
+		if !bytes.Equal(old, content) {
 			return moveBlocked()
 		}
 		return nil
