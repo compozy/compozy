@@ -12992,6 +12992,7 @@ export interface components {
     AgentImportResult: {
       agent: string;
       catalog_pending?: boolean;
+      created: boolean;
       failed_routines: string[];
       paused_routines: number;
       provenance_pending?: boolean;
