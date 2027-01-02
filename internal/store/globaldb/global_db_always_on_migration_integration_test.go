@@ -700,12 +700,10 @@ func TestAgentInstanceMoveMigration(t *testing.T) {
 			t.Fatal("migration changed ownership or pause", err)
 		}
 		j := &instancemove.Journal{
-			Transfer: instancemove.Transfer{
-				MoveID: "im_receipt", InstanceID: a.ID, Generation: 2,
-				Source: instancemove.Endpoint{ComputerID: "first"},
-				Target: instancemove.Endpoint{ComputerID: "second", ProfileID: a.ProfileID},
-			},
-			Role: instancemove.Target, Phase: instancemove.Archive, Stopping: true,
+			MoveID: "im_receipt", InstanceID: a.ID, Generation: 2,
+			Source: instancemove.Endpoint{ComputerID: "first"},
+			Target: instancemove.Endpoint{ComputerID: "second", ProfileID: a.ProfileID},
+			Role:   instancemove.Target, Phase: instancemove.Archive, Stopping: true,
 			Token: "test", Timeout: time.Minute, Deadline: time.Now(),
 		}
 		if err := next.Instances().InsertMove(ctx, j); err != nil {

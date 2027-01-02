@@ -9,6 +9,12 @@ import (
 )
 
 const (
+	preflightPhase    = "preflight"
+	requiresPro       = "move_requires_pro"
+	alreadyCommitted  = "move_committed"
+	abortedByOperator = "move_aborted"
+	invalidSourceKey  = "move_source_key_invalid"
+
 	Source     = "source"
 	Target     = "target"
 	Freeze     = "freeze"

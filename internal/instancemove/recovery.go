@@ -40,7 +40,7 @@ func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 	}
 	c.abortPeer(ctx, j)
 	phase := Failed
-	if j.Code == "move_aborted" {
+	if j.Code == abortedByOperator {
 		phase = Canceled
 	}
 	return c.save(ctx, j, phase)
@@ -70,7 +70,7 @@ func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 		if err := c.committed(ctx, j, d); err != nil {
 			return err
 		}
-		return refuse("move_committed")
+		return refuse(alreadyCommitted)
 	}
 	if d.State == remoteproto.AgentMoveReserved {
 		d, err = c.Cloud.Change(ctx, remoteproto.AgentMoveRelease, remoteproto.AgentMoveRequest{AgentMoveRef: j.ref()})
@@ -94,7 +94,7 @@ func (c *Coordinator) abortPeer(ctx context.Context, j *Journal) {
 	if !j.CleanupPending {
 		return
 	}
-	_, err := c.send(ctx, j, "abort", nil)
+	_, err := c.send(ctx, j, opAbort, nil)
 	j.CleanupPending = err != nil && !errors.Is(err, ErrMissing)
 }
 
@@ -364,5 +364,5 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 }
 
 func finalReserveRefusal(code string) bool {
-	return code == Blocked || code == InProgress || code == "move_requires_pro"
+	return code == Blocked || code == InProgress || code == requiresPro
 }

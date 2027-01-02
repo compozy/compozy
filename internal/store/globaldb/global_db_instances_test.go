@@ -7571,8 +7571,8 @@ func TestInstanceMoveHistory(t *testing.T) {
 		repo.now = func() time.Time { return now }
 		for _, move := range []string{"im_z", "im_b", "im_a"} {
 			j := &instancemove.Journal{Role: instancemove.Source, Phase: instancemove.Canceled, Attempt: 1,
-				Transfer: instancemove.Transfer{InstanceID: id, MoveID: move, Generation: 1,
-					Source: instancemove.Endpoint{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID}}}
+				InstanceID: id, MoveID: move, Generation: 1,
+				Source: instancemove.Endpoint{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID}}
 			if err := repo.InsertMove(ctx, j); err != nil {
 				t.Fatal(err)
 			}
