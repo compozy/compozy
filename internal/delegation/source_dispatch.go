@@ -50,7 +50,9 @@ func (s *Source) dispatch(ctx context.Context, id string) error {
 			err = s.transferAttempt(ctx, e)
 		case starting:
 			return s.start(ctx, e)
-		case running, returning:
+		case returning:
+			return s.receive(ctx, e)
+		case running:
 			if e.pending() {
 				return computers.ErrRequestFailed
 			}

@@ -1,0 +1,220 @@
+//go:build integration
+
+package delegation_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/delegation"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+func peerStops(t *testing.T) {
+	t.Parallel()
+	for _, created := range []bool{false, true} {
+		l, c := newPeerLink(t)
+		call := l.seed(t, "first", nil)
+		s := l.source(t, c, call)
+		ctx := t.Context()
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		if created {
+			l.confirmChild(t, s, c, call)
+		}
+		l.offline = true
+		if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		row, err := l.db.GetSubagentByID(ctx, "sub")
+		if err != nil || row.SettledAt != nil {
+			t.Fatalf("premature settlement: %v", err)
+		}
+		l.offline = false
+		for range 2 {
+			if err := s.Dispatch(ctx, "sub"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row, err = l.db.GetSubagentByID(ctx, "sub")
+		if err != nil || row.Status != store.SubagentStatusCanceled {
+			t.Fatalf("stop: %s %v", row.Status, err)
+		}
+		if created && l.target.Children.(*peerChild).stops.Load() != 1 {
+			t.Fatal("missing stop")
+		}
+	}
+}
+
+type lostOutput struct {
+	*delegation.Client
+	lost    bool
+	bundles int
+}
+
+func (c *lostOutput) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	a, err := c.Client.Send(ctx, target, op, call, path)
+	if call.Export == "bundle" {
+		c.bundles++
+	}
+	if call.Export == "files" && !c.lost && err == nil {
+		c.lost = true
+		return delegation.Answer{}, computers.ErrRequestFailed
+	}
+	return a, err
+}
+
+func (l *peerLink) prepareTree(t *testing.T) func(string, ...string) string {
+	t.Helper()
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		out, stderr, err := runner.Run(t.Context(), dir, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, stderr)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	l.checkout = t.TempDir()
+	l.childPath = t.TempDir()
+	git(l.checkout, "init", "--object-format=sha1")
+	if err := os.WriteFile(filepath.Join(l.checkout, ".gitignore"), []byte("qa/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git(l.checkout, "add", ".gitignore")
+	const name = "user.name=Test"
+	const email = "user.email=test@example.org"
+	git(l.checkout, "-c", name, "-c", email, "commit", "-m", "base")
+	base := git(l.checkout, "rev-parse", "HEAD")
+	git(l.checkout, "clone", "--no-local", l.checkout, l.childPath)
+	git(l.childPath, "-c", name, "-c", email, "commit", "--allow-empty", "-m", "child")
+	if err := os.Mkdir(filepath.Join(l.childPath, "qa"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"dirty", "qa/report"} {
+		if err := os.WriteFile(filepath.Join(l.childPath, path), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.input = &delegation.Request{
+		Choice: delegation.Named,
+		Task:   "Inspect",
+		Head:   base,
+		Pack:   worktree.FilePack{Commit: base, Requested: true, ReturnFiles: []string{"qa"}},
+	}
+	l.target.Trees = worktree.NewService(nil, runner, worktree.WithWorkspaceResolver(peerWorkspace{root: l.childPath}))
+	t.Cleanup(func() { l.target.Trees.Close() })
+	return git
+}
+
+func (l *peerLink) completeChild(t *testing.T, s *delegation.Source) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancel()
+	child := l.target.Children.(*peerChild)
+	child.result = delegation.Result{Status: store.SubagentStatusCompleted, Text: "answer"}
+	if err := l.target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	wg.Go(func() { l.target.Run(ctx, slog.Default()) })
+	for range 3 {
+		j, err := l.db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.Phase == "returning" {
+			break
+		}
+		if err := s.Follow(ctx, "target", []store.SourceDelegation{j}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if child.creates.Load() != 1 || child.prompts.Load() != 1 {
+		t.Fatal("recovery repeated the child")
+	}
+}
+
+func peerReturns(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	git := l.prepareTree(t)
+	call := l.seed(t, "first", nil)
+	s := l.source(t, c, call)
+	ctx := t.Context()
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	l.confirmChild(t, s, c, call)
+	client := &lostOutput{Client: c}
+	restarted := &delegation.Source{Home: s.Home, DB: s.DB, Trees: s.Trees, Client: client, Now: time.Now}
+	l.completeChild(t, restarted)
+	if err := restarted.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := l.db.GetSubagentByID(ctx, "sub")
+	var facts delegation.RemoteFacts
+	if err != nil || r.Result == nil || *r.Result != "answer" || r.SettledAt == nil ||
+		json.Unmarshal([]byte(r.RemoteJSON), &facts) != nil ||
+		facts.Code == nil ||
+		facts.Code.State != "returned" ||
+		facts.Code.UncommittedFiles != 1 {
+		t.Fatalf("result: %+v %v", facts, err)
+	}
+	f := session.SubagentFileReturn(&r)
+	if f == nil || f.State != "failed" || f.ExpiresAt == nil {
+		t.Fatalf("file receipt: %+v", f)
+	}
+	if git(l.checkout, "rev-parse", facts.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
+		git(l.checkout, "rev-parse", "HEAD") != l.input.Head ||
+		git(l.checkout, "status", "--porcelain") != "" {
+		t.Fatal("unexpected checkout or returned ref")
+	}
+	if err := os.WriteFile(filepath.Join(l.childPath, "qa/report"), []byte("later"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	restarted.Now = func() time.Time { return f.ExpiresAt.Add(-time.Hour) }
+	if err := restarted.RetryReturn(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := restarted.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := l.db.GetSubagentByID(ctx, "sub")
+	ret := session.SubagentFileReturn(&after)
+	if err != nil || ret == nil || ret.State != "returned" || client.bundles != 1 ||
+		!after.SettledAt.Equal(*r.SettledAt) {
+		t.Fatalf("retry: %+v %v", ret, err)
+	}
+	data, err := os.ReadFile(filepath.Join(ret.Path, "qa/report"))
+	if err != nil || string(data) != "original" {
+		t.Fatalf("frozen files: %q %v", data, err)
+	}
+	if err := restarted.RetryReturn(ctx, "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
+		t.Fatalf("second retry: %v", err)
+	}
+}

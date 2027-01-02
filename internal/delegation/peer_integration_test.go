@@ -37,12 +37,15 @@ import (
 )
 
 type peerLink struct {
-	target *delegation.Target
-	ctx    context.Context
-	router http.Handler
-	key    ed25519.PrivateKey
-	db     *globaldb.GlobalDB
-	lost   bool
+	target              *delegation.Target
+	ctx                 context.Context
+	router              http.Handler
+	key                 ed25519.PrivateKey
+	db                  *globaldb.GlobalDB
+	lost                bool
+	offline             bool
+	checkout, childPath string
+	input               *delegation.Request
 }
 
 func (l *peerLink) Link(context.Context, remoteproto.ComputerID) (computers.Link, error) {
@@ -94,6 +97,9 @@ func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (*http
 	}
 	if req.Body != nil {
 		defer func() { _ = req.Body.Close() }()
+	}
+	if l.offline {
+		return nil, computers.ErrOffline
 	}
 	switch req.URL.Path {
 	case delegation.PeerPath + "prepare":
@@ -167,6 +173,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 	}
 	a := delegation.Admission{Grant: grant, Request: delegation.Request{Choice: delegation.Named, Task: "Inspect",
 		Pack: worktree.FilePack{Commit: "head", Listed: []string{"notes"}, Files: files}}}
+	if l.input != nil {
+		a.Request = *l.input
+	}
 	manifest, err := json.Marshal(&a)
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +200,12 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		UpdatedAt:        at,
 		LastSeenAt:       at,
 	}
+	if l.childPath != "" {
+		row.ProgressJson = fmt.Sprintf(
+			`{"ProfileID":"profile","Path":%q,"Files":true,"Checked":true,"MessageID":"message"}`,
+			l.childPath,
+		)
+	}
 	if err := l.db.InsertTargetDelegation(t.Context(), &row); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +213,8 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should return a frozen tree and retry only a lost file export (IT-006, IT-009, IT-013)", peerReturns)
+	t.Run("Should store offline stops before and after child creation (IT-008)", peerStops)
 	t.Parallel()
 	t.Run(
 		"Should accept the file limit, reject excess bytes and recover a partial upload (IT-015)",
@@ -356,10 +373,17 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		GrantJson:     string(grant),
 		RequestJson:   "{}",
 	}
+	if l.input != nil {
+		raw, err := json.Marshal(map[string]any{"Wire": l.input, "Checkout": l.checkout})
+		if err != nil {
+			t.Fatal(err)
+		}
+		journal.RequestJson = string(raw)
+	}
 	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
 		t.Fatal(err)
 	}
-	return &delegation.Source{DB: l.db, Client: client, Now: time.Now}
+	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees}
 }
 
 type peerWorkspace struct {
@@ -433,7 +457,8 @@ func slowPeerFetch(t *testing.T) {
 type peerChild struct {
 	delegation.Children
 	delegation.Slots
-	creates, prompts atomic.Int32
+	creates, prompts, stops atomic.Int32
+	result                  delegation.Result
 }
 
 func (*peerChild) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
@@ -448,7 +473,11 @@ func (c *peerChild) Create(_ context.Context, child *delegation.Child) error {
 }
 func (c *peerChild) Prompt(context.Context, *delegation.Child) error { c.prompts.Add(1); return nil }
 func (*peerChild) Resume(context.Context, string) error              { return nil }
-func (*peerChild) Observe(context.Context, string) (delegation.Result, error) {
+func (c *peerChild) Stop(context.Context, string) error              { c.stops.Add(1); return nil }
+func (c *peerChild) Observe(context.Context, string) (delegation.Result, error) {
+	if c.result.Status != "" {
+		return c.result, nil
+	}
 	return delegation.Result{Status: store.SubagentStatusRunning}, nil
 }
 

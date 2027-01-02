@@ -105,11 +105,7 @@ func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChil
 	}
 	badge := BadgeForInfo(child.Info)
 	if deriveSubagentWorkState(child.Active, child.Queued, summary[id].Live) != store.SubagentWorkStateResultAvailable {
-		if badge == BadgeWaitingForAuth || badge == BadgeWaitingForInput || badge == BadgeNeedsAttention {
-			active.Status = store.SubagentStatusWaiting
-			active.WaitingFor = string(badge)
-		}
-		return active, nil
+		return remoteWaitState(badge, summary[id].Live > 0), nil
 	}
 	turn, err := r.Result(ctx, id)
 	if err != nil {
@@ -243,4 +239,19 @@ func (m *Manager) TryDelegationSlot(ctx context.Context, owner, id string, limit
 	}
 	slot := &agentStartSlot{manager: m}
 	return context.WithValue(ctx, agentSlotKey{}, slot), func() { slot.release(nil) }, nil
+}
+
+func remoteWaitState(badge Badge, descendants bool) RemoteChildResult {
+	result := RemoteChildResult{Status: store.SubagentStatusWaiting}
+	switch {
+	case badge == BadgeWaitingForInput:
+		result.WaitingFor = "question"
+	case badge == BadgeWaitingForAuth || badge == BadgeNeedsAttention:
+		result.WaitingFor = "approval"
+	case descendants:
+		result.WaitingFor = "subagents"
+	default:
+		result.Status = store.SubagentStatusRunning
+	}
+	return result
 }

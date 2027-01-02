@@ -196,7 +196,7 @@ func (s *Source) schedule(
 	groups := map[string][]store.SourceDelegation{}
 	for i := range rows {
 		r := &rows[i]
-		if r.Attached == 1 && (r.Phase == returning || r.Phase == running && r.CancelRequestedAt == "") {
+		if r.Attached == 1 && r.Phase == running && r.CancelRequestedAt == "" {
 			key := "read/" + r.DelegationID
 			if !s.retry.ready(key, s.Now()) {
 				continue
@@ -206,9 +206,7 @@ func (s *Source) schedule(
 			if err != nil {
 				continue
 			}
-			if r.Phase == running {
-				groups[r.ComputerID] = append(groups[r.ComputerID], *r)
-			}
+			groups[r.ComputerID] = append(groups[r.ComputerID], *r)
 			if !e.pending() {
 				continue
 			}

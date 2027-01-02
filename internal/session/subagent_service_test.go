@@ -8991,3 +8991,46 @@ func TestRemoteTerminalDelivery(t *testing.T) {
 		t.Fatal("UT-019: missing wake after removal")
 	}
 }
+
+func TestRemoteResultDelivery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should acknowledge a synchronous result before the turn ends (UT-048)", func(t *testing.T) {
+		t.Parallel()
+		s, db, _ := newSubagentTestService(t)
+		row := orphanedDelegationRow()
+		row.Status = store.SubagentStatusCompleted
+		row.RemoteJSON = `{"start":"confirmed"}`
+		row.Result = new("answer")
+		row.SettledAt = new(time.Now().UTC())
+		row.WakePolicy = store.SubagentWakePolicySettledOnly
+		db.rows[row.ID] = row
+		s.RemoteChanged(t.Context(), &row)
+		got, err := s.wait(t.Context(), &row, time.Minute)
+		if err != nil || got.Delivery != store.SubagentDeliveryAcknowledged || len(db.wakes) != 0 {
+			t.Fatalf("delivery %q, wakes %d: %v", got.Delivery, len(db.wakes), err)
+		}
+	})
+	t.Run("Should release both parents when the remote children wait for a slot (IT-018)", func(t *testing.T) {
+		t.Parallel()
+		for range 2 {
+			s, db, _ := newSubagentTestService(t)
+			row := orphanedDelegationRow()
+			row.WakePolicy = store.SubagentWakePolicySettledOnly
+			row.RemoteJSON = `{"waiting_for":"slot"}`
+			db.rows[row.ID] = row
+			if got, err := s.wait(t.Context(), &row, time.Minute); err != nil || got.WaitTimedOut {
+				t.Fatalf("wait: %v", err)
+			}
+			row = db.rows[row.ID]
+			row.Status = store.SubagentStatusCompleted
+			row.SettledAt = new(time.Now().UTC())
+			row.RemoteJSON = `{"start":"confirmed"}`
+			db.rows[row.ID] = row
+			s.RemoteChanged(t.Context(), &row)
+			s.RemoteUpdated(t.Context(), &row)
+			if len(db.wakes) != 1 {
+				t.Fatalf("wakes %d", len(db.wakes))
+			}
+		}
+	})
+}
