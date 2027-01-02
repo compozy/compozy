@@ -1316,7 +1316,6 @@ func interruptedRestartWithBudget(
 	h.resolver.upsert(&workspace)
 	registerManagerInputQueueWorkspace(t, db, h)
 	target := createSession(t, h)
-	registerManagerInputQueueSession(t, db, h, target)
 	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
 	h.driver.promptHook = restartPromptUntilProcessExit(t)
 	stream, err := h.manager.Prompt(ctx, target.ID, "finish the work")

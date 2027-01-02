@@ -3945,10 +3945,8 @@ func newScopedOrphanResolutionHarness(
 	cleanupTestManager(t, h.manager)
 	catalog := openManagerInputQueueStore(t)
 	registerManagerInputQueueWorkspace(t, catalog, h)
-	var (
-		target      *Session
-		restartOpts []Option
-	)
+	var restartOpts []Option
+	create := &CreateOpts{AgentName: "coder", Name: "session", Workspace: h.workspaceID}
 	if userScope {
 		resolved, err := h.resolver.Resolve(ctx, h.workspaceID)
 		if err != nil {
@@ -3958,25 +3956,19 @@ func newScopedOrphanResolutionHarness(
 		restartOpts = append(restartOpts, WithWorkspaceResolver(
 			&userLifecycleResolver{WorkspaceResolver: h.resolver, resolved: resolved},
 		))
-		// The owner records the User session and its creation witness in the shared catalog,
-		// which Global ownership requires on restart.
-		owner := newManagerWithHarness(t, h, append(restartOpts,
-			WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
-		)...)
-		cleanupTestManager(t, owner)
-		target, err = owner.Create(ctx, &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"})
-		if err != nil {
-			t.Fatalf("Create(User scope) error = %v", err)
-		}
-		if err := owner.Stop(ctx, target.ID); err != nil {
-			t.Fatalf("Stop() error = %v", err)
-		}
-	} else {
-		target = createSession(t, h)
-		if err := h.manager.Stop(ctx, target.ID); err != nil {
-			t.Fatalf("Stop() error = %v", err)
-		}
-		registerManagerInputQueueSession(t, catalog, h, target)
+		create = &CreateOpts{Scope: workspacepkg.ScopeUser, AgentName: "coder"}
+	}
+	// Both scopes need the creation identity that the original manager registers.
+	owner := newManagerWithHarness(t, h, append(restartOpts,
+		WithSessionCatalog(catalog), WithEventLedger(catalog), WithSessionPromptAdmissionStore(catalog),
+	)...)
+	cleanupTestManager(t, owner)
+	target, err := owner.Create(ctx, create)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if err := owner.Stop(ctx, target.ID); err != nil {
+		t.Fatalf("Stop() error = %v", err)
 	}
 	if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
 		InteractionID:     "interaction-orphan",
