@@ -119,17 +119,9 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 		headers,
 		"automation_runs",
 		[]string{
-			"id",
-			profileNameOutputKey,
-			automationTargetKey,
-			automationStatusKey,
-			automationAttemptKey,
-			automationSessionIDKey,
-			"scheduled_at",
-			automationStartedAtKey,
-			automationEndedAtKey,
-			automationErrorKey,
-			"delivery_error",
+			"id", profileNameOutputKey, automationTargetKey, automationStatusKey, automationAttemptKey,
+			automationSessionIDKey, "scheduled_at", automationStartedAtKey, automationEndedAtKey,
+			automationErrorKey, "delivery_error",
 		},
 		func(item RunRecord) []string {
 			row := []string{
