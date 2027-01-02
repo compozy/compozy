@@ -6,6 +6,8 @@ import (
 	"github.com/compozy/compozy/internal/nativeapps"
 )
 
+const desktopAppsTag = "desktop-apps"
+
 func nativeAppOperations() []OperationSpec {
 	var ops []OperationSpec
 	for _, r := range []struct {
@@ -56,7 +58,7 @@ func nativeAppOperations() []OperationSpec {
 			OperationID: r.id,
 			Summary:     r.summary,
 			RequestBody: r.body,
-			Tags:        []string{"Desktop apps"},
+			Tags:        []string{desktopAppsTag},
 			Parameters:  params,
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Responses: []ResponseSpec{{Status: 200, Description: description, Body: nativeapps.Result{}},
@@ -84,7 +86,7 @@ func nativeAppRelayOperations() []OperationSpec {
 			Path:        "/api/native-apps/desktop-relay" + r.path,
 			OperationID: r.id,
 			Summary:     "Connect the local desktop app",
-			Tags:        []string{"Desktop apps"},
+			Tags:        []string{desktopAppsTag},
 			RequestBody: r.input,
 			Transports: []Transport{
 				TransportUDS,

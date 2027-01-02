@@ -2,8 +2,6 @@ import descriptions from "../content/reference-pt-BR/description.json";
 import summaries from "../content/reference-pt-BR/summary.json";
 import type { SdkReference } from "./sdk-reference-model";
 
-const desktopAppsLabel = "Apps do computador";
-
 // Keep the contract's tag names as page slugs and client identifiers.
 const labels: Record<string, string> = {
   account: "Conta",
@@ -15,8 +13,7 @@ const labels: Record<string, string> = {
   "cmd-palette": "Paleta de comandos",
   computers: "Computadores",
   credentials: "Credenciais",
-  "Desktop apps": desktopAppsLabel,
-  "desktop-apps": desktopAppsLabel,
+  "desktop-apps": "Apps do computador",
   diagnostics: "Diagnósticos",
   extensions: "Extensões",
   filesystem: "Sistema de arquivos",

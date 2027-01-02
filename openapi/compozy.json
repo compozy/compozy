@@ -106493,7 +106493,7 @@
         },
         "summary": "Act on the latest window snapshot",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106523,7 +106523,7 @@
         },
         "summary": "Connect the local desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-auth": {
@@ -106562,7 +106562,7 @@
         },
         "summary": "Connect the local desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-auth": {
@@ -106655,7 +106655,7 @@
         },
         "summary": "Remove one desktop app permission",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106751,7 +106751,7 @@
         },
         "summary": "List desktop app permissions",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106842,7 +106842,7 @@
         },
         "summary": "Permit a desktop app for one agent",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -106953,7 +106953,7 @@
         },
         "summary": "Open a permitted desktop app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107064,7 +107064,7 @@
         },
         "summary": "Read a permitted window",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107162,7 +107162,7 @@
         },
         "summary": "Read desktop app availability",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107244,7 +107244,7 @@
         },
         "summary": "Stop desktop input and clear the queue",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -107351,7 +107351,7 @@
         },
         "summary": "List windows of a permitted app",
         "tags": [
-          "Desktop apps"
+          "desktop-apps"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
