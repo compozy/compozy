@@ -321,6 +321,12 @@ func WithSessionInputQueueStore(queueStore store.SessionInputQueueStore) Option 
 func WithSessionPromptAdmissionStore(admissionStore store.SessionPromptAdmissionStore) Option {
 	return func(manager *Manager) {
 		manager.promptAdmissionStore = admissionStore
+		// A combined store owns the queue transaction as well as the admission receipt.
+		if manager.inputQueueStore == nil {
+			if queue, ok := admissionStore.(store.SessionInputQueueStore); ok {
+				manager.inputQueueStore = queue
+			}
+		}
 	}
 }
 
