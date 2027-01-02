@@ -66,6 +66,7 @@ export function useAgentMoveTarget(
   planned: boolean
 ) {
   const locale = useLocale();
+  // The rows say when an offline computer was last connected.
   const now = useRelativeTick(computers.linked.map(item => item.last_connected_at ?? "").join());
   const [chosen, setChosen] = useState<string | null>(null);
 
