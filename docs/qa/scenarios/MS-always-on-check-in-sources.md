@@ -531,6 +531,9 @@ Capture the item ID, deadline, source read and nudge count for each step.
 21. Answer “Approved” while two approvals wait in the same thread. Each row must say that the answer must name one of them.
 22. Select **Change**, then **Reply**. Expect the quote to disappear. Change it back and select **Mark as approved**. Expect the item in `done`.
 23. Repeat steps 19 to 22 in Portuguese at 390 px, with the keyboard only. Expect no cut text and no lost focus.
+24. Set `FOLLOW_UP_ID` to the ID of an open reply with a source and a deadline.
+25. Run `compozy agent instance follow-ups reschedule "$FOLLOW_UP_ID" --expects approval`.
+26. List open items again. Expect `approval` with the same ID, source and deadline.
 
 ```sh
 compozy agent instance follow-ups list issue-watch --workspace . --state open -o json

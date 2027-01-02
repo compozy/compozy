@@ -124,9 +124,12 @@ The operator can use these commands. Replace `fup_12` with the ID from the list.
 ```sh
 compozy agent instance follow-ups list assistant --workspace site --state open
 compozy agent instance follow-ups reschedule fup_12 --due 2027-01-07
+compozy agent instance follow-ups reschedule fup_12 --expects approval
 compozy agent instance follow-ups off assistant --workspace site
 ```
 
+Use `reschedule` with `--due`, `--expects` or both. Use `reply`, `approval` or `item` for the expected answer.
+With only `--expects`, the item keeps its ID, source and deadline.
 Use `on` to resume automatic tracking. The switch preserves existing items.
 See [always-on settings](configuration.md#always-on-agents) and [instance tools](native-tools-always-on.md).
 

@@ -15,6 +15,7 @@ import (
 
 const followUpsCommand = "follow-ups"
 const followUpReschedule = "reschedule"
+const followUpExpects = "expects"
 const autoMemoryCommand = "auto-memory"
 
 type followUpClient interface {
@@ -55,7 +56,7 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 		cliDoneKey:         "Complete a follow-up",
 		proposalSnooze:     "Snooze a follow-up",
 		proposalDismiss:    "Dismiss a follow-up",
-		followUpReschedule: "Change the due date of a follow-up",
+		followUpReschedule: "Change the due date or expected answer of a follow-up",
 		"on":               "Enable this feature",
 		cliOffValue:        "Disable this feature",
 	}
@@ -71,7 +72,6 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 	switch action {
 	case cliAddVerb:
 		flags.StringVar(&opts.requestID, "request-id", "", "Reuse this ID to retry the same follow-up")
-		flags.StringVar(&opts.expects, "expects", "reply", "Expected answer (reply, approval or item)")
 		flags.StringVar(&opts.person, "person", "", "Person who sends or receives the message")
 		flags.StringVar(&opts.subject, "subject", "", "Message subject or expected file name")
 		flags.StringVar(&opts.sourceTool, "source-tool", "", "Tool that reads the messages")
@@ -88,6 +88,11 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 		flags.StringVar(&opts.evidence, cliEvidenceKey, "", "Evidence of completion")
 	}
 	if action == cliAddVerb || action == followUpReschedule {
+		expected := ""
+		if action == cliAddVerb {
+			expected = "reply"
+		}
+		flags.StringVar(&opts.expects, followUpExpects, expected, "Expected answer (reply, approval or item)")
 		flags.StringVar(&opts.due, "due", "", "Due date or time")
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -198,11 +203,14 @@ func (o followUpOptions) change(cmd *cobra.Command, client followUpClient, actio
 	case proposalDismiss:
 		input.State = "dismissed"
 	case followUpReschedule:
-		due, dateOnly, zone, err := followUpTime(o.due)
-		if err != nil {
-			return err
+		input.Expects = strings.TrimSpace(o.expects)
+		if input.Expects == "" || cmd.Flags().Changed("due") {
+			due, dateOnly, zone, err := followUpTime(o.due)
+			if err != nil {
+				return err
+			}
+			input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
 		}
-		input.DueAt, input.DueDateOnly, input.Timezone = due, dateOnly, zone
 	}
 	return writeFollowUp(
 		cmd,

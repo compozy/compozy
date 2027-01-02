@@ -9,6 +9,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/spf13/cobra"
 )
@@ -170,6 +171,9 @@ func (r *completionRuntime) complete(
 	workspaceOverride string,
 	providerOverride string,
 ) []completionCandidate {
+	if kind == kindFollowUpExpects {
+		return []completionCandidate{{value: "reply"}, {value: followups.Approval}, {value: followups.ExpectedItem}}
+	}
 	if kind == kindOutput {
 		return r.outputFormats()
 	}
