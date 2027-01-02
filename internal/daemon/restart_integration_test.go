@@ -2988,9 +2988,9 @@ func TestTerminalRunAgain(t *testing.T) {
 		t.Skip("requires Unix shell commands")
 	}
 	for _, tc := range []struct {
-		name                          string
-		stopActor, stopDetail         string
-		grant, revoke, deleted, ended bool
+		name                                    string
+		stopActor, stopDetail                   string
+		grant, revoke, deleted, archived, ended bool
 	}{
 		{name: "Should use the original grant for one of two operator clicks after restart", grant: true},
 		{name: "Should wait for approval without consuming the saved run"},
@@ -3000,6 +3000,7 @@ func TestTerminalRunAgain(t *testing.T) {
 			stopActor: "daemon", stopDetail: "daemon stopped by user",
 		},
 		{name: "Should refuse a deleted credential owner", deleted: true},
+		{name: "Should refuse an archived credential owner", archived: true},
 		{
 			name: "Should refuse an operator session stop", ended: true,
 			stopActor: "human", stopDetail: "daemon stopped by user",
@@ -3052,9 +3053,19 @@ func TestTerminalRunAgain(t *testing.T) {
 			if !errors.Is(err, credential.ErrSessionRequired) {
 				t.Fatalf("ordinary credential use with a stopped owner = %v", err)
 			}
-			// An unbound bridge rejects any extra command permission request.
-			m := ws.manager(t, a.db, restartCommandPolicy(), terminalpkg.WithCredentialLeaser(a.engine),
-				terminalpkg.WithExecAuthorizer(newTerminalPermissionBridge()))
+			available := !tc.deleted && !tc.archived && !tc.ended
+			options := []terminalpkg.Option{
+				restartCommandPolicy(),
+				terminalpkg.WithCredentialLeaser(a.engine),
+				// An unbound bridge rejects any extra command permission request.
+				terminalpkg.WithExecAuthorizer(newTerminalPermissionBridge()),
+			}
+			starter := &missingRestartExecutable{failures: 1}
+			if !available {
+				// A rejected click must not reach the process starter.
+				options = append(options, terminalpkg.WithPTY(starter))
+			}
+			m := ws.manager(t, a.db, options...)
 			opened := make(chan terminalpkg.Actor, 2)
 			m.Observe(func(_ context.Context, event terminalpkg.Event) {
 				if event.Kind == terminalpkg.EventKindOpened {
@@ -3078,25 +3089,20 @@ func TestTerminalRunAgain(t *testing.T) {
 				return response
 			}
 			if tc.deleted {
+				if _, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID); err != nil {
+					t.Fatalf("terminal before session deletion: %v", err)
+				}
 				if err := a.db.DeleteSession(ctx, a.caller.SessionID); err != nil {
 					t.Fatal(err)
 				}
 			}
-			available := !tc.deleted && !tc.ended
-			reason := ""
-			if !available {
-				reason = credential.ErrOwnerUnavailable.Code
+			if tc.archived {
+				if _, err := a.db.SetSessionArchived(ctx, row.WorkspaceID, row.SessionID, true); err != nil {
+					t.Fatal(err)
+				}
 			}
-			info, err := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
-			if err != nil || info.Ended == nil || info.Ended.CanRunAgain != available ||
-				info.Ended.NotRunnableReason != reason {
-				t.Fatalf("credential owner on read: %v, %v", info, err)
-			}
-			list, err := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
-			if err != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain != available ||
-				list[0].Ended.NotRunnableReason != reason {
-				t.Fatalf("credential owner in list: %v, %v", list, err)
-			}
+			info, readErr := m.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			list, listErr := m.List(ctx, row.WorkspaceID, store.ReadScope{ProfileID: row.ProfileID})
 			stage := "planned"
 			if tc.stopActor == "daemon" && available {
 				stage = store.RestartOperatorStop
@@ -3106,6 +3112,36 @@ func TestTerminalRunAgain(t *testing.T) {
 			d.registry = a.db
 			scope := toolspkg.Scope{Operator: true, ProfileID: row.ProfileID}
 			report, err := d.RestartReport(ctx, scope, policy.RestartID, 20, "")
+			if tc.deleted {
+				if !errors.Is(readErr, terminalpkg.ErrNotFound) || info != nil {
+					t.Fatalf("terminal after session deletion: %v, %v", info, readErr)
+				}
+				if listErr != nil || len(list) != 0 {
+					t.Fatalf("terminal list after session deletion: %v, %v", list, listErr)
+				}
+				// A report entry written after deletion has no run or action.
+				if err != nil || len(report.Items) != 1 || report.Items[0].ID != string(row.ID) ||
+					report.Items[0].Run != 0 || report.Items[0].CanRunAgain != nil {
+					t.Fatalf("restart report after session deletion: %v, %v", report, err)
+				}
+				response := click()
+				if response.Code != http.StatusNotFound || starter.failures != 1 || len(m.LiveTerminals()) != 0 {
+					t.Fatalf("deleted owner returned HTTP %d, start attempts = %d", response.Code, 1-starter.failures)
+				}
+				return
+			}
+			reason := ""
+			if !available {
+				reason = credential.ErrOwnerUnavailable.Code
+			}
+			if readErr != nil || info == nil || info.Ended == nil || info.Ended.CanRunAgain != available ||
+				info.Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner on read: %v, %v", info, readErr)
+			}
+			if listErr != nil || len(list) != 1 || list[0].Ended == nil || list[0].Ended.CanRunAgain != available ||
+				list[0].Ended.NotRunnableReason != reason {
+				t.Fatalf("credential owner in list: %v, %v", list, listErr)
+			}
 			if err != nil || len(report.Items) != 1 || report.Items[0].CanRunAgain == nil ||
 				*report.Items[0].CanRunAgain != available || report.Items[0].Reason != reason {
 				t.Fatalf("credential owner in report: %v, %v", report, err)
@@ -3114,8 +3150,12 @@ func TestTerminalRunAgain(t *testing.T) {
 				response := click()
 				if response.Code != http.StatusConflict ||
 					!strings.Contains(response.Body.String(), credential.ErrOwnerUnavailable.Code) ||
-					len(m.LiveTerminals()) != 0 {
-					t.Fatalf("unavailable owner returned HTTP %d", response.Code)
+					starter.failures != 1 || len(m.LiveTerminals()) != 0 {
+					t.Fatalf(
+						"unavailable owner returned HTTP %d, start attempts = %d",
+						response.Code,
+						1-starter.failures,
+					)
 				}
 				return
 			}
