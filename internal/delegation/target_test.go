@@ -89,6 +89,7 @@ func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCalle
 }
 
 func TestTargetProtocol(t *testing.T) {
+	t.Run("Should attribute only a stable account to the child process (IT-005)", targetAccount)
 	t.Parallel()
 	t.Run("Should retain the first parent title across admission and start retries", func(t *testing.T) {
 		t.Parallel()
@@ -268,6 +269,72 @@ func TestTargetProtocol(t *testing.T) {
 			t.Fatalf("state: %+v %v", got, err)
 		}
 	})
+}
+
+type accountChild struct {
+	childRecorder
+	generation int64
+}
+
+func (c *accountChild) RuntimeGeneration(*Child) int64 {
+	if c.creates == 0 {
+		return 0
+	}
+	return c.generation
+}
+
+func targetAccount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ after, want string }{{"B", "B"}, {"C", ""}, {"", ""}} {
+		target, owner, call := testTarget(t)
+		child := &accountChild{generation: 1}
+		child.result.Status = store.SubagentStatusRunning
+		target.Children, target.Slots = child, directSlots{}
+		target.Check = func(_ context.Context, _ *Admission, path string) (Check, error) {
+			check := Check{
+				WorkspaceID:  "project",
+				ProfileID:    "default",
+				AccountLabel: "A",
+				AbsentSkills: []string{"earlier"},
+			}
+			if path != "" {
+				check.AccountLabel = "B"
+				check.AbsentSkills = nil
+				check.AbsentMCPServers = []string{"later"}
+			}
+			if child.creates > 0 {
+				check.AccountLabel = tc.after
+				check.AbsentMCPServers = nil
+			}
+			return check, nil
+		}
+		e := preparedEntry(t, target, owner, call)
+		if e.state.AccountLabel != "" || len(e.state.AbsentSkills) != 0 {
+			t.Fatal("published admission facts")
+		}
+		e.progress.Files = true
+		e.progress.Path = "checkout"
+		ctx := t.Context()
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		state, err := target.current(ctx, "source", call.ID, false)
+		if err != nil || state.AccountLabel != tc.want || len(state.AbsentSkills) != 0 ||
+			!slices.Equal(state.AbsentMCPServers, []string{"later"}) {
+			t.Fatalf("after %q: %+v %v", tc.after, state, err)
+		}
+		child.generation++
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		state, err = target.current(ctx, "source", call.ID, false)
+		if err != nil || state.AccountLabel != "" {
+			t.Fatalf("replacement: %+v %v", state, err)
+		}
+	}
 }
 
 type childRecorder struct {

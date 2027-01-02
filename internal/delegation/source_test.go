@@ -114,6 +114,45 @@ func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Sou
 }
 
 func TestSourceDispatch(t *testing.T) {
+	t.Run("Should replace stale account and availability on a new revision (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, running)
+		ctx := t.Context()
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := loadSend(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, label := range []string{"A", "B", ""} {
+			state := State{
+				ID:           row.DelegationID,
+				Phase:        running,
+				Revision:     int64(i + 1),
+				SessionID:    "child",
+				AccountLabel: label,
+			}
+			if i == 0 {
+				state.AbsentSkills = []string{"earlier"}
+			} else {
+				state.AbsentMCPServers = []string{"later"}
+			}
+			if err := s.apply(ctx, e, &state); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.GetSubagentByID(ctx, "sub")
+			var f RemoteFacts
+			if err != nil || decode(got.RemoteJSON, &f) != nil || f.AccountLabel != label ||
+				!slices.Equal(
+					f.AbsentSkills,
+					state.AbsentSkills,
+				) || !slices.Equal(f.AbsentMCPServers, state.AbsentMCPServers) {
+				t.Fatalf("account %q: %+v %v", label, f, err)
+			}
+		}
+	})
 	t.Run("Should preserve remote failure details at each step", sourceFailureDetails)
 	t.Run("Should retry a named transfer when the directory is unavailable", retryNamedTransfer)
 	t.Run("Should keep provider text separate from a remote failure", sourceFailureReceipt)

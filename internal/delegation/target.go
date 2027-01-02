@@ -71,6 +71,7 @@ type Target struct {
 	retryRestore  sync.Map
 }
 type progress struct {
+	AccountGeneration                              int64 `json:",omitzero"`
 	ComputerName, ProfileID, MessageID, Path       string
 	Slot                                           session.SlotGrant
 	Limit, SetupRuns                               int
@@ -269,13 +270,10 @@ func (t *Target) admit(ctx context.Context, source, name string, c *Call) (Answe
 			Limit:        check.Limit,
 		},
 		state: State{
-			ID:               c.ID,
-			WorkspaceID:      check.WorkspaceID,
-			Phase:            reserved,
-			Revision:         1,
-			AccountLabel:     check.AccountLabel,
-			AbsentSkills:     check.AbsentSkills,
-			AbsentMCPServers: check.AbsentMCPServers,
+			ID:          c.ID,
+			WorkspaceID: check.WorkspaceID,
+			Phase:       reserved,
+			Revision:    1,
 		},
 	}
 	switch a.Request.Choice {

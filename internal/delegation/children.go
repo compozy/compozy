@@ -92,3 +92,17 @@ func (m ManagerChildren) Exists(ctx context.Context, c *Child) (bool, error) {
 	}
 	return true, nil
 }
+
+// RuntimeGeneration identifies a live process for the requested provider and profile.
+func (m ManagerChildren) RuntimeGeneration(c *Child) int64 {
+	child, ok := m.Manager.Get(c.SessionID)
+	if !ok {
+		return 0
+	}
+	info := child.Info()
+	if info.RuntimeStatus != session.RuntimeStatusReady || info.ProfileID != c.ProfileID ||
+		info.Provider != c.Admission.Request.Runtime.Provider || info.ProviderRoute != session.ProviderRouteDirect {
+		return 0
+	}
+	return info.RuntimeGeneration
+}
