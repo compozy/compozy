@@ -216,11 +216,14 @@ func TestSourceDispatch(t *testing.T) {
 	})
 	t.Run("Should recover a lost hook refusal after the parent stops", func(t *testing.T) {
 		t.Parallel()
-		for _, phase := range []string{received, closed} {
+		for _, phase := range []string{reserved, received, closed} {
 			t.Run(phase, func(t *testing.T) {
 				s, db := seedSource(t, starting)
 				allowTestParent(s).info.State = session.StateStopped
 				s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+					if op == cancelOp && phase != closed {
+						return Answer{State: &State{ID: "first", Phase: closed}}, nil
+					}
 					if op != follow {
 						t.Fatalf("unexpected %s", op)
 					}
@@ -241,7 +244,39 @@ func TestSourceDispatch(t *testing.T) {
 					f.Failure == nil || f.Failure.Code != spawnHookDenied {
 					t.Fatalf("lost refusal: %+v %v", r, err)
 				}
+				if err := s.dispatch(t.Context(), "first"); err != nil {
+					t.Fatal(err)
+				}
+				j, err := db.SourceDelegation(t.Context(), "first")
+				if err != nil || j.Phase != closed {
+					t.Fatalf("cleanup: %+v %v", j, err)
+				}
 			})
+		}
+	})
+	t.Run("Should keep an explicit stop when a hook refusal is saved (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		ctx := t.Context()
+		s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+			if op != cancelOp {
+				t.Fatalf("unexpected operation %s", op)
+			}
+			return Answer{State: &State{ID: c.ID, Phase: closed, Revision: 3,
+				Status: store.SubagentStatusCanceled, Failure: failure{code: spawnHookDenied}.payload()}}, nil
+		})
+		if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Dispatch(ctx, "sub"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := db.GetSubagentByID(ctx, "sub")
+		var f RemoteFacts
+		if err != nil || r.Status != store.SubagentStatusCanceled || decode(r.RemoteJSON, &f) != nil ||
+			f.Failure != nil ||
+			f.Stop != confirmed {
+			t.Fatalf("explicit stop: %+v %v", r, err)
 		}
 	})
 	t.Run("Should cancel an unsent start after loss of reach (UT-022)", func(t *testing.T) {
