@@ -4119,6 +4119,51 @@ func (restartImpactFixture) RestartImpact(context.Context, tools.Scope) (contrac
 	}, nil
 }
 
+func TestRestartReportLanguage(t *testing.T) {
+	t.Run("Should translate the relaunch reason only in human output (IT-050)", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/workspaces":
+				writeRemoteCLIJSON(w, http.StatusOK, map[string][]WorkspaceRecord{"workspaces": {}})
+			case "/api/profiles":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.Profile{
+					{ID: store.DefaultProfileID, Name: "default", State: "active"},
+				})
+			case "/api/profiles/selection":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.ProfileSelection{})
+			case "/api/daemon/restarts/rst-test":
+				if r.Method != http.MethodGet || r.URL.Query().Get("profile") != "default" ||
+					r.URL.Query().Has("all_profiles") {
+					t.Errorf("unexpected report request %s %s", r.Method, r.URL)
+				}
+				writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+					Items: []contract.RestartReportItem{
+						{Kind: "terminal", Label: "bun dev", Outcome: "ended", Reason: "port_in_use"},
+					},
+				})
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+		dir := t.TempDir()
+		deps.getwd = func() (string, error) { return dir, nil }
+		out, _, err := executeRootCommand(t, deps, "daemon", "restarts", "rst-test")
+		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") {
+			t.Fatalf("human report=%q err=%v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, "daemon", "restarts", "rst-test", "-o", "json")
+		var report contract.RestartReport
+		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 1 ||
+			report.Items[0].Reason != "port_in_use" {
+			t.Fatalf("JSON report=%q err=%v", out, err)
+		}
+	})
+}
+
 func TestRestartCLIIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should print the HTTP impact without changing its scope or counts (IT-040)", func(t *testing.T) {
@@ -4142,6 +4187,53 @@ func TestRestartCLIIntegration(t *testing.T) {
 		var got contract.RestartImpact
 		if err := json.Unmarshal([]byte(out), &got); err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("CLI impact = %s, HTTP = %+v, err = %v", out, want, err)
+		}
+	})
+	t.Run("Should use the selected restart and cursor for the CLI report (IT-050)", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if r.Method != http.MethodGet || r.URL.Path != "/api/daemon/restarts/rst-test" ||
+				q.Get("all_profiles") != "true" ||
+				q.Get("limit") != "1" ||
+				q.Get("cursor") != "opaque" {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+				ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2},
+				Items: []contract.RestartReportItem{
+					{ID: "turn-test", Outcome: "needs_you", Label: "Payments"},
+				},
+				NextCursor: "more",
+			})
+		}))
+		t.Cleanup(server.Close)
+		out, _, err := executeRootCommand(
+			t,
+			newTestDeps(t, testDaemonHTTPClient(t, server)),
+			"daemon",
+			"restarts",
+			"rst-test",
+			"--all-profiles",
+			"--limit",
+			"1",
+			"--cursor",
+			"opaque",
+			"-o",
+			"json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.RestartReport
+		if err := json.Unmarshal(
+			[]byte(out),
+			&got,
+		); err != nil || got.Counts.NeedsYou != 2 || got.NextCursor != "more" || len(got.Items) != 1 ||
+			got.Items[0].Label != "Payments" {
+			t.Fatalf("report=%s err=%v", out, err)
 		}
 	})
 	t.Run("Should follow the same update across a daemon replacement with --wait (IT-043)", func(t *testing.T) {

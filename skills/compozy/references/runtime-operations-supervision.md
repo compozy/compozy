@@ -76,6 +76,18 @@ keys retain explicit zero/false values, do not rewrite old user config, and requ
 through the existing settings apply lifecycle. Inspect a skipped session before issuing a fresh
 operator prompt; an automatic pause never authorizes replaying an external effect.
 
+## Restart reports
+
+Use `compozy__daemon_restarts` to list recent restarts. Supply `restart_id` to inspect one report.
+The default limit is 20. Set `limit` from 1 to 50. Send `next_cursor` as `cursor` with the same restart ID.
+The report applies your session, workspace and profile scope before it counts or lists items.
+Only `hidden.items` indicates how many items you cannot read.
+
+Read `counts.needs_you` and `earlier.needs_you` separately. The newest report includes earlier open interruptions.
+A process with reason `survived` appears in the list only. It does not increase the count of continued turns.
+A claimed interruption stays `pending` until its turn starts or admission fails. Do not repeat the request.
+Only the operator can continue all open turns in a profile. A report never authorizes a permission or answers a question.
+
 ## Provider Errors In A Turn
 
 For a recoverable provider error, inspect the event's `provider_error`: `provider_auth_required`

@@ -472,6 +472,9 @@ import type {
   ConnectProviderProxyData,
   ConnectProviderProxyErrors,
   ConnectProviderProxyResponses,
+  ContinueDaemonRestartData,
+  ContinueDaemonRestartErrors,
+  ContinueDaemonRestartResponses,
   ContinueInterruptedSessionData,
   ContinueInterruptedSessionErrors,
   ContinueInterruptedSessionResponses,
@@ -859,6 +862,9 @@ import type {
   GetCredentialSourceData,
   GetCredentialSourceErrors,
   GetCredentialSourceResponses,
+  GetDaemonRestartData,
+  GetDaemonRestartErrors,
+  GetDaemonRestartResponses,
   GetDoctorData,
   GetDoctorErrors,
   GetDoctorResponses,
@@ -1381,6 +1387,9 @@ import type {
   ListCredentialUsesData,
   ListCredentialUsesErrors,
   ListCredentialUsesResponses,
+  ListDaemonRestartsData,
+  ListDaemonRestartsErrors,
+  ListDaemonRestartsResponses,
   ListExtensionCommandsData,
   ListExtensionCommandsErrors,
   ListExtensionCommandsResponses,
@@ -10017,6 +10026,65 @@ export class settings extends HeyApiClient {
     >({
       responseStyle: "data",
       url: "/api/daemon/restart-impact",
+      ...options,
+    });
+  }
+
+  /**
+   * List daemon restarts, newest first
+   */
+  public listDaemonRestarts<ThrowOnError extends boolean = true>(
+    options?: Options<ListDaemonRestartsData, ThrowOnError>
+  ): RequestResult<ListDaemonRestartsResponses, ListDaemonRestartsErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      ListDaemonRestartsResponses,
+      ListDaemonRestartsErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/restarts",
+      ...options,
+    });
+  }
+
+  /**
+   * Read one restart report
+   */
+  public getDaemonRestart<ThrowOnError extends boolean = true>(
+    options: Options<GetDaemonRestartData, ThrowOnError>
+  ): RequestResult<GetDaemonRestartResponses, GetDaemonRestartErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).get<
+      GetDaemonRestartResponses,
+      GetDaemonRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/restarts/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Continue interrupted turns in the newest report
+   */
+  public continueDaemonRestart<ThrowOnError extends boolean = true>(
+    options: Options<ContinueDaemonRestartData, ThrowOnError>
+  ): RequestResult<
+    ContinueDaemonRestartResponses,
+    ContinueDaemonRestartErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      ContinueDaemonRestartResponses,
+      ContinueDaemonRestartErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/daemon/restarts/{id}/continue",
       ...options,
     });
   }

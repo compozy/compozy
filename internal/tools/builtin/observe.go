@@ -18,6 +18,23 @@ const (
 var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 	return []toolspkg.Descriptor{
 		nativeDescriptor(
+			toolspkg.ToolIDDaemonRestarts,
+			"daemon_restarts",
+			"Restart reports",
+			"Read recent daemon restarts. Specify restart_id for one report. Use next_cursor as cursor for the next page. "+
+				"Only hidden.items counts items outside your scope.",
+			restartReportSchema,
+			toolspkg.RiskRead,
+			true,
+			false,
+			false,
+			[]toolspkg.ToolsetID{
+				toolspkg.ToolsetIDObserve,
+			},
+			[]string{"restart", "daemon"},
+			[]string{"restart report", "interrupted sessions"},
+		),
+		nativeDescriptor(
 			toolspkg.ToolIDDaemonRestartImpact,
 			"daemon_restart_impact",
 			"Restart impact",
@@ -82,6 +99,16 @@ var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 func observeDescriptors() []toolspkg.Descriptor {
 	return observeTools()
 }
+
+const restartReportSchema = `{
+ "type":"object",
+ "properties":{
+ "restart_id":{"type":"string","minLength":1},
+ "limit":{"type":"integer","minimum":1,"maximum":50,"description":"Entries per page. The default is 20."},
+ "cursor":{"type":"string","description":"The next_cursor value from the preceding page of this report."}
+ },
+ "additionalProperties":false
+}`
 
 const listLogsInputSchema = `{
 	"type":"object",

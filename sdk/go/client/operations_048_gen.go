@@ -4,11 +4,38 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// SearchSessionsParams carries the path, query, and header parameters.
+type SearchSessionsParams struct {
+	Q                    string    `url:"q"`
+	Limit                *int      `url:"limit"`
+	Archive              *string   `url:"archive"`
+	Later                *string   `url:"later"`
+	Badge                *string   `url:"badge"`
+	WorkspaceID          *string   `url:"workspace_id"`
+	AllWorkspaces        *bool     `url:"all_workspaces"`
+	WorkspaceIds         *[]string `url:"workspace_ids"`
+	WorkspaceMatch       *string   `url:"workspace_match"`
+	Agent                *string   `url:"agent"`
+	IncludeCapabilities  *bool     `url:"include_capabilities"`
+	Kind                 *[]string `url:"kind"`
+	KindMatch            *string   `url:"kind_match"`
+	Agents               *[]string `url:"agents"`
+	AgentsMatch          *string   `url:"agents_match"`
+	Model                *[]string `url:"model"`
+	ModelMatch           *string   `url:"model_match"`
+	Label                *[]string `url:"label"`
+	ExcludeLabel         *[]string `url:"exclude_label"`
+	Unlabeled            *bool     `url:"unlabeled"`
+	WithoutLabelGroup    *[]string `url:"without_label_group"`
+	LabelCatalogRevision *string   `url:"label_catalog_revision"`
+	Profile              *string   `url:"profile"`
+	AllProfiles          *bool     `url:"all_profiles"`
+}
 
 // SearchSessions Search sessions by title and by the text of their messages
 func (c *Client) SearchSessions(ctx context.Context, params SearchSessionsParams) (*SessionSearchResponse, error) {
@@ -412,35 +439,6 @@ func (c *Client) SnoozeAgentInstanceProposal(ctx context.Context, params SnoozeA
 		path += "?" + query.Encode()
 	}
 	var out AgentInstanceDispositionResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// SpawnAgentSessionParams carries the path, query, and header parameters.
-type SpawnAgentSessionParams struct {
-	XCompozySessionID string `url:"X-Compozy-Session-ID"`
-	XCompozyAgent     string `url:"X-Compozy-Agent"`
-}
-
-// SpawnAgentSession Spawn a narrowed child session for the calling agent
-func (c *Client) SpawnAgentSession(ctx context.Context, params SpawnAgentSessionParams, body AgentSpawnRequest) (*AgentSpawnResponse, error) {
-	path := "/api/agent/spawn"
-	headers := http.Header{}
-	headers.Set("X-Compozy-Session-ID", params.XCompozySessionID)
-	headers.Set("X-Compozy-Agent", params.XCompozyAgent)
-	var out AgentSpawnResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// StartAccountLogin Start account sign-in
-func (c *Client) StartAccountLogin(ctx context.Context, body AccountLoginRequest) (*AccountLoginResponse, error) {
-	path := "/api/account/login"
-	var out AccountLoginResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
 	}

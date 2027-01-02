@@ -152,27 +152,41 @@ func (g *GlobalDB) Close(ctx context.Context) error {
 		return nil
 	}
 
-	// A reader retaining a WAL snapshot must not block database shutdown.
+	step := func(name string, run func() error) error {
+		started := time.Now()
+		if err := run(); err != nil {
+			return fmt.Errorf("store: %s failed after %s: %w", name, time.Since(started), err)
+		}
+		return nil
+	}
 	var healthErr error
 	if g.healthBuffer != nil {
-		healthErr = g.healthBuffer.close(ctx)
+		healthErr = step("session health flush", func() error { return g.healthBuffer.close(ctx) })
 	}
 	var summaryErr error
 	if g.summaryRetry != nil {
-		summaryErr = g.summaryRetry.close(ctx)
+		summaryErr = step("event summary drain", func() error { return g.summaryRetry.close(ctx) })
 	}
 	var backgroundErr error
 	if g.background != nil {
-		backgroundErr = g.background.Close(ctx)
+		backgroundErr = step("background writer shutdown", func() error { return g.background.Close(ctx) })
 	}
 	var resultCacheErr error
 	if g.LoopExecutionRepo != nil {
-		resultCacheErr = g.closeResultCache()
+		resultCacheErr = step("result cache close", g.closeResultCache)
 	}
-	readCloseErr := closeReadPool(g.readDB, g.readStatements)
-	telemetryErr := g.telemetry.Close(ctx)
-	closeErr := store.CloseCheckpointedDatabase(ctx, g.db, g.checkpoint)
-	return errors.Join(healthErr, summaryErr, backgroundErr, resultCacheErr, readCloseErr, telemetryErr, closeErr)
+	readCloseErr := step("read pool close", func() error { return closeReadPool(g.readDB, g.readStatements) })
+
+	// The outbox and the attached read pool no longer need both files. A slow telemetry
+	// checkpoint must not consume the core checkpoint's remaining time.
+	telemetryDone := make(chan error, 1)
+	go func() {
+		telemetryDone <- step("telemetry database close", func() error { return g.telemetry.Close(ctx) })
+	}()
+	coreErr := step("core database close", func() error {
+		return store.CloseCheckpointedDatabase(ctx, g.db, g.checkpoint)
+	})
+	return errors.Join(healthErr, summaryErr, backgroundErr, resultCacheErr, readCloseErr, <-telemetryDone, coreErr)
 }
 
 func openGlobalSQLite(

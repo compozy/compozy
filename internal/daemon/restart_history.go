@@ -9,9 +9,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/compozy/compozy/internal/notifications"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/version"
 )
 
 const (
@@ -24,6 +24,9 @@ const (
 // The singleton lock serializes updates. Only a boot with no recorded exit
 // counts as unclean. Retain at most the last three such boots.
 type restartHistory struct {
+	StoppedAt      time.Time   `json:"stopped_at,omitzero"`
+	Version        string      `json:"version,omitempty"`
+	Cause          string      `json:"cause,omitempty"`
 	PID            int         `json:"pid"`
 	StartedAt      time.Time   `json:"started_at"`
 	StoppedThrough time.Time   `json:"stopped_through,omitzero"`
@@ -50,6 +53,7 @@ func (h *restartHistory) begin(now time.Time, target Info, planned bool) bool {
 		StoppedThrough: h.StoppedThrough,
 		PID:            target.PID,
 		StartedAt:      target.StartedAt,
+		Version:        version.Current().Version,
 		Unclean:        recent[max(0, len(recent)-3):],
 	}
 	h.Paused = unclean && len(h.Unclean) == 3
@@ -62,6 +66,9 @@ func (h restartHistory) save(ctx context.Context, registry Registry, exit string
 		return nil
 	}
 	h.Exit = exit
+	if exit != "" {
+		h.StoppedAt = time.Now().UTC()
+	}
 	raw, err := json.Marshal(h)
 	if err != nil {
 		return fmt.Errorf("daemon: encode restart history: %w", err)
@@ -87,26 +94,33 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	}
 
 	now := d.currentTime().UTC()
-	kind := systemExit
-	switch {
-	case h.Exit == operatorExit:
-		kind = store.RestartOperatorStop
-	case h.Exit == plannedExit || d.bootRestartOperationID() != "":
-		kind = plannedExit
-	case h.PID != 0 && h.Exit == "":
-		kind = "crash"
+	planned := d.bootRestartOperationID() != ""
+	restart := h.previousRestart(now, planned)
+	if restart.Kind == "crash" {
 		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
 		if err != nil {
 			return fmt.Errorf("daemon: read the previous heartbeat: %w", err)
 		}
+		restart.StoppedAt = state.restartCrashAt
 	}
 	state.restartBootAt = now
-	wasPaused := h.Paused
-	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, d.bootRestartOperationID() != "")
-	if err := h.saveBoot(ctx, db, now, wasPaused); err != nil {
+	if err := db.RecoverRestartDecision(ctx, now); err != nil {
 		return err
 	}
-	if err := state.openRestartLedger(ctx, db, kind, now); err != nil {
+	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, planned)
+	if err := h.save(ctx, db, ""); err != nil {
+		return err
+	}
+	if err := state.openRestartLedger(ctx, db, &restart); err != nil {
+		return err
+	}
+	if err := db.CaptureRestartResources(
+		ctx,
+		state.restartID,
+		previous.StartedAt,
+		now,
+		state.restartPaused,
+	); err != nil {
 		return err
 	}
 	if previous.PID > 0 {
@@ -121,58 +135,46 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	return nil
 }
 
-func (h restartHistory) saveBoot(ctx context.Context, db *globaldb.GlobalDB, now time.Time, wasPaused bool) error {
-	if !h.Paused || wasPaused {
-		return h.save(ctx, db, "")
+func (h *restartHistory) previousRestart(now time.Time, planned bool) store.DaemonRestart {
+	restart := store.DaemonRestart{
+		Kind: systemExit, LastSeenAt: now, StoppedAt: h.StoppedAt,
+		FromVersion: h.Version, ToVersion: version.Current().Version,
 	}
-	raw, err := json.Marshal(h)
-	if err != nil {
-		return fmt.Errorf("daemon: encode restart history: %w", err)
+	switch {
+	case h.Exit == operatorExit:
+		restart.Kind, restart.Cause = store.RestartOperatorStop, "cli"
+	case h.Exit == plannedExit || planned:
+		restart.Kind, restart.Cause = plannedExit, h.Cause
+	case h.PID != 0 && h.Exit == "":
+		restart.Kind = "crash"
+	case h.Exit == systemExit:
+		restart.Cause = "signal"
 	}
-	return enqueueRestartPauseNotice(ctx, db, now, string(raw))
+	return restart
 }
 
 func (state *bootState) openRestartLedger(
 	ctx context.Context,
 	db *globaldb.GlobalDB,
-	kind string,
-	now time.Time,
+	restart *store.DaemonRestart,
 ) error {
 	var err error
 	state.restartID, err = store.NewID("rst")
 	if err != nil {
 		return err
 	}
-	restart := store.DaemonRestart{ID: state.restartID, Kind: kind, LastSeenAt: now, StoppedAt: state.restartCrashAt}
-	if err := db.OpenRestart(ctx, restart); err != nil {
+	restart.ID = state.restartID
+	if err := db.OpenRestart(ctx, *restart); err != nil {
 		return err
 	}
 	pause := ""
 	if state.restartPaused {
 		pause = "crash_loop"
 	}
-	if kind == store.RestartOperatorStop {
+	if restart.Kind == store.RestartOperatorStop {
 		pause = store.RestartOperatorStop
 	}
 	return db.AttachRestartInterruptions(ctx, state.restartID, pause)
-}
-
-func enqueueRestartPauseNotice(ctx context.Context, db *globaldb.GlobalDB, now time.Time, history string) error {
-	id, err := store.NewID("onot") //nolint:misspell // Existing notice ID prefix.
-	if err != nil {
-		return err
-	}
-	return db.SetAppMetadataWithNotice(ctx, restartHistoryKey, history, notifications.OperatorNotice{
-		NotificationID: id,
-		ProfileID:      store.DefaultProfileID,
-		At:             now,
-		Kind:           "warning",
-		Action:         "restart_paused",
-		Resource:       "daemon",
-		Title:          "Automatic continuation paused",
-		Body: "CompozyOS exited unexpectedly three times in five minutes. " +
-			"You can resume interrupted sessions manually.",
-	})
 }
 
 func (h *restartHistory) readOperatorStop(ctx context.Context, infoPath string, previous Info) error {

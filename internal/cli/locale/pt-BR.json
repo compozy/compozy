@@ -1,4 +1,8 @@
 {
+    "List daemon restarts or show one report": "Listar reinicializações do daemon ou mostrar um relatório",
+    "Maximum entries per page (1 to 50)": "Máximo de entradas por página (1 a 50)",
+    "Read the next page of a restart report": "Ler a próxima página do relatório de reinicialização",
+    "Continue interrupted turns in the newest restart report": "Continuar os turnos interrompidos do relatório de reinicialização mais recente",
     "Schedule the operation when the daemon is idle": "Agendar a operação para quando o daemon estiver ocioso",
     "Wait for the scheduled operation to finish": "Aguardar o fim da operação agendada",
     "Show what a restart affects": "Mostrar o impacto de uma reinicialização",
