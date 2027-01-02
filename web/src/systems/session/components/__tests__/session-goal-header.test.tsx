@@ -39,6 +39,7 @@ vi.mock("@tanstack/react-router", async importOriginal => {
 });
 
 const { SessionGoalHeaderContainer } = await import("../goal/session-goal-header-container");
+const { SessionGoalCommandFeedback } = await import("../goal/session-goal-command-feedback");
 
 const WORKSPACE_ID = "ws_1";
 const SESSION_ID = "session_1";
@@ -149,7 +150,8 @@ function latestPromptText(body: Record<string, unknown>): string {
 function renderHeader(
   setComposerText = vi.fn(),
   sessionState: SessionState = "active",
-  readOnly = false
+  readOnly = false,
+  alwaysOn = false
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -163,7 +165,9 @@ function renderHeader(
         sessionState={state}
         stopping={stopping}
         readOnly={readOnly}
+        alwaysOn={alwaysOn}
       />
+      <SessionGoalCommandFeedback sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
     </QueryClientProvider>
   );
   const result = render(header(sessionState));
@@ -181,6 +185,7 @@ describe("SessionGoalHeader", () => {
   let goalReads: number;
   let commands: string[];
   let operations: string[];
+  let bodies: Record<string, unknown>[];
   let controlResponse: (() => Promise<Response>) | null;
   let readFails: boolean;
 
@@ -189,6 +194,7 @@ describe("SessionGoalHeader", () => {
     goalReads = 0;
     commands = [];
     operations = [];
+    bodies = [];
     controlResponse = null;
     readFails = false;
     FakeEventSource.latest = null;
@@ -205,6 +211,7 @@ describe("SessionGoalHeader", () => {
           const body = await requestBody(input, init);
           const operation = typeof body.operation === "string" ? body.operation : "";
           operations.push(operation);
+          bodies.push(body);
           if (controlResponse) return controlResponse();
           if (operation === "pause") {
             visibleGoal = snapshot({ status: "paused", run_status: "paused" });
@@ -514,5 +521,131 @@ describe("SessionGoalHeader", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(operations).toEqual([]);
     expect(commands).toEqual([]);
+  });
+
+  // Invariant [UT-041]: the controls of a linked Goal work from the chat that is the main now.
+  // Owner: Goal header view-model; canonical suite: session-goal-header.
+  describe("for a Goal that runs in its own session", () => {
+    const linked = (overrides: Partial<SessionGoalSnapshot> = {}) =>
+      snapshot({
+        bound_session_id: "session_goal",
+        goal_session_id: "session_goal",
+        instance_id: "ainst-1",
+        link_state: "active",
+        origin_session_id: "session_goal",
+        ...overrides,
+      });
+
+    function refuse(
+      reason: SessionGoalCommandResult["reason_code"],
+      open: SessionGoalSnapshot | null = null
+    ) {
+      act(() =>
+        sessionStore.trigger.goalCommandReported({
+          sessionId: SESSION_ID,
+          result: {
+            outcome: "error",
+            reason_code: reason,
+            replaced_run_id: null,
+            snapshot: open,
+          },
+          command: "/goal Write the release notes",
+        })
+      );
+    }
+
+    it("Should pause and resume it after a new main chat takes over, also when that chat is stopped", async () => {
+      visibleGoal = linked();
+      renderHeader(vi.fn(), "stopped", false, true);
+      controlResponse = async () => {
+        visibleGoal = linked({ status: "paused", run_status: "paused" });
+        return Response.json({
+          outcome: "paused",
+          reason_code: null,
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(await screen.findByRole("button", { name: "Pause goal" }));
+      const resume = await screen.findByTestId("goal-control-resume");
+      await waitFor(() => expect(resume).toBeEnabled());
+      expect(resume).not.toHaveAttribute("aria-disabled");
+      controlResponse = async () => {
+        visibleGoal = linked();
+        return Response.json({
+          outcome: "resumed",
+          reason_code: null,
+          replaced_run_id: null,
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(resume);
+      await waitFor(() => expect(operations).toEqual(["pause", "resume"]));
+      await waitFor(() =>
+        expect(screen.getByTestId("goal-control-state")).toHaveTextContent("Working")
+      );
+    });
+
+    it("Should show the open Goal and replace it only after the person agrees", async () => {
+      visibleGoal = linked({ objective: "Migrate the tokens" });
+      renderHeader(vi.fn(), "active", false, true);
+      await screen.findByTestId("session-goal-strip");
+      refuse("goal_request_conflict");
+
+      const question = await screen.findByTestId("session-goal-replace");
+      expect(question).toHaveTextContent("Open Goal: Migrate the tokens");
+      expect(question).toHaveTextContent("New Goal: Write the release notes");
+      expect(operations).toEqual([]);
+
+      controlResponse = async () => {
+        visibleGoal = linked({
+          goal_session_id: "session_goal_2",
+          objective: "Write the release notes",
+          run_id: "run_2",
+        });
+        return Response.json({
+          outcome: "replaced",
+          reason_code: null,
+          replaced_run_id: "run_1",
+          snapshot: visibleGoal,
+        } satisfies SessionGoalCommandResult);
+      };
+      fireEvent.click(within(question).getByRole("button", { name: "Replace" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument()
+      );
+      expect(bodies).toEqual([
+        {
+          expected_run_id: "run_1",
+          objective: "Write the release notes",
+          operation: "replace",
+          request_id: expect.any(String),
+        },
+      ]);
+      expect(screen.getByTestId("session-goal-strip")).toHaveTextContent("Write the release notes");
+    });
+
+    it("Should keep the open Goal and start nothing when the person declines", async () => {
+      visibleGoal = linked();
+      renderHeader(vi.fn(), "active", false, true);
+      await screen.findByTestId("session-goal-strip");
+      refuse("goal_replace_required", visibleGoal);
+      fireEvent.click(await screen.findByRole("button", { name: "Keep the open Goal" }));
+      await waitFor(() =>
+        expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument()
+      );
+      expect(operations).toEqual([]);
+    });
+
+    it.each([
+      ["instance_paused", "The agent is paused. Resume the agent"],
+      ["instance_budget_exhausted", "The agent reached its daily limit."],
+    ] as const)("Should give the reason %s of a refused start", async (reason, message) => {
+      visibleGoal = null;
+      renderHeader(vi.fn(), "active", false, true);
+      refuse(reason);
+      expect(await screen.findByTestId("session-goal-command-error")).toHaveTextContent(message);
+      expect(screen.queryByTestId("session-goal-replace")).not.toBeInTheDocument();
+    });
   });
 });

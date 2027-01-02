@@ -9,6 +9,7 @@ import { SessionGoalStrip } from "./session-goal-strip";
 import type { SessionGoalControlsProps } from "./session-goal-controls";
 
 interface SessionGoalHeaderProps extends SessionGoalControlsProps {
+  linked?: boolean;
   composerAffordance?: GoalComposerAffordance;
   error?: Error | null;
   actionError?: Error | null;
@@ -20,6 +21,7 @@ interface SessionGoalHeaderProps extends SessionGoalControlsProps {
 
 /** Keeps Goal state, controls, and their feedback together above the transcript. */
 export function SessionGoalHeader({
+  linked,
   composerAffordance,
   error,
   actionError,
@@ -37,6 +39,7 @@ export function SessionGoalHeader({
       {snapshot ? (
         <SessionGoalStrip
           snapshot={snapshot}
+          linked={linked}
           composerAffordance={composerAffordance}
           onPrefillComposer={onPrefillComposer}
           {...controls}

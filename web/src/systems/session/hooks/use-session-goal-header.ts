@@ -5,26 +5,16 @@ import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { isSessionUnavailable } from "../adapters/session-api-errors";
+import { isGoalStarting, isLinkedGoal, requestedGoalObjective } from "../lib/linked-goal";
 import { sessionKeys } from "../lib/query-keys";
-import type { SessionGoalCommandResult, SessionGoalResponse, SessionState } from "../types";
+import type { SessionGoalResponse, SessionState } from "../types";
 import { describeGoalCommandFailure } from "../lib/session-goal-chat-transport";
 import { mutateSessionGoal } from "../adapters/session-goal-api";
-import { sessionRowKeyFor } from "../lib/session-row-ref";
-import { sessionStore } from "../stores/session-store";
+import { useGoalCommandResult } from "./use-goal-command-result";
 import { useSessionGoalFeedback } from "./use-session-store";
 import { useSessionGoal } from "./use-sessions";
-import { type GoalControlAction, loopsKeys, useLoopStream } from "@/systems/loops";
-
-function replacementObjective(command: string | undefined): string | null {
-  const value = command?.trim();
-  if (!value?.startsWith("/goal ")) return null;
-  const rest = value.slice("/goal ".length).trim();
-  if (!rest.startsWith("replace ")) return rest || null;
-  const replacement = rest.slice("replace ".length).trim();
-  const separator = replacement.indexOf(" ");
-  if (separator < 0) return null;
-  return replacement.slice(separator + 1).trim() || null;
-}
+import { type GoalControlAction, useLoopStream } from "@/systems/loops";
 
 export function useSessionGoalHeader(
   workspaceId: string,
@@ -41,22 +31,35 @@ export function useSessionGoalHeader(
     sessionState?: SessionState;
     stopping?: boolean;
     readOnly?: boolean;
+    /** The main chat of an always-on agent: its Goal runs in another session. */
+    alwaysOn?: boolean;
   } = {}
 ) {
   const locale = useLocale();
 
-  const { enabled = true, onPrefillComposer, stream = true, readOnly = false } = options;
+  const {
+    alwaysOn = false,
+    enabled = true,
+    onPrefillComposer,
+    stream = true,
+    readOnly = false,
+  } = options;
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
   const remote = isRemoteComputerId(computerId);
   const keys = sessionKeys.forComputer(computerId);
   const goalKey = keys.goal(workspaceId, sessionId);
-  const query = useSessionGoal(workspaceId, sessionId, enabled);
+  const query = useSessionGoal(workspaceId, sessionId, enabled, alwaysOn && stream);
   const feedback = useSessionGoalFeedback(sessionId, computerId);
+  const applyResult = useGoalCommandResult(workspaceId, sessionId);
   const submitting = useRef(false);
   const snapshot = query.data?.goal ?? null;
-  const continuationDisabledReason =
-    options.sessionState === "stopping"
+  const linked = isLinkedGoal(snapshot, sessionId);
+  const starting = isGoalStarting(snapshot);
+  // A linked Goal has its own session, so the state of the main chat does not hold it.
+  const continuationDisabledReason = linked
+    ? undefined
+    : options.sessionState === "stopping"
       ? m.session_actions_wait_for_the_session_to_stop_send_a({}, { locale })
       : options.stopping
         ? m.session_actions_wait_for_the_current_work_to_stop_before({}, { locale })
@@ -86,24 +89,6 @@ export function useSessionGoalHeader(
     },
   });
 
-  const applyResult = (next: SessionGoalCommandResult) => {
-    // Control errors stay beside these controls; prompt-command errors belong to the composer.
-    if (next.outcome !== "error")
-      sessionStore.trigger.goalCommandReported({
-        sessionId: sessionRowKeyFor({ id: sessionId, computerId }),
-        result: next,
-      });
-    if (next.snapshot !== null || next.outcome === "cleared") {
-      queryClient.setQueryData<SessionGoalResponse>(goalKey, {
-        goal: next.snapshot,
-      });
-    }
-    if (!remote) {
-      void queryClient.invalidateQueries({ queryKey: loopsKeys.runsByWorkspace(workspaceId) });
-    }
-    void queryClient.invalidateQueries({ queryKey: keys.detail(workspaceId, sessionId) });
-  };
-
   const mutation = useMutation({
     mutationFn: async (action: GoalControlAction) => {
       // An older read must not replace the control's acknowledged state.
@@ -117,7 +102,8 @@ export function useSessionGoalHeader(
         computerId
       );
       await queryClient.cancelQueries({ queryKey: goalKey });
-      applyResult(next);
+      // Control errors stay beside these controls; prompt-command errors belong to the composer.
+      applyResult(next, next.outcome !== "error");
       if (next.outcome === "error") {
         throw new Error(
           describeGoalCommandFailure(next.reason_code, locale) ??
@@ -149,15 +135,19 @@ export function useSessionGoalHeader(
     ? {
         kind: "replace" as const,
         expectedRunId: resultSnapshot.run_id,
-        objective: replacementObjective(feedback?.command) ?? resultSnapshot.objective,
+        objective: requestedGoalObjective(feedback?.command) ?? resultSnapshot.objective,
       }
     : undefined;
 
   return {
     composerAffordance,
     continuationDisabledReason,
-    hasLiveGoal: query.data === undefined ? undefined : snapshot?.live === true,
-    error: query.error,
+    /** Only the Goal of this session. A stop of the main chat does not stop a linked Goal. */
+    hasLiveGoal: query.data === undefined ? undefined : snapshot?.live === true && !linked,
+    ownSnapshot: linked ? null : snapshot,
+    linked,
+    // The daemon serves the Goal to the present main only. An earlier main keeps no Goal.
+    error: readOnly && isSessionUnavailable(query.error) ? null : query.error,
     actionError: mutation.error,
     refreshing: query.isFetching,
     onRefresh: () => {
@@ -170,7 +160,10 @@ export function useSessionGoalHeader(
     onClear: !readOnly && snapshot && !snapshot.live ? () => command("clear") : undefined,
     onStop: !readOnly && snapshot?.live ? () => command("stop") : undefined,
     onPause:
-      !readOnly && snapshot?.live && (snapshot.status === "active" || snapshot.status === "waiting")
+      !readOnly &&
+      !starting &&
+      snapshot?.live &&
+      (snapshot.status === "active" || snapshot.status === "waiting")
         ? () => command("pause")
         : undefined,
     onPrefillComposer: readOnly ? undefined : onPrefillComposer,

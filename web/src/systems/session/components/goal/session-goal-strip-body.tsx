@@ -7,6 +7,7 @@ import { Button } from "@compozy/ui";
 
 import { useWindowBindingSearch } from "@/systems/workspace";
 
+import { goalVerdictLabel } from "../../lib/goal-verdict";
 import { GoalVerificationSessions } from "./goal-verification-sessions";
 
 import type { GoalComposerAffordance, SessionGoalSnapshot } from "./goal-status-types";
@@ -38,16 +39,6 @@ const runStatusLabels: Record<
 };
 
 type LastVerdict = NonNullable<SessionGoalSnapshot["last_verdict"]>;
-
-const verdictLabels: Record<LastVerdict["outcome"], typeof m.session_inspector_failed> = {
-  approved: m.session_inspector_verdict_approved,
-  rejected: m.session_inspector_verdict_rejected,
-  awaiting_approval: m.session_inspector_verdict_awaiting_approval,
-  blocked: m.session_inspector_blocked,
-  error: m.session_inspector_verdict_error,
-  timeout: m.session_inspector_verdict_timeout,
-  invalid_output: m.session_inspector_verdict_invalid_output,
-};
 
 function prefillCommand(affordance: GoalComposerAffordance): string {
   if (affordance.kind === "replace") {
@@ -120,7 +111,7 @@ function ContextRow({ context }: { context: SessionGoalSnapshot["context"] }) {
 
 function LastVerdictRow({ verdict }: { verdict: LastVerdict }) {
   const locale = useLocale();
-  const outcome = verdictLabels[verdict.outcome]?.({}, { locale }) ?? verdict.outcome;
+  const outcome = goalVerdictLabel(verdict.outcome, locale);
   const count = verdict.blocking_issues.length.toLocaleString(locale);
 
   return (
@@ -222,26 +213,30 @@ export function SessionGoalStripBody({
           {snapshot.contract_summary}
         </StripRow>
       ) : null}
-      <StripRow label={m.session_inspector_run({}, { locale })}>
-        <Link
-          to="/loop-runs/$runId"
-          params={{ runId: snapshot.run_id }}
-          search={bindingSearch}
-          hash={`node-${snapshot.node_id}`}
-          className="rounded-xs text-info underline-offset-2 transition-colors hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
-        >
-          {m.session_inspector_open_run({}, { locale })}
-        </Link>{" "}
-        ·{" "}
-        {snapshot.live
-          ? m.session_inspector_run_live({ status }, { locale })
-          : m.session_inspector_run_settled({ status }, { locale })}
-      </StripRow>
+      {snapshot.run_id ? (
+        <StripRow label={m.session_inspector_run({}, { locale })}>
+          <Link
+            to="/loop-runs/$runId"
+            params={{ runId: snapshot.run_id }}
+            search={bindingSearch}
+            hash={`node-${snapshot.node_id}`}
+            className="rounded-xs text-info underline-offset-2 transition-colors hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
+          >
+            {m.session_inspector_open_run({}, { locale })}
+          </Link>{" "}
+          ·{" "}
+          {snapshot.live
+            ? m.session_inspector_run_live({ status }, { locale })
+            : m.session_inspector_run_settled({ status }, { locale })}
+        </StripRow>
+      ) : null}
       <ContextRow context={snapshot.context} />
       {snapshot.last_verdict ? <LastVerdictRow verdict={snapshot.last_verdict} /> : null}
-      <StripRow label={m.session_inspector_audit({}, { locale })}>
-        <GoalVerificationSessions sessionId={snapshot.bound_session_id} />
-      </StripRow>
+      {snapshot.run_id ? (
+        <StripRow label={m.session_inspector_audit({}, { locale })}>
+          <GoalVerificationSessions sessionId={snapshot.bound_session_id} />
+        </StripRow>
+      ) : null}
       {moved ? <MovedSessionRow sessionId={snapshot.bound_session_id} /> : null}
       {composerAffordance !== undefined && onPrefillComposer !== undefined ? (
         <PrefillActionRow affordance={composerAffordance} onPrefillComposer={onPrefillComposer} />
