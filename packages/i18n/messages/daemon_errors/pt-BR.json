@@ -1,4 +1,5 @@
 {
+    "daemon_errors_agent_move_unfinished": "A transferência de um agente excedeu o prazo. Reconecte os dois computadores e verifique o estado da transferência.",
     "daemon_errors_automation_precheck_failed": "Uma verificação de automação falhou. Verifique a fonte no histórico de automações.",
     "daemon_errors_native_app_permission": "Verifique as permissões dos apps do computador.",
     "daemon_errors_move_blocked": "Resolva os bloqueios antes de mover o agente.",

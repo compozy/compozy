@@ -229,7 +229,11 @@ func (e *OverlayEditor) SetValue(path []string, value any) error {
 		return err
 	}
 
-	updated, err := setValueInOverlayDocument(e.content, cleanPath, normalized)
+	content, err := prepareWorktreeCloneEdit(e.content, cleanPath)
+	if err != nil {
+		return err
+	}
+	updated, err := setValueInOverlayDocument(content, cleanPath, normalized)
 	if err != nil {
 		return err
 	}
@@ -298,7 +302,11 @@ func (e *OverlayEditor) Delete(path []string) error {
 	if err != nil {
 		return err
 	}
-	updated, _, err := deletePathInOverlayDocument(e.content, cleanPath)
+	content, err := prepareWorktreeCloneEdit(e.content, cleanPath)
+	if err != nil {
+		return err
+	}
+	updated, _, err := deletePathInOverlayDocument(content, cleanPath)
 	if err != nil {
 		return err
 	}
@@ -342,8 +350,43 @@ func (e *OverlayEditor) HasPath(path []string) bool {
 	return overlayDocumentHasPath(document, cleanPath)
 }
 
+// Saved files can contain either name even after the command alias expires.
+func isWorktreeClonePath(path []string) bool {
+	return len(path) == 2 && path[0] == worktreesConfigKey &&
+		(path[1] == worktreeCloneKey || path[1] == releasedWorktreeCloneKey)
+}
+
+func prepareWorktreeCloneEdit(content []byte, cleanPath []string) ([]byte, error) {
+	if !isWorktreeClonePath(cleanPath) {
+		return content, nil
+	}
+	cleanPath[1] = worktreeCloneKey
+	document, err := parseOverlayDocument(content)
+	if err != nil {
+		return nil, err
+	}
+	old := document.findKeyValue([]string{worktreesConfigKey, releasedWorktreeCloneKey})
+	if old == nil {
+		return content, nil
+	}
+	if document.findKeyValue(cleanPath) != nil || !isUsableValueRange(old.raw, old.value) {
+		return replaceRange(content, old.raw, nil), nil
+	}
+	// Keep a dotted key in place. Adding a table can conflict with other dotted keys.
+	name := strings.Join(cleanPath[len(old.containerPath):], ".")
+	return replaceOffsets(content, rangeStart(old.raw), rangeStart(old.value), []byte(name+" = ")), nil
+}
+
+func overlayDocumentHasKey(document *overlayDocument, path []string) bool {
+	if isWorktreeClonePath(path) {
+		return document.findKeyValue([]string{worktreesConfigKey, worktreeCloneKey}) != nil ||
+			document.findKeyValue([]string{worktreesConfigKey, releasedWorktreeCloneKey}) != nil
+	}
+	return document.findKeyValue(path) != nil
+}
+
 func overlayDocumentHasPath(document *overlayDocument, path []string) bool {
-	return document.findKeyValue(path) != nil ||
+	return overlayDocumentHasKey(document, path) ||
 		document.findTable(path) != nil ||
 		len(document.arrayTableBlocks(path)) > 0
 }

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -667,6 +668,11 @@ func TestConfigSetShouldManageLoopLifecycleDefaults(t *testing.T) {
 	})
 }
 
+const (
+	moveSizeConfigPath    = "agents.always_on.move.max_payload_bytes"
+	moveTimeoutConfigPath = "agents.always_on.move.phase_timeout"
+)
+
 func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 	t.Parallel()
 	const path = "agents.overrides.orchestrator.permissions"
@@ -724,9 +730,9 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 				{"edit"}, {"reload"},
 				{"set", "roles.action_review.enabled", "false"}, {"unset", "roles.action_review.enabled"},
 				{"set", "roles", "{}"}, {"unset", "roles"},
-				{"set", "agents.always_on.move.max_payload_bytes", "16777216"},
-				{"unset", "agents.always_on.move.max_payload_bytes"},
-				{"set", "agents.always_on.move.phase_timeout", "10m"}, {"unset", "agents.always_on.move.phase_timeout"},
+				{"set", moveSizeConfigPath, "16777216"},
+				{"unset", moveSizeConfigPath},
+				{"set", moveTimeoutConfigPath, "10m"}, {"unset", moveTimeoutConfigPath},
 				{"set", "agents.always_on.hold_timeout", "1ms"}, {"unset", "agents.always_on.hold_timeout"},
 				{"set", "agents.always_on.delivery_check", "false"}, {"unset", "agents.always_on.delivery_check"},
 				{"set", "remote.push.enabled", "false"}, {"unset", "remote.push.enabled"},
@@ -822,6 +828,14 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		{
 			name: "Should apply a new log level without a daemon restart",
 			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the payload size limit to new agent moves without a daemon restart",
+			path: moveSizeConfigPath, value: "1048576", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the phase timeout to new agent moves without a daemon restart",
+			path: moveTimeoutConfigPath, value: "15m", wantLifecycle: "live", wantApplied: true,
 		},
 		{
 			name: "Should disable agent notices on the phone without a daemon restart",
@@ -2087,6 +2101,56 @@ func TestConfigWarningOutput(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"mcp", "serve"}, 1},
+		{[]string{"tool", "mcp"}, 1},
+		{[]string{"daemon", "start", "--foreground"}, 0},
+	} {
+		t.Run("Should route the saved key warning for "+strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+			// The logger and the first use of the saved key belong to one process.
+			const helper = "COMPOZY_TEST_CLI_WORKTREE_WARNING"
+			if os.Getenv(helper) == "1" {
+				WithConfigWarnings(t.Context(), tc.args, os.Stderr)
+				home := mustTestHomePaths(t)
+				writeFile(t, home.ConfigFile, "[worktrees]\nclone_child_checkouts = false\n")
+				for range 2 {
+					cfg, err := compozyconfig.LoadGlobalConfig(home)
+					if err != nil || cfg.Worktrees.CloneCheckouts {
+						t.Fatalf("load = %t, error = %v", cfg.Worktrees.CloneCheckouts, err)
+					}
+				}
+				return
+			}
+
+			binary, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), binary, "-test.run="+t.Name())
+			cmd.Env = append(os.Environ(), helper+"=1")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("warning process: %v, stdout %q, stderr %q", err, stdout, stderr.String())
+			}
+			for _, field := range []string{"config.deprecated_key", "worktrees.clone_child_checkouts", "worktrees.clone_checkouts"} {
+				if bytes.Contains(stdout, []byte(field)) || strings.Count(stderr.String(), field) != tc.want {
+					t.Fatalf(
+						"want %q only on stderr %d times, stdout %q, stderr %q",
+						field,
+						tc.want,
+						stdout,
+						stderr.String(),
+					)
+				}
+			}
+		})
+	}
 	t.Run("Should give a script the warnings in the result of config validate", func(t *testing.T) {
 		t.Parallel()
 		args := []string{"config", "validate", "-o", "json"}
@@ -2793,13 +2857,142 @@ func TestConfigSetSupportsWorktreeLifecyclePaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadForHome() error = %v", err)
 		}
-		if loaded.Worktrees.CloneChildCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
+		if loaded.Worktrees.CloneCheckouts || loaded.Worktrees.SetupCommand != "bun install" ||
 			loaded.Worktrees.SetupTimeout != 45*time.Second ||
 			loaded.Worktrees.TeardownCommand != "cleanup" ||
 			loaded.Worktrees.TeardownTimeout != 3*time.Second ||
 			loaded.Worktrees.DiscoveryCacheTTL != 5*time.Second ||
 			len(loaded.Worktrees.CopyList) != 2 {
 			t.Fatalf("Worktrees config = %#v, want typed lifecycle values", loaded.Worktrees)
+		}
+	})
+}
+
+func TestWorktreeCloneConfigCommands(t *testing.T) {
+	t.Parallel()
+	const oldPath = "worktrees.clone_child_checkouts"
+	const newPath = "worktrees.clone_checkouts"
+	run := func(t *testing.T, deps commandDeps, verb, path string, extra ...string) map[string]any {
+		t.Helper()
+		args := []string{"config", verb, path}
+		if verb == "set" {
+			args = append(args, "false")
+		}
+		args = append(args, "--scope", "user", "-o", "json")
+		out, stderr, err := executeRootCommand(t, deps, append(args, extra...)...)
+		if err != nil {
+			t.Fatalf("%v: %v, stderr = %q", args, err, stderr)
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(out), &record); err != nil || record["path"] != path {
+			t.Fatalf("%v: stdout = %q, error = %v", args, out, err)
+		}
+		if path == oldPath {
+			if !strings.Contains(stderr, newPath) || !strings.Contains(stderr, "v0.10.0") ||
+				strings.Contains(out, "v0.10.0") || strings.Contains(out, newPath) {
+				t.Fatalf("%v: stdout = %q, stderr = %q", args, out, stderr)
+			}
+		} else if strings.Contains(stderr, "v0.10.0") {
+			t.Fatalf("%v: unexpected warning = %q", args, stderr)
+		}
+		return record
+	}
+	for _, path := range []string{oldPath, newPath} {
+		for _, tc := range []struct {
+			name string
+			keys string
+		}{
+			{"the old key", "clone_child_checkouts = true\n"},
+			{"the new key", "clone_checkouts = true\n"},
+			{"both keys", "clone_child_checkouts = false\nclone_checkouts = true\n"},
+			{"neither key", ""},
+		} {
+			t.Run("Should edit "+path+" with "+tc.name, func(t *testing.T) {
+				t.Parallel()
+				deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+				home, err := deps.resolveHome()
+				if err != nil {
+					t.Fatal(err)
+				}
+				const sibling = "setup_command = \"build\""
+				initial := "[worktrees]\n" + sibling + "\n" + tc.keys
+				assertFile := func(set bool) {
+					t.Helper()
+					content, err := os.ReadFile(home.ConfigFile)
+					if err != nil {
+						t.Fatal(err)
+					}
+					text := string(content)
+					if strings.Contains(text, "clone_child_checkouts") || !strings.Contains(text, sibling) ||
+						strings.Contains(text, "clone_checkouts") != set {
+						t.Fatalf("set = %t, saved file = %s", set, text)
+					}
+				}
+				unset := func(wantDeleted bool) {
+					t.Helper()
+					got := run(t, deps, "unset", path)
+					if got["deleted"] != wantDeleted || got["lifecycle"] != "live" {
+						t.Fatalf("unset = %v, want deleted = %t", got, wantDeleted)
+					}
+					assertFile(false)
+					if got := run(t, deps, "get", path); got["value"] != true {
+						t.Fatalf("default = %v", got)
+					}
+				}
+				writeFile(t, home.ConfigFile, initial)
+				unset(tc.keys != "")
+				writeFile(t, home.ConfigFile, initial)
+				if got := run(t, deps, "set", path); got["value"] != false || got["lifecycle"] != "live" {
+					t.Fatalf("set = %v", got)
+				}
+				assertFile(true)
+				for _, read := range []string{oldPath, newPath} {
+					if got := run(t, deps, "get", read); got["value"] != false || len(got) != 3 {
+						t.Fatalf("get = %v", got)
+					}
+				}
+				unset(true)
+			})
+		}
+		t.Run("Should report a workspace override of "+path+" through the other name", func(t *testing.T) {
+			t.Parallel()
+			deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+			root := t.TempDir()
+			key := "clone_child_checkouts"
+			if path == oldPath {
+				key = "clone_checkouts"
+			}
+			writeFile(
+				t,
+				filepath.Join(root, compozyconfig.DirName, compozyconfig.ConfigName),
+				"[worktrees]\n"+key+" = true\n",
+			)
+			got := run(t, deps, "set", path, "--workspace", root)
+			if got["status"] != configStatusOverridden || got["winning_layer"] != "workspace" ||
+				got["applied"] != false {
+				t.Fatalf("override = %v", got)
+			}
+		})
+	}
+	t.Run("Should show the effective worktree clone setting under both names", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, home.ConfigFile, "[worktrees]\nclone_child_checkouts = true\nclone_checkouts = false\n")
+		out, _, err := executeRootCommand(t, deps, "config", "show", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record configShowRecord
+		if err := json.Unmarshal([]byte(out), &record); err != nil {
+			t.Fatal(err)
+		}
+		values, ok := record.Config["worktrees"].(map[string]any)
+		if !ok || values["clone_checkouts"] != false || values["clone_child_checkouts"] != false {
+			t.Fatalf("worktrees = %v", values)
 		}
 	})
 }
@@ -4100,6 +4293,24 @@ func TestConfigEditorLanguage(t *testing.T) {
 }
 
 func TestConfigMutationLanguage(t *testing.T) {
+	t.Run("Should name the replacement worktree key in Portuguese", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		_, stderr, err := executeRootCommand(
+			t,
+			deps,
+			"config",
+			"get",
+			"worktrees.clone_child_checkouts",
+			"--scope",
+			"user",
+		)
+		if err != nil || !strings.Contains(stderr, "está obsoleta. Use worktrees.clone_checkouts.") ||
+			!strings.Contains(stderr, "v0.10.0") {
+			t.Fatalf("warning = %q, error = %v", stderr, err)
+		}
+	})
+
 	t.Run("Should keep the dotted key and Go type across languages without disclosing the value", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		cfg := compozyconfig.AttentionConfig{Sound: true}

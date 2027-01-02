@@ -68,7 +68,7 @@ func alwaysOnTables(t *testing.T) []string {
 	t.Helper()
 	create := regexp.MustCompile("^CREATE TABLE `([a-z0-9_]+)`")
 	var tables []string
-	for version := 293; version <= 307; version++ {
+	for version := 293; version <= 309; version++ {
 		data, err := schema.Files.ReadFile(fmt.Sprintf("migrations/%05d_schema.sql", version))
 		if err != nil {
 			t.Fatal(err)
@@ -111,6 +111,13 @@ func seedAlwaysOnOwners(t *testing.T, db *globaldb.GlobalDB, profile string) {
  VALUES (?1,'ws-first','helper','darwin','com.example.notes','Notes','read',1)`,
 		`INSERT INTO agent_instances(id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
  VALUES ('instance-'||?1,?1,'helper','paused','human','operator','2026-11-01','2026-11-01')`,
+		`INSERT INTO agent_instance_moves
+ (move_id,role,instance_id,profile_id,workspace_id,phase,generation,deadline,
+ source_computer_id,target_computer_id,decision_token,created_at,updated_at)
+ VALUES ('move-'||?1,'target','instance-'||?1,?1,'ws-first','completed',2,1,'source','target','token',1,1)`,
+		`INSERT INTO agent_instance_carried_usage
+ (instance_id,period,period_key,generation,total_tokens,usd_total,has_unpriced_usage)
+ VALUES ('instance-'||?1,'day','2026-11-01',2,15,'0.02',0),('instance-'||?1,'month','2026-11',2,80,NULL,1)`,
 		`INSERT INTO agent_instance_goals(id,instance_id,request_key,session_id,objective_digest,state,created_at)
  VALUES ('goal-'||?1,'instance-'||?1,'request','session-'||?1,'digest','settled','2026-11-01')`,
 		`INSERT INTO agent_notices(notice_id,instance_id,producer,day,decision,counted,at)

@@ -41,6 +41,12 @@ func (r *recordingGitRunner) RunWithTimeout(
 	timeout time.Duration,
 	args ...string,
 ) ([]byte, []byte, error) {
+	return r.RunStreamingWithTimeout(ctx, dir, timeout, nil, args...)
+}
+
+func (r *recordingGitRunner) RunStreamingWithTimeout(
+	ctx context.Context, dir string, timeout time.Duration, onOutput GitOutputHandler, args ...string,
+) ([]byte, []byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	invocation := gitInvocation{ctx: ctx, dir: dir, args: append([]string(nil), args...), timeout: timeout}
@@ -55,7 +61,15 @@ func (r *recordingGitRunner) RunWithTimeout(
 	default:
 		response.err = fmt.Errorf("unexpected Git call: %s", strings.Join(args, " "))
 	}
-	return append([]byte(nil), response.stdout...), append([]byte(nil), response.stderr...), response.err
+	capture := func(stream GitOutputStream, data []byte) []byte {
+		if onOutput != nil {
+			for chunk := range slices.Chunk(data, maxGitStreamChunkBytes) {
+				onOutput(GitOutput{Stream: stream, Chunk: slices.Clone(chunk)})
+			}
+		}
+		return slices.Clone(data[:min(len(data), maxGitOutputBytes)])
+	}
+	return capture(GitOutputStdout, response.stdout), capture(GitOutputStderr, response.stderr), response.err
 }
 
 func (r *recordingGitRunner) RunWithInput(ctx context.Context, dir, _ string, args ...string) ([]byte, []byte, error) {

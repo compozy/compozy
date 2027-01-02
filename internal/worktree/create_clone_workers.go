@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var errCloneNotRegular = errors.New("worktree: clone is not a regular file")
@@ -20,6 +21,7 @@ func (s *Service) cloneEntries(
 	ctx context.Context,
 	donor, target string,
 	modes cloneModes,
+	modified time.Time,
 	entries []indexEntry,
 	excluded map[string]bool,
 	raw []byte,
@@ -42,7 +44,7 @@ func (s *Service) cloneEntries(
 				if !entry.regular || excluded[entry.path] || !directories[path.Dir(entry.path)] {
 					continue
 				}
-				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, entry)
+				stat, ok, err := s.cloneEntry(ctx, donor, target, modes, modified, entry)
 				if err != nil && cloneUnavailable(err) {
 					cancel()
 					return
@@ -65,6 +67,7 @@ func (s *Service) cloneEntry(
 	ctx context.Context,
 	donor, target string,
 	modes cloneModes,
+	modified time.Time,
 	entry indexEntry,
 ) (stat indexStat, accepted bool, err error) {
 	src := filepath.Join(donor, filepath.FromSlash(entry.path))
@@ -98,28 +101,40 @@ func (s *Service) cloneEntry(
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	info, err = file.Stat()
-	if err != nil {
-		return stat, false, err
-	}
-	digest, err := hashClone(ctx, file, info.Size())
-	if err != nil {
-		return stat, false, err
-	}
-	if !bytes.Equal(digest, entry.objectID[:]) {
-		return stat, false, nil
-	}
 	mode := modes.regular
 	if entry.executable {
 		mode = modes.executable
 	}
-	if info.Mode().Perm() != mode {
-		if err := file.Chmod(mode); err != nil {
-			return stat, false, err
-		}
+	size, err := prepareCloneFile(file, mode, modified)
+	if err != nil {
+		return stat, false, err
+	}
+	before, err := readIndexStat(file)
+	if err != nil {
+		return stat, false, err
+	}
+	digest, err := s.hashClone(ctx, file, size)
+	if err != nil {
+		return stat, false, err
 	}
 	stat, err = readIndexStat(file)
-	return stat, err == nil, err
+	return stat, err == nil && before == stat && bytes.Equal(digest, entry.objectID[:]), err
+}
+
+func prepareCloneFile(file *os.File, mode os.FileMode, modified time.Time) (int64, error) {
+	if err := checkCloneAttributes(file); err != nil {
+		return 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	if info.Mode().Perm() != mode {
+		if err := file.Chmod(mode); err != nil {
+			return 0, err
+		}
+	}
+	return info.Size(), setCloneTimes(file, modified)
 }
 
 func hashClone(ctx context.Context, file *os.File, size int64) ([]byte, error) {

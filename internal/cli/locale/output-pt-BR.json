@@ -1,4 +1,8 @@
 {
+    "Unfinished agent move": "Transferência de agente incompleta",
+    "Reconnect both computers and check the move status.": "Reconecte os dois computadores e verifique o estado da transferência.",
+    "Check the daemon logs and run doctor again.": "Verifique os logs do daemon e execute doctor novamente.",
+    "Cannot read the agent move history.": "Não foi possível ler o histórico de transferências de agentes.",
     "This copy cannot be restored here.": "Não é possível restaurar esta cópia aqui.",
     "Restore %q here from the copy made at %s? [y/N] ": "Restaurar %q aqui com a cópia de %s? [s/N] ",
     "The agent cannot move yet.": "Ainda não é possível transferir o agente.",
@@ -4248,6 +4252,7 @@
     "removed config key %q: use %q": "a chave de configuração %q foi removida. Use %q",
     "config: invalid write scope %q": "config: escopo de gravação inválido: %q",
     "warning: window_manager.new_window_policy = \"floating\" is deprecated. Use \"tab\".": "aviso: window_manager.new_window_policy = \"floating\" está obsoleto. Use \"tab\".",
+    "warning: %s is deprecated. Use %s. CompozyOS removes the old command key in v0.10.0.\n": "aviso: %s está obsoleta. Use %s. O CompozyOS remove a chave antiga dos comandos na v0.10.0.\n",
     "warning: window_manager.%s is retired. Remove it from your settings.": "aviso: o sistema ignora a chave descontinuada window_manager.%s. Remova a chave da configuração.",
     "config: path %q is global-only; write this key with --scope user": "config: o caminho %q é exclusivo do escopo global. Grave a chave com --scope user",
     "config: path %q is global-only and cannot be written at workspace scope": "config: o caminho %q é global e não pode ser gravado na workspace",

@@ -370,6 +370,31 @@ func TestDoctorCheckpointLanguage(t *testing.T) {
 }
 
 func TestDoctorAlwaysOnLanguage(t *testing.T) {
+	for _, tc := range []struct{ name, locale, action string }{
+		{"Should explain a delayed move in English", "en", "Reconnect both computers"},
+		{"Should explain a delayed move in Portuguese", cliPortuguese, "Reconecte os dois computadores"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("COMPOZY_LANG", tc.locale)
+			const selector = "runtime.agent_moves"
+			move := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
+				ID: selector + ".im_late", Code: contract.CodeAgentMoveUnfinished, Category: contract.CategoryDaemon,
+				Title: "Unfinished agent move", Message: "Reconnect both computers and check the move status.",
+				Severity: contract.SeverityWarn, DataFreshness: contract.FreshnessLive,
+			}, diagnosticspkg.WithEvidence(map[string]any{doctorMovePhaseKey: "activate"}))
+			deps, _ := newDoctorTestDeps(t, move)
+			out, _, err := executeRootCommand(t, deps, "doctor", "--only", selector, "-o", "human")
+			if err != nil || !strings.Contains(out, tc.action) || !strings.Contains(out, "(activate)") {
+				t.Fatalf("doctor = %q, %v", out, err)
+			}
+			report, err := runDoctorJSON(t, deps, "--only", selector)
+			item := doctorTestItem(t, &report, move.ID)
+			if err != nil || item.Evidence[doctorMovePhaseKey] != "activate" || item.Message != move.Message {
+				t.Fatalf("doctor JSON = %+v, %v", item, err)
+			}
+		})
+	}
+
 	for _, tc := range []struct{ name, locale, precheck, desktop string }{
 		{"Should explain precheck and permission failures in English", "en", "Review the source", "Check Accessibility"},
 		{"Should explain precheck and permission failures in Portuguese", cliPortuguese, "Verifique a fonte", "Verifique as permissões"},
