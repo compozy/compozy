@@ -48233,6 +48233,12 @@
           "last_check_status": {
             "type": "string"
           },
+          "moved_to_computer_id": {
+            "type": "string"
+          },
+          "moved_to_computer_name": {
+            "type": "string"
+          },
           "next_wake_at": {
             "format": "date-time",
             "nullable": true,

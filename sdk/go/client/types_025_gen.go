@@ -4,6 +4,103 @@ package client
 
 import "time"
 
+// Progress is a daemon API value.
+type Progress struct {
+	CharactersSent int `json:"characters_sent"`
+}
+
+// ProgressRequest is a daemon API value.
+type ProgressRequest struct {
+	Protocol     string `json:"protocol"`
+	ControllerID string `json:"controller_computer_id"`
+	Attempt      int64  `json:"attempt"`
+	Step         string `json:"step"`
+}
+
+// ProjectDeclarationApprovalRequest is a daemon API value.
+type ProjectDeclarationApprovalRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+	Profile     string `json:"profile,omitempty"`
+	Digest      string `json:"digest"`
+}
+
+// ProjectDeclarationDetail is a daemon API value.
+type ProjectDeclarationDetail struct {
+	Field string `json:"field"`
+	Value string `json:"value"`
+}
+
+// ProjectDeclarationPayload is a daemon API value.
+type ProjectDeclarationPayload struct {
+	ID         string                     `json:"id"`
+	Kind       string                     `json:"kind"`
+	Source     string                     `json:"source"`
+	Name       string                     `json:"name"`
+	Details    []ProjectDeclarationDetail `json:"details"`
+	Digest     string                     `json:"digest"`
+	State      string                     `json:"state"`
+	Active     bool                       `json:"active"`
+	ApprovedAt time.Time                  `json:"approved_at,omitzero"`
+}
+
+// ProjectDeclarationResponse is a daemon API value.
+type ProjectDeclarationResponse struct {
+	Declaration ProjectDeclarationPayload `json:"declaration"`
+}
+
+// ProjectDeclarationsResponse is a daemon API value.
+type ProjectDeclarationsResponse struct {
+	Declarations []ProjectDeclarationPayload `json:"declarations"`
+}
+
+// PromoteSessionInputRequest is a daemon API value.
+type PromoteSessionInputRequest struct {
+	Text           string `json:"text"`
+	MessageID      string `json:"message_id"`
+	IdempotencyKey string `json:"idempotency_key"`
+	ExpectedTurnID string `json:"expected_turn_id,omitempty"`
+}
+
+// PromoteSessionSideResponse is a daemon API value.
+type PromoteSessionSideResponse struct {
+	Session               SessionPayload `json:"session"`
+	FormerParentSessionID string         `json:"former_parent_session_id"`
+}
+
+// PromptAttachmentRef is a daemon API value.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// PromptBrowserAnnotation is a daemon API value.
+type PromptBrowserAnnotation struct {
+	ID            string                           `json:"id"`
+	Kind          string                           `json:"kind"`
+	TabID         string                           `json:"tab_id"`
+	PageURL       string                           `json:"page_url"`
+	PageTitle     string                           `json:"page_title"`
+	Comment       string                           `json:"comment"`
+	TargetSummary string                           `json:"target_summary"`
+	StyleChanges  []BrowserAnnotationStyleChange   `json:"style_changes,omitempty"`
+	Elements      []BrowserAnnotationElementDetail `json:"elements,omitempty"`
+	RegionCount   int                              `json:"region_count,omitempty"`
+	StrokeCount   int                              `json:"stroke_count,omitempty"`
+	AttachmentID  string                           `json:"attachment_id,omitempty"`
+}
+
+// PromptDelivery is a daemon API value.
+type PromptDelivery string
+
+// PromptMode is a daemon API value.
+type PromptMode string
+
 // PromptOriginMeta is a daemon API value.
 type PromptOriginMeta struct {
 	ComputerID       string `json:"computer_id,omitempty"`
@@ -348,94 +445,4 @@ type ProviderStatusPayload struct {
 	StatusCommand string                         `json:"status_command,omitempty"`
 	Login         ProviderLoginDescriptorPayload `json:"login"`
 	LastProbeAt   *time.Time                     `json:"last_probe_at,omitempty"`
-}
-
-// ProviderSummaryPayload is a daemon API value.
-type ProviderSummaryPayload struct {
-	ReviewerMode     string                                    `json:"reviewer_mode"`
-	SessionEnvStatus []SettingsProviderCredentialStatusPayload `json:"session_env_status,omitempty"`
-	Name             string                                    `json:"name"`
-	DisplayName      string                                    `json:"display_name,omitempty"`
-	RuntimeStrategy  ProviderRuntimeStrategy                   `json:"runtime_strategy,omitempty"`
-	RuntimeLiveApply ProviderRuntimeLiveApply                  `json:"runtime_live_apply,omitempty"`
-	Default          bool                                      `json:"default"`
-	Enabled          bool                                      `json:"enabled"`
-	AuthStatus       ProviderAuthStatusPayload                 `json:"auth_status"`
-	Adapter          *ProviderAdapterPayload                   `json:"adapter,omitempty"`
-}
-
-// ProviderUsageAccount is a daemon API value.
-type ProviderUsageAccount struct {
-	Label string `json:"label"`
-	Plan  string `json:"plan"`
-}
-
-// ProviderUsageAmount is a daemon API value.
-type ProviderUsageAmount struct {
-	Value string `json:"value"`
-	Unit  string `json:"unit"`
-}
-
-// ProviderUsageBalance is a daemon API value.
-type ProviderUsageBalance struct {
-	ID        string              `json:"id"`
-	Label     string              `json:"label"`
-	Remaining ProviderUsageAmount `json:"remaining"`
-	ExpiresAt *time.Time          `json:"expires_at"`
-}
-
-// ProviderUsageEnvelope is a daemon API value.
-type ProviderUsageEnvelope struct {
-	KeychainSupported bool                     `json:"keychain_supported"`
-	ProfileID         string                   `json:"profile_id"`
-	Revision          uint64                   `json:"revision"`
-	GeneratedAt       time.Time                `json:"generated_at"`
-	Enabled           bool                     `json:"enabled"`
-	Tray              *ProviderUsageTraySignal `json:"tray"`
-	Targets           []ProviderUsageTarget    `json:"targets"`
-}
-
-// ProviderUsageError is a daemon API value.
-type ProviderUsageError struct {
-	Code       string     `json:"code"`
-	Message    string     `json:"message"`
-	Action     string     `json:"action"`
-	RetryAfter *time.Time `json:"retry_after"`
-}
-
-// ProviderUsagePool is a daemon API value.
-type ProviderUsagePool struct {
-	State             string     `json:"state"`
-	AccountsTotal     int        `json:"accounts_total"`
-	AccountsAvailable int        `json:"accounts_available"`
-	ReopensAt         *time.Time `json:"reopens_at"`
-}
-
-// ProviderUsagePoolAccount is a daemon API value.
-type ProviderUsagePoolAccount struct {
-	ID          string                  `json:"id"`
-	Label       string                  `json:"label"`
-	Plan        string                  `json:"plan"`
-	State       string                  `json:"state"`
-	AvailableAt *time.Time              `json:"available_at"`
-	Windows     []ProviderUsageWindow   `json:"windows"`
-	Balances    []ProviderUsageBalance  `json:"balances"`
-	SpendCaps   []ProviderUsageSpendCap `json:"spend_caps"`
-	MeasuredAt  *time.Time              `json:"measured_at"`
-	Error       *ProviderUsageError     `json:"error"`
-}
-
-// ProviderUsageRefreshRequest is a daemon API value.
-type ProviderUsageRefreshRequest struct {
-	Profile       string   `json:"profile,omitempty"`
-	ProviderIDs   []string `json:"provider_ids,omitempty"`
-	MaxAgeSeconds int64    `json:"max_age_seconds,omitempty"`
-	WaitMS        *int64   `json:"wait_ms,omitempty"`
-	Intent        string   `json:"intent,omitempty"`
-}
-
-// ProviderUsageSource is a daemon API value.
-type ProviderUsageSource struct {
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
 }

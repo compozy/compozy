@@ -7,6 +7,95 @@ import (
 	"time"
 )
 
+// RelayTicketRequest is a daemon API value.
+type RelayTicketRequest struct {
+	DesktopClientID string `json:"desktop_client_id"`
+	ProductWCID     int64  `json:"product_wc_id"`
+}
+
+// RelayTicketResult is a daemon API value.
+type RelayTicketResult struct {
+	Capabilities     []string `json:"capabilities,omitempty"`
+	Ticket           string   `json:"ticket"`
+	ProtectedOrigins []string `json:"protected_origins"`
+}
+
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
+// ReleaseCheckoutIgnored is a daemon API value.
+type ReleaseCheckoutIgnored struct {
+	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
+	Count              int                           `json:"count"`
+	Bytes              int64                         `json:"bytes"`
+	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
+	RegenerablePresent []string                      `json:"regenerable_present"`
+}
+
+// ReleaseCheckoutIgnoredEntry is a daemon API value.
+type ReleaseCheckoutIgnoredEntry struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+// ReleaseCheckoutPreview is a daemon API value.
+type ReleaseCheckoutPreview struct {
+	WorktreeID     string                      `json:"worktree_id"`
+	Path           string                      `json:"path"`
+	Bytes          int64                       `json:"bytes"`
+	BytesPartial   bool                        `json:"bytes_partial,omitzero"`
+	DifferingFiles []ReleaseCheckoutDifference `json:"differing_files"`
+	DifferingCount int                         `json:"differing_count"`
+	Ignored        ReleaseCheckoutIgnored      `json:"ignored"`
+	PreviewDigest  string                      `json:"preview_digest"`
+}
+
+// ReleaseCheckoutRequest is a daemon API value.
+type ReleaseCheckoutRequest struct {
+	PreviewDigest string `json:"preview_digest"`
+}
+
+// ReleaseCheckoutResponse is a daemon API value.
+type ReleaseCheckoutResponse struct {
+	Removed        bool     `json:"removed"`
+	Path           string   `json:"path"`
+	DifferingFiles []string `json:"differing_files"`
+}
+
+// ReleasePreview is a daemon API value.
+type ReleasePreview struct {
+	WorktreeID     string
+	Path           string
+	Bytes          int64
+	BytesPartial   bool
+	DifferingFiles []MoveDifferingFile
+	Ignored        IgnoredMoveInventory
+	PreviewDigest  string
+}
+
+// ReloadExtensionRequest is a daemon API value.
+type ReloadExtensionRequest struct {
+	GenerationHash string `json:"generation_hash"`
+}
+
+// RemoteCaller is a daemon API value.
+type RemoteCaller struct {
+	Nonce          string        `json:"nonce"`
+	SessionID      string        `json:"session_id"`
+	WorkspaceID    string        `json:"workspace_id"`
+	ProfileID      string        `json:"profile_id"`
+	AgentName      string        `json:"agent_name,omitempty"`
+	Title          string        `json:"title,omitempty"`
+	TurnID         string        `json:"turn_id,omitempty"`
+	ToolCallID     string        `json:"tool_call_id,omitempty"`
+	Hop            int           `json:"hop"`
+	ReplyRequestID string        `json:"reply_request_id,omitempty"`
+	Ceiling        CallerCeiling `json:"ceiling"`
+}
+
 // RemoteDevicePatchRequest is a daemon API value.
 type RemoteDevicePatchRequest struct {
 	Scopes     *[]Scope `json:"scopes,omitempty"`
@@ -355,96 +444,4 @@ type ResolveSessionComponentRequest struct {
 // ResolveSessionComponentResponse is a daemon API value.
 type ResolveSessionComponentResponse struct {
 	Record SessionComponentRecord `json:"record"`
-}
-
-// ResolveToolApprovalRequest is a daemon API value.
-type ResolveToolApprovalRequest struct {
-	Edits    map[string]json.RawMessage `json:"edits,omitempty"`
-	Note     string                     `json:"note,omitempty"`
-	Decision ApprovalOutcome            `json:"decision"`
-}
-
-// ResolveWorkspaceRequest is a daemon API value.
-type ResolveWorkspaceRequest struct {
-	Path string `json:"path"`
-}
-
-// ResourceKind is a daemon API value.
-type ResourceKind string
-
-// ResourceOwner is a daemon API value.
-type ResourceOwner struct {
-	Kind ResourceOwnerKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// ResourceOwnerKind is a daemon API value.
-type ResourceOwnerKind string
-
-// ResourceRecordPayload is a daemon API value.
-type ResourceRecordPayload struct {
-	Kind      ResourceKind    `json:"kind"`
-	ID        string          `json:"id"`
-	Version   int64           `json:"version"`
-	Scope     ResourceScope   `json:"scope"`
-	Owner     ResourceOwner   `json:"owner"`
-	Source    ResourceSource  `json:"source"`
-	Spec      json.RawMessage `json:"spec"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
-}
-
-// ResourceResponse is a daemon API value.
-type ResourceResponse struct {
-	Record ResourceRecordPayload `json:"record"`
-}
-
-// ResourceScope is a daemon API value.
-type ResourceScope struct {
-	Kind ResourceScopeKind `json:"kind"`
-	ID   string            `json:"id,omitempty"`
-}
-
-// ResourceScopeKind is a daemon API value.
-type ResourceScopeKind string
-
-// ResourceSource is a daemon API value.
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
-}
-
-// ResourceSourceKind is a daemon API value.
-type ResourceSourceKind string
-
-// ResourcesResponse is a daemon API value.
-type ResourcesResponse struct {
-	Records []ResourceRecordPayload `json:"records"`
-}
-
-// RespondLoopRequest is a daemon API value.
-type RespondLoopRequest struct {
-	Generation int             `json:"generation"`
-	ItemIndex  int             `json:"item_index,omitzero"`
-	Decision   string          `json:"decision,omitempty"`
-	Payload    json.RawMessage `json:"payload"`
-	Note       string          `json:"note,omitempty"`
-}
-
-// RespondLoopRequestResponse is a daemon API value.
-type RespondLoopRequestResponse struct {
-	OK         bool                  `json:"ok"`
-	RunID      string                `json:"run_id"`
-	NodeID     string                `json:"node_id"`
-	Decision   string                `json:"decision"`
-	State      string                `json:"state"`
-	Provenance LoopRequestProvenance `json:"provenance"`
-}
-
-// ResponderAgentPolicy is a daemon API value.
-type ResponderAgentPolicy string
-
-// ResponderSpec is a daemon API value.
-type ResponderSpec struct {
-	Agents ResponderAgentPolicy `json:"agents,omitempty"`
 }

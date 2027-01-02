@@ -7,6 +7,113 @@ import (
 	"time"
 )
 
+// SessionHistoryCleanupRun is a daemon API value.
+type SessionHistoryCleanupRun struct {
+	ID             string                         `json:"id"`
+	ProfileID      string                         `json:"profile_id"`
+	WorkspaceID    string                         `json:"workspace_id,omitempty"`
+	AllWorkspaces  bool                           `json:"all_workspaces,omitempty"`
+	Delete         SessionHistoryCleanupSelection `json:"delete"`
+	ArchivedBefore *time.Time                     `json:"archived_before,omitempty"`
+	CountedAt      time.Time                      `json:"counted_at"`
+	State          string                         `json:"state"`
+	Total          int                            `json:"total"`
+	Done           int                            `json:"done"`
+	Deleted        int                            `json:"deleted"`
+	Skipped        int                            `json:"skipped"`
+	FailedThreads  int                            `json:"failed_threads"`
+	Failures       []SessionHistoryCleanupFailure `json:"failures"`
+	StartedAt      time.Time                      `json:"started_at"`
+	FinishedAt     *time.Time                     `json:"finished_at,omitempty"`
+}
+
+// SessionHistoryCleanupRunResponse is a daemon API value.
+type SessionHistoryCleanupRunResponse struct {
+	Run *SessionHistoryCleanupRun `json:"run"`
+}
+
+// SessionHistoryCleanupSelection is a daemon API value.
+type SessionHistoryCleanupSelection struct {
+	Everything bool `json:"everything"`
+	Children   bool `json:"children"`
+	Subagents  bool `json:"subagents"`
+}
+
+// SessionHistoryCleanupStartResponse is a daemon API value.
+type SessionHistoryCleanupStartResponse struct {
+	Plan SessionHistoryCleanupPlan `json:"plan"`
+	Run  SessionHistoryCleanupRun  `json:"run"`
+}
+
+// SessionHistoryCleanupWorkspace is a daemon API value.
+type SessionHistoryCleanupWorkspace struct {
+	WorkspaceID string `json:"workspace_id"`
+	Total       int    `json:"total"`
+}
+
+// SessionHistoryResponse is a daemon API value.
+type SessionHistoryResponse struct {
+	History []TurnHistoryPayload `json:"history"`
+}
+
+// SessionInputClearResponse is a daemon API value.
+type SessionInputClearResponse struct {
+	Inputs          []SessionInputPayload `json:"inputs"`
+	ClearedCount    int                   `json:"cleared_count"`
+	QueueGeneration int64                 `json:"queue_generation"`
+}
+
+// SessionInputListResponse is a daemon API value.
+type SessionInputListResponse struct {
+	Inputs []SessionInputPayload       `json:"inputs"`
+	Queue  *SessionQueueSummaryPayload `json:"queue,omitzero"`
+}
+
+// SessionInputMentionPayload is a daemon API value.
+type SessionInputMentionPayload struct {
+	Kind   SessionMentionKind `json:"kind"`
+	Token  string             `json:"token"`
+	Target string             `json:"target"`
+	Label  string             `json:"label"`
+	Start  int                `json:"start"`
+	End    int                `json:"end"`
+}
+
+// SessionInputPayload is a daemon API value.
+type SessionInputPayload struct {
+	BrowserAnnotations []PromptBrowserAnnotation       `json:"browser_annotations,omitempty"`
+	HeldReason         string                          `json:"held_reason,omitempty"`
+	HeldInstanceID     string                          `json:"held_instance_id,omitempty"`
+	Held               bool                            `json:"held"`
+	Origin             *PromptOriginMeta               `json:"origin,omitzero"`
+	SyntheticKind      string                          `json:"synthetic_kind,omitempty"`
+	ID                 string                          `json:"id"`
+	SessionID          string                          `json:"session_id"`
+	OwnerKind          string                          `json:"owner_kind,omitempty"`
+	OwnerID            string                          `json:"owner_id,omitempty"`
+	MessageID          string                          `json:"message_id,omitempty"`
+	IdempotencyKey     string                          `json:"idempotency_key,omitempty"`
+	TargetTurnID       string                          `json:"target_turn_id,omitempty"`
+	Status             SessionInputStatus              `json:"status"`
+	Mode               PromptMode                      `json:"mode"`
+	Delivery           PromptDelivery                  `json:"delivery"`
+	SteerDelivery      SteerDeliveryMode               `json:"steer_delivery,omitempty"`
+	Text               string                          `json:"text"`
+	QueueGeneration    int64                           `json:"queue_generation"`
+	EnqueuedAt         time.Time                       `json:"enqueued_at"`
+	Runtime            *PromptRuntimeSelectionPayload  `json:"runtime,omitzero"`
+	SkillInvocations   []SessionSkillInvocationPayload `json:"skill_invocations,omitempty"`
+	Mentions           []SessionInputMentionPayload    `json:"mentions,omitempty"`
+	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
+	CoalescedWakes     int                             `json:"coalesced_wakes,omitempty"`
+	HeldUntil          *time.Time                      `json:"held_until,omitempty"`
+}
+
+// SessionInputResponse is a daemon API value.
+type SessionInputResponse struct {
+	Input SessionInputPayload `json:"input"`
+}
+
 // SessionInputStatus is a daemon API value.
 type SessionInputStatus string
 
@@ -23,6 +130,8 @@ type SessionInspectResponse struct {
 
 // SessionInstanceSummary is a daemon API value.
 type SessionInstanceSummary struct {
+	MovedToComputerID        string     `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName      string     `json:"moved_to_computer_name,omitempty"`
 	InstanceID               string     `json:"instance_id"`
 	State                    string     `json:"state"`
 	PauseReason              string     `json:"pause_reason"`
@@ -287,80 +396,4 @@ type SessionMonitorTargetPayload struct {
 // SessionMonitorsResponse is a daemon API value.
 type SessionMonitorsResponse struct {
 	Monitors []SessionMonitorPayload `json:"monitors"`
-}
-
-// SessionMove is a daemon API value.
-type SessionMove struct {
-	MoveID                string
-	Role                  string
-	SessionID             string
-	WorkspaceID           string
-	ProfileID             string
-	Protocol              string
-	Phase                 string
-	PendingReason         string
-	PhaseEnteredAt        time.Time
-	DeadlineAt            time.Time
-	SetupAllowanceMS      int64
-	SetupStartedAt        time.Time
-	Attempt               int64
-	PrepareStep           string
-	WritersRevision       int64
-	AdmittedJSON          string
-	GrantJSON             string
-	RuntimeResume         string
-	ControllerComputerID  string
-	ControllerSeenAt      time.Time
-	Generation            int64
-	ChainRootComputerID   string
-	ChainRootSessionID    string
-	SourceComputerID      string
-	SourceComputerName    string
-	SourceSessionID       string
-	TargetComputerID      string
-	TargetComputerName    string
-	TargetSessionID       string
-	RequestFingerprint    string
-	PayloadDigest         string
-	SourceSigningKID      string
-	SourceSigningJWK      string
-	DecisionToken         string
-	SnapshotJSON          string
-	WritersJSON           string
-	MonitorsJSON          string
-	OwnedResourcesJSON    string
-	PreparedReceiptJSON   string
-	ActivationReceiptJSON string
-	WorktreeDisposition   string
-	WorktreeReason        string
-	BundlePath            string
-	RetainedUntil         time.Time
-	ErrorCode             string
-	ErrorMessage          string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-}
-
-// SessionMoveRequest is a daemon API value.
-type SessionMoveRequest struct {
-	RequestID          string
-	SessionID          string
-	ComputerID         string
-	ComputerName       string
-	ComputerStatus     string
-	ContinuationPrompt string
-	Reason             string
-	Status             string
-	SupersededBy       string
-	MoveID             string
-	ErrorCode          string
-	CreatedAt          time.Time
-	ResolvedAt         time.Time
-}
-
-// SessionOwner is a daemon API value.
-type SessionOwner struct {
-	SessionID     string `json:"session_id"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceName string `json:"workspace_name"`
 }

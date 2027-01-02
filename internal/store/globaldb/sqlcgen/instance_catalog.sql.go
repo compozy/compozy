@@ -21,7 +21,7 @@ WITH RECURSIVE authorized AS (
  SELECT parent.instance_id, s.id, parent.profile_id FROM lineage parent
  JOIN sessions s ON s.parent_session_id = parent.session_id AND s.profile_id = parent.profile_id
 )
-SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
+SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.moved_to_computer_id, i.moved_to_computer_name,
  CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,
@@ -136,26 +136,28 @@ type ReadInstanceCatalogParams struct {
 }
 
 type ReadInstanceCatalogRow struct {
-	ID              string `json:"id"`
-	ProfileID       string `json:"profile_id"`
-	WorkspaceID     string `json:"workspace_id"`
-	AgentName       string `json:"agent_name"`
-	State           string `json:"state"`
-	PauseReason     string `json:"pause_reason"`
-	ChecksEnabled   int64  `json:"checks_enabled"`
-	MainID          string `json:"main_id"`
-	Checking        int64  `json:"checking"`
-	InteractionKind string `json:"interaction_kind"`
-	PendingUnseen   int64  `json:"pending_unseen"`
-	PauseUnseen     int64  `json:"pause_unseen"`
-	Proposals       int64  `json:"proposals"`
-	Reviews         int64  `json:"reviews"`
-	Failures        int64  `json:"failures"`
-	Schedules       int64  `json:"schedules"`
-	ReportAt        string `json:"report_at"`
-	NextWake        string `json:"next_wake"`
-	LastStatus      string `json:"last_status"`
-	LastCheck       string `json:"last_check"`
+	ID                  string `json:"id"`
+	ProfileID           string `json:"profile_id"`
+	WorkspaceID         string `json:"workspace_id"`
+	AgentName           string `json:"agent_name"`
+	MovedToComputerID   string `json:"moved_to_computer_id"`
+	MovedToComputerName string `json:"moved_to_computer_name"`
+	State               string `json:"state"`
+	PauseReason         string `json:"pause_reason"`
+	ChecksEnabled       int64  `json:"checks_enabled"`
+	MainID              string `json:"main_id"`
+	Checking            int64  `json:"checking"`
+	InteractionKind     string `json:"interaction_kind"`
+	PendingUnseen       int64  `json:"pending_unseen"`
+	PauseUnseen         int64  `json:"pause_unseen"`
+	Proposals           int64  `json:"proposals"`
+	Reviews             int64  `json:"reviews"`
+	Failures            int64  `json:"failures"`
+	Schedules           int64  `json:"schedules"`
+	ReportAt            string `json:"report_at"`
+	NextWake            string `json:"next_wake"`
+	LastStatus          string `json:"last_status"`
+	LastCheck           string `json:"last_check"`
 }
 
 // A page needs exact counts. Before the page cut, one match per signal suffices.
@@ -178,6 +180,8 @@ func (q *Queries) ReadInstanceCatalog(ctx context.Context, arg ReadInstanceCatal
 			&i.ProfileID,
 			&i.WorkspaceID,
 			&i.AgentName,
+			&i.MovedToComputerID,
+			&i.MovedToComputerName,
 			&i.State,
 			&i.PauseReason,
 			&i.ChecksEnabled,

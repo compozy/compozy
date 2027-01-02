@@ -13141,6 +13141,8 @@ export type SessionInstanceSummary = {
   instance_id: string;
   last_check_at: string | null;
   last_check_status: string;
+  moved_to_computer_id?: string;
+  moved_to_computer_name?: string;
   next_wake_at: string | null;
   pause_reason: string;
   pending_proposals_count: number;
