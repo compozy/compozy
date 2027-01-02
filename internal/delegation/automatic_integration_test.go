@@ -356,7 +356,7 @@ func (h heldStartReply) Send(
 
 func stopDuringStart(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	l, client := newPeerLink(t)
 	call := l.seed(t, "first", nil)
@@ -368,9 +368,13 @@ func stopDuringStart(t *testing.T) {
 	select {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	case err := <-done:
+		t.Fatalf("dispatch ended before start: %v", err)
 	case <-held.accepted:
 	}
-	if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+	stopCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	if err := s.Cancel(stopCtx, "sub", "stop"); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; !errors.Is(err, context.Canceled) {

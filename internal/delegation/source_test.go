@@ -388,7 +388,7 @@ type blockedStartSave struct {
 }
 
 func (b *blockedStartSave) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
-	if old.RequestJSON == "" && next.RequestJSON != "" {
+	if old.Phase == reserved && next.Phase == starting {
 		close(b.blocked)
 		select {
 		case <-ctx.Done():
@@ -419,6 +419,8 @@ func lateStartAfterRevocation(t *testing.T) {
 	select {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	case err := <-done:
+		t.Fatalf("start ended before the journal write: %v", err)
 	case <-gate.blocked:
 	}
 	s.Client = sendFunc(func(ctx context.Context, _, op string, c *Call, path string) (Answer, error) {

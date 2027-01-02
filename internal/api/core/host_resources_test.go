@@ -270,9 +270,21 @@ func TestHostCapacity(t *testing.T) {
 					ProfileID: "pf",
 					Targets: []providerusage.Snapshot{
 						{
-							ProviderID: "requested",
-							Status:     providerusage.StatusStale,
-							Account:    &providerusage.Account{Label: "private"},
+							ProviderID:      "requested",
+							Status:          providerusage.StatusStale,
+							Account:         &providerusage.Account{Label: "private"},
+							AccountVerified: true,
+						},
+						{
+							ProviderID: "agy",
+							Status:     providerusage.StatusOK,
+							Account:    &providerusage.Account{Label: "old@example.test"},
+						},
+						{
+							ProviderID:      "codex",
+							Status:          providerusage.StatusOK,
+							Account:         &providerusage.Account{Label: "current@example.test"},
+							AccountVerified: true,
 						},
 					},
 				},
@@ -284,6 +296,14 @@ func TestHostCapacity(t *testing.T) {
 		}
 		if label := h.hostAccountLabel(t.Context(), "pf", "requested"); label != "" {
 			t.Fatal("stale account label")
+		}
+		for range 2 {
+			if label := h.hostAccountLabel(t.Context(), "pf", "agy"); label != "" {
+				t.Fatal("a cached account without read evidence reached the host")
+			}
+			if label := h.hostAccountLabel(t.Context(), "pf", "codex"); label != "cu***@***.test" {
+				t.Fatalf("verified account label = %q", label)
+			}
 		}
 	})
 	t.Run("Should use the workspace profile and agent without a runtime probe (UT-037)", func(t *testing.T) {

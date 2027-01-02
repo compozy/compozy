@@ -288,7 +288,9 @@ func (c *accountChild) RuntimeGeneration(*Child) int64 {
 
 func targetAccount(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ after, want string }{{"B", "B"}, {"C", ""}, {"", ""}} {
+	for _, tc := range []struct{ before, after, want string }{
+		{"B", "B", "B"}, {"B", "C", ""}, {"B", "", ""}, {"", "", ""},
+	} {
 		target, owner, call := testTarget(t)
 		child := &accountChild{generation: 1}
 		child.result.Status = store.SubagentStatusRunning
@@ -301,7 +303,7 @@ func targetAccount(t *testing.T) {
 				AbsentSkills: []string{"earlier"},
 			}
 			if path != "" {
-				check.AccountLabel = "B"
+				check.AccountLabel = tc.before
 				check.AbsentSkills = nil
 				check.AbsentMCPServers = []string{"later"}
 			}
@@ -327,7 +329,7 @@ func targetAccount(t *testing.T) {
 		state, err := target.current(ctx, "source", call.ID, false)
 		if err != nil || state.AccountLabel != tc.want || len(state.AbsentSkills) != 0 ||
 			!slices.Equal(state.AbsentMCPServers, []string{"later"}) {
-			t.Fatalf("after %q: %+v %v", tc.after, state, err)
+			t.Fatalf("before %q, after %q: %+v %v", tc.before, tc.after, state, err)
 		}
 		child.generation++
 		if err := target.advance(ctx, "source", call.ID); err != nil {
