@@ -119,10 +119,12 @@ export {
   type SessionMoveCapture,
 } from "./session-move-arrival";
 export {
-  isQuotaMarkerKind,
+  isQuotaMarker,
   isTurnNotSent,
   isVisibleQuotaMarker,
   quotaMarkerView,
+  type LimitChangeView,
+  type LimitRoute,
   type QuotaMarkerView,
 } from "./session-quota-marker";
 export {

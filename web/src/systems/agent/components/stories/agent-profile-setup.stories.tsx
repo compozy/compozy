@@ -15,6 +15,7 @@ function modelView(overrides: Partial<UseAgentRuntimeEditorResult> = {}) {
     onChange: fn(),
     onSpeedChange: fn(),
     onUseDefault: fn(),
+    reserve: { routes: [], fixedByConfig: false, onChange: fn() },
     providerOptions: [{ id: "claude", name: "Claude", runtime_provider: "claude" }],
     providersLoading: false,
     providerSourceError: null,
@@ -106,6 +107,21 @@ export const Overridden: Story = {
 export const SaveFailed: Story = {
   args: {
     model: modelView({ overridden: true, error: "Couldn't update the model" }),
+  },
+};
+
+export const ReserveModels: Story = {
+  args: {
+    model: modelView({
+      reserve: {
+        routes: [
+          { provider: "claude", model: "claude-sonnet-5-5", reasoning_effort: "medium" },
+          { provider: "claude", model: "claude-opus-5-5" },
+        ],
+        fixedByConfig: false,
+        onChange: fn(),
+      },
+    }),
   },
 };
 

@@ -18,7 +18,7 @@ func agentMemoryDescriptors() []toolspkg.Descriptor {
 		{toolspkg.ToolIDAgentMemoryRemove, "agent_memory_remove", "Remove Agent Memory", "Remove matching notes from the calling always-on agent's memory. Operator rules are refused. Experimental.", `{"type":"object","required":["match"],"properties":{"match":{"type":"string","minLength":1}},"additionalProperties":false}`, false},
 		{toolspkg.ToolIDAgentMemoryChanges, "agent_memory_changes", "List Agent Memory Changes",
 			"Read the last 200 changes to your memory, newest first. Only the operator can undo a change. Experimental.",
-			`{"type":"object","properties":{},"additionalProperties":false}`, true},
+			emptyObjectInputSchema, true},
 		{toolspkg.ToolIDAgentMemorySearch, "agent_memory_search", "Search Agent Memory", "Use query to search your notes and operator rules. To read notes with digests and source turns, use document (current or archive) without query. Experimental.", `{"type":"object","properties":{"document":{"type":"string","enum":["current","archive"]},"query":{"type":"string","minLength":1},"include_sessions":{"type":"boolean","default":false}},"additionalProperties":false}`, true},
 	} {
 		risk := toolspkg.RiskMutating

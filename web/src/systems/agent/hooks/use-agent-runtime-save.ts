@@ -4,10 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { hasAgentRuntimeOverride, resolveAgentRuntimeValue } from "../lib/agent-effective-runtime";
+import { agentReserveFixedByConfig, agentReserveRoutes } from "../lib/agent-reserve-models";
 import {
   buildSettingsDraftFromAgent,
   buildUpdateAgentParams,
   type AgentSettingsDraft,
+  type AgentSettingsFallbackRoute,
 } from "../lib/agent-settings-draft";
 import { agentKeys } from "../lib/query-keys";
 import {
@@ -127,6 +129,12 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
       choose({ value, speed: next }, { speed: next }, next === "fast" ? "fastOn" : "fastOff"),
     // The server resolves the default's speed, so the current one stays until the reread.
     onUseDefault: () => choose({ value: null, speed }, DEFAULT_RUNTIME, "default"),
+    reserve: {
+      routes: entry?.intended?.reserve ?? agentReserveRoutes(agent),
+      fixedByConfig: agentReserveFixedByConfig(agent),
+      onChange: (routes: AgentSettingsFallbackRoute[]) =>
+        choose({ reserve: routes }, { fallbackChain: routes }, "reserve"),
+    },
     /** A return to the default or a conflict reread is running or failed; picks wait for it. */
     isPending: runtimeSaveBlocked(entry),
     error:
@@ -136,7 +144,7 @@ export function useAgentRuntimeSave(agent: AgentPayload | undefined) {
           ? describeError(m.agent_couldnt_update_the_model({}, { locale }), feedback.failure.cause)
           : null,
     conflictMessage: feedback?.conflict
-      ? m.agent_this_agent_changed_somewhere_else_pick_the_model({}, { locale })
+      ? m.agent_this_agent_changed_somewhere_else_change_again({}, { locale })
       : null,
     /** Retries a failed conflict reread; null when nothing needs it. */
     onReload: feedback?.reread === "failed" ? onReload : null,

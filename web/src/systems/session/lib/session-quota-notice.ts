@@ -1,6 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 
+import { limitReturn } from "./limit-fallback";
 import { quotaReturn, type QuotaReturn, type SessionQuotaWait } from "./session-quota-wait";
 
 /** The accounts of the provider, when each of them is at its limit. */
@@ -50,6 +51,44 @@ function messageReturn(back: QuotaReturn, locale: Locale): string {
   }
 }
 
+/** Each model of the list is at its limit, so the time belongs to the work and to no account. */
+function allLimitedReturn(wait: SessionQuotaWait, now: number, locale: Locale): string {
+  const back = limitReturn(wait.next_selection_at, now, locale);
+  const message = wait.message_waiting;
+  switch (back.kind) {
+    case "clock":
+      return message
+        ? m.transcript_limit_all_message_clock({ time: back.time }, { locale })
+        : m.transcript_limit_all_continues_clock({ time: back.time }, { locale });
+    case "date":
+      return message
+        ? m.transcript_limit_all_message_date({ time: back.time }, { locale })
+        : m.transcript_limit_all_continues_date({ time: back.time }, { locale });
+    case "past":
+      return message
+        ? m.transcript_quota_message_soon({}, { locale })
+        : m.transcript_quota_continues_soon({}, { locale });
+    case "unknown":
+      return message
+        ? m.transcript_limit_all_message_unknown({}, { locale })
+        : m.transcript_limit_all_continues_unknown({}, { locale });
+  }
+}
+
+function allLimitedWithoutResume(wait: SessionQuotaWait, now: number, locale: Locale): string {
+  const back = limitReturn(wait.next_selection_at, now, locale);
+  switch (back.kind) {
+    case "clock":
+      return m.transcript_limit_all_off_clock({ time: back.time }, { locale });
+    case "date":
+      return m.transcript_limit_all_off_date({ time: back.time }, { locale });
+    case "past":
+      return m.transcript_limit_all_off_soon({}, { locale });
+    case "unknown":
+      return m.transcript_limit_all_off_unknown({}, { locale });
+  }
+}
+
 function returnWithoutResume(back: QuotaReturn, locale: Locale): string {
   switch (back.kind) {
     case "in":
@@ -92,8 +131,10 @@ export function sessionQuotaNotice(
       return {
         title: m.transcript_quota_off_title({}, { locale }),
         text: [
-          cause(accounts, locale),
-          returnWithoutResume(back, locale),
+          wait.all_limited ? m.transcript_limit_all({}, { locale }) : cause(accounts, locale),
+          wait.all_limited
+            ? allLimitedWithoutResume(wait, now, locale)
+            : returnWithoutResume(back, locale),
           wait.message_waiting ? m.transcript_quota_off_message({}, { locale }) : null,
         ]
           .filter(sentence => sentence !== null)
@@ -105,9 +146,11 @@ export function sessionQuotaNotice(
     default:
       return {
         title: m.transcript_quota_title({}, { locale }),
-        text: wait.message_waiting
-          ? messageReturn(back, locale)
-          : `${cause(accounts, locale)} ${sessionReturn(back, locale)}`,
+        text: wait.all_limited
+          ? `${m.transcript_limit_all({}, { locale })} ${allLimitedReturn(wait, now, locale)}`
+          : wait.message_waiting
+            ? messageReturn(back, locale)
+            : `${cause(accounts, locale)} ${sessionReturn(back, locale)}`,
         busy: false,
         cancelable: true,
       };

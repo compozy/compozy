@@ -6,33 +6,42 @@ import (
 	"strings"
 )
 
+const (
+	refusalInvalidApp      = "invalid_app"
+	refusalTerminal        = "terminal"
+	refusalBrowser         = "browser"
+	refusalSystemSettings  = "system_settings"
+	refusalCompozy         = "compozy"
+	refusalPasswordManager = "password_manager"
+)
+
 var bundleID = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
 // Match bundle identifiers independently of the localized name or installation directory.
 func Refusal(id string) string {
 	if len(id) > 255 || !bundleID.MatchString(id) {
-		return "invalid_app"
+		return refusalInvalidApp
 	}
 	lower := strings.ToLower(id)
 	for _, rule := range []struct{ reason, ids string }{
-		{"system_settings",
+		{refusalSystemSettings,
 			"com.apple.systempreferences com.apple.systemsettings com.apple.securityagent " +
 				"com.apple.loginwindow com.apple.authorizationhost " +
 				"com.apple.security.keychain-circle-notification"},
-		{"compozy", "com.compozy.os com.compozy.desktop"},
-		{"terminal",
+		{refusalCompozy, "com.compozy.os com.compozy.desktop"},
+		{refusalTerminal,
 			"com.apple.scripteditor2 com.apple.automator com.apple.shortcuts " +
 				"com.apple.terminal com.googlecode.iterm2 com.mitchellh.ghostty dev.warp.warp-stable " +
 				"org.alacritty net.kovidgoyal.kitty com.github.wez.wezterm co.zeit.hyper org.tabby " +
 				"org.contourterminal.contour"},
-		{"browser",
+		{refusalBrowser,
 			"com.apple.safari com.google.chrome org.mozilla.firefox com.microsoft.edgemac " +
 				"com.brave.browser company.thebrowser.browser company.thebrowser.dia " +
 				"com.kagi.kagimac com.kagi.orion ai.perplexity.comet " +
 				"com.perplexity.comet com.operasoftware com.opera com.vivaldi.vivaldi " +
 				"org.chromium.chromium com.duckduckgo.macos " +
 				"app.zen-browser.zen net.waterfox.waterfox com.openai.atlas"},
-		{"password_manager",
+		{refusalPasswordManager,
 			"com.apple.passwords com.apple.keychainaccess com.1password com.agilebits " +
 				"com.bitwarden.desktop com.dashlane com.lastpass com.apple.passwordsapp " +
 				"org.keepassxc.keepassxc com.keepassium com.enpass"},

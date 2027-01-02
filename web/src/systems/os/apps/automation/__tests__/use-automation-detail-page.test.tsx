@@ -2,10 +2,13 @@
 // Invariants: one projection serves jobs and triggers; workspace boundaries and 404s map to
 // explicit states; Run now, On/Off and Delete report through toasts without optimistic state;
 // a delete that finds nothing is success; Back restores the listing search; the one-shot
-// `edit=options` deep link opens the editor once and leaves the URL.
+// `edit=options` deep link opens the editor once and leaves the URL; only a linked action reads
+// the heartbeat of its agent.
 // Owning layer: useAutomationDetailPage, which binds the panel to TanStack Query and routing.
-import { act, renderHook } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { toast } from "@compozy/ui";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,6 +25,10 @@ import {
   morningDigestJob,
   rerunDeliveryTrigger,
 } from "@/systems/automation/mocks/detail-fixtures";
+import {
+  heartbeatActionsFixture,
+  linkedActionJob,
+} from "@/systems/automation/mocks/linked-action-fixtures";
 
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
@@ -49,6 +56,7 @@ const state = vi.hoisted(() => ({
   openEdit: vi.fn(),
   checkTest: vi.fn(),
   discarded: vi.fn(),
+  fetchHeartbeat: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => state.navigate }));
@@ -80,6 +88,14 @@ vi.mock("@/systems/workspace", async () => {
     useWindowDataWorkspace: scope,
   };
 });
+vi.mock("@/systems/profiles", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+  useProfileReadScope: () => ({ destination: "default" }),
+}));
+vi.mock("@/systems/agent/adapters/agent-heartbeat-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/agent/adapters/agent-heartbeat-api")>()),
+  fetchAgentHeartbeat: (...args: unknown[]) => state.fetchHeartbeat(...args),
+}));
 vi.mock("@/systems/loops", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/loops")>()),
   useLoop: (...args: unknown[]) => {
@@ -119,6 +135,15 @@ vi.mock("@/systems/automation", async importOriginal => {
 
 const { useAutomationDetailPage } = await import("../use-automation-detail-page");
 
+function renderPage<Result>(page: () => Result) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderHook(page, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
 describe("useAutomationDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -131,7 +156,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should read the automation and runs across profiles when opened from the bell", () => {
     const search = validateAutomationDetailSearch({ from_bell: true });
-    renderHook(() => useAutomationDetailPage("job", "morning-digest", search));
+    renderPage(() => useAutomationDetailPage("job", "morning-digest", search));
 
     const options = { enabled: true, profileScope: { all_profiles: true } };
     expect(state.readJob).toHaveBeenCalledWith("morning-digest", options);
@@ -139,7 +164,7 @@ describe("useAutomationDetailPage", () => {
   });
 
   it("Should project a job into one ready view with its sentence and next run", () => {
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
 
     expect(result.current.panel.status).toBe("ready");
     expect(result.current.panel.view).toMatchObject({
@@ -157,7 +182,7 @@ describe("useAutomationDetailPage", () => {
       isLoading: false,
       isPending: false,
     };
-    renderHook(() => useAutomationDetailPage("job", "late-orders"));
+    renderPage(() => useAutomationDetailPage("job", "late-orders"));
 
     expect(state.checkTest).toHaveBeenCalledWith({
       id: "late-orders",
@@ -166,16 +191,36 @@ describe("useAutomationDetailPage", () => {
     });
   });
 
+  it("Should read the agent's heartbeat only for a linked action and name it (US-011)", async () => {
+    state.fetchHeartbeat.mockResolvedValue(heartbeatActionsFixture());
+    const unlinked = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
+    expect(unlinked.result.current.panel.linkedAction).toBeNull();
+    expect(state.fetchHeartbeat).not.toHaveBeenCalled();
+    unlinked.unmount();
+
+    state.job = { data: linkedActionJob, error: null, isLoading: false, isPending: false };
+    const linked = renderPage(() => useAutomationDetailPage("job", "customer-replies"));
+    await waitFor(() =>
+      expect(linked.result.current.panel.linkedAction).toMatchObject({
+        title: "Draft replies",
+        block: null,
+      })
+    );
+
+    expect(state.fetchHeartbeat).toHaveBeenCalledOnce();
+    expect(state.fetchHeartbeat.mock.calls[0]?.[0]).toBe("triage");
+  });
+
   it("Should name each run's attributed project only under All projects", () => {
     state.runs = [
       makeDetailRun({ id: "run_a", attribution: "recorded", workspace_id: "ws_checkout_api" }),
       makeDetailRun({ id: "run_unknown", attribution: "unknown", workspace_id: undefined }),
     ];
-    const project = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const project = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
     expect(project.result.current.panel.runProject).toBeUndefined();
 
     state.activeWorkspaceId = null;
-    const all = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const all = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
     const runProject = all.result.current.panel.runProject!;
     expect(runProject(state.runs[0] as never).name).toBe("checkout-api");
     expect(runProject(state.runs[1] as never).name).toBe("Unknown project");
@@ -183,7 +228,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should map another project, a 404 and other failures to their own states (UT-080)", () => {
     state.activeWorkspaceId = "ws_other";
-    const elsewhere = renderHook(() => useAutomationDetailPage("trigger", "rerun-delivery"));
+    const elsewhere = renderPage(() => useAutomationDetailPage("trigger", "rerun-delivery"));
     expect(elsewhere.result.current.panel.status).toBe("elsewhere");
     expect(elsewhere.result.current.panel.statusMessage).toBe(
       "This automation belongs to another project. Switch to it to open this page."
@@ -197,7 +242,7 @@ describe("useAutomationDetailPage", () => {
       isLoading: false,
       isPending: false,
     };
-    const missing = renderHook(() => useAutomationDetailPage("job", "ghost"));
+    const missing = renderPage(() => useAutomationDetailPage("job", "ghost"));
     expect(missing.result.current.panel.status).toBe("missing");
     expect(missing.result.current.panel.statusMessage).toBe(
       "This automation is no longer available."
@@ -209,24 +254,24 @@ describe("useAutomationDetailPage", () => {
       isLoading: false,
       isPending: false,
     };
-    const failed = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const failed = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
     expect(failed.result.current.panel.status).toBe("error");
     expect(failed.result.current.panel.statusMessage).toBe("boom");
 
     state.job = { data: undefined, error: null, isLoading: true, isPending: true };
-    const loading = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const loading = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
     expect(loading.result.current.panel.status).toBe("loading");
   });
 
   // Invariant: an unfetched detail remains loading while its window lease is disabled.
   it("Should keep a pending disabled detail in the loading state", () => {
     state.job = { data: undefined, error: null, isLoading: false, isPending: true };
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
     expect(result.current.panel.status).toBe("loading");
   });
 
   it("Should return to the listing with its previous search on Back (UT-062)", () => {
-    const { result } = renderHook(() =>
+    const { result } = renderPage(() =>
       useAutomationDetailPage("job", "morning-digest", {
         start: "schedule",
         q: "digest",
@@ -244,7 +289,7 @@ describe("useAutomationDetailPage", () => {
   });
 
   it("Should toast the new state after the daemon answers, and the failure otherwise (UT-061, UT-047)", async () => {
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
 
     state.update.mockResolvedValueOnce(undefined);
     await act(async () => result.current.panel.onToggleEnabled(false));
@@ -273,7 +318,7 @@ describe("useAutomationDetailPage", () => {
     };
     state.runs = [makeDetailRun()];
     state.runNow.mockResolvedValueOnce(makeDetailRun({ id: "run_queued", status: "scheduled" }));
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
 
     await act(async () => result.current.panel.onRunNow());
 
@@ -283,7 +328,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should keep retired task-target jobs read-only and refuse toggle, Run now, and edit", async () => {
     state.job = { data: dependencyReviewJob, error: null, isLoading: false, isPending: false };
-    const { result } = renderHook(() => useAutomationDetailPage("job", "dependency-review"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "dependency-review"));
 
     expect(result.current.panel.view).toMatchObject({
       does: "retired",
@@ -305,7 +350,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should show the daemon's refusal and add no run (UT-075)", async () => {
     state.runNow.mockRejectedValueOnce(new AutomationApiError("fire limit reached", 429));
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
 
     await act(async () => result.current.panel.onRunNow());
 
@@ -315,7 +360,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should treat an already-deleted automation as deleted and replace to the listing (UT-079)", async () => {
     state.remove.mockRejectedValueOnce(new AutomationApiError("not found", 404));
-    const { result } = renderHook(() =>
+    const { result } = renderPage(() =>
       useAutomationDetailPage("trigger", "rerun-delivery", { start: "event" })
     );
 
@@ -331,7 +376,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should keep a failed delete as an error for the dialog (UT-079)", async () => {
     state.remove.mockRejectedValueOnce(new AutomationApiError("Internal server error", 500));
-    const { result } = renderHook(() => useAutomationDetailPage("trigger", "rerun-delivery"));
+    const { result } = renderPage(() => useAutomationDetailPage("trigger", "rerun-delivery"));
 
     await expect(result.current.panel.onDelete()).rejects.toThrow("Internal server error");
     expect(state.navigate).not.toHaveBeenCalled();
@@ -345,7 +390,7 @@ describe("useAutomationDetailPage", () => {
       isPending: false,
     };
     state.loopError = new LoopsApiError("Loop not found: software-delivery", 404);
-    const { result } = renderHook(() => useAutomationDetailPage("trigger", "rerun-delivery"));
+    const { result } = renderPage(() => useAutomationDetailPage("trigger", "rerun-delivery"));
 
     expect(result.current.panel.loopMissing).toBe(true);
     expect(result.current.panel.loopWorkspaceName).toBe("checkout-api");
@@ -356,7 +401,7 @@ describe("useAutomationDetailPage", () => {
 
   it("Should open the editor once from edit=options and drop the param (UT-071)", () => {
     const search = { start: "schedule" as const, edit: "options" as const };
-    const { rerender } = renderHook(() => useAutomationDetailPage("job", "morning-digest", search));
+    const { rerender } = renderPage(() => useAutomationDetailPage("job", "morning-digest", search));
     rerender();
 
     expect(state.openEdit).toHaveBeenCalledOnce();
@@ -370,7 +415,7 @@ describe("useAutomationDetailPage", () => {
   });
 
   it("Should open the editor at Options in place when Set up retries is chosen (no history entry)", () => {
-    const { result } = renderHook(() =>
+    const { result } = renderPage(() =>
       useAutomationDetailPage("trigger", "rerun-delivery", { q: "delivery" })
     );
 
@@ -383,7 +428,7 @@ describe("useAutomationDetailPage", () => {
   it("Should keep the list at the run limit when Run now prepends a run (n-9)", async () => {
     state.runs = Array.from({ length: 10 }, (_, index) => makeDetailRun({ id: `run_${index}` }));
     state.runNow.mockResolvedValueOnce(makeDetailRun({ id: "run_queued", status: "scheduled" }));
-    const { result } = renderHook(() => useAutomationDetailPage("job", "morning-digest"));
+    const { result } = renderPage(() => useAutomationDetailPage("job", "morning-digest"));
 
     await act(async () => result.current.panel.onRunNow());
 

@@ -25,7 +25,7 @@ var browserSpecs = []struct {
 		toolspkg.RiskRead,
 		"Browser Status",
 		"Read the Chromium installation state and active tab count.",
-		`{"type":"object","properties":{},"additionalProperties":false}`,
+		emptyObjectInputSchema,
 		`{"type":"object","properties":{"engine":{},"desktop_bridge":{},"active_tabs":{},` +
 			`"awake":{},"asleep":{},"limit":{},"dev_servers":{}}}`,
 	},
@@ -215,7 +215,7 @@ var browserSpecs = []struct {
 		"Browser Profiles",
 		"List browser profiles shared by projects and User in this CompozyOS profile. " +
 			"The Agents profile (compozy_agents) has separate site data and always runs headless.",
-		`{"type":"object","properties":{},"additionalProperties":false}`,
+		emptyObjectInputSchema,
 		`{"type":"object","properties":{"profiles":{}}}`,
 	},
 	{

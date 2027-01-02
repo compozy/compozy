@@ -275,6 +275,8 @@ O operador pode substituir a sequência de um agente integrado, de extensão ou 
 
 Cada inicialização usa uma única sequência. Sessões iniciadas por uma função em segundo plano com este agente (por exemplo, um `auto_title` herdado) sempre usam a sequência `fallback_chain` da própria função em `config.toml`. A sequência deste agente não se aplica a elas.
 
+No app, abra o agente e encontre **Modelos reserva** em **Configuração**. Adicione, remova ou reordene os modelos ali. Cada mudança é salva na hora. Uma lista vazia mantém a espera pelo modelo que atingiu o limite. O app mostra a lista sem controles em dois casos: uma extensão fornece o agente ou `config.toml` define a lista. Para esses agentes, altere `[[agents.overrides.<name>.fallback_chain]]` em `config.toml`.
+
 Edite a sequência pela CLI com a opção `--fallback-route`, que pode se repetir e preserva a ordem. As chaves são `provider`, `model`, `reasoning_effort`, `speed` e `command`. `command` deve vir por último e recebe literalmente o restante do valor, inclusive vírgulas e aspas.
 
 ```bash

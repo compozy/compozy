@@ -534,7 +534,7 @@
     "agent_failed": "Falha",
     "agent_hung": "Travado",
     "agent_unhealthy": "Com problemas",
-    "agent_this_agent_changed_somewhere_else_pick_the_model": "Este agente mudou em outro lugar. Escolha o modelo de novo.",
+    "agent_this_agent_changed_somewhere_else_change_again": "Este agente mudou em outro lugar. Faça sua alteração de novo.",
     "agent_couldnt_load_this_agents_latest_version": "Não foi possível carregar a versão mais recente deste agente.",
     "agent_couldnt_update_the_model": "Não foi possível atualizar o modelo",
     "agent_this_agent_changed_elsewhere_reload_the_latest_definition": "Este agente mudou em outro lugar. Recarregue a definição mais recente e tente editar de novo.",
@@ -691,5 +691,16 @@
     "agent_import_routines_failed_help": "O agente está aqui. Crie estas rotinas novamente em Automações.",
     "agent_import_heartbeat_off": "O heartbeat está desligado. O agente não faz nada até você iniciá-lo na página dele.",
     "agent_import_catalog_pending": "O agente pode demorar um momento para aparecer na lista.",
-    "agent_import_provenance_pending": "Uma importação futura pode oferecer as mesmas rotinas novamente."
+    "agent_import_provenance_pending": "Uma importação futura pode oferecer as mesmas rotinas novamente.",
+    "agent_reserve_models": "Modelos reserva",
+    "agent_reserve_models_meaning": "Usados nesta ordem quando o modelo atinge o limite.",
+    "agent_reserve_models_from_config": "Definidos no arquivo de configuração.",
+    "agent_reserve_models_empty": "Nenhum modelo reserva. O agente espera até o modelo voltar.",
+    "agent_reserve_model_position": "Modelo reserva {position}",
+    "agent_reserve_model_remove": "Remover modelo reserva {position}",
+    "agent_reserve_model_add": "Adicionar um modelo reserva",
+    "agent_reserve_models_updated": "Modelos reserva atualizados",
+    "agent_reserve_models_read_only": "Este agente vem de uma extensão, então a lista não pode mudar aqui.",
+    "agent_reserve_model_move_up": "Mover modelo reserva {position} para cima",
+    "agent_reserve_model_move_down": "Mover modelo reserva {position} para baixo"
 }

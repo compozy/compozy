@@ -1,13 +1,15 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
-import { useId } from "react";
+import { use, useId } from "react";
 
 import { cn } from "@/lib/utils";
 
+import { SessionPromptRuntimeSessionContext } from "../contexts/session-prompt-runtime-context-value";
 import { useSessionPromptRuntimeContext } from "../hooks/use-session-prompt-runtime-context";
 import { useSessionPromptRuntime } from "../hooks/use-session-prompt-runtime";
 import { RuntimeSelector } from "@/systems/runtime";
+import { SessionLimitFallbackChip } from "./session-limit-fallback-chip";
 
 export interface SessionPromptRuntimeSelectorProps {
   canPrompt: boolean;
@@ -23,6 +25,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
 
   const triggerId = useId();
   const labelId = `${triggerId}-label`;
+  const session = use(SessionPromptRuntimeSessionContext);
   const runtimeStore = useSessionPromptRuntimeContext();
   const runtime = useSessionPromptRuntime(runtimeStore);
   const disabled = !canPrompt || !runtime.canSelectRuntime;
@@ -56,6 +59,15 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
         value={runtime.value}
         variant="composer"
       />
+      {session?.limit_fallback ? (
+        <SessionLimitFallbackChip
+          disabled={!canPrompt}
+          fallback={session.limit_fallback}
+          isSaving={runtime.isSaving}
+          onChoose={runtime.onRuntimeChange}
+          runtime={session.runtime}
+        />
+      ) : null}
       {runtime.applyNotice && !runtime.availabilityError ? (
         <p
           role="status"

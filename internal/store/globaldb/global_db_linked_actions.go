@@ -135,7 +135,7 @@ func pickLinkedAction(
 		return nil, recordActionDecision(ctx, q, s, pickStateRefused, pickReasonMissing)
 	}
 	if !canAutoPickReport(req) {
-		return nil, recordActionDecision(ctx, q, s, "skipped", pickReasonNotProposed)
+		return nil, recordActionDecision(ctx, q, s, instanceResultSkipped, pickReasonNotProposed)
 	}
 	instance, err := q.GetAgentInstance(ctx, req.InstanceID)
 	if err != nil {
@@ -181,7 +181,7 @@ func queueLinkedProposal(
 	if err != nil {
 		return nil, err
 	}
-	state, reason := "skipped", pickReasonNotProposed
+	state, reason := instanceResultSkipped, pickReasonNotProposed
 	for index, p := range proposals {
 		if p.Action == nil || p.Action.ID != s.ActionID {
 			if p.Action != nil {

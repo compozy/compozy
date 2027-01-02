@@ -11,7 +11,7 @@ func interruptedToolResultRaw(toolCallID string, toolName string) (json.RawMessa
 		"compozy": map[string]any{
 			"repair":        true,
 			"aborted":       true,
-			outcomeFieldKey: "unknown",
+			outcomeFieldKey: unknownValue,
 			"toolName":      strings.TrimSpace(toolName),
 		},
 	}

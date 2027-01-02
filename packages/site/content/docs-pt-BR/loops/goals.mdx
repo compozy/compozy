@@ -22,6 +22,10 @@ compozy session goal status ses_main -o json
 compozy agent instance goals assistant --workspace my-project --limit 10 -o json
 ```
 
+No app, uma faixa acima da conversa principal mostra o estado da meta e onde ela é executada.
+Use **Abrir conversa** para ler o trabalho. Pause, retome ou pare a meta pela faixa enquanto a conversa principal responde.
+Um segundo `/goal` pergunta se você quer substituir a meta aberta. Quando a meta termina, o relatório chega à conversa principal.
+
 Use o ID da sessão principal atual para `status`, `pause`, `resume`, `stop`, `clear` ou `replace`, mesmo após a troca.
 O snapshot identifica a conversa com `goal_session_id`, o agente com `instance_id` e o vínculo com `link_state`.
 Em um projeto Git, o snapshot inclui `worktree_id` e `branch`. O daemon mantém a worktree e não faz merge da branch.

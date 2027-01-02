@@ -14,6 +14,7 @@ import {
   SessionPromptRuntimePersistenceContext,
   SessionPromptRuntimeSessionContext,
 } from "../contexts/session-prompt-runtime-context-value";
+import { userRuntimeProfile } from "../lib/user-runtime-profile";
 import type { SessionPromptRuntimeStore } from "../stores/session-prompt-runtime-store";
 import type { SessionRuntimeSelection, SessionRuntimePayload } from "../types";
 import { useRuntimeApplyNotice } from "./use-runtime-apply-notice";
@@ -310,6 +311,7 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
       stale: catalog.stale,
     },
     getRuntimeSnapshot: () => snapshotFromSelection(value, speed),
+    isSaving: runtimeSelection.isPending,
     onRetryProviders,
     onRuntimeChange: (next: RuntimeSelectorValue, normalizedSpeed?: RuntimeSpeed) => {
       const nextSpeed = normalizedSpeed ?? speed;
@@ -396,12 +398,6 @@ export function getSessionPromptRuntimeSnapshot(
   const value = context.selectedValue ?? context.defaultValue;
   const speed = context.selectedSpeed ?? context.defaultSpeed;
   return snapshotFromSelection(value, speed);
-}
-
-function userRuntimeProfile(workspaceId: string, profileName?: string): string | undefined {
-  const profile = profileName?.trim();
-  if (workspaceId === USER_SCOPE_SELECTOR && profile && profile !== "default") return profile;
-  return undefined;
 }
 
 function describeProviderAvailabilityError(

@@ -65,7 +65,7 @@ func sessionDecisionDescriptors() []toolspkg.Descriptor {
 		orchestrationDescriptor(
 			toolspkg.ToolIDApprovalList, "approval_list", "List pending approvals",
 			"List held actions for your session and the sessions you started.",
-			`{"type":"object","properties":{},"additionalProperties":false}`, approvalListOutputSchema,
+			emptyObjectInputSchema, approvalListOutputSchema,
 			toolspkg.RiskRead, true, false,
 		),
 		orchestrationDescriptor(
