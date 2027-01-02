@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -120,6 +121,9 @@ func (flags *sessionCreateCommandFlags) run(cmd *cobra.Command, deps commandDeps
 	if err != nil {
 		return err
 	}
+	if err := warnLegacyAutoComputer(cmd, deps, client); err != nil {
+		return err
+	}
 	if err := prepareProfileReadSelection(cmd, deps, optionalProfileResolutionClient(client), client); err != nil {
 		return err
 	}
@@ -173,6 +177,20 @@ func sessionCreateClient(deps commandDeps) (DaemonClient, bool, error) {
 	deps.computerTarget = nil
 	client, err = clientFromDeps(deps)
 	return client, true, err
+}
+
+// Remove this warning with the legacy name lookup in v0.10.0.
+func warnLegacyAutoComputer(cmd *cobra.Command, deps commandDeps, client DaemonClient) error {
+	remote, ok := client.(*daemonClient)
+	if !ok || remote.target.computerID == "" || deps.computerTarget == nil {
+		return nil
+	}
+	if name, selected := deps.computerTarget(); !selected || name != automaticComputer {
+		return nil
+	}
+	const message = "auto names a computer here. Use its ID %s. From v0.10.0, auto selects a computer."
+	_, err := fmt.Fprintf(cmd.ErrOrStderr(), commandLabel(cmd, message)+"\n", remote.target.computerID)
+	return err
 }
 
 // creatorCredentials uses the calling session by default. A refused identity must
