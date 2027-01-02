@@ -14,6 +14,8 @@ UPDATE notice_pushes SET state = 'sending', event_id = ?1,
     session_id = ?2, claimed_at = ?3, updated_at = ?4
 WHERE notice_id = ?5 AND state IN ('waiting', 'sending') AND event_id = ?6
 AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.archived_at IS NULL)
+AND NOT EXISTS (SELECT 1 FROM attention_workspace_mutes m
+    WHERE m.profile_id = notice_pushes.profile_id AND m.workspace_id = notice_pushes.workspace_id)
 `
 
 type ClaimNoticePushParams struct {
@@ -109,7 +111,9 @@ func (q *Queries) InsertNoticePush(ctx context.Context, arg InsertNoticePushPara
 }
 
 const listNoticePushes = `-- name: ListNoticePushes :many
-SELECT p.notice_id, p.collapse_id, p.instance_id, p.profile_id, p.workspace_id, p.session_id, p.kind, p.title, p.body, p.urgent, p.state, p.reason, p.event_id, p.recipients_json, p.created_at, p.claimed_at, p.updated_at, CAST(COALESCE(i.main_session_id, '') AS TEXT) AS current_session
+SELECT p.notice_id, p.collapse_id, p.instance_id, p.profile_id, p.workspace_id, p.session_id, p.kind, p.title, p.body, p.urgent, p.state, p.reason, p.event_id, p.recipients_json, p.created_at, p.claimed_at, p.updated_at, CAST(COALESCE(i.main_session_id, '') AS TEXT) AS current_session,
+ CAST(EXISTS (SELECT 1 FROM attention_workspace_mutes m
+     WHERE m.profile_id = p.profile_id AND m.workspace_id = p.workspace_id) AS INTEGER) AS muted
 FROM notice_pushes p JOIN agent_instances i ON p.instance_id = i.id AND p.profile_id = i.profile_id
 WHERE p.profile_id = ? AND p.state IN ('waiting', 'sending') AND i.archived_at IS NULL
 ORDER BY p.created_at, p.notice_id
@@ -134,6 +138,7 @@ type ListNoticePushesRow struct {
 	ClaimedAt      int64  `json:"claimed_at"`
 	UpdatedAt      int64  `json:"updated_at"`
 	CurrentSession string `json:"current_session"`
+	Muted          int64  `json:"muted"`
 }
 
 func (q *Queries) ListNoticePushes(ctx context.Context, profileID string) ([]ListNoticePushesRow, error) {
@@ -164,6 +169,7 @@ func (q *Queries) ListNoticePushes(ctx context.Context, profileID string) ([]Lis
 			&i.ClaimedAt,
 			&i.UpdatedAt,
 			&i.CurrentSession,
+			&i.Muted,
 		); err != nil {
 			return nil, err
 		}

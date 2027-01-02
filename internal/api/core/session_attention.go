@@ -196,14 +196,14 @@ func (h *BaseHandlers) MarkSessionNoticeSeen(c *gin.Context) {
 		return
 	}
 	if strings.TrimSpace(request.NoticeID) == "" {
-		h.respondError(c, http.StatusBadRequest, errors.New("Specify a notice ID."))
+		h.respondError(c, http.StatusBadRequest, responseMessageError("Specify a notice ID."))
 		return
 	}
 	manager, ok := h.Sessions.(interface {
 		MarkNoticeSeen(context.Context, string, string) error
 	})
 	if !ok {
-		h.respondError(c, http.StatusServiceUnavailable, errors.New("The notice store is unavailable."))
+		h.respondError(c, http.StatusServiceUnavailable, responseMessageError("The notice store is unavailable."))
 		return
 	}
 	if err := manager.MarkNoticeSeen(c.Request.Context(), id, request.NoticeID); err != nil {

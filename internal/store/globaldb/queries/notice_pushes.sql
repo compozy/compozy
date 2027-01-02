@@ -8,7 +8,9 @@ UPDATE notice_pushes SET state = 'canceled', reason = 'superseded', updated_at =
 WHERE instance_id = ? AND collapse_id = ? AND notice_id <> ? AND kind = 'card' AND state IN ('waiting', 'sending');
 
 -- name: ListNoticePushes :many
-SELECT p.*, CAST(COALESCE(i.main_session_id, '') AS TEXT) AS current_session
+SELECT p.*, CAST(COALESCE(i.main_session_id, '') AS TEXT) AS current_session,
+ CAST(EXISTS (SELECT 1 FROM attention_workspace_mutes m
+     WHERE m.profile_id = p.profile_id AND m.workspace_id = p.workspace_id) AS INTEGER) AS muted
 FROM notice_pushes p JOIN agent_instances i ON p.instance_id = i.id AND p.profile_id = i.profile_id
 WHERE p.profile_id = ? AND p.state IN ('waiting', 'sending') AND i.archived_at IS NULL
 ORDER BY p.created_at, p.notice_id;
@@ -17,7 +19,9 @@ ORDER BY p.created_at, p.notice_id;
 UPDATE notice_pushes SET state = 'sending', event_id = sqlc.arg(event_id),
     session_id = sqlc.arg(session_id), claimed_at = sqlc.arg(claimed_at), updated_at = sqlc.arg(updated_at)
 WHERE notice_id = sqlc.arg(notice_id) AND state IN ('waiting', 'sending') AND event_id = sqlc.arg(previous_id)
-AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.archived_at IS NULL);
+AND EXISTS (SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.archived_at IS NULL)
+AND NOT EXISTS (SELECT 1 FROM attention_workspace_mutes m
+    WHERE m.profile_id = notice_pushes.profile_id AND m.workspace_id = notice_pushes.workspace_id);
 
 -- name: FinishNoticePush :execrows
 UPDATE notice_pushes SET state = ?, reason = ?, updated_at = ?

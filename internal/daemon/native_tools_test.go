@@ -3400,17 +3400,23 @@ func TestDaemonNativeTools(t *testing.T) {
 				func(context.Context, string) (*time.Location, error) { return time.UTC, nil },
 			)
 			now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+			var elapsed atomic.Int64
 			manager, err := session.NewManager(
 				session.WithHomePaths(apitest.NewTestHomePaths(t)),
-				session.WithSessionPromptAdmissionStore(
-					db,
-				),
+				session.WithSessionPromptAdmissionStore(db),
+				session.WithAttentionWorkspaceMuteReader(db),
 				session.WithSessionCatalog(db),
-				session.WithNow(func() time.Time { return now }),
+				session.WithNow(func() time.Time { return now.Add(time.Duration(elapsed.Load())) }),
 			)
 			if err != nil {
 				t.Fatal(err)
 			}
+			shutdown := sync.OnceValue(func() error { return manager.Shutdown(testutil.Context(t)) })
+			defer func() {
+				if err := shutdown(); err != nil {
+					t.Error(err)
+				}
+			}()
 			_, cancel, err := manager.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
 				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
 			})
@@ -3436,7 +3442,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Outcome != want {
 					t.Fatal(got, err)
 				}
-				now = now.Add(session.NotificationRateWindow)
+				elapsed.Add(int64(session.NotificationRateWindow))
 			}
 			rows, err := db.NoticeCandidates(ctx)
 			if err != nil || len(rows) != 1 || rows[0].Title != "Review" || rows[0].SessionID != sid {
@@ -3445,7 +3451,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			if err := manager.MarkNoticeSeen(ctx, "other", rows[0].ID); err != nil {
 				t.Fatal(err)
 			}
-			if err := manager.Shutdown(ctx); err != nil {
+			if err := shutdown(); err != nil {
 				t.Fatal(err)
 			}
 			input := agentinstance.ReportInput{Kind: "failure", SourceKey: "occ:notice",
@@ -3488,6 +3494,16 @@ func TestDaemonNativeTools(t *testing.T) {
 			}
 			rows, err = db.NoticeCandidates(ctx)
 			if err != nil || len(rows) != 1 || rows[0].Kind != "direct" {
+				t.Fatal(rows, err)
+			}
+			if err := db.ReplaceAttentionWorkspaceMutes(ctx, store.DefaultProfileID, []string{ws.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if claimed, err := db.ClaimNotices(ctx, rows, "after-mute", now); err != nil || claimed {
+				t.Fatal(claimed, err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || !rows[0].Muted {
 				t.Fatal(rows, err)
 			}
 		},
