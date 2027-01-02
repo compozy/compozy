@@ -1,6 +1,6 @@
 {
     "desktop_apps_enable": "Let agents use desktop apps",
-    "desktop_apps_enable_hint": "Each agent gets only the apps that you permit below. It stops when you use the mouse or the keyboard, and waits for three quiet seconds.",
+    "desktop_apps_enable_hint": "Each agent gets only the apps that you permit below. It stops when you use the mouse or the keyboard, and waits until you finish.",
     "desktop_apps_enable_conflict": "The settings changed in another place. CompozyOS loaded the new values. Try again.",
     "desktop_apps_permission_accessibility": "Accessibility",
     "desktop_apps_permission_accessibility_hint": "To read windows and act in them",
@@ -79,5 +79,9 @@
     "desktop_apps_open_session": "Open session",
     "desktop_apps_open_session_of": "Open session of {agent}",
     "desktop_apps_load_status_failed": "Couldn't load the state of the desktop apps",
-    "desktop_apps_load_grants_failed": "Couldn't load the desktop app permissions"
+    "desktop_apps_load_grants_failed": "Couldn't load the desktop app permissions",
+    "desktop_apps_quiet": "Wait after you use the computer",
+    "desktop_apps_quiet_hint": "An agent continues after the mouse and the keyboard are quiet for this time.",
+    "desktop_apps_timeout": "Time limit for an action",
+    "desktop_apps_timeout_hint": "CompozyOS stops an action that takes longer."
 }

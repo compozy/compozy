@@ -246,6 +246,7 @@ export {
   ProjectApprovalsView,
   SettingsGroup,
   SettingsNumberInput,
+  SettingsDurationSelect,
   SettingsPageFrame,
   SettingsPageState,
   SettingsProvChip,
@@ -371,6 +372,7 @@ export {
 } from "./lib/revision";
 export type { SettingsSaveBarState } from "./lib/save-state";
 export { parsePositiveDurationMilliseconds } from "./lib/terminal-settings-duration";
+export { durationOptions, secondsDuration } from "./lib/duration-options";
 export { withoutDesktopAppKeys } from "./lib/general-config";
 export {
   useProductUpdate,

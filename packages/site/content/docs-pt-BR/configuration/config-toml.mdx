@@ -1338,6 +1338,7 @@ Essas chaves são opcionais. O sistema aplica os padrões aos valores omitidos s
 `on_limit` permite usar a próxima rota de `fallback_chain` quando o provider atinge um limite. O padrão é `true`.
 `min_wait` aceita durações de `1m` a `24h`. O padrão é `15m`. O prazo vale somente para a primeira recusa.
 As mudanças entram em vigor na próxima recusa e preservam a rota em uso.
+Você também pode alterar os dois valores em **Configurações → Geral → Sessões**.
 Consulte [Limites do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 ## `[session.auth_recovery]`
@@ -2392,6 +2393,8 @@ Escreva expressões cron com a hora local desse fuso. Não converta manualmente 
 
 Estes limites se aplicam às verificações de jobs e aos leitores de gatilhos. Reinicie o daemon após alterar `max_concurrent`.
 As outras mudanças têm efeito imediato.
+Com `enabled = false`, um job com verificação não inicia no horário. Um gatilho com modelo de arquivo ou do GitHub não lê nada.
+Em **Configurações → Automação**, altere `enabled` em **Usar a etapa “Verificar antes”** e os limites em **Avançado — limites**.
 
 | Chave               | Padrão | Valores válidos | Finalidade                                                     |
 | ------------------- | ------ | --------------- | -------------------------------------------------------------- |

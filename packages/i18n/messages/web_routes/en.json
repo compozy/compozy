@@ -492,5 +492,20 @@
     "web_routes_chrome_logins_paused_protection_missing": "This installation cannot protect the imported logins. Install or update the CompozyOS desktop app.",
     "web_routes_chrome_logins_paused_source_missing": "The {browser} profile {name} does not exist. The imported logins stay.",
     "web_routes_chrome_logins_background_profile": "{profile} (background)",
-    "web_routes_chrome_logins_desktop_profile": "{profile} (this computer)"
+    "web_routes_chrome_logins_desktop_profile": "{profile} (this computer)",
+    "web_routes_limit_switch": "Switch models at a usage limit",
+    "web_routes_limit_switch_hint": "When a provider reaches its limit, the session continues with the next fallback model of the agent. Without one, the session waits.",
+    "web_routes_limit_wait": "Switch only for a wait of at least",
+    "web_routes_limit_wait_hint": "In a shorter wait, the session keeps its model and continues after the limit resets.",
+    "web_routes_checks_enabled": "Use the “Check first” step",
+    "web_routes_checks_enabled_hint": "Turn this off to stop all checks. Automations that check first then do not start on their schedule, and triggers that watch a file or GitHub stop.",
+    "web_routes_checks_limits": "Checks before a start",
+    "web_routes_checks_timeout": "Time limit for a check",
+    "web_routes_checks_timeout_hint": "A check that takes longer fails, and the automation does not start.",
+    "web_routes_checks_interval": "Shortest time between checks",
+    "web_routes_checks_interval_hint": "The same source is not read again before this time.",
+    "web_routes_checks_failures": "Failures before a notice",
+    "web_routes_checks_failures_hint": "You get a notice after this number of failed checks in a row.",
+    "web_routes_checks_at_once": "Checks at once",
+    "web_routes_checks_at_once_hint": "More checks wait for a free place. This applies after CompozyOS restarts."
 }
