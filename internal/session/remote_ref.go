@@ -66,21 +66,30 @@ func (s *subagentService) sweepRemoteRef(ctx context.Context, id string) error {
 }
 
 func removeRemoteRef(ctx context.Context, trees *worktree.Service, project, profile, id, head string) error {
+	root, err := remoteCleanupRoot(ctx, trees, project, profile)
+	if err != nil || root == "" {
+		return err
+	}
+	return trees.DeleteReturnedCommit(ctx, root, id, head)
+}
+
+// A deleted project has no repository in which to release a pin or a return ref.
+func remoteCleanupRoot(ctx context.Context, trees *worktree.Service, project, profile string) (string, error) {
 	if trees == nil {
-		return ErrSubagentTargetUnavailable
+		return "", ErrSubagentTargetUnavailable
 	}
 	ws, err := trees.DelegationWorkspace(ctx, project, profile)
 	if errors.Is(err, workspace.ErrWorkspaceRootMissing) || errors.Is(err, workspace.ErrWorkspaceNotFound) ||
 		errors.Is(err, os.ErrNotExist) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := os.Stat(ws.Root); errors.Is(err, os.ErrNotExist) {
-		return nil
+		return "", nil
 	} else if err != nil {
-		return err
+		return "", err
 	}
-	return trees.DeleteReturnedCommit(ctx, ws.Root, id, head)
+	return ws.Root, nil
 }

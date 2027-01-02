@@ -103,7 +103,11 @@ func (s *subagentService) pinPrior(ctx context.Context, req *SubagentRequest, pr
 	if err != nil {
 		return nil, err
 	}
-	if err := writeRefOwner(s.files.root, key, priorMarker, raw); err != nil {
+	// A boot sweep must not remove the directory between creation and marker publication.
+	unlock := s.lock(key)
+	err = writeRefOwner(s.files.root, key, priorMarker, raw)
+	unlock()
+	if err != nil {
 		return nil, err
 	}
 	release := sync.OnceFunc(func() {
@@ -125,15 +129,25 @@ func (s *subagentService) dropPrior(ctx context.Context, service *worktree.Servi
 	return s.deletePack(key, true)
 }
 
-func (s *subagentService) sweepPrior(ctx context.Context, key string) error {
+func (s *subagentService) readPriorMarker(ctx context.Context, key string) ([]byte, error) {
 	if fileutil.ValidatePathComponent(key) != nil || !strings.HasPrefix(key, priorPrefix) {
-		return ErrSubagentInvalidRequest
+		return nil, ErrSubagentInvalidRequest
 	}
+	unlock, err := s.lockContext(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	raw, err := fileutil.ReadPrivateFile(filepath.Join(s.files.root, key, priorMarker))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, s.deletePack(key, true)
 	}
-	if err != nil {
+	return raw, err
+}
+
+func (s *subagentService) sweepPrior(ctx context.Context, key string) error {
+	raw, err := s.readPriorMarker(ctx, key)
+	if err != nil || raw == nil {
 		return err
 	}
 	var owner priorOwner
@@ -152,12 +166,12 @@ func (s *subagentService) sweepPrior(ctx context.Context, key string) error {
 		return nil
 	}
 	service := s.files.service()
-	if service == nil {
-		return ErrSubagentTargetUnavailable
-	}
-	ws, err := service.DelegationWorkspace(ctx, owner.Workspace, owner.Profile)
+	root, err := remoteCleanupRoot(ctx, service, owner.Workspace, owner.Profile)
 	if err != nil {
 		return err
 	}
-	return s.dropPrior(ctx, service, ws.Root, key)
+	if root == "" {
+		return s.deletePack(key, true)
+	}
+	return s.dropPrior(ctx, service, root, key)
 }
