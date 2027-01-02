@@ -55,8 +55,7 @@ func agentInstanceOperations() []OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Global monthly budget", Body: contract.GlobalMonthlyBudgetResponse{}},
 		},
-	})
-	operations = append(operations, agentDeliveriesOperation())
+	}, agentDeliveriesOperation())
 	operations = append(operations, agentInstanceDetailOperations()...)
 	operations = append(operations, agentInstanceQuietOperation())
 	operations = append(operations, agentSkillReviewOperations()...)
@@ -311,31 +310,35 @@ func agentInstanceDetailOperations() []OperationSpec {
 			operation.Responses = []ResponseSpec{{Status: 200, Description: "OK", Body: body}}
 		}
 		if verb.path == "/check-ins" {
-			filters := []string{
-				"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until",
-			}
-			for _, name := range filters {
-				operation.Parameters = append(
-					operation.Parameters,
-					queryParam(name, "Filter recorded check-ins by "+name, false),
-				)
-			}
-			operation.Parameters = append(
-				operation.Parameters,
-				queryParam("cursor", "Pagination cursor", false),
-				intQueryParam("limit", "Page size from 1 to 100; defaults to 50"),
-			)
-			operation.Responses = []ResponseSpec{
-				{
-					Status:      200,
-					Description: "Wake events, empty when instance wakes are unavailable",
-					Body:        contract.AgentInstanceCheckInsResponse{},
-				},
-			}
+			setAgentInstanceCheckInFilters(&operation)
 		}
 		operations = append(operations, operation)
 	}
 	return operations
+}
+
+func setAgentInstanceCheckInFilters(operation *OperationSpec) {
+	filters := []string{
+		"occurrence", "quiet_reason", "raw_reason", "evidence", "failed_source", "since", "until",
+	}
+	for _, name := range filters {
+		operation.Parameters = append(
+			operation.Parameters,
+			queryParam(name, "Filter recorded check-ins by "+name, false),
+		)
+	}
+	operation.Parameters = append(
+		operation.Parameters,
+		queryParam("cursor", "Pagination cursor", false),
+		intQueryParam("limit", "Page size from 1 to 100; defaults to 50"),
+	)
+	operation.Responses = []ResponseSpec{
+		{
+			Status:      200,
+			Description: "Wake events, empty when instance wakes are unavailable",
+			Body:        contract.AgentInstanceCheckInsResponse{},
+		},
+	}
 }
 
 const agentInstanceAwaySuffix = "/away"

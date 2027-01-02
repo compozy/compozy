@@ -270,11 +270,12 @@ func (s *Store) editedSources(key Key, old, content string, r *Record) error {
 			continue
 		}
 		id := digest(item.Text)
-		if r.Kind != kindRollback && len(change.After) == len(change.Before) && !IsRule(change.After[i].Text) {
+		switch {
+		case r.Kind != kindRollback && len(change.After) == len(change.Before) && !IsRule(change.After[i].Text):
 			r.Sources.move(all, id, digest(change.After[i].Text))
-		} else if r.Author == operator {
+		case r.Author == operator:
 			r.Sources.forget(all, id)
-		} else {
+		default:
 			r.Sources.set(all, id, nil)
 		}
 	}

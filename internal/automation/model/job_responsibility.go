@@ -21,6 +21,37 @@ var (
 	ErrJobExpired              = errors.New("automation_job_expired")
 )
 
+// A copied job can share evidence. A new author replaces the entire record.
+type jobAuthorEvidence struct {
+	instanceID string
+	wordsJSON  string
+}
+
+// SetAuthorEvidence records the author instance and the verified operator words together.
+func (j *Job) SetAuthorEvidence(instanceID, wordsJSON string) {
+	if instanceID == "" && wordsJSON == "" {
+		j.authorEvidence = nil
+		return
+	}
+	j.authorEvidence = &jobAuthorEvidence{instanceID: instanceID, wordsJSON: wordsJSON}
+}
+
+// AuthorInstanceID identifies the instance that supplied the instruction.
+func (j *Job) AuthorInstanceID() string {
+	if j.authorEvidence == nil {
+		return ""
+	}
+	return j.authorEvidence.instanceID
+}
+
+// AuthorWordsJSON returns the saved operator words without the scheduled prompt.
+func (j *Job) AuthorWordsJSON() string {
+	if j.authorEvidence == nil {
+		return ""
+	}
+	return j.authorEvidence.wordsJSON
+}
+
 type JobReadStatus struct {
 	OccurrenceID     string            `json:"occurrence_id"`
 	CheckedAt        time.Time         `json:"checked_at"`
