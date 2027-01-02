@@ -9,10 +9,11 @@ import (
 
 // The pool retries unfinished admission and settlement independently of provider starts.
 type childRestart struct {
-	id                string
-	admissionPending  bool
-	failedAdmissionID string
-	settling          store.StopReason
+	id               string
+	admissionPending bool
+	finalizedID      string
+	failedAdmission  bool
+	settling         store.StopReason
 }
 
 func (s *subagentService) scheduleChildRestart(
@@ -93,16 +94,15 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 	return s.resumeStoppedChild(ctx, &row, snap, recovery, attempt)
 }
 
-// A terminal wait result may already have reached its caller. Only the job
-// that committed a failed admission owns the unconditional parent wake.
+// Only the winning finalizer owns delivery. A terminal wait result from a
+// different caller may already have reached that caller.
 func (s *subagentService) retryRestartDelivery(
 	ctx context.Context, row *store.SessionSubagent, recovery *childRestart,
 ) error {
-	failedAdmission := recovery.failedAdmissionID == row.ID
-	if !failedAdmission && recovery.settling == "" {
+	if recovery.finalizedID != row.ID {
 		return nil
 	}
-	if err := s.finishRestartDelivery(ctx, row, failedAdmission); err != nil {
+	if err := s.finishRestartDelivery(ctx, row, recovery.failedAdmission); err != nil {
 		return errors.Join(errRestartDeferred, err)
 	}
 	return nil
@@ -188,7 +188,7 @@ func (s *subagentService) resumeStoppedChild(
 	observed := s.observeSettledWorktree(ctx, row)
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	if err := s.finalizeAvailable(ctx, observed, snap, BadgeIdle); err != nil {
+	if err := s.finalizeAvailable(ctx, observed, snap, BadgeIdle, recovery); err != nil {
 		return errors.Join(errRestartDeferred, err)
 	}
 	return nil

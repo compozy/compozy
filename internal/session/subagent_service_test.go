@@ -2641,20 +2641,32 @@ func TestSubagentRecovery(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct {
-		name                 string
-		claimed, failPending bool
+		name                             string
+		claimed, failPending, unreadable bool
 	}{
-		{"Should deliver a committed child result after routing and parking both fail", false, true},
-		{"Should recover a committed wake when release and parking fail", true, true},
-		{"Should recover a committed wake when parking leaves the claim unchanged", true, false},
+		{"Should deliver a committed child result after routing and parking both fail", false, true, false},
+		{"Should recover a committed wake when release and parking fail", true, true, false},
+		{"Should recover a committed wake when parking leaves the claim unchanged", true, false, false},
+		{"Should repair a claimed wake after an unreadable completed child snapshot", true, true, true},
+		{"Should retry routing after reconciling an already admitted child", false, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s, db, r := newSubagentTestService(t)
 			row := requireSubagent(t, s, subagentTestRequest())
 			child := *row.ChildSessionID
+			reason := store.StopShutdown
+			if tc.unreadable {
+				reason = store.StopCompleted
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == child {
+						return errors.New("child snapshot unavailable")
+					}
+					return nil
+				}
+			}
 			r.snapshots[child] = subagentSnapshot{
-				Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+				Info: &Info{ID: child, State: StateStopped, StopReason: reason},
 			}
 			r.completedTurns = map[string]bool{child: true}
 			r.results[child] = "completed work"
@@ -2662,6 +2674,7 @@ func TestSubagentRecovery(t *testing.T) {
 			if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
 				t.Fatal(err)
 			}
+			r.afterSnapshot = nil
 			parent := r.snapshots["parent"]
 			parent.Active = false
 			r.snapshots["parent"] = parent

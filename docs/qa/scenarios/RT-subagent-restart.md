@@ -31,6 +31,7 @@ Verify one parent wake. Repeat with a result already returned to the waiting cal
 After the result commits, block both parent delivery and the pending write. Restore access.
 Repeat after the wake claim commits. Block the wake read and claim release, with and without a failed pending write.
 Restore access. Verify one parent wake with the original ID, one result and no additional child start.
+Repeat with a completed child whose first snapshot fails. Verify the same result and wake after admission recovery.
 
 ## Recover the exact parent turn
 

@@ -167,7 +167,8 @@ func (s *subagentService) recoverChildAdmission(
 			return err
 		}
 	}
-	return s.OnChildSettled(ctx, *row.ChildSessionID)
+	_, err = s.settleChildAndParents(ctx, *row.ChildSessionID, false, recovery)
+	return err
 }
 
 // failRecovered settles a delegation the previous daemon run abandoned. Unlike a
@@ -178,7 +179,8 @@ func (s *subagentService) failRecovered(
 ) error {
 	failed, changed, err := s.settleDelegationFailure(ctx, row, child, errors.New(subagentRecoveredInterrupted))
 	if changed && recovery != nil {
-		recovery.failedAdmissionID = row.ID
+		recovery.finalizedID = row.ID
+		recovery.failedAdmission = true
 	}
 	if err != nil || !changed {
 		return err
