@@ -16,6 +16,7 @@ import (
 	automation "github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/instancemove"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -78,6 +79,52 @@ func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
 // IT-018 exercises the same journal, source hold and destination admission as a real transfer.
 func TestInstanceMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a discarded body with a secret registered after ingestion", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.seedPending(t)
+		const secret = "later-registered-discard-value"
+		const body = `{"note":"` + secret + `"}`
+		f.exec(t, f.a, `INSERT INTO automation_discarded_events(id,trigger_id,delivery_id,rule_index,
+ title,summary,content_digest,routing_json,payload,at) VALUES ('event','webhook','delivery',0,'','',
+ 'original','{}',?,?)`, []byte(body), store.FormatTimestamp(f.now))
+		snap := f.freeze(t)
+		f.export(t, snap)
+		t.Cleanup(redact.RegisterDynamicSecret(secret))
+		payload, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
+			func(context.Context, string, string, string) (bool, error) { return false, nil })
+		if instancemove.Code(err) != "move_discarded_event_secret" || len(payload.Data) != 0 ||
+			strings.Contains(err.Error(), secret) {
+			t.Fatalf("unexpected export result: code %q, bytes %d", instancemove.Code(err), len(payload.Data))
+		}
+		f.want(t, f.a, `SELECT content_digest||payload FROM automation_discarded_events`, "original"+body)
+	})
+	t.Run("Should report one open Swarm before and after a member joins", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		repo := f.a.Instances()
+		ctx := t.Context()
+		res, err := repo.MoveResources(ctx, &f.x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, f.a, `UPDATE sessions SET annotation_kind='lead' WHERE id='source-main'`)
+		for i := range 2 {
+			if i == 1 {
+				_, member := registerHeartbeatWorkspaceAndSession(t, f.a, "member", "member-session")
+				f.exec(t, f.a, `UPDATE sessions SET parent_session_id='source-main',agent_name='swarm-member' WHERE id=?`, member)
+			}
+			plan, err := repo.MovePlan(ctx, &f.x, &res)
+			if err != nil || len(plan.Blockers) != 1 || plan.Blockers[0].Code != "swarm" || plan.Blockers[0].SessionID != "source-main" {
+				t.Fatalf("Swarm with %d members: %+v, %v", i, plan.Blockers, err)
+			}
+		}
+		f.exec(t, f.a, `UPDATE sessions SET annotation_outcome='completed' WHERE id='source-main'`)
+		f.exec(t, f.a, `UPDATE sessions SET state='stopped' WHERE id='member-session'`)
+		if plan, err := repo.MovePlan(ctx, &f.x, &res); err != nil || len(plan.Blockers) != 0 {
+			t.Fatalf("closed Swarm: %+v, %v", plan.Blockers, err)
+		}
+	})
 	t.Run("Should identify a human message and a terminal monitor before a freeze", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)

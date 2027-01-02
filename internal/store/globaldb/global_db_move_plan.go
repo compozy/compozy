@@ -18,6 +18,9 @@ const moveJobResource = "automation.job"
 const moveSessions = `WITH owned AS (
  SELECT id FROM sessions WHERE instance_id=?1 OR spend_instance_id=?1
  UNION SELECT main_session_id FROM agent_instances WHERE id=?1
+), open_swarm AS (
+ SELECT id FROM sessions WHERE id=(SELECT main_session_id FROM agent_instances WHERE id=?1)
+ AND annotation_kind='lead' AND annotation_outcome IS NULL
 ), live AS (
  SELECT id FROM sessions WHERE (parent_session_id IN (SELECT id FROM owned)
  OR root_session_id IN (SELECT id FROM owned)) AND state<>'stopped' AND archived_at IS NULL
@@ -44,8 +47,10 @@ UNION ALL SELECT 'loop',coalesce(origin_session_id,''),id FROM loop_runs
  AND status IN ('queued','running','watching','needs-approval','paused')
  AND id NOT IN (SELECT run_id FROM agent_instance_goals WHERE instance_id=?1)
 UNION ALL SELECT run_kind,'',run_id FROM agent_instance_paused_runs WHERE instance_id=?1
+UNION ALL SELECT 'swarm',id,id FROM open_swarm
 UNION ALL SELECT CASE WHEN agent_name='swarm-member' OR spawn_role='swarm' THEN 'swarm' ELSE 'child_session' END,
  id,id FROM sessions WHERE id IN (SELECT id FROM live)
+ AND NOT (EXISTS(SELECT 1 FROM open_swarm) AND (agent_name='swarm-member' OR coalesce(spawn_role,'')='swarm'))
 UNION ALL SELECT 'queued_message',session_id,id FROM session_input_queue q
  WHERE session_id IN (SELECT id FROM owned) AND status IN ('queued','dispatching') AND origin_class='human'
  AND NOT EXISTS (SELECT 1 FROM agent_instance_proposal_picks p WHERE p.queue_entry_id=q.id)
