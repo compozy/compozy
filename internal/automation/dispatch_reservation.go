@@ -91,6 +91,13 @@ func (d *Dispatcher) dispatchReservedRun(
 	scheduledRun *Run,
 	attempt int,
 ) (*Run, error) {
+	if attempt > 1 && req.hasScheduledPrecheck() {
+		continuation, err := d.checks.RetryContinuation(ctx, req.Job.ID, scheduledRun.ID, req.reading.Generation)
+		if err != nil {
+			return d.finishRun(ctx, scheduledRun, RunFailed, err)
+		}
+		req.reading.Continuation = continuation
+	}
 	if req.onEventAdmitted != nil {
 		req.onEventAdmitted()
 	}
@@ -172,6 +179,10 @@ func (d *Dispatcher) dispatchAgentSession(
 		return d.finishRun(ctx, scheduledRun, RunCancelled, nil)
 	}
 
+	prompt, promptErr = req.sessionMessage(prompt)
+	if promptErr != nil {
+		return d.finishRun(ctx, scheduledRun, RunFailed, promptErr)
+	}
 	createOpts := d.createOpts(req)
 	retry := req.retryConfig()
 	createOpts.DiscardStartFailureWhen = func(err error) bool {

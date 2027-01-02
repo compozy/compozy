@@ -34,7 +34,8 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 			return err
 		}
 		key := sqlcgen.GetAutomationEffectParams{JobID: p.OwnerID, ChangeKey: p.ChangeKey, EffectDigest: digest}
-		// Equal writes within this run have separate receipts. Any uncertain write blocks a retry.
+		// The run and attempt identify the last consumer of each ordinal. A retry claims
+		// the first unused receipt without changing its result, target or confirmation time.
 		for n := 1; ; n++ {
 			prior, err := q.GetAutomationEffect(ctx, key)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -46,16 +47,25 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 			if prior.State == string(operations.Sent) {
 				return operations.ErrUncertain
 			}
-			if prior.RunID != p.PendingRunID {
+			if prior.RunID != p.PendingRunID || prior.Attempt != p.Attempt {
+				claimed, err := q.ClaimAutomationReceipt(ctx, sqlcgen.ClaimAutomationReceiptParams{
+					JobID: p.OwnerID, ChangeKey: p.ChangeKey, EffectDigest: key.EffectDigest,
+					RunID: p.PendingRunID, Attempt: p.Attempt,
+				})
+				if err != nil {
+					return err
+				}
+				if claimed != 1 {
+					return operations.ErrTransition
+				}
 				cached = []byte(prior.ResultJson)
+				return nil
 			}
 			key.EffectDigest = digest + ":" + strconv.Itoa(n)
 		}
-		if cached != nil {
-			return nil
-		}
 		sent := sqlcgen.SendAutomationEffectParams{JobID: p.OwnerID, ChangeKey: p.ChangeKey, RunID: p.PendingRunID,
-			EffectDigest: key.EffectDigest, ToolID: tool, Target: target, At: store.FormatTimestamp(g.now())}
+			Attempt: p.Attempt, EffectDigest: key.EffectDigest, ToolID: tool, Target: target,
+			At: store.FormatTimestamp(g.now())}
 		if err := q.SendAutomationEffect(ctx, sent); err != nil {
 			return err
 		}
@@ -77,7 +87,7 @@ func (g *AutomationRepo) confirmAutomationEffect(
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 			return q.ConfirmAutomationEffect(ctx, sqlcgen.ConfirmAutomationEffectParams{
 				JobID: sent.JobID, ChangeKey: sent.ChangeKey, RunID: sent.RunID, EffectDigest: sent.EffectDigest,
-				ResultJson: string(receipt), At: store.FormatTimestamp(g.now()),
+				Attempt: sent.Attempt, ResultJson: string(receipt), At: store.FormatTimestamp(g.now()),
 			})
 		},
 	)
