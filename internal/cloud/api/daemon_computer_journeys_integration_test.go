@@ -49,6 +49,7 @@ func TestDaemonComputerJourneys(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	t.Run("Should operate a live remote component with only sessions:operate [IT-032]", remoteLiveComponentJourney)
+	t.Run("Should keep one local child after a failed automatic transfer [IT-010]", automaticSubagentFallback)
 	t.Run("Should switch the CLI and resume a session stream when direct connectivity drops", func(t *testing.T) {
 		t.Parallel()
 		f := newAuthFixtureWithReplica(t, remotetest.StartLocalReplica)
