@@ -50,6 +50,16 @@ func (f subagentFiles) publishLocal(
 	return nil
 }
 
+// retainedReturn reports a failed local return whose captured files still exist.
+func retainedReturn(row *store.SessionSubagent) (localFileReturn, bool) {
+	var result localFileReturn
+	if row.RemoteJSON != "" || !store.IsSubagentStatusTerminal(row.Status) || row.FileReturnJSON == "" ||
+		json.Unmarshal([]byte(row.FileReturnJSON), &result) != nil {
+		return localFileReturn{}, false
+	}
+	return result, result.State == fileReturnFailed && result.ExpiresAt != nil && len(result.Retained) > 0
+}
+
 func (s *subagentService) retryLocalFiles(ctx context.Context, original *store.SessionSubagent) (Subagent, error) {
 	unlock, err := s.lockContext(ctx, original.ParentSessionID)
 	if err != nil {
@@ -64,10 +74,8 @@ func (s *subagentService) retryLocalFiles(ctx context.Context, original *store.S
 	if row.ParentSessionID != original.ParentSessionID || !row.CreatedAt.Equal(original.CreatedAt) {
 		return Subagent{}, ErrSubagentNotFound
 	}
-	var result localFileReturn
-	if row.RemoteJSON != "" || !store.IsSubagentStatusTerminal(row.Status) || row.FileReturnJSON == "" ||
-		json.Unmarshal([]byte(row.FileReturnJSON), &result) != nil || result.State != fileReturnFailed ||
-		result.ExpiresAt == nil || len(result.Retained) == 0 {
+	result, ok := retainedReturn(row)
+	if !ok {
 		return Subagent{}, ErrReturnNotNeeded
 	}
 	input, err := readFilePack(row)

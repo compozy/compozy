@@ -96,11 +96,14 @@ func (g *SessionRepo) recordMessageReceipt(
 	return err
 }
 
+// computerOrigin is the stored kind of a sender or creator on another computer.
+const computerOrigin = "computer"
+
 func messageSender(origin *acp.PromptOriginMeta, key string) store.SessionMessageReceipt {
 	kind := acp.PromptOriginKindSession
 	switch {
 	case origin.ComputerID != "":
-		kind = "computer"
+		kind = computerOrigin
 	case origin.ComputerName != "" || (key != "" && key != origin.SessionID):
 		kind = "device"
 	default:

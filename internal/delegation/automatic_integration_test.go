@@ -335,8 +335,8 @@ func stopBeforeStart(t *testing.T) {
 }
 
 func peerDistribution(t *testing.T) {
-	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Parallel()
+	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Run("Should release a fallback slot if the original parent runtime is gone (UT-050)", func(t *testing.T) {
 		t.Parallel()
 		f := automaticPeers(t)

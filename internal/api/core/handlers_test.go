@@ -2970,7 +2970,6 @@ func TestRenameSessionHandler(t *testing.T) {
 			t.Fatalf("target rename = %d, %s, %v", response.Code, response.Body, err)
 		}
 	})
-
 }
 
 // Invariant (#1769): both single-session detail reads carry the folder that holds the session,

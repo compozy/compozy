@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	spawnHookDenied  = "spawn_hook_denied"
 	pathConflict     = "file_path_conflict"
+	spawnHookDenied  = "spawn_hook_denied"
 	missingModel     = "model_unavailable"
 	noEligible       = "no_eligible_computer"
+	notTransitive    = "computer_not_transitive"
 	tooLarge         = "code_too_large"
 	transferFailed   = "file_transfer_failed"
 	filesTooLarge    = "files_too_large"
@@ -95,8 +96,8 @@ func (reason failure) record(row *store.SessionSubagent, f *RemoteFacts) {
 }
 
 var failureMessages = map[string]string{
-	spawnHookDenied:              "A spawn hook on %s denied this subagent.",
 	pathConflict:                 "A file on %s conflicts with a file in the request.",
+	spawnHookDenied:              "A spawn hook on %s denied this subagent.",
 	notReady:                     "%s is not ready to run this subagent.",
 	notPermitted:                 "This session cannot run a subagent on %s.",
 	removed:                      "%s is no longer linked to this computer.",

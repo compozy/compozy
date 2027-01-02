@@ -129,6 +129,8 @@ Lifecycle rules that matter for operations:
   `worktree` identity, Git and PR facts. Unknown snapshot fields are omitted. `spawn.pre_create`
   runs for every delegation with `spawn_role: "subagent"` and a `subagent` object (`title`, `role`,
   `task_chars`, read-only `isolation` and `worktree_id`); hooks cannot rebind the checkout.
+  A subagent on another computer runs this hook on both computers. A denial there gives the failure
+  `spawn_hook_denied` without the reason of the hook.
 
 TTL cleanup checks the child runtime before classifying the stop: a child whose prompt has already
 settled with `done` or `end_turn` is reaped as completed, while a prompt still in flight is reaped

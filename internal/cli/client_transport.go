@@ -336,7 +336,10 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		return nil, wrapCLIError("cli: build %s %s request", err, options.Method, options.Path)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
-	language, _ := ctx.Value(clientLanguageContextKey{}).(string)
+	var language string
+	if value, ok := ctx.Value(clientLanguageContextKey{}).(string); ok {
+		language = value
+	}
 	if req.URL.Path == "/api/computers/placement" && usePortuguese() {
 		language = cliPortuguese
 	}

@@ -129,7 +129,7 @@ func TestHostCapacity(t *testing.T) {
 					return workspace.Workspace{}, workspace.ErrWorkspaceNotFound
 				},
 				resolve: func(_ context.Context, id string) (workspace.ResolvedWorkspace, error) {
-					ws := workspace.ResolvedWorkspace{Workspace: workspace.Workspace{ID: id}, Config: cfg}
+					ws := workspace.ResolvedWorkspace{ID: id, Config: cfg}
 					if id == "b" {
 						ws.Config.Worktrees.SetupCommand = "setup"
 						ws.Agents = []config.AgentDef{{Name: "review", Provider: "codex", Prompt: "Review."}}
@@ -291,7 +291,7 @@ func TestHostCapacity(t *testing.T) {
 		cache := &hostCapacityCache{}
 		h := BaseHandlers{Settings: cache}
 		ws := &workspace.ResolvedWorkspace{
-			Workspace: workspace.Workspace{ID: "ws"},
+			ID: "ws",
 			Agents: []config.AgentDef{
 				{Name: "review", MCPServers: []config.MCPServer{{Name: "linear", Disabled: new(true)}}},
 			},

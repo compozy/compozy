@@ -40,10 +40,10 @@ const FAILURE_SENTENCES: ReadonlyMap<string, FailureSentence> = new Map<string, 
   ["file_not_allowed", (_, locale) => daemonErrors.daemon_errors_file_not_allowed({}, { locale })],
   [
     "file_path_conflict",
-    (_, locale, path) =>
+    (computer, locale, path) =>
       path
-        ? m.session_subagents_failure_file_path_conflict({ path }, { locale })
-        : daemonErrors.daemon_errors_file_path_conflict({}, { locale }),
+        ? m.session_subagents_failure_file_path_conflict_path({ path, computer }, { locale })
+        : m.session_subagents_failure_file_path_conflict({ computer }, { locale }),
   ],
   [
     "file_transfer_failed",
@@ -61,6 +61,10 @@ const FAILURE_SENTENCES: ReadonlyMap<string, FailureSentence> = new Map<string, 
   [
     "canceled",
     (computer, locale) => m.session_subagents_failure_canceled({ computer }, { locale }),
+  ],
+  [
+    "spawn_hook_denied",
+    (computer, locale) => m.session_subagents_failure_spawn_hook_denied({ computer }, { locale }),
   ],
   ["invalid_request", notAccepted],
   ["missing_part", notAccepted],
