@@ -56,11 +56,7 @@ func (s *daemonLoopAPIService) latestInstanceGoal(ctx context.Context, id string
 	if err != nil {
 		return globaldb.InstanceGoal{}, err
 	}
-	links, err := repo.Goals(ctx, id, 1, 0)
-	if err != nil || len(links) == 0 {
-		return globaldb.InstanceGoal{}, err
-	}
-	return links[0], nil
+	return repo.CurrentGoal(ctx, id)
 }
 
 func (s *daemonLoopAPIService) ListInstanceGoals(
