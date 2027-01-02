@@ -118,7 +118,8 @@ func (c *agentMoveChange) apply(ctx context.Context, s *Service, action string) 
 		return remoteproto.AgentMoveDecision{}, err
 	}
 	switch {
-	case action == remoteproto.AgentMoveReserve || action == remoteproto.AgentMoveRelease && move.MoveID == "":
+	case action == remoteproto.AgentMovePreflight, action == remoteproto.AgentMoveReserve,
+		action == remoteproto.AgentMoveRelease && move.MoveID == "":
 		move, err = c.allocate(ctx, s, action)
 	case action == remoteproto.AgentMoveRestore:
 		move, err = c.restore(ctx)
@@ -139,23 +140,20 @@ func (c *agentMoveChange) allocate(ctx context.Context, s *Service, action strin
 	if target == "" || target == c.caller.ID || c.input.OwnerGeneration < 1 {
 		return store.AgentMove{}, ErrInvalidInput
 	}
+	// A release can carry the retired ID from the journal. Only the current
+	// signature identifies its caller, who must still pass checkSource.
+	if action != remoteproto.AgentMoveRelease && c.input.SourceComputerID != "" &&
+		c.input.SourceComputerID != c.caller.ID {
+		return store.AgentMove{}, ErrUnauthorized
+	}
 	if c.move.MoveID != "" {
-		if c.move.Source != c.caller.ID || c.move.Target != target || c.move.RestoredFrom != "" {
-			return store.AgentMove{}, ErrUnauthorized
-		}
-		if c.move.Generation < c.owner.Generation || c.move.State == remoteproto.AgentMoveReleased {
+		if action == remoteproto.AgentMovePreflight {
 			return store.AgentMove{}, errMoveSuperseded
 		}
-		return c.move, nil
+		return c.replayReservation()
 	}
-	if c.latest.State == remoteproto.AgentMoveReserved {
-		return store.AgentMove{}, errMoveInProgress
-	}
-	if c.input.OwnerGeneration != c.owner.Generation || (c.owner.Target != "" && c.owner.Target != c.caller.ID) {
-		return store.AgentMove{}, errMoveSuperseded
-	}
-	if c.owner.State == remoteproto.AgentMoveConfirmed {
-		return store.AgentMove{}, errMoveInProgress
+	if err := c.checkSource(ctx); err != nil {
+		return store.AgentMove{}, err
 	}
 	if action == remoteproto.AgentMoveRelease {
 		// Fence a signed preparation even if the target left before reservation.
@@ -171,7 +169,53 @@ func (c *agentMoveChange) allocate(ctx context.Context, s *Service, action strin
 	if plan.Derive(subs, s.config.MonthlyPrice, s.config.AnnualPrice, s.config.Now()) != plan.Pro {
 		return store.AgentMove{}, errPlanRequired
 	}
+	if action == remoteproto.AgentMovePreflight {
+		return store.AgentMove{Generation: c.owner.Generation, State: remoteproto.AgentMoveEligible}, nil
+	}
 	return c.insert(ctx, remoteproto.AgentMoveReserved)
+}
+
+func (c *agentMoveChange) replayReservation() (store.AgentMove, error) {
+	if c.move.Source != c.caller.ID || c.move.Target != c.input.TargetComputerID || c.move.RestoredFrom != "" {
+		return store.AgentMove{}, ErrUnauthorized
+	}
+	if c.move.Generation < c.owner.Generation || c.move.State == remoteproto.AgentMoveReleased {
+		return store.AgentMove{}, errMoveSuperseded
+	}
+	return c.move, nil
+}
+
+// checkSource runs under the account lock for preflight, reservation and release.
+// Until the first confirmation, a retired source can leave only released attempts.
+// The previous target cannot turn its abandoned import into a new source.
+func (c *agentMoveChange) checkSource(ctx context.Context) error {
+	if c.latest.State == remoteproto.AgentMoveReserved {
+		return errMoveInProgress
+	}
+	if c.input.OwnerGeneration != c.owner.Generation {
+		return errMoveSuperseded
+	}
+	if c.owner.Target != "" && c.owner.Target != c.caller.ID {
+		return c.checkRetiredSource(ctx)
+	}
+	if c.owner.State == remoteproto.AgentMoveConfirmed {
+		return errMoveInProgress
+	}
+	return nil
+}
+
+func (c *agentMoveChange) checkRetiredSource(ctx context.Context) error {
+	if c.owner.Generation != 1 || c.latest.State != remoteproto.AgentMoveReleased || c.latest.Target == c.caller.ID {
+		return errMoveSuperseded
+	}
+	old, err := c.q.ControlComputer(ctx, c.latest.Source)
+	if err != nil {
+		return err
+	}
+	if old.UnlinkedAt.IsZero() || old.AccountID != c.input.AccountID {
+		return errMoveSuperseded
+	}
+	return nil
 }
 
 func (c *agentMoveChange) insert(ctx context.Context, state string) (store.AgentMove, error) {

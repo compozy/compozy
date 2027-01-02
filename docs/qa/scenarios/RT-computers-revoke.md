@@ -48,3 +48,17 @@ Walk this scenario after integrating the host, controller, and hosted browser UI
 3. Remove A from the account. Reconnect B. Check that B discards the import and cannot restore the agent.
 4. Repeat with another agent. Remove B after A receives the receipt but before Cloud reserves the generation.
 5. Check that A resumes with its original schedules. Restart A. Check that A does not repeat the reservation.
+
+## New link after cancellation
+
+1. Cancel the first move from A to B before reservation. Wait for B to discard the import.
+2. Unlink A. Link the same installation to the same account. Check that A has a new computer ID.
+3. Start the move again. Cancel after B prepares the import. Restart both computers.
+4. Check that only A runs the agent and its original jobs. Check that B cannot restore either canceled import.
+5. Complete a new move. Restart both computers. Only B must run the agent.
+6. Unlink B and link it again. Try to move the agent from B to A.
+7. Expect `move_superseded` and “Another computer owns this agent.” A new link cannot replace a confirmed owner.
+8. With another agent, unlink A after B prepares the import and before Cloud receives the reservation.
+9. Link A again. Cancel the move. Restart both computers. Check that only A runs the agent.
+10. Repeat without canceling. Check that the restart releases the preparation and B discards the import.
+11. Try an older Cloud without preflight. Expect `move_unsupported_version` before either computer pauses.

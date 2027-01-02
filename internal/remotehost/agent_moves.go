@@ -69,7 +69,12 @@ func (m AgentMoveCloud) Change(
 		return d, err
 	}
 	defer clear(key)
+	if (op == remoteproto.AgentMovePreflight || op == remoteproto.AgentMoveReserve) && r.SourceComputerID != id {
+		return d, ErrNotLinked
+	}
 	switch op {
+	case remoteproto.AgentMovePreflight:
+		d, err = m.Client.PreflightAgentMove(ctx, id, key, r)
 	case remoteproto.AgentMoveReserve:
 		d, err = m.Client.ReserveAgentMove(ctx, id, key, r)
 	case remoteproto.AgentMoveConfirm:
@@ -87,12 +92,17 @@ func (m AgentMoveCloud) Change(
 	default:
 		return d, remoteproto.ErrMoveDecisionInvalid
 	}
+	return d, moveChangeError(op, err)
+}
+
+func moveChangeError(op string, err error) error {
 	if f, ok := errors.AsType[*cloudclient.Failure](err); ok && !f.Temporary() {
 		code := f.Code
 		switch {
 		case f.Status == http.StatusNotFound:
 			code = instancemove.Unsupported
-		case op == remoteproto.AgentMoveReserve && code == computerNotOwnedCode:
+		case code == computerNotOwnedCode &&
+			(op == remoteproto.AgentMoveReserve || op == remoteproto.AgentMovePreflight):
 			code = instancemove.Unavailable
 		case code == instancemove.Lost, code == instancemove.InProgress:
 		case code == planRequiredCode:
@@ -106,5 +116,5 @@ func (m AgentMoveCloud) Change(
 			ComputerName: f.OwnerComputerName,
 		}
 	}
-	return d, err
+	return err
 }

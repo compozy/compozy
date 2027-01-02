@@ -12,6 +12,8 @@ const (
 	AgentMoveConfirmed        = "confirmed"
 	AgentMoveActive           = "active"
 	AgentMoveReleased         = "released"
+	AgentMovePreflight        = "preflight"
+	AgentMoveEligible         = "eligible"
 	AgentMoveReserve          = "reserve"
 	AgentMoveActivate         = "activate"
 	AgentMoveRelease          = "release"

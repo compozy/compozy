@@ -55,6 +55,47 @@ func TestAgentMoveCloudRead(t *testing.T) {
 	}
 }
 
+// IT-017. This fixture sets COMPOZY_CLOUD_URL for the process.
+func TestAgentMoveCloudNewLink(t *testing.T) {
+	lab := newStartFaultLab(t)
+	host := lab.open(t)
+	ctx := t.Context()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/computers/cmp_1/agent-instance-moves/preflight":
+			w.WriteHeader(http.StatusNotFound)
+		case "/v1/computers/cmp_2/agent-instance-moves/release":
+			writeRenameJSON(t, w, remoteproto.AgentMoveDecision{
+				State: remoteproto.AgentMoveReleased, Generation: 2, OwnerGeneration: 1,
+			})
+		default:
+			t.Errorf("unexpected move request %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client, err := cloudclient.New(cloudclient.WithBaseURL(server.URL))
+	remoteOK(t, err)
+	cloud := remotehost.AgentMoveCloud{Client: client, Host: host}
+	req := remoteproto.AgentMoveRequest{
+		AgentMoveRef:     remoteproto.AgentMoveRef{AccountID: "acc_fixture", OriginID: "agent", MoveID: "first"},
+		SourceComputerID: "cmp_1", TargetComputerID: "target", OwnerGeneration: 1,
+	}
+	_, err = cloud.Change(ctx, remoteproto.AgentMovePreflight, req)
+	remoteEqual(t, instancemove.Unsupported, instancemove.Code(err))
+	remoteOK(t, host.Unlink(ctx))
+	linked, err := host.Link(ctx, "second-link")
+	remoteOK(t, err)
+	remoteEqual(t, remoteproto.ComputerID("cmp_2"), linked.ComputerID)
+	host.Close()
+	cloud.Host = lab.open(t)
+	_, err = cloud.Change(ctx, remoteproto.AgentMoveReserve, req)
+	remoteErrorIs(t, err, remotehost.ErrNotLinked)
+	d, err := cloud.Change(ctx, remoteproto.AgentMoveRelease, req)
+	remoteOK(t, err)
+	remoteEqual(t, remoteproto.AgentMoveReleased, d.State)
+}
+
 func TestRemoteHostListeners(t *testing.T) {
 	t.Run("Should require a linked identity and close the listener when disabled", func(t *testing.T) {
 		// UT-020. Safety Invariants 1 and 15.
@@ -297,6 +338,8 @@ func newStartFaultLab(t *testing.T) *startFaultLab {
 			writeRenameJSON(t, w, map[string]string{
 				"computer_id": fmt.Sprintf("cmp_%d", lab.links.Add(1)), "account_id": "acc_fixture",
 			})
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/computers/cmp_1":
+			w.WriteHeader(http.StatusNoContent)
 		case r.Method == http.MethodPatch:
 			var body struct {
 				Enabled *bool `json:"remote_enabled"`

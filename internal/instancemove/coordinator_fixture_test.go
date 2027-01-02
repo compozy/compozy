@@ -23,6 +23,9 @@ type movePair struct {
 	restoreErr                error
 	outage, loseConfirmation  bool
 	oldCloud, losePreparation bool
+	noPreflight, retiredOwner bool
+	ownerID                   remoteproto.ComputerID
+	lastReleased              int64
 	releaseErr                error
 	reads                     int
 }
@@ -45,24 +48,13 @@ type moveHost struct {
 
 func newMovePair(t *testing.T) *movePair {
 	t.Helper()
-	p := &movePair{}
+	p := &movePair{ownerID: "source"}
 	makeHost := func(id string, offset time.Duration) *moveHost {
-		pub, key, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		jwk, err := remoteproto.NewPublicJWK(pub)
-		if err != nil {
-			t.Fatal(err)
-		}
 		h := &moveHost{
-			pair:   p,
-			id:     id,
-			key:    key,
-			public: jwk,
-			linked: true,
-			now:    time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC).Add(offset),
+			pair: p,
+			now:  time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC).Add(offset),
 		}
+		h.link(t, id)
 		h.restart(t)
 		return h
 	}
@@ -71,6 +63,19 @@ func newMovePair(t *testing.T) *movePair {
 	p.source.mode = "active"
 	p.source.jobs = [2]bool{true, false}
 	return p
+}
+
+func (h *moveHost) link(t *testing.T, id string) {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk, err := remoteproto.NewPublicJWK(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.id, h.key, h.public, h.linked = id, key, jwk, true
 }
 
 func (h *moveHost) restart(t *testing.T) {
@@ -162,7 +167,7 @@ func (h *moveHost) Change(
 ) (remoteproto.AgentMoveDecision, error) {
 	p := h.pair
 	d := &p.decision
-	if p.oldCloud {
+	if p.oldCloud || (p.noPreflight && op == remoteproto.AgentMovePreflight) {
 		return remoteproto.AgentMoveDecision{}, refuse(Unsupported)
 	}
 	if op == Reserve && h.failAt == InProgress {
@@ -172,68 +177,102 @@ func (h *moveHost) Change(
 		return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
 	}
 	switch op {
-	case Reserve:
-		if !p.target.linked {
-			return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
-		}
-		if d.State == remoteproto.AgentMoveReleased {
+	case remoteproto.AgentMovePreflight:
+		if r.SourceComputerID != remoteproto.ComputerID(h.id) || !p.eligible() {
 			return *d, refuse(Lost)
 		}
-		if d.State == "" {
-			*d = remoteproto.AgentMoveDecision{Generation: r.OwnerGeneration + 1, OwnerGeneration: r.OwnerGeneration,
-				State: remoteproto.AgentMoveReserved}
-		}
+		return remoteproto.AgentMoveDecision{
+			State: remoteproto.AgentMoveEligible, OwnerGeneration: r.OwnerGeneration,
+		}, nil
+	case Reserve, remoteproto.AgentMoveRelease:
+		return p.allocate(op, r)
 	case Confirm:
-		if d.State == remoteproto.AgentMoveReleased {
-			return *d, refuse(Lost)
-		}
-		proof, err := remoteproto.VerifyAgentMoveProof(r.Proof, p.source.public)
-		if err != nil || proof.Generation != d.Generation ||
-			!proof.Matches(r.AgentMoveRef, Confirm, "source", "target") {
-			return *d, refuse(Invalid)
-		}
-		d.State, d.OwnerGeneration = remoteproto.AgentMoveConfirmed, d.Generation
-		d.ConfirmationDigest = remoteproto.AgentMoveDigest(r.Proof)
-		if p.loseConfirmation {
-			p.outage = true
-			return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
-		}
-	case remoteproto.AgentMoveRelease:
-		if p.releaseErr != nil {
-			return remoteproto.AgentMoveDecision{}, p.releaseErr
-		}
-		if decided(*d) {
-			return *d, refuse(Lost)
-		}
-		if d.State == "" {
-			if r.OwnerGeneration < 1 || string(r.TargetComputerID) != p.target.id {
-				return *d, refuse(Invalid)
-			}
-			d.Generation, d.OwnerGeneration = r.OwnerGeneration+1, r.OwnerGeneration
-		}
-		d.State = remoteproto.AgentMoveReleased
+		return p.confirmMove(r)
 	case Activate:
 		if !decided(*d) || d.OwnerGeneration != d.Generation {
 			return *d, refuse(Lost)
 		}
 		d.State = remoteproto.AgentMoveActive
 	case remoteproto.AgentMoveRestore:
-		if p.restoreErr != nil {
-			return remoteproto.AgentMoveDecision{}, p.restoreErr
+		return p.restoreMove()
+	default:
+		return *d, refuse(Invalid)
+	}
+	return *d, nil
+}
+
+func (p *movePair) confirmMove(r remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
+	d := &p.decision
+	if d.State == remoteproto.AgentMoveReleased {
+		return *d, refuse(Lost)
+	}
+	proof, err := remoteproto.VerifyAgentMoveProof(r.Proof, p.source.public)
+	if err != nil || proof.Generation != d.Generation ||
+		!proof.Matches(r.AgentMoveRef, Confirm, p.ownerID, remoteproto.ComputerID(p.target.id)) {
+		return *d, refuse(Invalid)
+	}
+	d.State, d.OwnerGeneration = remoteproto.AgentMoveConfirmed, d.Generation
+	d.ConfirmationDigest = remoteproto.AgentMoveDigest(r.Proof)
+	if p.loseConfirmation {
+		p.outage = true
+		return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
+	}
+	return *d, nil
+}
+
+func (p *movePair) restoreMove() (remoteproto.AgentMoveDecision, error) {
+	d := &p.decision
+	if p.restoreErr != nil {
+		return remoteproto.AgentMoveDecision{}, p.restoreErr
+	}
+	if d.State == remoteproto.AgentMoveReleased {
+		return *d, refuse(Lost)
+	}
+	if d.State == remoteproto.AgentMoveReserved {
+		d.State = remoteproto.AgentMoveReleased
+	}
+	if d.State == "" {
+		*d = p.restore
+	}
+	d.OwnerGeneration = p.restore.Generation
+	return p.restore, nil
+}
+
+func (p *movePair) eligible() bool {
+	return p.ownerID == remoteproto.ComputerID(p.source.id) || p.retiredOwner && p.source.id != p.target.id
+}
+
+func (p *movePair) allocate(op string, r remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
+	d := &p.decision
+	if !p.eligible() || (op == Reserve && r.SourceComputerID != remoteproto.ComputerID(p.source.id)) {
+		return *d, refuse(Lost)
+	}
+	if op == Reserve {
+		if !p.target.linked {
+			return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
 		}
 		if d.State == remoteproto.AgentMoveReleased {
 			return *d, refuse(Lost)
 		}
-		if d.State == remoteproto.AgentMoveReserved {
-			d.State = remoteproto.AgentMoveReleased
+	} else {
+		if p.releaseErr != nil {
+			return remoteproto.AgentMoveDecision{}, p.releaseErr
 		}
-		if d.State == "" {
-			*d = p.restore
+		if decided(*d) {
+			return *d, refuse(Lost)
 		}
-		d.OwnerGeneration = p.restore.Generation
-		return p.restore, nil
-	default:
-		return *d, refuse(Invalid)
+	}
+	if d.State == "" {
+		if r.OwnerGeneration < 1 || string(r.TargetComputerID) != p.target.id {
+			return *d, refuse(Invalid)
+		}
+		p.ownerID, p.retiredOwner = remoteproto.ComputerID(p.source.id), false
+		d.Generation, d.OwnerGeneration = max(p.lastReleased, r.OwnerGeneration)+1, r.OwnerGeneration
+		d.State = remoteproto.AgentMoveReserved
+	}
+	if op == remoteproto.AgentMoveRelease {
+		d.State = remoteproto.AgentMoveReleased
+		p.lastReleased = d.Generation
 	}
 	return *d, nil
 }
@@ -244,8 +283,12 @@ func (h *moveHost) SaveMove(_ context.Context, j *Journal) error {
 	return nil
 }
 func (h *moveHost) InsertMove(ctx context.Context, j *Journal) error {
-	if h.row != nil {
+	if ids, _ := h.OpenMoves(ctx); len(ids) != 0 {
 		return refuse(InProgress)
+	}
+	// Each fixture keeps the current attempt and the last released generation.
+	if j.Role == Source && h.pair.decision.State == remoteproto.AgentMoveReleased {
+		h.pair.decision = remoteproto.AgentMoveDecision{}
 	}
 	return h.SaveMove(ctx, j)
 }
