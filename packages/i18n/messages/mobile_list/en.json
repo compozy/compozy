@@ -189,6 +189,7 @@
     "mobile_list_no_always_on_agents": "No always-on agents",
     "mobile_list_no_default_profile_sessions": "No sessions in the default profile",
     "mobile_list_sessions_in_other_profiles": "Your computers have sessions in other profiles.",
+    "mobile_list_restart_continuation_failed": "Try again on your computer",
     "mobile_list_later": "Later",
     "mobile_list_archived_sessions": "Archived"
 }

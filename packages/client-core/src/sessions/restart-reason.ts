@@ -11,6 +11,7 @@ const RESTART_REASONS = [
   "worktree_missing",
   "provider_unavailable",
   "question_expired",
+  "continuation_failed",
 ] as const;
 
 export type RestartReason = (typeof RESTART_REASONS)[number] | "unknown";

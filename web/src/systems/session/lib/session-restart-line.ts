@@ -20,6 +20,7 @@ const SENTENCES: Record<RestartReason, Message> = {
   worktree_missing: m.transcript_restart_why_worktree_missing,
   provider_unavailable: m.transcript_restart_why_provider_unavailable,
   question_expired: m.transcript_restart_why_question_expired,
+  continuation_failed: m.transcript_restart_why_continuation_failed,
   unknown: m.transcript_restart_why_unknown,
 };
 

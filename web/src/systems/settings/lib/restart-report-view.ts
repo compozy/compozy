@@ -196,6 +196,9 @@ function terminalReason(reason: string, locale: Locale): string {
 }
 
 function attentionReason(item: RestartReportItem, locale: Locale): string {
+  // The row has its own Continue button, so the text does not send the operator to the session.
+  if (item.kind !== "terminal" && item.reason === "continuation_failed")
+    return m.restart_report_continuation_failed({}, { locale });
   if (item.kind === "turn" || item.reason === "question_expired") {
     return restartReasonPhrase(
       { state: "interrupted", can_continue: item.can_continue, reason: item.reason },

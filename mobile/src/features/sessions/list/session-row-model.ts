@@ -101,6 +101,8 @@ const RESTART_REASONS: Record<
   worktree_missing: status.session_status_restart_worktree_missing,
   provider_unavailable: status.session_status_restart_provider_unavailable,
   question_expired: status.session_status_restart_question_expired,
+  // The phone has no Continue button, so the text names the computer.
+  continuation_failed: m.mobile_list_restart_continuation_failed,
   unknown: status.session_status_restart_unknown,
 };
 

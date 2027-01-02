@@ -26,7 +26,7 @@ Read `restart` on the session before you request a continuation. A daemon stop c
 When `restart.state` is `continuing`, check for an open question before you wait for the turn.
 When it is `interrupted`, check `reason`.
 Use `compozy__session_continue_interrupted` with `session_id` and the current `interruption_id`.
-An agent can override only `interruption_too_old` and `attempt_limit`. The session access rules still apply.
+An agent can override only `interruption_too_old`, `attempt_limit`, and `continuation_failed`. The session access rules still apply.
 If the call returns `stale_interruption`, read the session again. Do not substitute a newer ID without checking the turn.
 An operator message supersedes the queued continuation. Check previous tool results before you repeat an action.
 

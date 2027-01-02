@@ -189,6 +189,7 @@
     "mobile_list_no_always_on_agents": "Nenhum agente sempre ativo",
     "mobile_list_no_default_profile_sessions": "Nenhuma sessão no perfil padrão",
     "mobile_list_sessions_in_other_profiles": "Seus computadores têm sessões em outros perfis.",
+    "mobile_list_restart_continuation_failed": "Tente de novo no computador",
     "mobile_list_later": "Mais tarde",
     "mobile_list_archived_sessions": "Arquivadas"
 }
