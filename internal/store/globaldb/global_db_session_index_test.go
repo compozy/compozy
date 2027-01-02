@@ -136,6 +136,81 @@ func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 }
 
 func TestPageSessionsVisibilityExclusion(t *testing.T) {
+	t.Run("Should keep remote subagents in the default web list, cursor and facet counts", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		ws := registerWorkspaceForGlobalTests(t, db, "delegations", t.TempDir())
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		parent := sessionInfoForWorkspaceStateIndexTest("parent", ws, globalDBSessionStateStopped, at)
+		remote := sessionInfoForWorkspaceStateIndexTest("remote", ws, globalDBSessionStateStopped, at.Add(time.Hour))
+		local := sessionInfoForWorkspaceStateIndexTest("local", ws, globalDBSessionStateStopped, at.Add(2*time.Hour))
+		remote.SessionType, local.SessionType = "spawned", "spawned"
+		remote.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, SpawnDepth: 1, RootSessionID: remote.ID,
+		}
+		remote.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "other-parent"}
+		local.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSpawn, SpawnRole: store.SubagentSpawnRole, SpawnDepth: 1,
+			ParentSessionID: parent.ID, RootSessionID: parent.ID,
+		}
+		local.StartedBy = store.SessionStartedBy{Kind: "session", SessionID: parent.ID}
+		for _, row := range []*store.SessionInfo{&parent, &remote, &local} {
+			if err := db.RegisterSession(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, tc := range []struct {
+			filter string
+			want   []string
+		}{
+			{"exclude", []string{"remote", "parent"}},
+			{"only", []string{"local", "remote"}},
+			{"include", []string{"local", "remote", "parent"}},
+		} {
+			rows, err := db.ListSessions(
+				ctx,
+				store.SessionListQuery{ReadScope: scope, WorkspaceID: ws, Subagents: tc.filter, Limit: 3},
+			)
+			if err != nil || !slices.Equal(sessionIDsFromInfos(rows), tc.want) {
+				t.Fatalf("list %s: %v, %v", tc.filter, sessionIDsFromInfos(rows), err)
+			}
+			q := store.SessionCatalogPageQuery{
+				ReadScope:   scope,
+				WorkspaceID: ws,
+				Sort:        "recent",
+				Limit:       1,
+				Subagents:   tc.filter,
+			}
+			facets, err := db.SessionCatalogFacets(ctx, q)
+			if err != nil || facets.Facets.All != len(tc.want) {
+				t.Fatalf("facets %s: %d, %v", tc.filter, facets.Facets.All, err)
+			}
+			for _, want := range tc.want {
+				page, err := db.PageSessions(ctx, q)
+				if err != nil || page.Total != len(tc.want) || len(page.Sessions) != 1 || page.Sessions[0].ID != want {
+					t.Fatalf(
+						"page %s: %v total %d, want %s: %v",
+						tc.filter,
+						sessionIDsFromInfos(page.Sessions),
+						page.Total,
+						want,
+						err,
+					)
+				}
+				row := &page.Sessions[0]
+				q.After = &store.SessionCatalogPosition{
+					ID: row.ID, PrimaryAt: row.UpdatedAt, SecondaryAt: row.UpdatedAt, CreatedAt: row.CreatedAt,
+				}
+			}
+			tail, err := db.PageSessions(ctx, q)
+			if err != nil || len(tail.Sessions) != 0 || tail.Total != len(tc.want) {
+				t.Fatalf("tail %s: %v total %d, %v", tc.filter, sessionIDsFromInfos(tail.Sessions), tail.Total, err)
+			}
+		}
+	})
+
 	t.Run("Should filter the full search population by badge before the result limit", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

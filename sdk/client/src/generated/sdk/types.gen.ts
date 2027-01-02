@@ -41310,7 +41310,7 @@ export type ListSessionsData = {
      */
     model_match?: "is" | "is_not";
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**
@@ -41732,7 +41732,7 @@ export type ListSessionFacetsData = {
      */
     annotation_key?: string;
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**
@@ -57089,7 +57089,7 @@ export type ListWorkspaceSessionsData = {
      */
     model_match?: "is" | "is_not";
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**

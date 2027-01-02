@@ -113997,7 +113997,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {
@@ -114990,7 +114990,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {
@@ -145693,7 +145693,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {

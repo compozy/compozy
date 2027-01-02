@@ -364,8 +364,9 @@ func TestSourceRecovery(t *testing.T) {
 	t.Run("Should retry an uncertain admission once across a restart (UT-050)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, admitting)
-		s.Parents = &grantParent{
+		parent := &grantParent{
 			session.Info{
+				Name:                 "Original review",
 				ID:                   "parent",
 				AgentName:            "coder",
 				ProfileID:            "default",
@@ -374,16 +375,33 @@ func TestSourceRecovery(t *testing.T) {
 				EffectivePermissions: "approve-all",
 			},
 		}
+		s.Parents = parent
 		s.Reach = func(context.Context, *session.Info, string) bool { return true }
+		ctx := t.Context()
+		grant, _, err := s.currentGrant(ctx, "parent", "target")
+		if err != nil || grant.Title != parent.info.Name {
+			t.Fatalf("parent title: %q, %v", grant.Title, err)
+		}
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := row
+		next.GrantJson, err = encode(&grant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+			t.Fatal(err)
+		}
 		calls := 0
 		s.Client = sendFunc(func(_ context.Context, target, op string, c *Call, _ string) (Answer, error) {
 			calls++
-			if target != "target" || op != admit || c.ID != "first" {
+			if target != "target" || op != admit || c.ID != "first" || c.Admission.Grant.Title != grant.Title {
 				t.Fatal("changed admission")
 			}
 			return Answer{}, computers.ErrOffline
 		})
-		ctx := t.Context()
 		if err := s.Dispatch(ctx, "sub"); !errors.Is(err, computers.ErrOffline) {
 			t.Fatal(err)
 		}
@@ -395,6 +413,7 @@ func TestSourceRecovery(t *testing.T) {
 		if err != nil || e.transfer.Unanswered != 1 {
 			t.Fatalf("lost retry: %+v %v", e, err)
 		}
+		parent.info.Name = "Renamed review"
 		restarted := &Source{DB: db, Parents: s.Parents, Client: s.Client, Reach: s.Reach, Now: time.Now}
 		if err := restarted.admit(ctx, e); err != nil {
 			t.Fatal(err)

@@ -53,6 +53,8 @@ type Bound struct {
 	Names []string
 }
 type Grant struct {
+	// Attribution is fixed at admission. A parent rename never changes request identity or authority.
+	Title                                    string `json:",omitzero"`
 	SessionID, WorkspaceID, ProfileID, Agent string
 	Depth                                    int
 	Level                                    config.PermissionMode

@@ -64,7 +64,7 @@ func newSessionListCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(
 		&flags.subagents, "subagents", sessionSubagentsInclude,
-		"Subagent session visibility (include|exclude|only)",
+		"Subagent visibility (include|exclude|only). The exclude option keeps subagents started by another computer",
 	)
 	cmd.Flags().BoolVar(&flags.includeAll, "all", false, "Include every session state when --state is omitted")
 	cmd.Flags().

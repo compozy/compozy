@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -13,6 +14,12 @@ import (
 
 type ManagerChildren struct{ Manager *session.Manager }
 
+func (c *Child) startedBy() store.SessionStartedBy {
+	g := &c.Admission.Grant
+	return store.SessionStartedBy{Kind: "computer", ComputerID: c.Source, ComputerName: c.ComputerName,
+		SessionID: g.SessionID, WorkspaceID: g.WorkspaceID, ProfileID: g.ProfileID, Title: cmp.Or(g.Title, g.Agent)}
+}
+
 func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
 	a := c.Admission
 	g, r := &a.Grant, &a.Request.Runtime
@@ -21,8 +28,6 @@ func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
 		MCPServersMode: store.PermissionList, MCPServers: g.MCPServers.Names, AncestorMCPCeiling: &g.MCPServers.Names,
 		WorkspacePathsMode: store.PermissionInherit, DelegationApprovals: g.Approvals,
 	}
-	by := store.SessionStartedBy{Kind: "computer", ComputerID: c.Source, ComputerName: c.ComputerName,
-		SessionID: g.SessionID, WorkspaceID: g.WorkspaceID, ProfileID: g.ProfileID, Title: g.Agent}
 	origin := workspaceaccess.Origin{Kind: workspaceaccess.ActorRemoteAgent}
 	return m.Manager.CreateRemoteChild(ctx, &session.CreateOpts{
 		Type:             session.SessionTypeSpawned,
@@ -38,7 +43,7 @@ func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
 		ACPOptions:       r.ACPOptions,
 		Permissions:      g.Level,
 		Origin:           origin,
-		Creator: session.Creator{StartedBy: by, Origin: origin, Limits: &store.CreatorLimits{
+		Creator: session.Creator{StartedBy: c.startedBy(), Origin: origin, Limits: &store.CreatorLimits{
 			Level: string(g.Level), Tools: &g.Tools.Names, PathsMode: store.PermissionInherit}},
 		Lineage: &store.SessionLineage{RootSessionID: c.SessionID, SpawnDepth: g.Depth, Kind: store.LineageKindSpawn,
 			SpawnRole: store.SubagentSpawnRole, PermissionPolicy: store.FreezePermissionPolicy(policy)},

@@ -1516,7 +1516,7 @@
     "Filter by exact root session id (includes the root itself)": "Filtrar pelo ID exato da sessão raiz (inclui a própria raiz)",
     "Sort by recent, created, name, last_activity, attention, navigator, manual, label, or pinned (with --pinned only)": "Ordenar por recent, created, name, last_activity, attention, navigator, manual, label ou pinned (somente com --pinned)",
     "Filter by state (starting|active|stopping|stopped)": "Filtrar por estado (starting|active|stopping|stopped)",
-    "Subagent session visibility (include|exclude|only)": "Visibilidade de sessões de subagentes (include|exclude|only)",
+    "Subagent visibility (include|exclude|only). The exclude option keeps subagents started by another computer": "Visibilidade de subagentes (include|exclude|only). A opção exclude mantém os subagentes iniciados por outro computador",
     "Show exact attention counts across workspaces": "Mostrar contagens exatas de pendências nos workspaces",
     "Filter by session type (user|system|coordinator|spawned)": "Filtrar por tipo de sessão (user|system|coordinator|spawned)",
     "Match roots with no labels": "Corresponder a raízes sem etiquetas",

@@ -3,6 +3,8 @@ package spec
 import "github.com/compozy/compozy/internal/api/contract"
 
 const (
+	subagentVisibilityDescription = "Subagent visibility defaults to include. Use exclude to hide local subagents " +
+		"and keep those started by another computer. Use only for all subagents."
 	sessionCatalogDeniedDescription        = "Catalog access denied (session_label_forbidden for label queries)"
 	sessionCatalogKindParam                = "kind"
 	sessionCatalogWorkspaceMatchParam      = "workspace_match"
@@ -148,7 +150,7 @@ func sessionCatalogRowParameters() []ParameterSpec {
 	return []ParameterSpec{
 		enumQueryParam(
 			"subagents",
-			"Subagent session visibility (default include)",
+			subagentVisibilityDescription,
 			[]string{specIncludeKey, specExcludeKey, specOnlyKey},
 		),
 		enumQueryParam("children", "Managed child visibility", []string{specIncludeKey, specExcludeKey}),
@@ -401,7 +403,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			queryParam("annotation_key", "Filter by exact session annotation group key", false),
 			enumQueryParam(
 				"subagents",
-				"Subagent session visibility (default include)",
+				subagentVisibilityDescription,
 				[]string{specIncludeKey, specExcludeKey, specOnlyKey},
 			),
 			enumQueryParam("children", "Managed child visibility", []string{"include", "exclude"}),
