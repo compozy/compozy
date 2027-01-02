@@ -13,7 +13,7 @@ function noPanel() {
 }
 
 /** What a focused page of the agent reads and writes, in the project of the window. */
-export function useAgentPage(agent: AgentPayload, active: boolean) {
+export function useAgentPage(agent: AgentPayload, active: number) {
   const { workspace } = useAgentWindowScope();
   const profile = useAgentProfile({
     agent,
