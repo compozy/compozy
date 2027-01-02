@@ -457,7 +457,56 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("source statuses = %#v, want failed with preserved last success", statuses)
 		}
 
-		// Step 4: a different selector's failed discovery cannot inherit stale rows.
+		// Step 4: close/reopen keeps stale rows and curation without new detection.
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 45*time.Second)
+		closeErr := store.Close(closeCtx)
+		closeCancel()
+		if closeErr != nil {
+			t.Fatalf("Close() error = %v", closeErr)
+		}
+		reopened, err := globaldb.OpenGlobalDB(ctx, dbPath)
+		if err != nil {
+			t.Fatalf("OpenGlobalDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			if closeErr := reopened.Close(closeCtx); closeErr != nil {
+				t.Errorf("GlobalDB.Close() error = %v", closeErr)
+			}
+		})
+		reopenedService, err := modelcatalog.NewService(
+			reopened,
+			[]modelcatalog.Source{configSource, liveSource},
+			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
+		)
+		if err != nil {
+			t.Fatalf("NewService(reopened) error = %v", err)
+		}
+		if err := reopenedService.SetDefaultExecutionContext(execution); err != nil {
+			t.Fatalf("SetDefaultExecutionContext(reopened) error = %v", err)
+		}
+		reopenedModels := listAll(reopenedService, integrationTime(44))
+		if got := integrationModelIDs(reopenedModels); !slices.Equal(got, wantV2IDs) {
+			t.Fatalf("reopened model ids = %#v, want %#v", got, wantV2IDs)
+		}
+		for _, model := range reopenedModels {
+			if !model.Stale || model.AvailabilityState != modelcatalog.AvailabilityStateAvailableStale {
+				t.Fatalf("reopened stale model = %#v, want stale availability", model)
+			}
+		}
+		reopenedCoding := modelByID(reopenedModels, "openrouter/acme/coding-default")
+		reopenedDeepseek := modelByID(reopenedModels, "opencode-go/deepseek-v4.1-flash")
+		if !reopenedCoding.Curated || reopenedDeepseek.Curated {
+			t.Fatalf("reopened curation changed: %#v", reopenedModels)
+		}
+		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{
+			"--version", "models --verbose",
+			"--version", "serve --stdio --port 0",
+			"--version", "serve --stdio --port 0",
+		})
+
+		// Step 5: a different selector's failed discovery cannot inherit stale rows.
 		oldFingerprint, err := liveSource.CatalogExecutionFingerprint()
 		if err != nil {
 			t.Fatalf("CatalogExecutionFingerprint() error = %v", err)
@@ -495,7 +544,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("fingerprinting executed %d discovery calls, want none", got)
 		}
 		nextService, err := modelcatalog.NewService(
-			store,
+			reopened,
 			[]modelcatalog.Source{configSource, nextSource},
 			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
 		)
@@ -542,7 +591,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			}
 		}
 		oldService, err := modelcatalog.NewService(
-			store,
+			reopened,
 			[]modelcatalog.Source{configSource, liveSource},
 			modelcatalog.MergeOptions{ReasoningApply: map[string]bool{"opencode": true}},
 		)
@@ -566,13 +615,13 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("old-selector retained live rows = %d, want 2: %#v", retainedLiveRows, retained)
 		}
 
-		// Step 5: malformed /api/model payload fails atomically without leaking fixture secrets.
+		// Step 6: malformed /api/model payload fails atomically without leaking fixture secrets.
 		if err := os.Remove(filepath.Join(fixtureDir, "v2_fail")); err != nil {
 			t.Fatalf("Remove(v2_fail) error = %v", err)
 		}
 		writeOpenCodeFixtureFile(t, fixtureDir, "v2_model.json",
 			`{"data":[{"providerID":"opencode-go","id":"bad-model","settings":{"api_key":"sentinel-fixture-secret"}}]}`)
-		_, refreshErr = service.Refresh(ctx, modelcatalog.RefreshOptions{
+		_, refreshErr = reopenedService.Refresh(ctx, modelcatalog.RefreshOptions{
 			ProviderID:       "opencode",
 			ExecutionContext: execution,
 			Force:            true,
@@ -591,7 +640,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			"--version", "serve --stdio --port 0",
 			"--version", "serve --stdio --port 0",
 		})
-		models = listAll(service, integrationTime(50))
+		models = listAll(reopenedService, integrationTime(50))
 		if got := integrationModelIDs(models); !slices.Equal(got, wantV2IDs) {
 			t.Fatalf("stale model ids after malformed payload = %#v, want %#v", got, wantV2IDs)
 		}
@@ -603,7 +652,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 		if after := liveRowRefreshedAt(t, dbPath); !reflect.DeepEqual(step2LiveRows, after) {
 			t.Fatalf("live rows changed across malformed payload: %#v vs %#v", step2LiveRows, after)
 		}
-		statuses, err = service.ListSourceStatus(ctx, modelcatalog.StatusOptions{
+		statuses, err = reopenedService.ListSourceStatus(ctx, modelcatalog.StatusOptions{
 			ProviderID:       "opencode",
 			ExecutionContext: execution,
 		})
@@ -624,9 +673,9 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			t.Fatalf("source statuses = %#v, want failed malformed payload with preserved last success", statuses)
 		}
 
-		// Step 6: restoring a valid v2 payload recovers fresh rows on forced refresh.
+		// Step 7: restoring a valid v2 payload recovers fresh rows on forced refresh.
 		writeOpenCodeFixtureFile(t, fixtureDir, "v2_model.json", settledV2Payload)
-		refreshOK(service, integrationTime(51))
+		refreshOK(reopenedService, integrationTime(51))
 		requireSettleCalls(openCodeFixtureCalls(t, fixtureDir), []string{
 			"--version", "models --verbose",
 			"--version", "serve --stdio --port 0",
@@ -634,7 +683,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 			"--version", "serve --stdio --port 0",
 			"--version", "serve --stdio --port 0",
 		})
-		recovered := listAll(service, integrationTime(51))
+		recovered := listAll(reopenedService, integrationTime(51))
 		if got := integrationModelIDs(recovered); !slices.Equal(got, wantV2IDs) {
 			t.Fatalf("recovered model ids = %#v, want %#v", got, wantV2IDs)
 		}
@@ -666,7 +715,7 @@ func TestCatalogServiceGlobalDBIntegration(t *testing.T) {
 				t.Fatalf("live row %s timestamp = %q (previous %q), want updated", modelID, refreshedAt, previous)
 			}
 		}
-		statuses, err = service.ListSourceStatus(ctx, modelcatalog.StatusOptions{
+		statuses, err = reopenedService.ListSourceStatus(ctx, modelcatalog.StatusOptions{
 			ProviderID:       "opencode",
 			ExecutionContext: execution,
 		})
