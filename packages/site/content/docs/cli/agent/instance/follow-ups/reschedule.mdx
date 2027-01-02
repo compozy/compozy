@@ -1,11 +1,11 @@
 ---
 title: "compozy agent instance follow-ups reschedule"
-description: "Change the due date of a follow-up"
+description: "Change the due date or expected answer of a follow-up"
 ---
 
 ## compozy agent instance follow-ups reschedule
 
-Change the due date of a follow-up
+Change the due date or expected answer of a follow-up
 
 ```
 compozy agent instance follow-ups reschedule <follow-up-id> [flags]
@@ -14,8 +14,9 @@ compozy agent instance follow-ups reschedule <follow-up-id> [flags]
 ### Options
 
 ```
-      --due string   Due date or time
-  -h, --help         help for reschedule
+      --due string       Due date or time
+      --expects string   Expected answer (reply, approval or item)
+  -h, --help             help for reschedule
 ```
 
 ### Options inherited from parent commands
