@@ -24,15 +24,26 @@ const SENTENCES: Record<RestartReason, Message> = {
   unknown: m.transcript_restart_why_unknown,
 };
 
-/** Why an interrupted turn did not continue, and what to do about it. An older daemon names no folder. */
+interface RestartReasonContext {
+  /** An older daemon names no folder. */
+  missingFolder?: string;
+  /** The Continue button shows next to the sentence. */
+  hasContinue?: boolean;
+}
+
+/** Why an interrupted turn did not continue, and what to do about it. */
 export function restartReasonSentence(
   reason: string | undefined,
   locale: Locale,
-  missingFolder?: string
+  { missingFolder, hasContinue = false }: RestartReasonContext = {}
 ): string {
-  if (missingFolder && restartReason(reason) === "directory_missing")
+  const known = restartReason(reason);
+  if (missingFolder && known === "directory_missing")
     return m.transcript_restart_why_directory_missing_path({ path: missingFolder }, { locale });
-  return SENTENCES[restartReason(reason)]({}, { locale });
+  // A message closes the interruption, so the text sends the operator to the button.
+  if (hasContinue && known === "unknown")
+    return m.transcript_restart_why_unknown_can_continue({}, { locale });
+  return SENTENCES[known]({}, { locale });
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;

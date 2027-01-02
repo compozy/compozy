@@ -93,11 +93,16 @@ describe("restart lifecycle events", () => {
   });
 
   // A message closes the interruption, so the text must send the operator to the button.
-  it.each<Locale>(["en", "pt-BR"])("names its button after a failed continuation in %s", locale => {
+  it.each<[string, Locale]>([
+    ["continuation_failed", "en"],
+    ["continuation_failed", "pt-BR"],
+    ["reason_of_a_newer_daemon", "en"],
+    ["reason_of_a_newer_daemon", "pt-BR"],
+  ])("names its button for the reason %s in %s", (reason, locale) => {
     const previous = getLocalePreference();
     onTestFinished(() => act(() => setLocalePreference(previous)));
     act(() => setLocalePreference(locale));
-    renderRestart(interrupted("continuation_failed", true));
+    renderRestart(interrupted(reason, true));
     const label = screen.getByRole("button").textContent;
     expect(screen.getByText(new RegExp(` ${label} `, "u"))).toBeVisible();
   });

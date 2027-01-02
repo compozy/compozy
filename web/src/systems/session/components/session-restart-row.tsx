@@ -54,7 +54,13 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
       ) : (
         <SessionNoticeRow
           icon={<TriangleAlert className="text-attn" />}
-          reason={<RestartReason folder={view.missingFolder} reason={view.reason} />}
+          reason={
+            <RestartReason
+              folder={view.missingFolder}
+              hasContinue={interruptionId !== null}
+              reason={view.reason}
+            />
+          }
           title={view.title}
         >
           {session && interruptionId !== null ? (
@@ -71,10 +77,21 @@ export function SessionRestartRow({ events }: { events: readonly AgentEventPaylo
 }
 
 /** The reason in words, with the path of a missing folder in the form that the operator reads. */
-function RestartReason({ reason, folder }: { reason: string | undefined; folder?: string }) {
+function RestartReason({
+  reason,
+  folder,
+  hasContinue,
+}: {
+  reason: string | undefined;
+  folder?: string;
+  hasContinue: boolean;
+}) {
   const locale = useLocale();
   const homeDir = useUserHomeDir({ enabled: Boolean(folder) });
-  return restartReasonSentence(reason, locale, folder && contractHomePath(folder, homeDir));
+  return restartReasonSentence(reason, locale, {
+    missingFolder: folder && contractHomePath(folder, homeDir),
+    hasContinue,
+  });
 }
 
 function ContinueButton({
