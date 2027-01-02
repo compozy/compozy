@@ -49,11 +49,7 @@ export function SessionQuotaWaitNotice({
   const back = wait.all_limited ? wait.next_selection_at : wait.until;
   const now = useQuotaWaitClock(wait.state !== "continuing" && Boolean(back));
   const { title, text, busy, cancelable } = sessionQuotaNotice(wait, accounts, now, locale);
-  const canContinue = !busy && onContinueWithAgent !== undefined;
   const needsReserve = !busy && !wait.all_limited;
-  const canAddReserve = needsReserve && onAddReserveModel !== undefined;
-  const canReadReserve = needsReserve && !canAddReserve && reserveDocsUrl !== undefined;
-  const canCancel = cancelable && onCancel !== undefined;
 
   return (
     <Alert
@@ -74,59 +70,84 @@ export function SessionQuotaWaitNotice({
         {title}
       </AlertTitle>
       <AlertDescription data-testid="session-quota-wait-text">{text}</AlertDescription>
-      {canContinue || canAddReserve || canReadReserve || canCancel ? (
-        <AlertActions>
-          {canContinue ? (
-            <Button
-              data-testid="session-quota-wait-continue"
-              onClick={onContinueWithAgent}
-              size="sm"
-              type="button"
-              variant="neutral"
-            >
-              <ArrowRightLeft aria-hidden="true" className="size-3" />
-              {m.transcript_continue_with_another_agent({}, { locale })}
-            </Button>
-          ) : null}
-          {canAddReserve ? (
-            <Button
-              data-testid="session-quota-wait-add-reserve"
-              onClick={onAddReserveModel}
-              size="sm"
-              type="button"
-              variant="neutral"
-            >
-              <Plus aria-hidden="true" className="size-3" />
-              {m.transcript_limit_add_reserve({}, { locale })}
-            </Button>
-          ) : null}
-          {canReadReserve ? (
-            <a
-              className={buttonVariants({ size: "sm", variant: "neutral" })}
-              data-testid="session-quota-wait-reserve-docs"
-              href={reserveDocsUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              {m.transcript_limit_reserve_docs({}, { locale })}
-            </a>
-          ) : null}
-          {canCancel ? (
-            <Button
-              aria-busy={isCanceling}
-              data-testid="session-quota-wait-cancel"
-              disabled={isCanceling}
-              onClick={onCancel}
-              size="sm"
-              type="button"
-              variant="ghost"
-            >
-              {isCanceling ? <Spinner aria-hidden="true" className="size-3" /> : null}
-              {m.transcript_quota_dont_continue({}, { locale })}
-            </Button>
-          ) : null}
-        </AlertActions>
-      ) : null}
+      <QuotaWaitActions
+        isCanceling={isCanceling}
+        onAddReserveModel={needsReserve ? onAddReserveModel : undefined}
+        onCancel={cancelable ? onCancel : undefined}
+        onContinueWithAgent={busy ? undefined : onContinueWithAgent}
+        reserveDocsUrl={needsReserve ? reserveDocsUrl : undefined}
+      />
     </Alert>
+  );
+}
+
+type QuotaWaitActionsProps = Pick<
+  SessionQuotaWaitNoticeProps,
+  "onContinueWithAgent" | "onAddReserveModel" | "reserveDocsUrl" | "onCancel" | "isCanceling"
+>;
+
+/** The ways out that this wait permits now; nothing when it permits none. */
+function QuotaWaitActions({
+  onContinueWithAgent,
+  onAddReserveModel,
+  reserveDocsUrl,
+  onCancel,
+  isCanceling,
+}: QuotaWaitActionsProps) {
+  const locale = useLocale();
+  if (!onContinueWithAgent && !onAddReserveModel && !reserveDocsUrl && !onCancel) return null;
+
+  return (
+    <AlertActions>
+      {onContinueWithAgent ? (
+        <Button
+          data-testid="session-quota-wait-continue"
+          onClick={onContinueWithAgent}
+          size="sm"
+          type="button"
+          variant="neutral"
+        >
+          <ArrowRightLeft aria-hidden="true" className="size-3" />
+          {m.transcript_continue_with_another_agent({}, { locale })}
+        </Button>
+      ) : null}
+      {onAddReserveModel ? (
+        <Button
+          data-testid="session-quota-wait-add-reserve"
+          onClick={onAddReserveModel}
+          size="sm"
+          type="button"
+          variant="neutral"
+        >
+          <Plus aria-hidden="true" className="size-3" />
+          {m.transcript_limit_add_reserve({}, { locale })}
+        </Button>
+      ) : null}
+      {reserveDocsUrl ? (
+        <a
+          className={buttonVariants({ size: "sm", variant: "neutral" })}
+          data-testid="session-quota-wait-reserve-docs"
+          href={reserveDocsUrl}
+          rel="noreferrer"
+          target="_blank"
+        >
+          {m.transcript_limit_reserve_docs({}, { locale })}
+        </a>
+      ) : null}
+      {onCancel ? (
+        <Button
+          aria-busy={isCanceling}
+          data-testid="session-quota-wait-cancel"
+          disabled={isCanceling}
+          onClick={onCancel}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          {isCanceling ? <Spinner aria-hidden="true" className="size-3" /> : null}
+          {m.transcript_quota_dont_continue({}, { locale })}
+        </Button>
+      ) : null}
+    </AlertActions>
   );
 }
