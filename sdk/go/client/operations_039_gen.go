@@ -9,6 +9,27 @@ import (
 	"strings"
 )
 
+// MintBrowserStreamTicket Mint a single-use ticket for one stream path
+func (c *Client) MintBrowserStreamTicket(ctx context.Context, params MintBrowserStreamTicketParams, body BrowserStreamTicketRequest) (*BrowserStreamTicketResponse, error) {
+	path := "/remote/v1/stream-tickets"
+	headers := http.Header{}
+	headers.Set("DPoP", params.DPoP)
+	var out BrowserStreamTicketResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// MintTerminalAttachTicketParams carries the path, query, and header parameters.
+type MintTerminalAttachTicketParams struct {
+	WorkspaceID             string  `url:"workspace_id"`
+	ID                      string  `url:"id"`
+	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
+	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
+	Profile                 *string `url:"profile"`
+}
+
 // MintTerminalAttachTicket Mint a single-use terminal attach ticket
 func (c *Client) MintTerminalAttachTicket(ctx context.Context, params MintTerminalAttachTicketParams, body TerminalAttachTicketRequest) (*TerminalAttachTicketResponse, error) {
 	path := "/api/workspaces/{workspace_id}/terminals/{id}/attach-ticket"
@@ -421,27 +442,4 @@ type NativeAppStopParams struct {
 	WorkspaceID *string `url:"workspace_id"`
 	AgentName   *string `url:"agent_name"`
 	Profile     *string `url:"profile"`
-}
-
-// NativeAppStop Stop desktop input and clear the queue
-func (c *Client) NativeAppStop(ctx context.Context, params NativeAppStopParams) (*Result, error) {
-	path := "/api/native-apps/stop"
-	query := url.Values{}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
-	}
-	if params.AgentName != nil {
-		query.Set("agent_name", *params.AgentName)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out Result
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

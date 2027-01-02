@@ -98,6 +98,32 @@ func TestBaseHandlersSessionAttentionSurfaces(t *testing.T) {
 		})
 	}
 
+	t.Run("Should accept one exact notice ID only from the operator", func(t *testing.T) {
+		t.Parallel()
+		manager := attentionRouteSessionManager()
+		var seen []string
+		manager.Attention.NoticeSeenFn = func(_ context.Context, sid, id string) error {
+			seen = append(seen, sid+"/"+id)
+			return nil
+		}
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+		path := "/workspaces/ws-1/sessions/sess-attention/notices/seen"
+		body := []byte(`{"notice_id":"card:report:2"}`)
+		denied := testutil.PerformRequestWithHeaders(t, fixture.Engine, http.MethodPost, path, body,
+			map[string]string{agentidentity.HeaderSessionID: "sess-agent", agentidentity.HeaderAgent: "coder"})
+		if denied.Code != 403 || !strings.Contains(denied.Body.String(), "person_only") {
+			t.Fatal(denied.Code, denied.Body)
+		}
+		invalid := performRequest(t, fixture.Engine, http.MethodPost, path, []byte(`{"notice_id":""}`))
+		if invalid.Code != 400 || invalid.Body.Len() == 0 {
+			t.Fatal(invalid.Code, invalid.Body)
+		}
+		receipt := performRequest(t, fixture.Engine, http.MethodPost, path, body)
+		if receipt.Code != 204 || receipt.Body.Len() != 0 ||
+			!slices.Equal(seen, []string{"sess-attention/card:report:2"}) {
+			t.Fatal(receipt.Code, receipt.Body, seen)
+		}
+	})
 	t.Run("Should acquire renew and release the caller presence lease", func(t *testing.T) {
 		t.Parallel()
 

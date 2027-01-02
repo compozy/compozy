@@ -82,14 +82,16 @@ func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 	assertNotRequired(t, report, "day_card", "day_card_ref", "items")
 	propertySchema(t, componentSchema(t, doc, "AgentInstanceDayCardsResponse"), "day_cards")
 	for name, fields := range map[string][]string{
-		"AddFollowUpRequest":              {"expects"},
-		"UpdateFollowUpRequest":           {"expects"},
-		"CreateJobRequest":                {"action_id", "precheck"},
-		"UpdateJobRequest":                {"action_id", "precheck", "clear_precheck"},
-		"CreateTriggerRequest":            {"action_id", "event", "template_id", "template_config", "filter_rules"},
-		"UpdateTriggerRequest":            {"action_id", "template_id", "template_config", "filter_rules"},
-		"SessionGoalCommandRequest":       {"request_id"},
-		"SettingsAlwaysOnPatch":           {"swarm_enabled", "swarm_max_live_members", "memory_tidy", "notices_per_day"},
+		"AddFollowUpRequest":        {"expects"},
+		"UpdateFollowUpRequest":     {"expects"},
+		"CreateJobRequest":          {"action_id", "precheck"},
+		"UpdateJobRequest":          {"action_id", "precheck", "clear_precheck"},
+		"CreateTriggerRequest":      {"action_id", "event", "template_id", "template_config", "filter_rules"},
+		"UpdateTriggerRequest":      {"action_id", "template_id", "template_config", "filter_rules"},
+		"SessionGoalCommandRequest": {"request_id"},
+		"SettingsAlwaysOnPatch": {
+			"swarm_enabled", "swarm_max_live_members", "memory_tidy", "notices", "notices_per_day",
+		},
 		"SettingsGeneralConfigPayload":    generalSettingsInputs,
 		"SettingsAutomationConfigPayload": automationSettingsInputs,
 	} {

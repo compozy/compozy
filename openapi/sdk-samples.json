@@ -3872,6 +3872,13 @@
             "resource": "agents",
             "app_access": "denied"
         },
+        "markSessionNoticeSeen": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.markSessionNoticeSeen({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.MarkSessionNoticeSeen(ctx, client.MarkSessionNoticeSeenParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.SessionNoticeSeenRequest{ /* request fields */ })\nif err != nil { return err }",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "markSessionSeen": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.markSessionSeen({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.MarkSessionSeen(ctx, client.MarkSessionSeenParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",

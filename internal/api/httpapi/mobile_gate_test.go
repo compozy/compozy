@@ -15,6 +15,7 @@ import (
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -59,6 +60,55 @@ func testMobileOperationGate(t *testing.T) {
 			if !registered[op.Method+" "+op.Route] {
 				t.Fatalf("mobile operation %s %s is not registered on the remote router", op.Method, op.Route)
 			}
+		}
+	})
+
+	t.Run("Should accept a notice receipt only with session scope on a linked phone or desktop", func(t *testing.T) {
+		t.Parallel()
+		const path = "/api/workspaces/ws-workspace/sessions/sess/notices/seen"
+		const body = `{"notice_id":"report:one"}`
+		manager := &stubSessionManager{}
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			info := newSessionInfo(id)
+			if id == "outside" {
+				info.WorkspaceID = "another-workspace"
+			}
+			return info, nil
+		}
+		var calls int
+		manager.Attention.NoticeSeenFn = func(_ context.Context, sessionID, noticeID string) error {
+			if sessionID != "sess" || noticeID != "report:one" {
+				t.Fatal(sessionID, noticeID)
+			}
+			calls++
+			return nil
+		}
+		router := newRemoteOperatorRouter(newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)), false)
+		post := func(ctx context.Context, route string, want int) {
+			t.Helper()
+			response := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, route, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(response, req)
+			if response.Code != want {
+				t.Fatalf("receipt %s: %d %s, want %d", route, response.Code, response.Body, want)
+			}
+		}
+		for _, ctx := range []context.Context{
+			apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions),
+			apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions),
+		} {
+			post(ctx, path, http.StatusNoContent)
+			post(ctx, strings.Replace(path, "/sess/", "/outside/", 1), http.StatusNotFound)
+			principal, ok := remotehost.PrincipalFromContext(ctx)
+			if !ok {
+				t.Fatal("missing device principal")
+			}
+			delete(principal.Scopes, remoteproto.ScopeSessions)
+			post(ctx, path, http.StatusForbidden)
+		}
+		if calls != 2 {
+			t.Fatalf("received %d receipts, want 2", calls)
 		}
 	})
 
@@ -146,6 +196,7 @@ func testMobileOperationGate(t *testing.T) {
 		for _, refused := range []struct{ method, path, body, field string }{
 			{http.MethodPatch, "/api/settings/always-on", `{"config":{"inspection":[]}}`, "config.inspection"},
 			{http.MethodPatch, "/api/settings/always-on", `{"config":{"monthly_token_limit":0}}`, "config.monthly_token_limit"},
+			{http.MethodPost, path + "/notices/seen", `{"notice_id":"a","all_profiles":true}`, "all_profiles"},
 			{http.MethodGet, path + "/changes?reveal=true", "", "reveal"},
 			{http.MethodPut, path + "/runtime", `{"runtime":{"acp_options":[]}}`, "runtime.acp_options"},
 		} {

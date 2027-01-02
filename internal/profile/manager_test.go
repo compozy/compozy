@@ -1555,6 +1555,11 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			ExecContext(ctx, `UPDATE agent_instances SET archived_at = NULL WHERE id = 'profile-instance'`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := database.DB().ExecContext(ctx, `INSERT INTO notice_pushes
+ (notice_id,collapse_id,instance_id,profile_id,workspace_id,session_id,kind,title,body,urgent,created_at,updated_at)
+ VALUES ('profile-notice','s','profile-instance',?,'','s','direct','','',0,1,1)`, created.ID); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := database.DB().ExecContext(ctx, `INSERT INTO agent_notices
  (notice_id,instance_id,producer,day,decision,counted,at) VALUES
  ('profile-notice','profile-instance','direct','2026-11-01','sent',1,1)`); err != nil {
@@ -1730,6 +1735,7 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		}
 		var remaining int
 		if err := database.DB().QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM notice_pushes WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_notices WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_instance_day_cards WHERE instance_id='profile-instance') +
  (SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id='profile-instance')`).Scan(&remaining); err != nil || remaining != 0 {

@@ -226,6 +226,18 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 4. Mute the computer on that phone. Send another notice. Neither phone receives it.
 5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.
 
+## Agent notice recovery
+
+1. Enable **Agent notices** on two phones. Enable the same switch in Settings on the computer.
+2. Start quiet hours. Trigger a routine notice, an approval, an access failure and a deadline.
+3. Check that the approval arrives first. Only the routine notice waits until quiet hours end.
+4. Disable agent notices on the computer. Send another notice and a question. Only the question arrives.
+5. Enable notices again. Send a notice from another profile. Neither phone receives it.
+6. Interrupt delivery after one phone receives an alert. Keep the computer offline for 25 hours.
+7. Reconnect and restart the daemon. Check that only the other phone receives the summary.
+8. Open the summary. Check its count and session. Restart again and check for duplicates.
+9. Repeat the switch and session checks in Brazilian Portuguese.
+
 ## Agent notices on two real phones
 
 This walk includes SC-006. It needs Compozy Cloud with the `notices` field, a computer with agent
@@ -266,3 +278,39 @@ install the last store build on a third phone, or do them before you update one 
 
 QA impact 2027-01-01: added with the switch, the channel and the tap of the agent notices. Not walked.
 It needs a new native build on both systems, because the texts and the channel are in native code.
+
+## Agent notices that the person saw on the desktop
+
+Use an always-on agent of the default profile and a phone with **Agent notices** on. Start quiet hours
+on the computer before each step. The alert then waits, and you can see if it stops. End the quiet
+hours to check the phone.
+
+1. Open the conversation of the agent. Let a schedule send a report. Keep the report visible and click
+   in the same window. The phone gets no alert for that report.
+2. Let the schedule send another report. Do not touch the computer. The phone gets one alert, although
+   the conversation stayed open.
+3. Put another application in front before the next report. Return to CompozyOS with the keyboard and do
+   nothing more. The phone gets the alert. Repeat, and press Page Down after the return: no alert.
+4. Open the conversation in a tab, go to another tab, and let a report arrive. Return to the first tab.
+   The new report does not count until you click, type or turn the wheel.
+5. Scroll away from the newest report and let another one arrive below the screen. Type in the composer.
+   The phone gets the alert, because the report was not visible.
+6. Put the conversation beside a terminal in a split. Let a report arrive and type only in the terminal.
+   The phone gets the alert.
+7. Let two revisions of one day card arrive. Click on the card after the first one only. The phone gets
+   one alert, for the second revision. Repeat with the block **Today** of the panel: the result is the same.
+8. Work in another session and let the agent call `compozy__notify`. Click while its toast is visible.
+   The phone gets no alert for that notice. Repeat and wait until the toast goes away: the alert arrives.
+9. Look at the network requests of the browser. Each notice ID has at most one request to
+   `notices/seen`. A reload sends no request for a report that is older than two days.
+10. Operate the same agent from a desktop on another computer. Click on a new report there. The phone
+    gets no alert for that report.
+11. From that desktop, operate an agent on a computer that still has the release before this route.
+    Click on two new reports. No error shows, and only the first report sends a request.
+12. Keep the conversation of the agent in focus and let the agent call `compozy__notify`. No toast shows,
+    because the session is in focus. The phone gets the alert. This is the accepted limit: without a
+    visible notice, the app cannot know that the person saw it.
+13. Click while the toast for a day card report is visible. That revision must produce no phone alert.
+14. Publish a new revision. Repeat the previous report receipt. The phone must show the new revision.
+
+QA impact 2027-01-01: added with the detection of seen notices in the web app. Not walked.

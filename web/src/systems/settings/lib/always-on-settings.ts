@@ -17,6 +17,7 @@ interface DraftRow {
 export interface AlwaysOnDraft {
   patterns: DraftRow[];
   delays: DraftRow[];
+  phoneNotices: boolean;
   quiet: string;
   usd: string;
   tokens: string;
@@ -58,6 +59,7 @@ export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft 
   return {
     patterns: initialRows(c.inspection.map(p => p.argv.map(formatArgument).join(" "))),
     delays: initialRows(c.reminder_delays),
+    phoneNotices: c.notices,
     quiet: c.quiet_hours,
     usd: String(c.monthly_usd_limit).replace(".", locale === "pt-BR" ? "," : "."),
     tokens: String(c.monthly_token_limit),
@@ -128,6 +130,7 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
       errors.quiet = m.settings_forms_ao_quiet_error({}, { locale });
     config.reminder_delays = draft.delays.map(row => row.value);
     config.quiet_hours = draft.quiet;
+    config.notices = draft.phoneNotices;
   } else {
     const decimal = locale === "pt-BR" ? /^\d+(,\d+)?$/ : /^\d+(\.\d+)?$/;
     const tokens = Number(draft.tokens),

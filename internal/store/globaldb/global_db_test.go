@@ -162,6 +162,11 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"agent_notices",
 			[]string{"notice_id", "instance_id", "producer", "day", "decision", "counted", "at"},
 		)
+		assertTableColumns(t, db.db, "notice_pushes", []string{
+			"notice_id", "collapse_id", "instance_id", "profile_id", "workspace_id", "session_id",
+			"kind", "title", "body", "urgent", "state", "reason", "event_id", "recipients_json",
+			"created_at", "claimed_at", "updated_at",
+		})
 		assertTableColumns(t, db.db, "agent_instances", []string{
 			"id",
 			"profile_id",

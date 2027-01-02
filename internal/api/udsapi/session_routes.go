@@ -57,6 +57,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.POST("/:session_id/soul/refresh", handlers.RefreshSessionSoul)
 		workspaceSessions.GET("/:session_id/health", handlers.GetSessionHealth)
 		workspaceSessions.POST("/:session_id/wait", handlers.SessionWait)
+		workspaceSessions.POST("/:session_id/notices/seen", handlers.MarkSessionNoticeSeen)
 		workspaceSessions.POST("/:session_id/presence", handlers.SessionPresence)
 		workspaceSessions.GET("/:session_id/inspect", handlers.InspectSession)
 		registerSessionLifecycleRoutes(workspaceSessions, handlers)

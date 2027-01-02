@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/mobilepush"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -260,4 +261,239 @@ func TestReminderQuietHours(t *testing.T) {
 		q.sweep(t, morning, cfg, 2)
 		q.sweep(t, morning.Add(time.Minute), cfg, 2)
 	}
+}
+
+// The store survives a new emitter. The relay records attempts, including a lost reply.
+type noticeQueue struct {
+	pending         []store.NoticePush
+	stopBeforeClaim bool
+	reasons         map[string]string
+}
+
+func (q *noticeQueue) add(id string, at time.Time) {
+	q.pending = append(q.pending, store.NoticePush{ID: id, Kind: "direct", SessionID: pushSession,
+		CollapseID: pushSession, ProfileID: store.DefaultProfileID, CreatedAt: at, Title: "Review"})
+}
+
+func (q *noticeQueue) NoticeCandidates(context.Context) ([]store.NoticePush, error) {
+	return slices.Clone(q.pending), nil
+}
+
+func (q *noticeQueue) ClaimNotices(_ context.Context, rows []store.NoticePush, id string, at time.Time) (bool, error) {
+	if q.stopBeforeClaim {
+		return false, context.Canceled
+	}
+	for i := range q.pending {
+		r := &q.pending[i]
+		if slices.ContainsFunc(rows, func(row store.NoticePush) bool { return row.ID == r.ID }) && r.EventID == "" {
+			r.EventID = id
+			r.ClaimedAt = at
+		}
+	}
+	return true, nil
+}
+
+func (q *noticeQueue) FinishNotices(_ context.Context, rows []store.NoticePush, reason string,
+	summary *store.NoticePush, _ time.Time) error {
+	if q.reasons == nil {
+		q.reasons = make(map[string]string)
+	}
+	for i := range rows {
+		q.reasons[rows[i].ID] = reason
+	}
+	q.pending = slices.DeleteFunc(q.pending, func(r store.NoticePush) bool { _, done := q.reasons[r.ID]; return done })
+	if summary != nil {
+		q.pending = append(q.pending, *summary)
+	}
+	return nil
+}
+
+func (q *noticeQueue) restart(f *pushFixture, now time.Time) *mobilepush.Emitter {
+	if f.reminders == nil {
+		f.reminders = &scheduledRequests{}
+	}
+	return mobilepush.NewEmitter(mobilepush.Options{
+		Reminders: f.reminders, Notices: q, Eligibility: f.phones, Relay: f.relay, Config: f.settings,
+		Now: func() time.Time { return now }, Watched: f.watched,
+	})
+}
+
+func TestNoticeDelivery(t *testing.T) { // UT-023
+	t.Parallel()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	t.Run("Should send a question first and combine notices after a restart", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		requests := &scheduledRequests{}
+		requests.open(pushRequest, now)
+		f.reminders = requests
+		q := new(noticeQueue)
+		q.add("a", now)
+		q.add("b", now)
+		if err := q.restart(f, now).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.restart(f, now).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 2 || sent[0].Kind != "needs_you" || sent[1].Kind != "notice" || sent[1].RequestID != "" ||
+			sent[1].EventID != wantEventID("notice", "a") || sent[1].SessionID != pushSession || len(q.pending) != 0 {
+			t.Fatalf("delivery = %+v, pending = %+v", sent, q.pending)
+		}
+	})
+	t.Run("Should retry the same claim even when a session stays on screen", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		f.watched = func(string) bool { return true }
+		q := new(noticeQueue)
+		q.add("a", now)
+		f.relay.fail(context.DeadlineExceeded)
+		if err := q.restart(f, now).DispatchReminders(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		if len(q.pending) != 1 || q.pending[0].EventID != wantEventID("notice", "a") {
+			t.Fatal(q.pending)
+		}
+		f.relay.fail(nil)
+		if err := q.restart(f, now.Add(time.Minute)).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 2 || sent[0].EventID != sent[1].EventID || len(q.pending) != 0 {
+			t.Fatal(sent, q.pending)
+		}
+	})
+	t.Run("Should delay ordinary notices and send an urgent notice during quiet hours", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		q := new(noticeQueue)
+		at := now.Add(11 * time.Hour)
+		q.add("ordinary", at)
+		q.add("urgent", at)
+		q.pending[1].Urgent = true
+		if err := q.restart(f, at).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 1 || sent[0].EventID != wantEventID("notice", "urgent") || len(q.pending) != 1 {
+			t.Fatal(sent, q.pending)
+		}
+		if err := q.restart(f, at.Add(10*time.Hour)).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.relay.requests()) != 2 || len(q.pending) != 0 {
+			t.Fatal(q.pending)
+		}
+	})
+	for _, reason := range []string{"disabled", "no_phone", "muted", "receipt_expired"} {
+		t.Run("Should cancel a notice for "+reason, func(t *testing.T) {
+			t.Parallel()
+			f := newPushFixture()
+			q := new(noticeQueue)
+			q.add("a", now)
+			switch reason {
+			case "disabled":
+				f.settings.Notices = false
+			case "no_phone":
+				f.phones.recipients = nil
+			case "muted":
+				q.pending[0].Muted = true
+			case "receipt_expired":
+				q.pending[0].EventID = "lost"
+				q.pending[0].ClaimedAt = now.Add(-31 * 24 * time.Hour)
+			}
+			if err := q.restart(f, now).DispatchReminders(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(f.relay.requests()) != 0 || q.reasons["a"] != reason {
+				t.Fatal(q.reasons)
+			}
+		})
+	}
+	t.Run("Should save only missing phones and retry the same summary after a lost answer", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		f.phones.recipients = append(f.phones.recipients, mobilepush.Recipient{DeviceID: "other"})
+		q := new(noticeQueue)
+		q.add("a", now)
+		q.add("b", now)
+		f.relay.fail(context.DeadlineExceeded)
+		if err := q.restart(f, now).DispatchReminders(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		f.relay.outcomes = []remoteproto.PushDeviceOutcome{
+			{DeviceID: "dev_phone", State: remoteproto.PushStateProviderAccepted},
+			{DeviceID: "other", State: remoteproto.PushStateDropped},
+		}
+		later := now.Add(25 * time.Hour)
+		q.stopBeforeClaim = true
+		if err := q.restart(f, later).DispatchReminders(t.Context()); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if len(q.pending) != 1 || q.pending[0].Kind != "summary" || len(q.pending[0].Recipients) != 1 ||
+			q.pending[0].Recipients["other"] != 2 || q.pending[0].EventID != "" {
+			t.Fatal(q.pending)
+		}
+		q.stopBeforeClaim = false
+		if err := q.restart(f, later).DispatchReminders(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		f.relay.fail(nil)
+		if err := q.restart(f, later.Add(time.Minute)).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 3 || sent[1].EventID == sent[0].EventID || sent[1].EventID != sent[2].EventID ||
+			len(sent[2].Envelopes) != 1 || sent[2].Envelopes[0].DeviceID != "other" || len(q.pending) != 0 {
+			t.Fatal(sent)
+		}
+	})
+	t.Run("Should count unclaimed and unknown notices once per session", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		q := new(noticeQueue)
+		q.add("before-send", now)
+		q.pending[0].EventID = "claimed"
+		q.pending[0].ClaimedAt = now
+		q.add("unclaimed", now)
+		q.add("another", now)
+		q.pending[2].SessionID = "second"
+		q.stopBeforeClaim = true
+		later := now.Add(25 * time.Hour)
+		if err := q.restart(f, later).DispatchReminders(t.Context()); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if len(q.pending) != 2 || q.pending[0].Recipients["dev_phone"] != 2 ||
+			q.pending[1].Recipients["dev_phone"] != 1 {
+			t.Fatal(q.pending)
+		}
+		q.stopBeforeClaim = false
+		if err := q.restart(f, later).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if sent := f.relay.requests(); len(sent) != 2 || sent[0].SessionID == sent[1].SessionID {
+			t.Fatal(sent)
+		}
+	})
+	t.Run("Should send a later revision of a seen card", func(t *testing.T) {
+		t.Parallel()
+		f := newPushFixture()
+		q := new(noticeQueue)
+		q.add("card:r:1", now)
+		q.pending[0].Kind, q.pending[0].CollapseID = "card", "card:r"
+		if err := q.FinishNotices(t.Context(), slices.Clone(q.pending), "seen", nil, now); err != nil {
+			t.Fatal(err)
+		}
+		q.add("card:r:2", now)
+		q.pending[0].Kind, q.pending[0].CollapseID = "card", "card:r"
+		if err := q.restart(f, now).DispatchReminders(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		sent := f.relay.requests()
+		if len(sent) != 1 || sent[0].EventID != wantEventID("notice", "card:r:2") ||
+			sent[0].GroupKey != mobilepush.GroupKey(pushComputer, "notice:card:r") {
+			t.Fatal(sent)
+		}
+	})
 }
