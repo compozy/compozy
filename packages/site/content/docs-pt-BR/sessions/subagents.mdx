@@ -185,7 +185,7 @@ Eles identificam o subagente, a sessão pai, o status final, o provider, o model
 }
 ```
 
-O hook existente `spawn.pre_create` também é executado antes de cada delegação com `spawn_role: "subagent"` e um objeto `subagent` que contém `title`, `role` e `task_chars`. Um hook pode negar uma delegação da mesma forma que nega a criação de uma sessão. Consulte o [catálogo de eventos de hooks](/docs/hooks/event-catalog#subagent).
+O hook existente `spawn.pre_create` também é executado antes de cada delegação com `spawn_role: "subagent"` e um objeto `subagent` que contém `title`, `role` e `task_chars`. Um hook pode negar uma delegação da mesma forma que nega a criação de uma sessão. Para um subagente em outro computador, os hooks dos dois computadores são executados antes do início, e cada um pode negar a delegação ou restringir as permissões. Consulte o [catálogo de eventos de hooks](/docs/hooks/event-catalog#subagent).
 
 ## Ferramentas de subagentes para agentes
 

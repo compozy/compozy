@@ -444,7 +444,7 @@ func requireSessionLayoutMember(
 		return err
 	}
 	if owner.SpawnRole.Valid && owner.SpawnRole.String == store.SubagentSpawnRole &&
-		(owner.StartedByKind != "computer" || owner.ParentSessionID.Valid) {
+		(owner.StartedByKind != computerOrigin || owner.ParentSessionID.Valid) {
 		return fmt.Errorf("%w: %s", store.ErrSessionLayoutSubagent, sessionID)
 	}
 	return nil

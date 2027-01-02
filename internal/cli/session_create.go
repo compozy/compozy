@@ -180,7 +180,10 @@ func autoCreateFailure(cmd *cobra.Command, req *CreateSessionRequest, err error)
 	if !ok || api.payload.Code != "session_create_unconfirmed" || !api.payload.Retryable {
 		return sessionCreatorRefusal(err)
 	}
-	args := []string{"compozy", "session", "new", "--computer", automaticComputer, "--workspace", req.Workspace}
+	args := append(
+		strings.Fields(cmd.CommandPath()),
+		"--"+computerFlagName, automaticComputer, "--"+workspaceFlagName, req.Workspace,
+	)
 	if profile, ok := commandProfileResolution(cmd); ok && profile.Profile.Name != "" {
 		args = append(args, "--profile", profile.Profile.Name)
 	}

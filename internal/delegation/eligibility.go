@@ -43,7 +43,7 @@ func LocalConstraint(
 	switch {
 	case remoteParent:
 		if named {
-			return p, &Refusal{Code: "computer_not_transitive"}
+			return p, &Refusal{Code: notTransitive}
 		}
 		p.Reason = notPermitted
 	case req.Isolation != session.SubagentIsolationWorktree:
