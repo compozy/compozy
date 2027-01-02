@@ -132,11 +132,8 @@ func (r SessionGoalCommandRequest) Validate() error {
 	op := SessionGoalOperation(strings.TrimSpace(string(r.Operation)))
 	objective := strings.TrimSpace(r.Objective)
 	expectedRunID := strings.TrimSpace(r.ExpectedRunID)
-	if r.RequestID != "" && strings.TrimSpace(r.RequestID) == "" {
-		return fmt.Errorf("request_id cannot be blank")
-	}
-	if r.RequestID != "" && op != SessionGoalOperationSet && op != SessionGoalOperationReplace {
-		return fmt.Errorf("only set and replace accept request_id")
+	if err := r.validateRequestID(op); err != nil {
+		return err
 	}
 	switch op {
 	case SessionGoalOperationSet:
@@ -165,6 +162,19 @@ func (r SessionGoalCommandRequest) Validate() error {
 		return fmt.Errorf("unsupported Goal operation %q", op)
 	}
 	return nil
+}
+
+func (r SessionGoalCommandRequest) validateRequestID(op SessionGoalOperation) error {
+	switch {
+	case r.RequestID == "":
+		return nil
+	case strings.TrimSpace(r.RequestID) == "":
+		return fmt.Errorf("request_id cannot be blank")
+	case op != SessionGoalOperationSet && op != SessionGoalOperationReplace:
+		return fmt.Errorf("only set and replace accept request_id")
+	default:
+		return nil
+	}
 }
 
 // GoalContextState is the closed public context freshness vocabulary.

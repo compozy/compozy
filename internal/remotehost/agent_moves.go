@@ -92,10 +92,10 @@ func (m AgentMoveCloud) Change(
 		switch {
 		case f.Status == http.StatusNotFound:
 			code = instancemove.Unsupported
-		case op == remoteproto.AgentMoveReserve && code == "computer_not_owned":
+		case op == remoteproto.AgentMoveReserve && code == computerNotOwnedCode:
 			code = instancemove.Unavailable
 		case code == instancemove.Lost, code == instancemove.InProgress:
-		case code == "plan_required":
+		case code == planRequiredCode:
 			code = "move_requires_pro"
 		default:
 			code = instancemove.Invalid

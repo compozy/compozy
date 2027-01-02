@@ -23,6 +23,7 @@ const (
 	stateUnsupportedPlatform      = "unsupported_platform"
 	StateOff                      = "off"
 	macPlatform                   = "darwin"
+	actionTypeText                = "type_text"
 )
 
 type Scope struct {

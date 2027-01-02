@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2250,7 +2251,7 @@ func TestAutomationRunLanguage(t *testing.T) {
 					t.Fatalf("missing %q in %q", value, history)
 				}
 			}
-			if got, err := json.Marshal(bundle.jsonValue); err != nil || string(got) != string(want) {
+			if got, err := json.Marshal(bundle.jsonValue); err != nil || !bytes.Equal(got, want) {
 				t.Fatalf("history JSON = %s, want %s, err = %v", got, want, err)
 			}
 		})

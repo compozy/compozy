@@ -188,10 +188,10 @@ func (s *Service) Authorize(ctx context.Context, a Scope, op string, in Input) e
 
 func validText(in Input) bool {
 	if in.Text == nil {
-		return in.Action != "type_text" && in.Action != "set_value"
+		return in.Action != actionTypeText && in.Action != "set_value"
 	}
 	n := utf8.RuneCountInString(*in.Text)
-	if in.Action == "type_text" {
+	if in.Action == actionTypeText {
 		return n > 0 && n <= 1000
 	}
 	return n <= 65536

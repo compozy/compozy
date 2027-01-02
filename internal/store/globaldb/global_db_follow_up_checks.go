@@ -35,7 +35,8 @@ func settleFollowUps(ctx context.Context, q *sqlcgen.Queries, req *heartbeat.Fin
 		open = append(open, followItem(row))
 	}
 	var changed []followups.Item
-	for _, check := range req.FollowUps {
+	for index := range req.FollowUps {
+		check := req.FollowUps[index]
 		before := check.Item
 		if before.InstanceID != req.InstanceID || !before.Due(req.Now) {
 			continue

@@ -204,7 +204,7 @@ func automationMCPReader(registry loopEffectToolCaller, owner automation.Prechec
 			AgentName:     scope.AgentName,
 			Input:         arguments,
 		})
-		if err != nil || strings.TrimSpace(string(result.Metadata["is_error"])) == "true" {
+		if err != nil || strings.TrimSpace(string(result.Metadata["is_error"])) == boundaryTrueKey {
 			return nil, source.Failure("source_mcp_failed", "the MCP call failed")
 		}
 		if result.Truncated || len(result.Artifacts) > 0 {

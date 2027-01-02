@@ -128,8 +128,8 @@ func (r *FollowUpReads) check(
 	i followups.Item,
 	calls []agentinstance.CheckInToolCall,
 	evidence []ReadEvidence,
-) followups.Check {
-	c := followups.Check{Item: i}
+) *followups.Check {
+	c := &followups.Check{Item: i}
 	if !i.Bound() {
 		return c
 	}
@@ -195,7 +195,7 @@ func (s *CheckService) followUpChecks(
 	}
 	checks := make([]followups.Check, 0, len(items))
 	for _, i := range items {
-		checks = append(checks, target.FollowUpReads.check(i, calls, out.ReadEvidence))
+		checks = append(checks, *target.FollowUpReads.check(i, calls, out.ReadEvidence))
 	}
 	return checks
 }
@@ -210,8 +210,9 @@ func recordFollowUpAnswers(ctx context.Context, checks []followups.Check, change
 		return
 	}
 	previous := make(map[string]string, len(checks))
-	for _, c := range checks {
-		previous[c.Item.ID] = c.Item.AnswerMessageID
+	for index := range checks {
+		item := &checks[index].Item
+		previous[item.ID] = item.AnswerMessageID
 	}
 	for _, item := range changed {
 		if item.AnswerMessageID != "" && item.AnswerMessageID != previous[item.ID] {

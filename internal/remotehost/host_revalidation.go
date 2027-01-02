@@ -116,7 +116,7 @@ func (h *Host) reconcileLinkLocked(ctx context.Context, identity Identity, err e
 func (h *Host) startLinkedHostLocked(ctx context.Context, cfg config.RemoteConfig) error {
 	err := h.start(ctx, cfg, true)
 	switch cloudclient.FailureCode(err) {
-	case "computer_not_owned", "computer_not_found", "unauthorized", reasonComputerUnlinked:
+	case computerNotOwnedCode, "computer_not_found", "unauthorized", reasonComputerUnlinked:
 	default:
 		return explainStart(err)
 	}
