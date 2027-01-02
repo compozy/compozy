@@ -2835,6 +2835,10 @@ type NativeAppGrant struct {
 	CreatedAt   int64  `json:"created_at"`
 }
 
+type NativeAppStop struct {
+	SessionID string `json:"session_id"`
+}
+
 type NoticePush struct {
 	NoticeID       string `json:"notice_id"`
 	CollapseID     string `json:"collapse_id"`

@@ -9065,7 +9065,7 @@ export type NativeAppInput = {
   key?: string;
   menu?: Array<string>;
   snapshot_id?: string;
-  text?: string;
+  text?: string | null;
   window_id?: string;
 };
 

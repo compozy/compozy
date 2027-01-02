@@ -33119,6 +33119,7 @@
             "type": "string"
           },
           "text": {
+            "nullable": true,
             "type": "string"
           },
           "window_id": {
