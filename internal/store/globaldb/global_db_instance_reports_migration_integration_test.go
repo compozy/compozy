@@ -87,12 +87,23 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		for _, item := range []struct{ id, source, agent string }{
 			{"original", "dynamic", "coder"}, {"managed", "config", "coder"}, {"unrelated", "dynamic", "other"},
 		} {
-			f.exec(t, f.a, `INSERT INTO resource_records(kind,id,version,scope_kind,scope_id,owner_kind,owner_id,
+			f.exec(
+				t,
+				f.a,
+				`INSERT INTO resource_records(kind,id,version,scope_kind,scope_id,owner_kind,owner_id,
  source_kind,source_id,spec_json,created_at,updated_at)
  VALUES ('automation.job',?,3,'workspace',?,'daemon','automation',
  'daemon','automation',json_object('profile_id',?,'workspace_id',?,'target_kind','agent_instance',
- 'agent_name',?,'source',?,'enabled',1),?,?)`, item.id, f.x.Source.WorkspaceID, store.DefaultProfileID,
-				f.x.Source.WorkspaceID, item.agent, item.source, store.FormatTimestamp(f.now), store.FormatTimestamp(f.now))
+ 'agent_name',?,'source',?,'enabled',1),?,?)`,
+				item.id,
+				f.x.Source.WorkspaceID,
+				store.DefaultProfileID,
+				f.x.Source.WorkspaceID,
+				item.agent,
+				item.source,
+				store.FormatTimestamp(f.now),
+				store.FormatTimestamp(f.now),
+			)
 		}
 		f.freeze(t)
 		f.x.Generation++
@@ -144,7 +155,12 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		for i := range 2 {
 			if i == 1 {
 				_, member := registerHeartbeatWorkspaceAndSession(t, f.a, "member", "member-session")
-				f.exec(t, f.a, `UPDATE sessions SET parent_session_id='source-main',agent_name='swarm-member' WHERE id=?`, member)
+				f.exec(
+					t,
+					f.a,
+					`UPDATE sessions SET parent_session_id='source-main',agent_name='swarm-member' WHERE id=?`,
+					member,
+				)
 			}
 			plan, err := repo.MovePlan(ctx, &f.x, &res)
 			if err != nil || len(plan.Blockers) != 1 ||
@@ -226,8 +242,13 @@ func TestInstanceMoveRecovery(t *testing.T) {
 		}
 		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:1'`, "0")
 		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='pick:report:0'`, "1")
-		f.want(t, f.b, `SELECT picked_at FROM agent_instance_proposal_picks WHERE report_id='report' AND proposal_index=1
- AND queue_entry_id IS NULL AND target_session_id='' AND event_id='check-event'`, store.FormatTimestamp(f.now))
+		f.want(
+			t,
+			f.b,
+			`SELECT picked_at FROM agent_instance_proposal_picks WHERE report_id='report' AND proposal_index=1
+ AND queue_entry_id IS NULL AND target_session_id='' AND event_id='check-event'`,
+			store.FormatTimestamp(f.now),
+		)
 		for _, tc := range []struct {
 			since time.Time
 			want  int64

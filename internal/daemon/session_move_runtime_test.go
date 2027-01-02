@@ -253,14 +253,22 @@ func projectMoveFixture(
 		},
 	}})
 	for _, id := range []string{"source-main", "another-session"} {
-		if err := db.RegisterSession(ctx, &store.SessionInfo{ID: id, ProfileID: store.DefaultProfileID, AgentName: "reviewer",
-			Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: "active",
-			CreatedAt: now, UpdatedAt: now}); err != nil {
+		if err := db.RegisterSession(
+			ctx,
+			&store.SessionInfo{ID: id, ProfileID: store.DefaultProfileID, AgentName: "reviewer",
+				Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: "active",
+				CreatedAt: now, UpdatedAt: now},
+		); err != nil {
 			t.Fatal(err)
 		}
 	}
-	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID,
-		AgentName: "reviewer", WorkspaceID: project, PermissionCeiling: "{}", CreatedByKind: "human"}, "source-main", 10)
+	instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+		ProfileID:         store.DefaultProfileID,
+		AgentName:         "reviewer",
+		WorkspaceID:       project,
+		PermissionCeiling: "{}",
+		CreatedByKind:     "human",
+	}, "source-main", 10)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -100,7 +100,8 @@ func TestAutomationResourceManagerMoveDefinitions(t *testing.T) {
 		if _, err := source.SetJobEnabled(a.ctx, local.ID, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := source.AdmitMoveDefinitions(a.ctx, &x, &empty, prior); instancemove.Code(err) != instancemove.Blocked {
+		err = source.AdmitMoveDefinitions(a.ctx, &x, &empty, prior)
+		if instancemove.Code(err) != instancemove.Blocked {
 			t.Fatalf("changed job admission = %v", err)
 		}
 		if got, err := source.GetJob(a.ctx, local.ID); err != nil || got.Enabled {
