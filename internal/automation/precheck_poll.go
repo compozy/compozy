@@ -333,6 +333,18 @@ func itemData(item source.Item) (map[string]any, error) {
 	return data, nil
 }
 
+// RetryContinuation reads the latest receipts without polling the source or claiming another fire.
+func (s *SourceChecks) RetryContinuation(ctx context.Context, jobID, runID string, generation int64) (string, error) {
+	p, err := s.Store.AutomationPosition(ctx, jobOwnerKind, jobID)
+	if err != nil {
+		return "", err
+	}
+	if p.PendingRunID != runID || p.Generation != generation || p.ChangeKey == "" {
+		return "", model.ErrPositionChanged
+	}
+	return s.Store.AutomationContinuation(ctx, jobID, p.ChangeKey)
+}
+
 func (s *SourceChecks) Commit(ctx context.Context, o PrecheckOwner, id string) error {
 	p, err := s.Store.AutomationPosition(ctx, o.Kind, o.ID)
 	if err != nil || p.PendingRunID != id {

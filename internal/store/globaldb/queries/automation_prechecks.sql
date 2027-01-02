@@ -50,7 +50,7 @@ WHERE job_id=? AND trigger_id=? AND at>=? ORDER BY at DESC,id DESC LIMIT 50;
 UPDATE automation_discarded_events SET replay_run_id=? WHERE id=? AND replay_run_id='';
 
 -- name: ActiveAutomationChange :one
-SELECT p.owner_id, p.change_key, p.pending_run_id FROM automation_prechecks p
+SELECT p.owner_id, p.change_key, p.pending_run_id, r.attempt FROM automation_prechecks p
 JOIN automation_runs r ON r.id=p.pending_run_id AND r.job_id=p.owner_id
 WHERE p.owner_kind='job' AND p.change_key<>'' AND r.status='running' AND r.session_id=sqlc.arg(session_id)
  AND (r.queue_session_id IS NULL OR r.turn_id=sqlc.arg(turn_id)) LIMIT 1;
@@ -58,13 +58,17 @@ WHERE p.owner_kind='job' AND p.change_key<>'' AND r.status='running' AND r.sessi
 -- name: GetAutomationEffect :one
 SELECT * FROM automation_change_effects WHERE job_id=? AND change_key=? AND effect_digest=?;
 
+-- name: ClaimAutomationReceipt :execrows
+UPDATE automation_change_effects SET run_id=?,attempt=?
+WHERE job_id=? AND change_key=? AND effect_digest=? AND state='confirmed';
+
 -- name: SendAutomationEffect :exec
-INSERT INTO automation_change_effects (job_id,change_key,effect_digest,run_id,tool_id,target,state,at)
-VALUES (?,?,?,?,?,?,'sent',?);
+INSERT INTO automation_change_effects (job_id,change_key,effect_digest,run_id,tool_id,target,state,at,attempt)
+VALUES (?,?,?,?,?,?,'sent',?,?);
 
 -- name: ConfirmAutomationEffect :execrows
 UPDATE automation_change_effects SET state='confirmed',result_json=?,at=?
-WHERE job_id=? AND change_key=? AND effect_digest=? AND run_id=? AND state='sent';
+WHERE job_id=? AND change_key=? AND effect_digest=? AND run_id=? AND attempt=? AND state='sent';
 
 -- name: PreviousAutomationFire :one
 SELECT id,status,metadata_json,scheduled_at FROM automation_runs

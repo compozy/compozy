@@ -264,6 +264,8 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
 6. Switch projects and profiles. Expect no row of the earlier scope, also while the new list loads.
 7. Stop the daemon and select **Show more**. Expect the loaded rows, the error and a retry in that group only.
 8. At 390px in Brazilian Portuguese, expect a readable agent name on the agent home and on this page.
+9. Delete a file after its checkpoint confirms creation but before the first scan. Expect **Confirmed** and **File missing**.
+10. Repeat without a checkpoint. Expect no item for the missing file, even if the agent claimed creation.
 
 ## Replay a week of daily briefings (SC-003)
 
