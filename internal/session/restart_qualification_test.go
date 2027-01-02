@@ -957,18 +957,22 @@ func TestRestartBlockingQuestion(t *testing.T) {
 		)
 	}
 	for _, tc := range []struct {
-		action         string
-		done, boundary bool
+		action                 string
+		done, boundary, cursor bool
 	}{
 		{action: "answer"}, {action: "skip"}, {action: "replace"}, {action: "expire"},
 		{action: "provider done"}, {action: "answer before stop"}, {action: "cancel before stop"},
 		{action: "retry answer"}, {action: "retry skip"},
 		{action: "retry answer", done: true}, {action: "retry skip", done: true},
+		{action: "retry answer", done: true, cursor: true},
 		{action: "retry answer", done: true, boundary: true}, {action: "retry skip", done: true, boundary: true},
 	} {
 		action, name := tc.action, tc.action
 		if tc.done {
 			name += " after provider completion"
+		}
+		if tc.cursor {
+			name += " with a failed delivery cursor read on retry"
 		}
 		if tc.boundary {
 			name += " with only a dispatch boundary"
@@ -1105,7 +1109,7 @@ func TestRestartBlockingQuestion(t *testing.T) {
 					change.Answer, change.AnswerText = storedClarifyAnswer(answer), clarifyAnswerText(&answer)
 					want = "You asked: Which currency?\nThe operator answered: BRL"
 				}
-				retryRestartQuestion(t, h.manager, row, &change, tc.done, tc.boundary)
+				retryRestartQuestion(t, h.manager, row, &change, tc.done, tc.boundary, tc.cursor)
 			case "answer", "provider done":
 				want = raceRestartAnswers(t, h.manager, scope)
 			case "skip":
@@ -1202,7 +1206,7 @@ func requireRestartQuestionTranscript(t *testing.T, m *Manager, sessionID, statu
 
 func retryRestartQuestion(
 	t *testing.T, m *Manager, row *store.SessionInterruption, change *store.PendingInteractionTransition,
-	crash, boundary bool,
+	crash, boundary, cursor bool,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -1243,11 +1247,55 @@ func retryRestartQuestion(
 			t.Fatalf("failed receipt = %+v, %v", failed, err)
 		}
 	}
+	if cursor {
+		retry, next := leaseRestartInput(t, m, failed, nil)
+		failed = failRecordedRestartInput(t, m, retry, &next, true)
+	}
 	retryFailedRestart(t, m, failed)
 	skipped, err := m.restartEventExists(ctx, row.SessionID, row.TurnID, restartSkippedEvent)
 	if err != nil || skipped {
 		t.Fatalf("skipped answered turn = %t, %v", skipped, err)
 	}
+}
+
+// The queue owner must record the failure after the input reaches the transcript.
+// Fail one cursor read or let the test provider refuse the prompt.
+func failRecordedRestartInput(
+	t *testing.T, m *Manager, active *Session, entry *store.SessionInputQueueEntry, cursor bool,
+) *store.SessionInterruption {
+	t.Helper()
+	ctx := t.Context()
+	var fault atomic.Bool
+	recorder := active.recorderHandle()
+	if cursor {
+		active.mu.Lock()
+		active.recorder = &maxSequenceHookRecorder{
+			EventRecorder: recorder,
+			read: func(ctx context.Context) (int64, error) {
+				if fault.CompareAndSwap(false, true) {
+					return 0, errors.New("cannot read the delivery cursor")
+				}
+				return recorder.MaxEventSequence(ctx)
+			},
+		}
+		active.mu.Unlock()
+	}
+	m.dispatchQueuedInput(ctx, func() {}, active.ID, active, queuedInputFromEntry(entry))
+	if cursor {
+		active.mu.Lock()
+		active.recorder = recorder
+		active.mu.Unlock()
+	}
+	m.releaseBootReservations()
+	inputs, err := m.Events(ctx, active.ID, store.EventQuery{TurnID: entry.TurnID, Type: acp.EventTypeSyntheticReentry})
+	if err != nil || len(inputs) != 1 || fault.Load() != cursor {
+		t.Fatalf("saved inputs = %d, cursor failure = %t, %v", len(inputs), fault.Load(), err)
+	}
+	failed, err := m.interruptions().SessionInterruption(ctx, active.ID, "")
+	if err != nil || failed == nil || failed.InputID != entry.ID || failed.Reason != restartDispatchFailed {
+		t.Fatalf("failed dispatch = %+v, %v", failed, err)
+	}
+	return failed
 }
 
 func finishRestartQuestionTurn(

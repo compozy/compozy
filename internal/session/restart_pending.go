@@ -70,7 +70,7 @@ func (m *Manager) qualifyPendingRestart(
 	if err != nil {
 		return checkpoint, false, err
 	}
-	if found && boundary.TurnID != checkpoint.TurnID {
+	if found && boundary.TurnID != checkpoint.TurnID && retry == nil {
 		checkpoint.Reason = restartSupersededReason
 		return checkpoint, false, m.appendRestartEvent(ctx, meta, restartSkippedEvent, checkpoint,
 			"A newer turn started before restart recovery.")
