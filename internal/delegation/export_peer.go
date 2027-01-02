@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -66,22 +67,43 @@ func (p *Peer) writeExport(
 	}
 }
 
+// A short body can mean a lost tunnel. Digest, storage and signature errors stay local.
+type exportReader struct {
+	body      io.Reader
+	remaining int64
+	current   func() bool
+}
+
+func (r *exportReader) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	r.remaining -= int64(n)
+	if err != nil && (!errors.Is(err, io.EOF) || r.remaining > 0) && !r.current() {
+		return n, computers.ErrOffline
+	}
+	return n, err
+}
+
 func (c *Client) readExport(
 	ctx context.Context,
-	id remoteproto.ComputerID,
+	link computers.Link,
 	request, path string,
 	resp *http.Response,
 ) (Answer, error) {
 	var size int64
-	if err := binary.Read(resp.Body, binary.BigEndian, &size); err != nil || size <= 0 || size > maxControl {
+	body := &exportReader{body: resp.Body, remaining: 8, current: func() bool { return link.Current(ctx) }}
+	if err := binary.Read(body, binary.BigEndian, &size); err != nil {
+		return Answer{}, err
+	}
+	if size <= 0 || size > maxControl {
 		return Answer{}, errInvalid
 	}
 	raw := make([]byte, size)
-	if _, err := io.ReadFull(resp.Body, raw); err != nil {
+	body.remaining = size
+	if _, err := io.ReadFull(body, raw); err != nil {
 		return Answer{}, err
 	}
 	device := remoteproto.DeviceID(resp.Header.Get(deviceHeader))
-	if err := c.Host.VerifyExport(ctx, id, device, request, resp.Header.Get(proofHeader), raw); err != nil {
+	if err := c.Host.VerifyExport(ctx, link.ID(), device, request, resp.Header.Get(proofHeader), raw); err != nil {
 		return Answer{}, err
 	}
 	var a Answer
@@ -91,34 +113,43 @@ func (c *Client) readExport(
 	if a.Part == nil {
 		return a, nil
 	}
+	if err := c.validateExportPart(&a, path); err != nil {
+		return Answer{}, err
+	}
+	part := a.Part
+	body.remaining = part.Size
+	if err := receivePart(filepath.Dir(path), path, part, body); err != nil {
+		return Answer{}, errors.Join(err, ctx.Err())
+	}
+	return a, nil
+}
+
+func (c *Client) validateExportPart(a *Answer, path string) error {
 	part := a.Part
 	if path == "" || part.Size < 0 {
-		return Answer{}, errInvalid
+		return errInvalid
 	}
 	switch part.Kind {
 	case factsPart:
 		if part.Size > maxFacts {
-			return Answer{}, errInvalid
+			return errInvalid
 		}
 	case filesPart:
 		if part.Size > worktree.MaxPackBytes {
-			return Answer{}, errInvalid
+			return errInvalid
 		}
 	case bundlePart:
 		if a.Limit > 0 && part.Size > a.Limit {
-			return Answer{}, &worktree.ErrCodeTooLarge{Size: part.Size, Limit: a.Limit}
+			return &worktree.ErrCodeTooLarge{Size: part.Size, Limit: a.Limit}
 		}
 		if c.BundleLimit > 0 && part.Size > c.BundleLimit {
-			return Answer{}, &worktree.ErrCodeTooLarge{Size: part.Size, Limit: c.BundleLimit}
+			return &worktree.ErrCodeTooLarge{Size: part.Size, Limit: c.BundleLimit}
 		}
 	default:
-		return Answer{}, errInvalid
+		return errInvalid
 	}
 	if part.Digest == "" {
-		return Answer{}, errInvalid
+		return errInvalid
 	}
-	if err := receivePart(filepath.Dir(path), path, part, resp.Body); err != nil {
-		return Answer{}, errors.Join(err, ctx.Err())
-	}
-	return a, nil
+	return nil
 }

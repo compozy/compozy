@@ -37,22 +37,24 @@ import (
 )
 
 type peerLink struct {
-	target              *delegation.Target
-	ctx                 context.Context
-	router              http.Handler
-	key                 ed25519.PrivateKey
-	db                  *globaldb.GlobalDB
-	lost                bool
-	offline             bool
-	checkout, childPath string
-	input               *delegation.Request
+	target                *delegation.Target
+	ctx                   context.Context
+	router                http.Handler
+	key                   ed25519.PrivateKey
+	db                    *globaldb.GlobalDB
+	lost                  bool
+	offline               bool
+	checkout, childPath   string
+	projectRoot           string
+	cutExport, disconnect bool
+	input                 *delegation.Request
 }
 
 func (l *peerLink) Link(context.Context, remoteproto.ComputerID) (computers.Link, error) {
 	return l, nil
 }
 func (l *peerLink) ID() remoteproto.ComputerID       { return "target" }
-func (l *peerLink) Current(ctx context.Context) bool { return ctx.Err() == nil }
+func (l *peerLink) Current(ctx context.Context) bool { return ctx.Err() == nil && !l.offline }
 func (l *peerLink) Reach(context.Context) (remoteproto.AgentReach, error) {
 	return remoteproto.AgentReach{Protocol: remoteproto.AgentReachProtocol, Nonce: "current"}, nil
 }
@@ -119,7 +121,16 @@ func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (*http
 		l.lost = false
 		return nil, computers.ErrRequestFailed
 	}
-	return rec.Result(), nil
+	return l.response(rec, req.URL.Path), nil
+}
+
+func (l *peerLink) response(rec *httptest.ResponseRecorder, path string) *http.Response {
+	if l.cutExport && path == delegation.PeerPath+"export" && rec.Body.Len() > 0 {
+		rec.Body.Truncate(rec.Body.Len() - 1)
+		l.cutExport = false
+		l.offline = l.disconnect
+	}
+	return rec.Result()
 }
 
 func newPeerLink(t *testing.T) (*peerLink, *delegation.Client) {
@@ -219,6 +230,8 @@ func TestPrivateDelegationRoute(t *testing.T) {
 	t.Run("Should resume a pending export after the target worktree is gone", peerInterruptedReturn)
 	t.Run("Should keep text and imported code after unlink during the file return", peerRemovedReturn)
 	t.Run("Should exclude an unavailable snapshot from retry", peerCaptureFailure)
+	t.Run("Should return both parts without the parent checkout", peerMissingParent)
+	t.Run("Should distinguish a lost tunnel from a short export on an open link", peerShortExport)
 	t.Parallel()
 	t.Run(
 		"Should accept the file limit, reject excess bytes and recover a partial upload (IT-015)",
@@ -378,7 +391,7 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		RequestJson:   "{}",
 	}
 	if l.input != nil {
-		raw, err := json.Marshal(map[string]any{"Wire": l.input, "Checkout": l.checkout})
+		raw, err := json.Marshal(map[string]any{"Wire": l.input, "Checkout": l.checkout, "ProjectRoot": l.projectRoot})
 		if err != nil {
 			t.Fatal(err)
 		}

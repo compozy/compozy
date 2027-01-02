@@ -60,7 +60,7 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		bundle, err := s.Trees.CaptureSubagentBundle(ctx, e.req.Checkout, worktree.SubagentBundleOptions{
+		bundle, err := s.Trees.CaptureSubagentBundle(ctx, e.req.ProjectRoot, worktree.SubagentBundleOptions{
 			Head:           e.req.Wire.Head,
 			KnownCommits:   t.Prepared.KnownCommits,
 			BundlePath:     path,

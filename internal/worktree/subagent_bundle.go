@@ -144,15 +144,3 @@ func (s *Service) ImportSubagentReturn(
 	}
 	return ref, nil
 }
-
-func (s *Service) DeleteSubagentRef(ctx context.Context, path, id string) error {
-	git, err := s.moveGit(path)
-	if err != nil {
-		return err
-	}
-	ref, err := git.privateRef(ctx, subagentRefPrefix, id)
-	if err != nil {
-		return err
-	}
-	return git.command(ctx, "update-ref", "--no-deref", "-d", ref)
-}

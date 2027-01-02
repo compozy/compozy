@@ -199,7 +199,11 @@ func TestSubagentGit(t *testing.T) {
 			checkMoveEqual(t, f.git(f.source, "rev-parse", ref), head)
 		}
 		checkMoveEqual(t, f.git(f.source, "for-each-ref", "--format=%(refname)", "refs/compozy/"), subagentRefPrefix+id)
-		if err := s.DeleteSubagentRef(ctx, f.source, id); err != nil {
+		if err := s.DeleteReturnedCommit(ctx, f.source, id, base); err != nil {
+			t.Fatal(err)
+		}
+		checkMoveEqual(t, f.git(f.source, "rev-parse", subagentRefPrefix+id), head)
+		if err := s.DeleteReturnedCommit(ctx, f.source, id, head); err != nil {
 			t.Fatal(err)
 		}
 		checkMoveEqual(t, f.git(f.source, "for-each-ref", "refs/compozy/"), "")

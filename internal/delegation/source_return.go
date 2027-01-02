@@ -198,7 +198,7 @@ func (s *Source) importCode(ctx context.Context, e *sendEntry, r *receipt, dir s
 		}
 		ref, err := s.Trees.ImportSubagentReturn(
 			ctx,
-			e.req.Checkout,
+			e.req.ProjectRoot,
 			e.row.SubagentID,
 			r.Code.HeadSHA,
 			b,
@@ -235,7 +235,7 @@ func (s *Source) importFiles(ctx context.Context, e *sendEntry, r *receipt, dir 
 	pack := r.Result.Output.Pack
 	pack.Path = filepath.Join(s.Home, "subagents", e.row.SubagentID, filesPart)
 	return s.publishPart(ctx, e, func() error {
-		if err := s.Trees.ReadReturnedPack(ctx, file, e.req.Checkout, &e.req.Wire.Pack, &pack); err != nil {
+		if err := s.Trees.ReadReturnedPack(ctx, file, e.req.ProjectRoot, &e.req.Wire.Pack, &pack); err != nil {
 			return err
 		}
 		r.Files.Path = pack.Path

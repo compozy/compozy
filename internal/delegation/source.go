@@ -128,7 +128,7 @@ func (s *Source) Begin(
 		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, string(computers.NoAnswer))
 	}
 	if to.Named {
-		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.Checkout); err != nil {
+		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.ProjectRoot); err != nil {
 			return store.SessionSubagent{}, false, err
 		}
 		fixed.Choice = d
@@ -193,14 +193,14 @@ func (s *Source) reserve(
 	if err := place(row, fixed, &fixed.Choice); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	if err := s.Trees.PinSubagentCommit(ctx, fixed.Checkout, journal.DelegationID, fixed.Wire.Head); err != nil {
+	if err := s.Trees.PinSubagentCommit(ctx, fixed.ProjectRoot, journal.DelegationID, fixed.Wire.Head); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	saved, created, err := s.DB.ReserveRemoteSubagent(ctx, row, &journal)
 	if !created || err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.Checkout, journal.DelegationID))
+		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.ProjectRoot, journal.DelegationID))
 	}
 	return saved, created, err
 }

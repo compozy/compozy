@@ -218,7 +218,7 @@ func (c *Client) send(
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if op == exportOp && resp.StatusCode == http.StatusOK {
-		return c.readExport(ctx, link.ID(), proof, path, resp)
+		return c.readExport(ctx, link, proof, path, resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxControl+1))
 	if err != nil {

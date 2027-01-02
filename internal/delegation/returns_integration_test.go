@@ -99,6 +99,7 @@ func (l *peerLink) prepareTree(t *testing.T) func(string, ...string) string {
 		return strings.TrimSpace(string(out))
 	}
 	l.checkout = t.TempDir()
+	l.projectRoot = l.checkout
 	l.childPath = t.TempDir()
 	git(l.checkout, "init", "--object-format=sha1")
 	if err := os.WriteFile(filepath.Join(l.checkout, ".gitignore"), []byte("qa/\n"), 0600); err != nil {
@@ -395,5 +396,80 @@ func peerCaptureFailure(t *testing.T) {
 	}
 	if err := s.RetryReturn(t.Context(), "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
 		t.Fatal(err)
+	}
+}
+
+func peerMissingParent(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	git := l.prepareTree(t)
+	l.checkout = t.TempDir()
+	git(l.projectRoot, "worktree", "add", "--detach", l.checkout, "HEAD")
+	s := l.settledChild(t, c)
+	git(l.projectRoot, "worktree", "remove", l.checkout)
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, f := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if f.Code.State != "returned" || f.Code.Merge != "unknown" || files == nil || files.State != "returned" ||
+		git(l.projectRoot, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") {
+		t.Fatalf("missing parent: %+v, files %+v", f.Code, files)
+	}
+	data, err := os.ReadFile(filepath.Join(files.Path, "qa", "report"))
+	if err != nil || string(data) != "original" {
+		t.Fatalf("returned report: %q, %v", data, err)
+	}
+}
+
+type shortBundle struct {
+	*delegation.Client
+	link *peerLink
+}
+
+func (c shortBundle) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	if call.Export == "bundle" {
+		c.link.cutExport = true
+	}
+	return c.Client.Send(ctx, target, op, call, path)
+}
+
+func peerShortExport(t *testing.T) {
+	t.Parallel()
+	for _, disconnect := range []bool{false, true} {
+		l, c := newPeerLink(t)
+		l.prepareTree(t)
+		s := l.settledChild(t, c)
+		l.disconnect = disconnect
+		s.Client = shortBundle{Client: c, link: l}
+		err := s.Dispatch(t.Context(), "sub")
+		row, f := l.returnState(t)
+		if !disconnect {
+			files := session.SubagentFileReturn(&row)
+			if err != nil || row.SettledAt == nil || f.Code.State != "failed" || f.Code.ExpiresAt == nil ||
+				files == nil ||
+				files.State != "returned" {
+				t.Fatalf("short export on a current link: %+v, files %+v, %v", f, files, err)
+			}
+			continue
+		}
+		if !errors.Is(err, computers.ErrOffline) || row.SettledAt != nil || f.Connection != "offline" ||
+			f.Code.State != "pending" {
+			t.Fatalf("lost tunnel: %+v, %v", f, err)
+		}
+		l.offline = false
+		s.Client = c
+		if err := s.Dispatch(t.Context(), "sub"); err != nil {
+			t.Fatal(err)
+		}
+		row, f = l.returnState(t)
+		if row.SettledAt == nil || f.Code.State != "returned" {
+			t.Fatalf("resume: %+v", f.Code)
+		}
 	}
 }
