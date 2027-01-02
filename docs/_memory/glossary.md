@@ -969,7 +969,7 @@ An operator-declared kind of proposal in `HEARTBEAT.md` `actions`, with instruct
 
 ### Auto-accept
 
-An action flag (`auto_accept: true`; UI "Do it without asking me"). The daemon picks matching proposals without the operator when the check-in authority is approved, bounded by `[agents.always_on].auto_accept_per_day` and the main session's queue. A proposal it does not pick records why (`limit`, `queue_full`, `unapproved`, `no_main`) when the report is published. Not a permission mode and not "auto-approve".
+An action flag (`auto_accept: true`; UI "Do it without asking me"). The daemon picks matching proposals without the operator when the check-in authority is approved, bounded by `[agents.always_on].auto_accept_per_day` and the main session's queue. A schedule with an operator's [linked action](#linked-action) can run that action without the flag. A proposal it does not pick records why (`limit`, `queue_full`, `unapproved`, `no_main`) when the report is published. Not a permission mode and not "auto-approve".
 
 ### Pick
 
@@ -1044,10 +1044,119 @@ A commitment (`commitment`) or expected reply (`reply`) for one instance.
 A conversation entry needs an exact quote. A manual entry can omit the quote and deadline.
 The agent checks the source before a reminder. Only the operator can dismiss an item.
 
+### Expected answer
+
+The answer that closes a follow-up (`expects`): a reply (`reply`, default), an approval (`approval`) or a file (`item`).
+The daemon records the answer as `accepted`, `refused` or `unclear`. Only the operator can close an approval by hand.
+**UI label:** the panel names the answer, for example "Approval from Ana" / "Aprovação de Ana".
+
+### Incomplete check
+
+A check-in with at least one read that failed and did not succeed later (`read_status: "incomplete_read"`).
+The report names the failed reads. An incomplete check never means that nothing changed.
+It is not a failed read of a [check before a job](#check-before-a-job), which has its own result.
+
+### Linked action
+
+One approved [check-in action](#check-in-action) that a **Check quietly** schedule can run (`action_id`). Triage can only read and propose it.
+The operator's link permits the run without `auto_accept`. Links from agents, packages and files need the flag.
+**UI label:** "Then run" / "Depois, executar".
+
+### Check before a job
+
+A read of one source that decides whether a scheduled job starts. The wire, CLI and config name is `precheck`.
+The first read sets a baseline. Later reads start the job only for a change. Each job keeps its own source position.
+Use **check** in UI text and errors. Keep `precheck` for the field, the verb and `[automation.prechecks]`.
+**UI label:** "Check first" / "Verificar antes". Do not call it a check-in, which is a run of the agent.
+
+### Trigger template
+
+A source reader with its fields, operators and sample that a trigger can use (`template_id`). It supplies the `source.changed` event.
+Extensions can declare templates. It is not a prompt template.
+**UI label:** "Ready triggers" / "Gatilhos prontos" for the choices in the editor.
+
+### Filter rule and discarded event
+
+A **filter rule** compares one event field with a value (`filter_rules`). All rules must pass. The older `filter` map compares exact values.
+A **discarded event** matched the event and the scope but failed a rule. Only the operator can run it again.
+**UI label:** "Only if" / "Somente se" for the rules, "Discarded events" / "Eventos descartados" and "Run anyway" / "Executar mesmo assim".
+
+### Day card
+
+One card for each agent and local day that joins the **Always send a report** schedules (`day_card`). Each schedule has a section.
+A later report updates the card instead of adding another report to the conversation. Each report stays in the history.
+**UI label:** "Today" / "Hoje" in the companion panel. Use "day card" / "cartão do dia" in text.
+
 ### Held proposal kind
 
-A temporary pause for one kind of proposal after repeated dismissals.
-**Show again** ends the pause. The pause does not hide approval requests, login failures or follow-ups with deadlines.
+A temporary pause for new proposals of one kind (`held_until`, `hold_reason`). Repeated dismissals or ignored proposals start it.
+An **ignored** proposal appeared on the screen and got no answer for 24 hours.
+A pick or the release control ends the pause. The pause does not hide approval requests, login failures or follow-ups with deadlines.
+**UI label:** "Return to normal pace" / "Voltar ao ritmo normal" for the release control.
+
+### Daily notice limit
+
+The number of notices that one agent can send in its local day (`notices_per_day`). Reports and direct notices share it.
+The day card keeps the notices above the limit without an alert (`held-daily`). Questions, approvals and failures do not count.
+**UI label:** "Daily notices per agent" / "Avisos diários por agente" for the setting and "Notices without an alert" / "Avisos sem alerta" in the card. Use **notice** / **aviso**, not "notification", for this count.
+
+### Linked Goal
+
+A Goal that the operator starts in the main session of an always-on agent and that runs in a separate session.
+The main session keeps the controls after a rotation. In a Git project, the Goal uses its own worktree.
+In Portuguese, use "meta vinculada". Do not call it a background Goal or a subagent.
+
+### Agent team
+
+The open [Swarm](#swarm) that an always-on agent leads from its main session. The agent pays for its members.
+**UI label:** "Team" / "Equipe" in the companion panel, and "Agent teams" / "Equipes dos agentes" in Settings.
+A person in the team is a **member** / **membro**, not "integrante".
+
+### Spend owner
+
+The always-on agent that pays for a turn (`spend_instance_id`). The linked Goal, its children and the members of a team keep the same owner.
+The daemon records it when the turn starts. A later change of session does not move a past cost.
+
+### Reserve model
+
+One model in the ordered list that an agent can use when its own model is unavailable. The field is `fallback_chain`.
+A **temporary model change** (`limit_fallback`) uses the next reserve model when a provider limit lasts at least `min_wait`.
+The original model returns after the limit resets. A personal model selection ends the temporary change.
+**UI label:** "Reserve models" / "Modelos reserva". Keep "fallback" for the field, the config table and the reference docs.
+
+### Desktop app permission
+
+The permission of one agent to use one app on this computer, in one project and profile (`native_app_grants`).
+**Read** lists windows and reads them. **Control** also opens the app and sends input. Only the operator can give it.
+Full access and saved tool approvals cannot replace it. **Stop** blocks input until the next message to that agent.
+**UI label:** "Desktop apps" / "Apps do computador", "Read" / "Ler" and "Control" / "Controlar". The wire name is `native_apps`.
+Do not use "desktop app" alone for the CompozyOS program in the same paragraph. Write "the CompozyOS desktop app".
+
+### First task
+
+A short task from a fixed catalog that a person can run without a prompt (`first_task`). It has read limits and a three-minute limit.
+It has no native tool. A **routine** from its result is a suggestion that only a person can accept.
+In Portuguese, use "primeira tarefa".
+
+### Agent import
+
+A copy of an agent from Hermes, OpenClaw or OpenBot into a global definition. Only a person can start it.
+The preview separates what enters from what stays out, with a reason for each item. Imported routines stay paused.
+**UI label:** "Enters" / "Entra" and "Stays out" / "Fica de fora". Do not confuse it with a [moved session](#moved-session).
+
+### Agent delivery
+
+A file, a report file or a pull request that an agent produced (`kind`). The `proof` field gives the strength of the evidence.
+**Confirmed** (`proven`) means that the daemon observed the file change or the pull request. It does not mean that the work is correct.
+**Stated by the agent** (`declared`) means that only the agent reported it. Do not write "verified" for either value.
+**UI label:** "Deliveries" / "Entregas", "Confirmed" / "Confirmado" and "Stated by the agent" / "Declarado pelo agente".
+
+### Memory change
+
+One recorded edit of the memory of an agent, with its author and the lines that it touched. Only the operator can undo it.
+**Undo** restores one change and keeps later notes. **Older versions** restores the complete file and removes later notes.
+A **joined note** is the result of two notes that the daily maintenance (`memory_tidy`) united. It keeps the sources of both.
+**UI label:** "Changes" / "Mudanças", "Undo" / "Desfazer" and "Older versions" / "Versões anteriores". In Portuguese, use "unir", not "juntar".
 
 ### Learned note
 
@@ -1065,6 +1174,8 @@ A **monthly limit** caps autonomous work for one instance or all agents by token
 
 A check for evidence that the agent completed a request. Activity shows **Done**, **Waiting**, **Blocked** or **Needs you**.
 **Delivery not checked** means that verification was unavailable.
+The **gap** (`gap`) names the missing result or proof. The **next step** (`next_action`) suggests one action and gives no permission.
+It checks one turn. An [agent delivery](#agent-delivery) is an item in the list of finished work.
 The **repeat limit** stops consecutive identical tool calls with identical results. Waits and monitors do not count.
 
 ### Approval reminder

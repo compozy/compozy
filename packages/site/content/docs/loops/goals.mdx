@@ -44,6 +44,7 @@ Reuse the ID and objective to retry the same request after a restart.
 
 For history, use `GET /api/agent-instances/{id}/goals` over HTTP or UDS. The response contains `goals` and `next_offset`.
 The page size defaults to 50. Set `limit` from 1 to 100. Pass `next_offset` as `offset` or CLI `--offset` until it is null.
+Agents can use `compozy__agent_instance_goals`.
 
 ## Start and inspect
 
