@@ -484,6 +484,7 @@ func TestRegisterRoutesCoversTechSpecEndpoints(t *testing.T) {
 			"DELETE /api/workspaces/:workspace_id/subagents/:subagent_id",
 			"GET /api/workspaces/:workspace_id/subagents/:subagent_id",
 			"POST /api/workspaces/:workspace_id/subagents/:subagent_id/cancel",
+			"POST /api/workspaces/:workspace_id/subagents/:subagent_id/return",
 			"POST /api/workspaces/:workspace_id/subagents/:subagent_id/archive",
 			"POST /api/workspaces/:workspace_id/subagents/:subagent_id/unarchive",
 			"PATCH /api/workspaces/:workspace_id/subagents/:subagent_id",

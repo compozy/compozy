@@ -179,8 +179,8 @@ func (s *subagentService) removeSubagent(
 				return nil, nil, fmt.Errorf("subagent delete: remove row %q: %w", target.id, err)
 			}
 		}
-		if row.FilesJSON != "" {
-			s.removeFiles(ctx, row.ID, true)
+		if row.FilesJSON != "" || row.RemoteJSON != "" {
+			s.clearSubagentArtifacts(ctx, row.ID)
 		}
 		s.cancelQueuedStart(row.ID)
 		wakeErr := s.rewriteDeletedWake(ctx, row.ParentSessionID)

@@ -106,7 +106,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		}
 	}
 	return session.SubagentRequest{
-		Files: in.Files, ReturnFiles: in.ReturnFiles,
+		Computer: strings.TrimSpace(in.Computer), Files: in.Files, ReturnFiles: in.ReturnFiles,
 		SignalKeys:      in.SignalKeys,
 		PriorSubagentID: strings.TrimSpace(in.PriorSubagentID),
 		Handoff:         handoff,

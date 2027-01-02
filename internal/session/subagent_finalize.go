@@ -272,7 +272,7 @@ func (s *subagentService) finalizeAvailable(
 	if err != nil {
 		return err
 	}
-	result, truncated := limitSubagentResult(turn.Text, limit)
+	result, truncated := LimitSubagentResult(turn.Text, limit)
 	activity := store.SubagentChildActivityIdle
 	if child.Info.State == StateStopped {
 		activity = store.SubagentChildActivityStopped
@@ -332,7 +332,7 @@ func childSettledStatus(child *Info, badge Badge) (string, *string) {
 	}
 }
 
-func limitSubagentResult(text string, limit int) (string, bool) {
+func LimitSubagentResult(text string, limit int) (string, bool) {
 	if limit <= 0 || len(text) <= limit {
 		return text, false
 	}

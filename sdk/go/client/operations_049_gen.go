@@ -11,6 +11,33 @@ import (
 	"strings"
 )
 
+// StartBrowserSessionParams carries the path, query, and header parameters.
+type StartBrowserSessionParams struct {
+	DPoP string `url:"DPoP"`
+}
+
+// StartBrowserSession Redeem a hosted sign-in code
+func (c *Client) StartBrowserSession(ctx context.Context, params StartBrowserSessionParams, body BrowserSessionRequest) (*BrowserSessionResponse, error) {
+	path := "/remote/v1/browser/session"
+	headers := http.Header{}
+	headers.Set("DPoP", params.DPoP)
+	var out BrowserSessionResponse
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StartComputerMove Start a session move to another computer
+func (c *Client) StartComputerMove(ctx context.Context, body StartComputerMoveRequest) (*StartComputerMoveResponse, error) {
+	path := "/api/session-moves"
+	var out StartComputerMoveResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // StartComputerUpdateParams carries the path, query, and header parameters.
 type StartComputerUpdateParams struct {
 	ID string `url:"id"`
@@ -413,33 +440,6 @@ func (f StreamGlobalSessionFrame) AsTranscriptSnapshotPayload() (*TranscriptSnap
 // AsTranscriptDeltaPayload decodes this payload as TranscriptDeltaPayload.
 func (f StreamGlobalSessionFrame) AsTranscriptDeltaPayload() (*TranscriptDeltaPayload, error) {
 	var out TranscriptDeltaPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsGoalSnapshotChangedPayload decodes this payload as GoalSnapshotChangedPayload.
-func (f StreamGlobalSessionFrame) AsGoalSnapshotChangedPayload() (*GoalSnapshotChangedPayload, error) {
-	var out GoalSnapshotChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsSessionCommandsChangedPayload decodes this payload as SessionCommandsChangedPayload.
-func (f StreamGlobalSessionFrame) AsSessionCommandsChangedPayload() (*SessionCommandsChangedPayload, error) {
-	var out SessionCommandsChangedPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsErrorPayload decodes this payload as ErrorPayload.
-func (f StreamGlobalSessionFrame) AsErrorPayload() (*ErrorPayload, error) {
-	var out ErrorPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

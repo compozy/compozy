@@ -4,6 +4,58 @@ package contracts
 
 import "time"
 
+// WindowManagerTabSplitPayload observes one durable topology mutation.
+type WindowManagerTabSplitPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerTabUnsplitPayload observes one durable topology mutation.
+type WindowManagerTabUnsplitPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerWindowClosedPayload observes one durable topology mutation.
+type WindowManagerWindowClosedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
+// WindowManagerWindowMovedPayload observes one durable topology mutation.
+type WindowManagerWindowMovedPayload struct {
+	Event       HookEvent            `json:"event"`
+	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
+	WorkspaceID string               `json:"workspace_id"`
+	Revision    uint64               `json:"revision"`
+	CommandID   string               `json:"command_id"`
+	Changes     WindowManagerChanges `json:"changes"`
+	Actor       WindowManagerActor   `json:"actor"`
+	Origin      string               `json:"origin,omitempty"`
+}
+
 // WindowManagerWindowOpenedPayload observes one durable topology mutation.
 type WindowManagerWindowOpenedPayload struct {
 	Event       HookEvent            `json:"event"`

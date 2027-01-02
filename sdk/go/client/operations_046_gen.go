@@ -106,6 +106,32 @@ func (c *Client) RetryProfileOperation(ctx context.Context, params RetryProfileO
 	return &out, nil
 }
 
+// ReturnSubagentParams carries the path, query, and header parameters.
+type ReturnSubagentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SubagentID  string  `url:"subagent_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ReturnSubagent Retry failed subagent returns
+func (c *Client) ReturnSubagent(ctx context.Context, params ReturnSubagentParams) (*SubagentPayload, error) {
+	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SubagentPayload
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RevertAgentSkillReviewParams carries the path, query, and header parameters.
 type RevertAgentSkillReviewParams struct {
 	ID      string  `url:"id"`
@@ -421,23 +447,4 @@ func (c *Client) RollbackAgentSoul(ctx context.Context, params RollbackAgentSoul
 // RollbackProviderAdapterParams carries the path, query, and header parameters.
 type RollbackProviderAdapterParams struct {
 	ProviderID string `url:"provider_id"`
-}
-
-// RollbackProviderAdapter Use the previous adapter version for new sessions
-func (c *Client) RollbackProviderAdapter(ctx context.Context, params RollbackProviderAdapterParams) (*ProviderAdapterResponse, error) {
-	path := "/api/providers/{provider_id}/adapter/rollback"
-	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
-	var out ProviderAdapterResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RunLoopParams carries the path, query, and header parameters.
-type RunLoopParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Name        string  `url:"name"`
-	Dry         *bool   `url:"dry"`
-	Profile     *string `url:"profile"`
 }

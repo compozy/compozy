@@ -279,6 +279,36 @@ O worktree isolado permanece após conclusão, cancelamento, parada da sessão p
 
 Campos de conclusão, inclusive `pull_request_status`, ficam ausentes durante a execução da filha. Ao final, o status de PR `unknown` indica consulta indisponível ou falha no serviço de hospedagem. Um PR ainda pode existir.
 
+## Execute um subagente em outro computador
+
+Passe o nome ou ID de um computador vinculado a `compozy__subagent_delegate`. Use `computer: "local"` para selecionar este computador.
+
+```json
+{
+  "computer": "lab",
+  "isolation": "worktree",
+  "task": "Corrija o parser e faça commit. Grave o relatório de testes em qa/report.txt.",
+  "return_files": ["qa/report.txt"]
+}
+```
+
+Os dois computadores precisam do projeto. O destino precisa do agente, provedor, modelo, skills e servidores MCP necessários.
+Um comando de preparação no destino exige acesso total. O destino usa a própria conta do provedor.
+Computadores com a mesma conta compartilham a cota.
+A sessão pai precisa de acesso ao computador. Check-ins e sessões com restrições de pasta não podem enviar subagentes.
+Os arquivos listados saem deste computador. Não inclua segredos nesses arquivos.
+A worktree começa no commit selecionado. As alterações sem commit ficam aqui.
+O subagente remoto só pode delegar no próprio computador.
+
+Consulte `computer` em `compozy__subagent_status` para ver destino, conta, último contato e `waiting_for`.
+Use `session_id`, `workspace_id` e o nome do computador para consultar o histórico ou responder a uma solicitação.
+O campo local `child_session_id` fica nulo. O trabalho pode estar em execução mesmo sem confirmação de início.
+A parada fica pendente até chegar ao destino. Se a resposta se perder, evite enviar a tarefa de novo.
+
+Quando uma linha remota ativa tem `code_return`, os resultados estão em trânsito.
+A sessão pai recebe um resultado após os dois retornos. A espera síncrona que lê o resultado evita outro aviso.
+Consulte [commits e arquivos recebidos](/docs/sessions/isolated-subagents).
+
 ## Envie arquivos ignorados
 
 Com `isolation: "worktree"`, use `files` para entradas ignoradas e `return_files` para saídas relativas à nova worktree.
@@ -307,7 +337,7 @@ Se o resultado do subagente não passar na verificação ou precisar de outra ro
 
 Os campos `handoff.objections` e `handoff.findings` aceitam até 40.000 caracteres cada. O campo `handoff.files` aceita até 64 caminhos de 1.024 caracteres cada. A tarefa e a passagem de contexto formatada compartilham o limite de 120.000 caracteres do prompt.
 
-Com `isolation: "worktree"` e sem `base_ref`, o novo worktree começa na branch do subagente anterior com as alterações já registradas em commits. Um valor explícito de `base_ref` tem prioridade. Se o subagente anterior usou isolamento compartilhado, o HEAD do solicitante continua sendo o padrão. Se ele usou isolamento por worktree e ainda não tiver uma branch associada, a delegação retorna `invalid_request`.
+Com `isolation: "worktree"` e sem `base_ref`, a nova worktree usa a branch do subagente local anterior. Para um subagente remoto, usa o commit recebido. Um valor explícito de `base_ref` tem prioridade. Se o subagente anterior usou isolamento compartilhado, o HEAD do solicitante continua sendo o padrão. Se o subagente local isolado ainda não tiver uma branch, a delegação retorna `invalid_request`.
 
 ## Mensagens para agentes sempre ativos
 

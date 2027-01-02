@@ -88,6 +88,11 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 		if answer.State == nil || answer.State.ID != next.DelegationID || !stopped(answer.State) {
 			return computers.ErrRequestFailed
 		}
+		if next.Attached == 0 && answer.State.Phase == settled {
+			if err := s.sendClose(ctx, e, []string{factsPart, bundlePart, filesPart}); err != nil {
+				return err
+			}
+		}
 		if next.Attached == 1 {
 			if answer.State.Phase == settled {
 				return s.apply(ctx, e, answer.State)
@@ -191,7 +196,7 @@ func (s *Source) schedule(
 	groups := map[string][]store.SourceDelegation{}
 	for i := range rows {
 		r := &rows[i]
-		if r.Attached == 1 && (r.Phase == returning || r.Phase == running && r.CancelRequestedAt == "") {
+		if r.Attached == 1 && r.Phase == running && r.CancelRequestedAt == "" {
 			key := "read/" + r.DelegationID
 			if !s.retry.ready(key, s.Now()) {
 				continue
@@ -201,9 +206,7 @@ func (s *Source) schedule(
 			if err != nil {
 				continue
 			}
-			if r.Phase == running {
-				groups[r.ComputerID] = append(groups[r.ComputerID], *r)
-			}
+			groups[r.ComputerID] = append(groups[r.ComputerID], *r)
 			if !e.pending() {
 				continue
 			}

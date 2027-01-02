@@ -1,11 +1,11 @@
 ---
 id: RT-computer-distribution
 area: RT
-title: Add a project to a linked computer
+title: Add a project and delegate work to a linked computer
 persona: Ada
 journey: J-operate-remote-computers
-expected: Concurrent requests register one checkout on the destination and preserve its preference.
-entry_points: compozy computer add-project; POST /api/computers/{id}/projects; compozy computer placement
+expected: One checkout retains its preference. One remote child returns commits and files without changes to the source checkout.
+entry_points: compozy computer add-project; POST /api/computers/{id}/projects; compozy computer placement; compozy__subagent_delegate; compozy__subagent_status; compozy session subagents return
 qa_status: untested
 bug_ids:
 fix_status:
@@ -26,3 +26,19 @@ overlaps: RT-computers-operator
 8. Try a project without an origin. Expect `project_no_origin`. Refuse Git access on B. Expect a Git message without credentials.
 9. Interrupt registration and restart B. Retry on A. Verify one registered checkout and no staging folder.
 10. Use an older B without `project-add/1`. Expect HTTP 200 and null values for `created` and `missing`.
+
+11. Restore access and use two current daemons. On A, create an unpushed commit and three uncommitted changes. Record HEAD, index and files.
+12. Delegate from A by B's name with `isolation: "worktree"`, an ignored input in `files` and a report in `return_files`.
+13. Confirm the starting commit on B, the three-file hint on A and the provider account. Repeat with B's ID.
+14. Require a missing MCP server. Expect `computer_not_ready` and no row. Repeat with a setup command below Full access.
+15. Drop the start response. Expect `computer.start = unknown`. Restart A and B in sequence. Confirm one child and one first prompt.
+16. Request approval and clarification on B. Check `computer.waiting_for` on A. Refuse an unauthorized answer. Answer from the authorized parent.
+17. Disconnect B and cancel from A. Expect a pending stop until reconnection. Repeat between start and child creation.
+18. On another run, commit a change on B, edit the ignored input and write a report. Leave one file uncommitted.
+19. Disconnect after the result facts arrive. Expect a running row with pending code. Reconnect and interrupt one file export on B.
+20. Confirm one result, the private ref and a failed file return with a deadline. Compare A's HEAD, index and files.
+21. Change the report on B. Retry with `compozy session subagents return <session-id> <subagent-id>`. Expect pending files, then the original report.
+22. Confirm the same ref and no second wake. Start a queued round with `prior_subagent_id`. Delete the prior and verify the starting commit.
+23. Set both hard limits to one. Delegate in both directions with `mode: "wait"`. End both parent turns after the calls return.
+24. Confirm both children run and each parent wakes once. In a separate synchronous run, read the final result and expect no wake.
+25. Delete a parent and restart the source. Confirm that its private refs and returned folders have gone.

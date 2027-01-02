@@ -166,6 +166,9 @@ func (t *Target) Handle(
 	if err != nil {
 		return Answer{}, err
 	}
+	if op == exportOp || op == closeOp {
+		return t.returnOp(ctx, e, op, c)
+	}
 	if op == cancelOp {
 		return t.stop(ctx, e)
 	}

@@ -133,10 +133,6 @@ func (n *daemonNativeTools) subagentDelegate(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return subagentInputFailure(err)
 	}
-	if input.Computer != "" && input.Computer != "local" {
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(toolspkg.ErrorCodeNotForwardable, req.ToolID,
-			"Subagents cannot run on another computer.", toolspkg.ErrToolDenied)
-	}
 	caller, err := n.subagentCaller(ctx, scope, req)
 	if err != nil {
 		return subagentFailure(err, "")
@@ -150,6 +146,9 @@ func (n *daemonNativeTools) subagentDelegate(
 		return toolspkg.ToolResult{}, nativeUnavailableError(req.ToolID, "subagent service is unavailable")
 	}
 	if err := n.validateSubagentPermissions(ctx, request); err != nil {
+		return subagentFailure(err, "")
+	}
+	if err := n.placeSubagent(ctx, scope, &request); err != nil {
 		return subagentFailure(err, "")
 	}
 	result, err := svc.Delegate(ctx, request)

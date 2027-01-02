@@ -89,6 +89,27 @@ O resultado mostra até 20 nomes de arquivos recebidos e 20 caminhos ignorados.
 Leia os arquivos em `$COMPOZY_HOME/subagents/<subagent_id>/files`. Seu checkout permanece intacto.
 Excluir o subagente remove essa pasta. Saídas acima do limite ficam na worktree.
 
+## Receba resultados remotos
+
+Consulte o retorno com `compozy session subagents show <session-id> <subagent-id>`.
+O Git guarda os commits em `refs/compozy/subagents/<subagent-id>`.
+Revise `code_return.ref` com `git diff HEAD...<ref>`. O retorno preserva HEAD, branches, índice e arquivos locais.
+Os arquivos sem commit ficam na worktree remota. O resultado inclui a quantidade.
+Ao excluir o subagente, o CompozyOS remove a ref privada e a pasta recebida.
+Se você excluir a sessão pai, o daemon remove as refs e pastas órfãs na próxima inicialização.
+
+Código e arquivos retornam separadamente. A resposta chega mesmo se uma transferência falhar.
+Se a conexão cair, o retorno fica pendente e continua automaticamente após a reconexão.
+Somente uma parte com cópia disponível tem prazo `expires_at` para nova tentativa.
+Execute `compozy session subagents return <session-id> <subagent-id>` antes de `expires_at` para repetir as partes com falha.
+O prazo é de 14 dias após a conclusão. A nova tentativa preserva as partes recebidas e evita outro aviso.
+O comando mostra as partes aceitas como `pending`. Use `show` novamente para ver o resultado.
+Se o código exceder o limite, aumente `session.move.max_bundle_bytes` nos dois computadores antes da nova tentativa.
+Arquivos acima do limite ficam na worktree remota e não permitem nova tentativa.
+
+Em uma rodada de correção com um subagente anterior remoto, omita `base_ref` para usar o commit recebido.
+Sem commit recebido, a chamada retorna `prior_code_not_returned`. Um `base_ref` explícito tem prioridade.
+
 ## Etapa 2. Acompanhe as branches nos cartões
 
 A transcrição reúne os três subagentes em um cartão de grupo, como faz com todos os subagentes iniciados juntos. Expanda o grupo. A segunda linha de cada cartão começa com a branch.

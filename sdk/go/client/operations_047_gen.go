@@ -9,6 +9,25 @@ import (
 	"strings"
 )
 
+// RollbackProviderAdapter Use the previous adapter version for new sessions
+func (c *Client) RollbackProviderAdapter(ctx context.Context, params RollbackProviderAdapterParams) (*ProviderAdapterResponse, error) {
+	path := "/api/providers/{provider_id}/adapter/rollback"
+	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
+	var out ProviderAdapterResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunLoopParams carries the path, query, and header parameters.
+type RunLoopParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Name        string  `url:"name"`
+	Dry         *bool   `url:"dry"`
+	Profile     *string `url:"profile"`
+}
+
 // RunLoop Start or dry-run one Loop
 func (c *Client) RunLoop(ctx context.Context, params RunLoopParams, body RunLoopRequest) (*RunLoopResponse, error) {
 	path := "/api/workspaces/{workspace_id}/loops/{name}/run"
@@ -405,32 +424,4 @@ func (c *Client) SearchSessionWorkCandidates(ctx context.Context, params SearchS
 		return nil, err
 	}
 	return &out, nil
-}
-
-// SearchSessionsParams carries the path, query, and header parameters.
-type SearchSessionsParams struct {
-	Q                    string    `url:"q"`
-	Limit                *int      `url:"limit"`
-	Archive              *string   `url:"archive"`
-	Later                *string   `url:"later"`
-	Badge                *string   `url:"badge"`
-	WorkspaceID          *string   `url:"workspace_id"`
-	AllWorkspaces        *bool     `url:"all_workspaces"`
-	WorkspaceIds         *[]string `url:"workspace_ids"`
-	WorkspaceMatch       *string   `url:"workspace_match"`
-	Agent                *string   `url:"agent"`
-	IncludeCapabilities  *bool     `url:"include_capabilities"`
-	Kind                 *[]string `url:"kind"`
-	KindMatch            *string   `url:"kind_match"`
-	Agents               *[]string `url:"agents"`
-	AgentsMatch          *string   `url:"agents_match"`
-	Model                *[]string `url:"model"`
-	ModelMatch           *string   `url:"model_match"`
-	Label                *[]string `url:"label"`
-	ExcludeLabel         *[]string `url:"exclude_label"`
-	Unlabeled            *bool     `url:"unlabeled"`
-	WithoutLabelGroup    *[]string `url:"without_label_group"`
-	LabelCatalogRevision *string   `url:"label_catalog_revision"`
-	Profile              *string   `url:"profile"`
-	AllProfiles          *bool     `url:"all_profiles"`
 }

@@ -119,3 +119,67 @@ func delegationSetupAllowed(ctx context.Context, command string) bool {
 	opts, ok := ctx.Value(delegationSetupKey{}).(delegationSetup)
 	return !ok || opts.fullAccess || strings.TrimSpace(command) == ""
 }
+
+// ReadReturnedPack uses only the source's request to authorize paths. A changed input must match an exact name.
+func (s *Service) ReadReturnedPack(ctx context.Context, in io.Reader, root string, input, output *FilePack) error {
+	if err := AuthorizeReturnedPack(input, output); err != nil {
+		return err
+	}
+	names := make([]string, len(output.Files))
+	for i, file := range output.Files {
+		names[i] = file.Path
+	}
+	ignored, err := s.ignoredAt(ctx, root, input.Commit, names)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if !ignored[name] {
+			return fileDenied(name, packNotIgnored)
+		}
+	}
+	return ReadPack(ctx, in, output)
+}
+
+func AuthorizeReturnedPack(input, output *FilePack) error {
+	if output.Commit != input.Commit {
+		return ErrRefInvalid
+	}
+	output.Listed = input.ReturnFiles
+	output.returnedInputs = make(map[string]string, len(input.Files))
+	for _, entry := range input.Files {
+		output.returnedInputs[entry.Path] = entry.Digest
+	}
+	if _, err := PackSize(output); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) HasCommittedFile(ctx context.Context, root, commit, name string) bool {
+	if !moveOID(commit) || !safePackName(name) {
+		return false
+	}
+	out, _, err := s.runner.Run(ctx, root, "--no-replace-objects", "cat-file", "-t", commit+":"+name)
+	return err == nil && strings.TrimSpace(string(out)) == "blob"
+}
+
+// DeleteReturnedCommit preserves another writer's ref if an import failed or the ref has changed.
+func (s *Service) DeleteReturnedCommit(ctx context.Context, root, id, head string) error {
+	git, err := s.moveGit(root)
+	if err != nil {
+		return err
+	}
+	ref, err := git.privateRef(ctx, subagentRefPrefix, id)
+	if err != nil {
+		return err
+	}
+	if !moveOID(head) {
+		return ErrRefInvalid
+	}
+	current, err := git.value(ctx, "for-each-ref", "--format=%(objectname) %(refname)", ref)
+	if err != nil || current != head+" "+ref {
+		return err
+	}
+	return git.command(ctx, "update-ref", "--no-deref", "-d", ref, head)
+}

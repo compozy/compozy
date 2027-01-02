@@ -97,6 +97,7 @@ type SubagentRequest struct {
 	Files        []string      `json:",omitzero"`
 	ReturnFiles  []string      `json:",omitzero"`
 	fileManifest string
+	remotePrior  bool
 
 	SignalKeys []string `json:"-"`
 	// Isolation and BaseRef are omitted from the idempotency fingerprint when zero, so a shared

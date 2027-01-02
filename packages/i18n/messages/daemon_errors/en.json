@@ -1,4 +1,8 @@
 {
+    "daemon_errors_return_expired": "The computer no longer keeps this return. Its worktree can still have the commits.",
+    "daemon_errors_return_not_needed": "No subagent return needs a retry.",
+    "daemon_errors_prior_code_not_returned": "Return the commits of the prior subagent first, or set base_ref.",
+    "daemon_errors_code_too_large": "The commits exceed session.move.max_bundle_bytes.",
     "daemon_errors_computer_requires_worktree": "A subagent on another computer needs its own worktree. Set isolation to \"worktree\".",
     "daemon_errors_computer_not_transitive": "A subagent on another computer can delegate only on that computer.",
     "daemon_errors_project_no_origin": "Add a Git remote named origin to this project first.",

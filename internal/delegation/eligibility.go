@@ -1,6 +1,7 @@
 package delegation
 
 import (
+	"cmp"
 	"errors"
 
 	"github.com/compozy/compozy/internal/computers"
@@ -12,6 +13,7 @@ import (
 // LocalConstraint applies before probing a computer. A zero placement allows selection.
 func LocalConstraint(
 	req *session.SubagentRequest,
+	computerName string,
 	remoteParent, checkIn, folders bool,
 	gitErr error,
 ) (store.ComputerPlacement, error) {
@@ -26,14 +28,14 @@ func LocalConstraint(
 		if named {
 			return p, &Refusal{Code: "computer_not_transitive"}
 		}
-		p.Reason = "not_permitted"
+		p.Reason = notPermitted
 	case req.Isolation != session.SubagentIsolationWorktree:
 		if named {
 			return p, &Refusal{Code: "computer_requires_worktree"}
 		}
 		p.Reason = "shared_checkout"
 	case checkIn || folders || req.Narrowing != nil && req.Narrowing.WorkspacePaths != nil:
-		p.Reason = "not_permitted"
+		p.Reason = notPermitted
 	case gitErr != nil:
 		p.Reason = "local_checkout_state"
 		switch {
@@ -50,7 +52,7 @@ func LocalConstraint(
 		}
 	}
 	if named && p.Reason != "" {
-		return p, &Refusal{Code: notReady}
+		return p, NotReady(computerName, cmp.Or(p.Cause, p.Reason))
 	}
 	return p, nil
 }

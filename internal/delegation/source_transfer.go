@@ -27,7 +27,7 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 		if reply.Refusal != "" {
-			return &Refusal{reply.Refusal, reply.Name}
+			return &Refusal{Code: reply.Refusal, Name: reply.Name}
 		}
 		if reply.Prepared == nil {
 			return errInvalid
@@ -60,7 +60,7 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		bundle, err := s.Trees.CaptureSubagentBundle(ctx, e.req.Checkout, worktree.SubagentBundleOptions{
+		bundle, err := s.Trees.CaptureSubagentBundle(ctx, e.req.ProjectRoot, worktree.SubagentBundleOptions{
 			Head:           e.req.Wire.Head,
 			KnownCommits:   t.Prepared.KnownCommits,
 			BundlePath:     path,
@@ -131,7 +131,7 @@ func (s *Source) sendParts(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 		if reply.Refusal != "" {
-			return &Refusal{reply.Refusal, reply.Name}
+			return &Refusal{Code: reply.Refusal, Name: reply.Name}
 		}
 		if reply.State == nil || reply.State.ID != e.row.DelegationID {
 			return errInvalid

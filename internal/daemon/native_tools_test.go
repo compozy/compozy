@@ -51,6 +51,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/events"
@@ -15361,10 +15362,30 @@ func TestNativeSubagentBindings(t *testing.T) {
 	})
 	t.Run("Should map domain failure codes and exact public messages", func(t *testing.T) {
 		t.Parallel()
+		views := []computers.View{{Computer: store.Computer{ID: "peer-id", Name: "lab"}}}
+		name, err := namedSubagentComputer(views, "peer-id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, missing := namedSubagentComputer(views, "removed-id")
+		constraint := func(checkIn, folders bool, gitErr error) error {
+			req := &session.SubagentRequest{Computer: "peer-id", Isolation: session.SubagentIsolationWorktree}
+			_, err := delegation.LocalConstraint(req, name, false, checkIn, folders, gitErr)
+			return err
+		}
+		const denied = "lab cannot run this subagent: not_permitted. Nothing was started."
 		for _, tc := range []struct {
 			err           error
 			code, message string
 		}{
+			{constraint(true, false, nil), "computer_not_ready", denied},
+			{constraint(false, true, nil), "computer_not_ready", denied},
+			{delegation.NotReady(name, "not_permitted"), "computer_not_ready", denied},
+			{constraint(false, false, worktree.ErrMoveNoOrigin), "computer_not_ready", "lab cannot run this subagent: no_origin. Nothing was started."},
+			{delegation.NotReady(name, "computer_offline"), "computer_not_ready", "lab cannot run this subagent: computer_offline. Nothing was started."},
+			{missing, "computer_not_ready", "The selected computer cannot run this subagent: computer_offline. Nothing was started."},
+			{&worktree.ErrCodeTooLarge{Size: 312 << 20, Limit: 200 << 20}, "code_too_large", "The commits need 312 MB and the limit is 200 MB (session.move.max_bundle_bytes). Nothing was started."},
+			{session.ExpiredReturn(&store.SessionSubagent{RemoteJSON: `{"computer_id":"peer-id","name":"lab"}`}), "return_expired", "lab no longer keeps this return. Its worktree can still have the commits."},
 			{session.ErrSubagentParentNotActive, "parent_not_active", "Subagents require an active turn in the calling session."},
 			{session.ErrSubagentNotFound, "subagent_not_found", "Subagent sub-1 not found."},
 			{session.ErrSubagentNotCancelable, "subagent_not_cancelable", "Provider-native subagents cannot be canceled; stop the parent turn instead."},

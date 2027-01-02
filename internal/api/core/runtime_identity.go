@@ -32,7 +32,7 @@ func (h *BaseHandlers) GetRuntimeIdentity(c *gin.Context) {
 			contract.CapabilityProjectAdd,
 		)
 	}
-	capabilities = append(capabilities, computers.PlacementProtocol)
+	capabilities = append(capabilities, computers.PlacementProtocol, remoteproto.DelegationProtocol)
 	c.JSON(http.StatusOK, contract.RuntimeIdentityPayload{
 		SchemaVersion: contract.StatusSchemaVersion,
 		Capabilities:  capabilities,

@@ -2117,3 +2117,35 @@ func TestSubagentWorktreePayload(t *testing.T) {
 		}
 	})
 }
+
+func TestRemoteSubagentPayload(t *testing.T) {
+	t.Parallel()
+	row := session.Subagent{SessionSubagent: store.SessionSubagent{
+		ResultTruncated: true,
+		Status:          store.SubagentStatusRunning,
+		RemoteJSON:      `{"computer_id":"B","name":"lab","session_id":"child","workspace_id":"project","connection":"connected","start":"confirmed","code_return":{"state":"pending"}}`,
+		PlacementJSON:   `{"reason":"local_full","occupied":3,"limit":3}`,
+		FilesJSON:       `{"missing_handoff":["qa/report"]}`,
+	}}
+	p := contract.SubagentFromDomain(&row)
+	if p.ChildSessionID != nil || p.CodeReturn == nil || p.Computer == nil || p.Computer.WaitingFor != nil ||
+		p.Placement == nil ||
+		!strings.Contains(p.Placement.Message, "3 of 3") ||
+		!strings.Contains(p.Hint, "child, workspace=project, computer=lab") ||
+		len(p.Hints) != 2 {
+		t.Fatalf("UT-055: %+v", p)
+	}
+	for _, tc := range []struct {
+		count string
+		hint  string
+	}{
+		{"1", "1 uncommitted file of this checkout is not in the subagent's starting commit."},
+		{"3", "3 uncommitted files of this checkout are not in the subagent's starting commit."},
+	} {
+		row.RemoteJSON = `{"computer_id":"B","uncommitted_files":` + tc.count + `}`
+		got := contract.SubagentFromDomain(&row)
+		if len(got.Hints) != 3 || got.Hints[2] != tc.hint {
+			t.Fatalf("dirty hints: %v", got.Hints)
+		}
+	}
+}

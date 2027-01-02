@@ -128,6 +128,8 @@ type Part struct {
 	Size         int64
 }
 type Call struct {
+	Export    string
+	Received  []string
 	ID        string
 	Admission *Admission
 	Grant     *Grant
@@ -141,6 +143,9 @@ type State struct {
 	AbsentSkills, AbsentMCPServers                               []string
 }
 type Answer struct {
+	Part          *Part
+	path, body    string
+	Limit         int64
 	Prepared      *worktree.SubagentPreparation
 	State         *State
 	Changes       []State
@@ -205,5 +210,6 @@ type Journals interface {
 	TargetDelegations(context.Context) ([]store.TargetDelegation, error)
 	InsertTargetDelegation(context.Context, *store.TargetDelegation) error
 	SaveTargetDelegation(context.Context, *store.TargetDelegation, *store.TargetDelegation) error
-	PruneDelegations(context.Context, time.Time) ([]store.TargetDelegation, error)
+	PruneSourceDelegations(context.Context, time.Time) error
+	DeleteExpiredTargetDelegation(context.Context, *store.TargetDelegation) error
 }

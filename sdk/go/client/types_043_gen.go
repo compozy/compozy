@@ -7,6 +7,18 @@ import (
 	"time"
 )
 
+// WaitResult is a daemon API value.
+type WaitResult struct {
+	Condition string `json:"condition"`
+	TabID     string `json:"tab_id"`
+	URL       string `json:"url"`
+	Matched   bool   `json:"matched"`
+	ElapsedMS int64  `json:"elapsed_ms"`
+}
+
+// WaitingOn is a daemon API value.
+type WaitingOn string
+
 // WebAuthnAssertion is a daemon API value.
 type WebAuthnAssertion struct {
 	Statement         string `json:"statement"`

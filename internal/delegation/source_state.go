@@ -5,23 +5,27 @@ import (
 	"errors"
 
 	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
 type RemoteFacts struct {
-	ComputerID       string   `json:"computer_id"`
-	Name             string   `json:"name"`
-	SessionID        string   `json:"session_id,omitempty"`
-	WorkspaceID      string   `json:"workspace_id,omitempty"`
-	Start            string   `json:"start,omitempty"`
-	Connection       string   `json:"connection"`
-	Stop             string   `json:"stop,omitempty"`
-	WaitingFor       string   `json:"waiting_for,omitempty"`
-	AccountLabel     string   `json:"account_label,omitempty"`
-	AbsentSkills     []string `json:"absent_skills,omitempty"`
-	AbsentMCPServers []string `json:"absent_mcp_servers,omitempty"`
-	LastContact      string   `json:"last_contact_at"`
-	Uncommitted      int      `json:"uncommitted_files"`
+	Code             *hooks.SubagentCodeReturnPayload `json:"code_return,omitempty"`
+	Tree             *store.SubagentWorktreeState     `json:"worktree,omitempty"`
+	ComputerID       string                           `json:"computer_id"`
+	Name             string                           `json:"name"`
+	SessionID        string                           `json:"session_id,omitempty"`
+	WorkspaceID      string                           `json:"workspace_id,omitempty"`
+	Start            string                           `json:"start,omitempty"`
+	Connection       string                           `json:"connection"`
+	Stop             string                           `json:"stop,omitempty"`
+	WaitingFor       string                           `json:"waiting_for,omitempty"`
+	AccountLabel     string                           `json:"account_label,omitempty"`
+	AbsentSkills     []string                         `json:"absent_skills,omitempty"`
+	AbsentMCPServers []string                         `json:"absent_mcp_servers,omitempty"`
+	LastContact      string                           `json:"last_contact_at"`
+	Uncommitted      int                              `json:"uncommitted_files"`
 }
 
 func place(row *store.SessionSubagent, req *sourceRequest, d *computers.PlacementDecision) error {
@@ -43,7 +47,7 @@ func place(row *store.SessionSubagent, req *sourceRequest, d *computers.Placemen
 	if d.Chosen.ComputerID != computers.LocalID {
 		row.RemoteJSON, err = encode(
 			&RemoteFacts{
-				ComputerID:  string(d.Chosen.ComputerID),
+				ComputerID: string(d.Chosen.ComputerID), Start: filePending,
 				Name:        d.Chosen.Name,
 				Uncommitted: req.Dirty,
 				Connection:  connected,
@@ -88,10 +92,12 @@ func (s *Source) save(
 		return err
 	}
 	var changed *store.SessionSubagent
+	var alreadySettled bool
 	if apply != nil && e.transfer.Decision.Chosen.ComputerID != computers.LocalID && s.Roster != nil {
 		update := apply
 		apply = func(row *store.SessionSubagent) error {
 			changed = row
+			alreadySettled = row.SettledAt != nil
 			return update(row)
 		}
 	}
@@ -99,7 +105,9 @@ func (s *Source) save(
 		return err
 	}
 	e.row = *next
-	if changed != nil {
+	if changed != nil && alreadySettled {
+		s.Roster.RemoteUpdated(ctx, changed)
+	} else if changed != nil {
 		s.Roster.RemoteChanged(ctx, changed)
 	}
 	return nil
@@ -123,7 +131,13 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 		if r.Delivery == store.SubagentDeliveryNone {
 			r.Delivery = store.SubagentDeliveryPending
 		}
+		if files := session.SubagentFileReturn(r); files != nil && files.State == filePending {
+			r.FileReturnJSON = `{"state":"failed"}`
+		}
 		return facts(func(f *RemoteFacts) {
+			if f.Code != nil && f.Code.State == filePending {
+				f.Code.State = fileFailed
+			}
 			if reason == removed {
 				f.Connection = removed
 			}
@@ -192,7 +206,11 @@ func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
 			f.AbsentMCPServers = state.AbsentMCPServers
 			f.WaitingFor = state.WaitingFor
 			if state.Phase == settled {
-				f.WaitingFor = returning
+				f.WaitingFor = ""
+				f.Code = &hooks.SubagentCodeReturnPayload{State: filePending, Merge: unknown, BaseSHA: e.req.Wire.Head}
+				if wantsFiles(&e.req.Wire.Pack) {
+					r.FileReturnJSON = `{"state":"pending"}`
+				}
 			}
 			if state.Status == store.SubagentStatusCanceled {
 				f.Stop = "confirmed"

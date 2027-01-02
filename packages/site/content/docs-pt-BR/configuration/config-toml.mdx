@@ -1537,6 +1537,10 @@ A espera por um turno em execução não conta para `phase_timeout`. O comando d
 
 Valores inválidos impedem a validação da configuração e geram mensagens como `session.move.phase_timeout must be between 1m and 15m` ou `session.move.ignored_regenerable contains an invalid folder name "a/b"`. Todas as alterações de `session.move.*` têm o ciclo de vida `restart-required`.
 
+Subagentes remotos usam `session.move.max_bundle_bytes` para transferências Git e `session.move.phase_timeout` para cada transferência.
+Defina o limite nos dois computadores. Reinicie os dois daemons após a mudança.
+O prazo para tentar novamente é de 14 dias após a conclusão, independente de `session.move.retention`.
+
 ## `[agents.soul]`
 
 `[agents.soul]` controla o arquivo opcional de persona `SOUL.md`. A configuração define os limites do corpo, o espaço para a representação compacta e a opção `enabled`. `SOUL.md` não pode redefinir essas chaves. O leitor rejeita campos operacionais proibidos em `SOUL.md`. Consulte [Identidade do agente](/docs/agents/soul).

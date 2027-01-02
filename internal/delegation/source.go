@@ -36,6 +36,7 @@ type ParentReader interface {
 	RemoteChildDepth(context.Context, *session.Info) (int, error)
 }
 type Source struct {
+	Probe       func(context.Context, *Grant, *Request, *computers.PlacementDecision, string) error
 	DB          Journals
 	Client      Sender
 	Roster      session.RemoteRoster
@@ -58,6 +59,7 @@ type sourceRequest struct {
 	CreatedAt          string
 	Wire               Request
 	Checkout, PackPath string
+	ProjectRoot        string
 	Local              session.SubagentCaller
 	Choice             computers.PlacementDecision
 	Dirty              int
@@ -76,6 +78,7 @@ type transfer struct {
 	Files      Part
 }
 type sendEntry struct {
+	contact  string
 	row      store.SourceDelegation
 	req      sourceRequest
 	grant    Grant
@@ -99,7 +102,7 @@ func NewRemoteTarget(
 func (s *Source) Begin(
 	ctx context.Context,
 	row *store.SessionSubagent,
-	to session.RemoteTarget,
+	to *session.RemoteTarget,
 ) (store.SessionSubagent, bool, error) {
 	var d computers.PlacementDecision
 	if err := decode(to.DecisionJSON, &d); err != nil {
@@ -109,58 +112,95 @@ func (s *Source) Begin(
 	if id == "" || d.Chosen.ComputerID == computers.LocalID {
 		return store.SessionSubagent{}, false, errInvalid
 	}
-	req := &to.Request
-	constraint, err := LocalConstraint(req, false, false, false, nil)
+	g, parent, err := s.admissionGrant(ctx, row, &to.Request, id, d.Chosen.Name)
+	if errors.Is(err, errDenied) {
+		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, notPermitted)
+	}
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
+	delegationID := "del-" + rand.Text()
+	fixed, err := s.snapshot(ctx, row, parent, to, d, delegationID)
+	if err != nil {
+		return store.SessionSubagent{}, false, err
+	}
+	if to.Named && s.Probe == nil {
+		return store.SessionSubagent{}, false, NotReady(d.Chosen.Name, string(computers.NoAnswer))
+	}
+	if to.Named {
+		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.ProjectRoot); err != nil {
+			return store.SessionSubagent{}, false, err
+		}
+		fixed.Choice = d
+	}
+	return s.reserve(ctx, row, &fixed, &g, delegationID)
+}
+
+func (s *Source) admissionGrant(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	req *session.SubagentRequest,
+	id, name string,
+) (Grant, *session.Info, error) {
+	constraint, err := LocalConstraint(req, name, false, false, false, nil)
+	if err != nil {
+		return Grant{}, nil, err
+	}
 	if constraint.Reason != "" {
-		return store.SessionSubagent{}, false, errDenied
+		return Grant{}, nil, errDenied
 	}
 	g, parent, err := s.currentGrant(ctx, row.ParentSessionID, id)
 	if err != nil {
-		return store.SessionSubagent{}, false, err
+		return Grant{}, nil, err
 	}
 	if parent.WorkspaceID != row.WorkspaceID || req.Caller.SessionID != parent.ID {
-		return store.SessionSubagent{}, false, errDenied
+		return Grant{}, nil, errDenied
 	}
 	if err := g.restrict(req); err != nil {
-		return store.SessionSubagent{}, false, err
+		return Grant{}, nil, err
 	}
-	fixed, err := s.snapshot(ctx, row, parent, &to, d)
-	if err != nil {
-		return store.SessionSubagent{}, false, err
-	}
+	return g, parent, nil
+}
+
+func (s *Source) reserve(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	fixed *sourceRequest,
+	g *Grant,
+	delegationID string,
+) (store.SessionSubagent, bool, error) {
 	now := timestamp(s.Now())
 	journal := store.SourceDelegation{
-		DelegationID:  "del-" + rand.Text(),
+		DelegationID:  delegationID,
 		SubagentID:    row.ID,
 		Attached:      1,
-		ComputerID:    id,
+		ComputerID:    string(fixed.Choice.Chosen.ComputerID),
 		Phase:         admitting,
 		LastContactAt: now,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	journal.RequestJson, err = encode(&fixed)
+	var err error
+	journal.RequestJson, err = encode(fixed)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	journal.GrantJson, err = encode(&g)
+	journal.GrantJson, err = encode(g)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	if err := place(row, &fixed, &d); err != nil {
+	row.FileReturnJSON = ""
+	if err := place(row, fixed, &fixed.Choice); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	if err := s.Trees.PinSubagentCommit(ctx, fixed.Checkout, journal.DelegationID, fixed.Wire.Head); err != nil {
+	if err := s.Trees.PinSubagentCommit(ctx, fixed.ProjectRoot, journal.DelegationID, fixed.Wire.Head); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	saved, created, err := s.DB.ReserveRemoteSubagent(ctx, row, &journal)
 	if !created || err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.Checkout, journal.DelegationID))
+		err = errors.Join(err, s.Trees.DropSubagentPins(cleanup, fixed.ProjectRoot, journal.DelegationID))
 	}
 	return saved, created, err
 }
@@ -171,13 +211,14 @@ func (s *Source) snapshot(
 	p *session.Info,
 	to *session.RemoteTarget,
 	d computers.PlacementDecision,
+	delegationID string,
 ) (sourceRequest, error) {
 	ws, err := s.Trees.DelegationWorkspace(ctx, p.WorkspaceID, p.ProfileID)
 	if err != nil {
 		return sourceRequest{}, err
 	}
 	if len(ws.AdditionalDirs) > 0 {
-		return sourceRequest{}, errDenied
+		return sourceRequest{}, NotReady(d.Chosen.Name, notPermitted)
 	}
 	var pack worktree.FilePack
 	if err := decode(row.FilesJSON, &pack); err != nil {
@@ -196,6 +237,17 @@ func (s *Source) snapshot(
 	}
 	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
 	if err != nil {
+		if p, reason := LocalConstraint(
+			&to.Request,
+			d.Chosen.Name,
+			false,
+			false,
+			false,
+			err,
+		); p.Cause != "" &&
+			reason != nil {
+			return sourceRequest{}, reason
+		}
 		return sourceRequest{}, err
 	}
 	key, err := s.Trees.RepositoryKey(ctx, input.CheckoutRoot)
@@ -203,14 +255,15 @@ func (s *Source) snapshot(
 		return sourceRequest{}, err
 	}
 	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
-		return sourceRequest{}, errInvalid
+		return sourceRequest{}, NotReady(d.Chosen.Name, "local_checkout_state")
 	}
 	fixed := sourceRequest{CreatedAt: timestamp(row.CreatedAt),
-		Checkout: input.CheckoutRoot,
-		PackPath: pack.Path,
-		Local:    to.Request.Caller,
-		Choice:   d,
-		Dirty:    git.UncommittedFiles,
+		Checkout:    input.CheckoutRoot,
+		ProjectRoot: ws.Root,
+		PackPath:    pack.Path,
+		Local:       to.Request.Caller,
+		Choice:      d,
+		Dirty:       git.UncommittedFiles,
 	}
 	pack.Path = ""
 	pack.Commit = git.Head
@@ -219,7 +272,10 @@ func (s *Source) snapshot(
 		Profile:       to.Profile,
 		Runtime:       to.Request.Target,
 		Task:          to.Prompt,
-		Branch:        to.Branch,
+		Branch: cmp.Or(
+			to.Branch,
+			worktree.RunBranchName(ws.Worktrees.RunBranchNamespace, row.Title, delegationID),
+		),
 		Head:          git.Head,
 		Pack:          pack,
 		Candidates:    git.Candidates,

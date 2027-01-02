@@ -28,6 +28,7 @@ const (
 )
 
 type Verifier interface {
+	SignExport(context.Context, remoteproto.ComputerID, string, []byte) (string, remoteproto.DeviceID, error)
 	VerifyDelegation(
 		context.Context,
 		remotehost.Principal,
@@ -100,25 +101,11 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	answer, err := p.Target.Handle(ctx, caller, op, &call, r.Body)
 	if err != nil {
-		answer = refusal(err)
-		switch answer.Refusal {
-		case missingRecord:
-			respond(w, http.StatusNotFound, &answer)
-		case "":
-			slog.WarnContext(
-				ctx,
-				"Cannot process a delegation",
-				"delegation_id",
-				call.ID,
-				"operation",
-				op,
-				"error",
-				err,
-			)
-			respond(w, http.StatusServiceUnavailable, &answer)
-		default:
-			respond(w, http.StatusUnprocessableEntity, &answer)
-		}
+		peerFailure(ctx, w, op, call.ID, err)
+		return
+	}
+	if op == exportOp {
+		p.writeExport(ctx, w, caller.ComputerID, r.Header.Get(proofHeader), &answer)
 		return
 	}
 	respond(w, http.StatusOK, &answer)
@@ -136,12 +123,14 @@ type Links interface {
 	Link(context.Context, remoteproto.ComputerID) (computers.Link, error)
 }
 type Signer interface {
+	VerifyExport(context.Context, remoteproto.ComputerID, remoteproto.DeviceID, string, string, []byte) error
 	SignDelegation(context.Context, remoteproto.ComputerID, string, string, []byte) (string, error)
 }
 type Client struct {
-	Links   Links
-	Host    Signer
-	Timeout time.Duration
+	BundleLimit int64
+	Links       Links
+	Host        Signer
+	Timeout     time.Duration
 }
 
 func deadline(op string, timeout time.Duration) time.Duration {
@@ -150,7 +139,7 @@ func deadline(op string, timeout time.Duration) time.Duration {
 		return 5 * time.Second
 	case prepare:
 		return worktree.MoveProjectTimeout
-	case payload:
+	case payload, exportOp:
 		return timeout
 	case follow:
 		return 30 * time.Second
@@ -218,7 +207,7 @@ func (c *Client) send(
 	case payload:
 		req.Header.Set(partHeader, base64.RawURLEncoding.EncodeToString(raw))
 		wait = computers.WaitLong
-	case prepare:
+	case prepare, exportOp:
 		wait = computers.WaitLong
 	case follow:
 		wait = computers.WaitPatient
@@ -228,6 +217,9 @@ func (c *Client) send(
 		return Answer{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if op == exportOp && resp.StatusCode == http.StatusOK {
+		return c.readExport(ctx, link, proof, path, resp)
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxControl+1))
 	if err != nil {
 		return Answer{}, err
@@ -244,4 +236,26 @@ func (c *Client) send(
 		return Answer{}, computers.ErrRequestFailed
 	}
 	return answer, nil
+}
+
+func peerFailure(ctx context.Context, w http.ResponseWriter, op, id string, err error) {
+	answer := refusal(err)
+	switch answer.Refusal {
+	case missingRecord:
+		respond(w, http.StatusNotFound, &answer)
+	case "":
+		slog.WarnContext(
+			ctx,
+			"Cannot process a delegation",
+			"delegation_id",
+			id,
+			"operation",
+			op,
+			"error",
+			err,
+		)
+		respond(w, http.StatusServiceUnavailable, &answer)
+	default:
+		respond(w, http.StatusUnprocessableEntity, &answer)
+	}
 }

@@ -37,19 +37,24 @@ import (
 )
 
 type peerLink struct {
-	target *delegation.Target
-	ctx    context.Context
-	router http.Handler
-	key    ed25519.PrivateKey
-	db     *globaldb.GlobalDB
-	lost   bool
+	target                *delegation.Target
+	ctx                   context.Context
+	router                http.Handler
+	key                   ed25519.PrivateKey
+	db                    *globaldb.GlobalDB
+	lost                  bool
+	offline               bool
+	checkout, childPath   string
+	projectRoot           string
+	cutExport, disconnect bool
+	input                 *delegation.Request
 }
 
 func (l *peerLink) Link(context.Context, remoteproto.ComputerID) (computers.Link, error) {
 	return l, nil
 }
 func (l *peerLink) ID() remoteproto.ComputerID       { return "target" }
-func (l *peerLink) Current(ctx context.Context) bool { return ctx.Err() == nil }
+func (l *peerLink) Current(ctx context.Context) bool { return ctx.Err() == nil && !l.offline }
 func (l *peerLink) Reach(context.Context) (remoteproto.AgentReach, error) {
 	return remoteproto.AgentReach{Protocol: remoteproto.AgentReachProtocol, Nonce: "current"}, nil
 }
@@ -95,6 +100,9 @@ func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (*http
 	if req.Body != nil {
 		defer func() { _ = req.Body.Close() }()
 	}
+	if l.offline {
+		return nil, computers.ErrOffline
+	}
 	switch req.URL.Path {
 	case delegation.PeerPath + "prepare":
 		if wait != computers.WaitLong || time.Until(deadline) < 40*time.Second {
@@ -113,7 +121,16 @@ func (l *peerLink) RoundTrip(req *http.Request, wait computers.WaitClass) (*http
 		l.lost = false
 		return nil, computers.ErrRequestFailed
 	}
-	return rec.Result(), nil
+	return l.response(rec, req.URL.Path), nil
+}
+
+func (l *peerLink) response(rec *httptest.ResponseRecorder, path string) *http.Response {
+	if l.cutExport && path == delegation.PeerPath+"export" && rec.Body.Len() > 0 {
+		rec.Body.Truncate(rec.Body.Len() - 1)
+		l.cutExport = false
+		l.offline = l.disconnect
+	}
+	return rec.Result()
 }
 
 func newPeerLink(t *testing.T) (*peerLink, *delegation.Client) {
@@ -167,6 +184,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 	}
 	a := delegation.Admission{Grant: grant, Request: delegation.Request{Choice: delegation.Named, Task: "Inspect",
 		Pack: worktree.FilePack{Commit: "head", Listed: []string{"notes"}, Files: files}}}
+	if l.input != nil {
+		a.Request = *l.input
+	}
 	manifest, err := json.Marshal(&a)
 	if err != nil {
 		t.Fatal(err)
@@ -191,6 +211,12 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		UpdatedAt:        at,
 		LastSeenAt:       at,
 	}
+	if l.childPath != "" {
+		row.ProgressJson = fmt.Sprintf(
+			`{"ProfileID":"profile","Path":%q,"Files":true,"Checked":true,"MessageID":"message"}`,
+			l.childPath,
+		)
+	}
 	if err := l.db.InsertTargetDelegation(t.Context(), &row); err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +224,14 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should return a frozen tree and retry only a lost file export (IT-006, IT-009, IT-013)", peerReturns)
+	t.Run("Should store offline stops before and after child creation (IT-008)", peerStops)
+	t.Run("Should preserve the files and answer when the private ref is occupied (IT-009)", peerBlockedImport)
+	t.Run("Should resume a pending export after the target worktree is gone", peerInterruptedReturn)
+	t.Run("Should keep text and imported code after unlink during the file return", peerRemovedReturn)
+	t.Run("Should exclude an unavailable snapshot from retry", peerCaptureFailure)
+	t.Run("Should return both parts without the parent checkout", peerMissingParent)
+	t.Run("Should distinguish a lost tunnel from a short export on an open link", peerShortExport)
 	t.Parallel()
 	t.Run(
 		"Should accept the file limit, reject excess bytes and recover a partial upload (IT-015)",
@@ -356,10 +390,17 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		GrantJson:     string(grant),
 		RequestJson:   "{}",
 	}
+	if l.input != nil {
+		raw, err := json.Marshal(map[string]any{"Wire": l.input, "Checkout": l.checkout, "ProjectRoot": l.projectRoot})
+		if err != nil {
+			t.Fatal(err)
+		}
+		journal.RequestJson = string(raw)
+	}
 	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
 		t.Fatal(err)
 	}
-	return &delegation.Source{DB: l.db, Client: client, Now: time.Now}
+	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees}
 }
 
 type peerWorkspace struct {
@@ -433,7 +474,8 @@ func slowPeerFetch(t *testing.T) {
 type peerChild struct {
 	delegation.Children
 	delegation.Slots
-	creates, prompts atomic.Int32
+	creates, prompts, stops atomic.Int32
+	result                  delegation.Result
 }
 
 func (*peerChild) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
@@ -448,7 +490,11 @@ func (c *peerChild) Create(_ context.Context, child *delegation.Child) error {
 }
 func (c *peerChild) Prompt(context.Context, *delegation.Child) error { c.prompts.Add(1); return nil }
 func (*peerChild) Resume(context.Context, string) error              { return nil }
-func (*peerChild) Observe(context.Context, string) (delegation.Result, error) {
+func (c *peerChild) Stop(context.Context, string) error              { c.stops.Add(1); return nil }
+func (c *peerChild) Observe(context.Context, string) (delegation.Result, error) {
+	if c.result.Status != "" {
+		return c.result, nil
+	}
 	return delegation.Result{Status: store.SubagentStatusRunning}, nil
 }
 
@@ -462,7 +508,7 @@ func (l *peerLink) confirmChild(
 	child := &peerChild{}
 	l.target.Children = child
 	l.target.Slots = child
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -491,4 +537,62 @@ func (l *peerLink) confirmChild(
 		child.prompts.Load() != 1 {
 		t.Fatalf("confirmed child: %+v %v", replay, err)
 	}
+}
+
+const replyOperation = "delegation-export-reply"
+
+func (l *peerLink) SignExport(
+	_ context.Context,
+	id remoteproto.ComputerID,
+	request string,
+	raw []byte,
+) (string, remoteproto.DeviceID, error) {
+	token, err := remoteproto.SignDelegation(
+		l.key,
+		remoteproto.AgentCallProof{
+			Protocol:         remoteproto.DelegationProtocol,
+			AccountID:        "account",
+			DeviceID:         "device",
+			SourceComputerID: l.ID(),
+			TargetComputerID: id,
+			ID:               rand.Text(),
+			IssuedAt:         time.Now().Unix(),
+			CallDigest:       remoteproto.AgentCallDigest(replyOperation, []byte(request), raw),
+		},
+	)
+	return token, "device", err
+}
+
+func (l *peerLink) VerifyExport(
+	_ context.Context,
+	id remoteproto.ComputerID,
+	device remoteproto.DeviceID,
+	request, token string,
+	raw []byte,
+) error {
+	parsed, err := remoteproto.ParseDelegation(
+		token,
+		remoteproto.AgentCallBinding{
+			AccountID:        "account",
+			DeviceID:         device,
+			TargetComputerID: "source",
+			CallDigest:       remoteproto.AgentCallDigest(replyOperation, []byte(request), raw),
+		},
+		time.Now(),
+	)
+	if err != nil {
+		return err
+	}
+	key, err := remoteproto.NewPublicJWK(l.key.Public())
+	if err != nil {
+		return err
+	}
+	proof, err := parsed.Verify(key, time.Now())
+	if err != nil {
+		return err
+	}
+	if proof.SourceComputerID != id {
+		return remotehost.ErrCallerInvalid
+	}
+	return nil
 }

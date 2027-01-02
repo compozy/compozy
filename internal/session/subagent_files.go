@@ -48,6 +48,9 @@ func (s *subagentService) reserveWithFiles(
 	if err := s.prepareFiles(ctx, req, snap, resolution.authority, id); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
+	if req.Remote != nil {
+		req.PermissionMode = cmp.Or(resolution.mode, resolution.limit)
+	}
 	row, created, err := s.reserveDelegation(ctx, *req, resolution.target, depth, fingerprint)
 	if err != nil && req.fileManifest != "" {
 		s.removeFiles(ctx, id, true)
@@ -242,7 +245,7 @@ func SubagentFileReturn(row *store.SessionSubagent) *hooks.SubagentFileReturnPay
 	if err := json.Unmarshal([]byte(row.FileReturnJSON), &result); err != nil {
 		return &hooks.SubagentFileReturnPayload{State: fileReturnFailed}
 	}
-	if result.State == fileReturnPending && store.IsSubagentStatusTerminal(row.Status) {
+	if row.RemoteJSON == "" && result.State == fileReturnPending && store.IsSubagentStatusTerminal(row.Status) {
 		result.State = fileReturnEmpty
 	}
 	return &result
@@ -347,6 +350,10 @@ func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[strin
 		return
 	}
 	for _, id := range names {
+		if strings.HasPrefix(id, priorPrefix) {
+			s.logError(ctx, "sweep_prior_commit", s.sweepPrior(ctx, id))
+			continue
+		}
 		key, err := hex.DecodeString(strings.TrimPrefix(id, "sub-"))
 		if owned[id] || !strings.HasPrefix(id, "sub-") || err != nil || len(key) != 8 || s.inFlight(id) {
 			continue
@@ -354,7 +361,7 @@ func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[strin
 		row, err := s.store.GetSubagentByID(ctx, id)
 		switch {
 		case errors.Is(err, store.ErrSubagentNotFound):
-			s.removeFiles(ctx, id, true)
+			s.clearSubagentArtifacts(ctx, id)
 		case err != nil:
 			s.logError(ctx, "subagent_file_owner", err)
 		case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:

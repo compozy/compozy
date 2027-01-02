@@ -315,6 +315,9 @@ func presentSubagent(row *store.SessionSubagent) Subagent {
 	if view.ResultTruncated {
 		result.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 	}
+	if view.ResultTruncated && view.RemoteJSON != "" {
+		result.Hint = SubagentLocationFor(row, "").ResultHint()
+	}
 	if result.Hint == "" {
 		result.Hint = SubagentFileHint(row)
 	}

@@ -6703,6 +6703,46 @@ export interface SubagentObservationPatch {
   labels?: Record<string, string>;
 }
 
+export interface SubagentPlacementPayload {
+  reason: string;
+  cause?: string;
+  message: string;
+}
+
+export interface SubagentAbsentPayload {
+  skills: string[];
+  skills_total: number;
+  mcp_servers: string[];
+  mcp_servers_total: number;
+}
+
+export interface SubagentComputerPayload {
+  id: string;
+  name: string;
+  session_id?: string;
+  workspace_id?: string;
+  connection: string;
+  start: string;
+  cancel: string;
+  waiting_for?: string;
+  account_label?: string;
+  last_contact_at: string;
+  absent?: SubagentAbsentPayload;
+}
+
+export interface SubagentCodeReturnPayload {
+  state: string;
+  ref?: string;
+  base_sha?: string;
+  head_sha?: string;
+  commits: number;
+  changed_files?: string[];
+  changed_files_total: number;
+  uncommitted_files: number;
+  merge: string;
+  expires_at?: ISODateTime;
+}
+
 export interface SubagentSkippedFilePayload {
   path: string;
   reason: string;
@@ -6750,6 +6790,9 @@ export interface SubagentUsagePayload {
 }
 
 export interface SubagentSettledPayload {
+  placement?: SubagentPlacementPayload;
+  computer?: SubagentComputerPayload;
+  code_return?: SubagentCodeReturnPayload;
   file_return?: SubagentFileReturnPayload;
   event: HookEvent;
   timestamp: ISODateTime;

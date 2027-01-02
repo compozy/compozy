@@ -90,6 +90,7 @@ func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
 	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
 	api.GET(path, handlers.GetSubagent)
 	api.POST(path+"/cancel", handlers.CancelSubagent)
+	api.POST(path+"/return", handlers.ReturnSubagent)
 	api.DELETE(path, handlers.DeleteSubagent)
 	api.POST(path+"/archive", handlers.ArchiveSubagent)
 	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)

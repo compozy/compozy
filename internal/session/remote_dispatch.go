@@ -9,7 +9,7 @@ import (
 )
 
 type RemoteDelegator interface {
-	Begin(context.Context, *store.SessionSubagent, RemoteTarget) (store.SessionSubagent, bool, error)
+	Begin(context.Context, *store.SessionSubagent, *RemoteTarget) (store.SessionSubagent, bool, error)
 	Dispatch(context.Context, string) error
 	Cancel(context.Context, string, string) error
 	Owns(context.Context, string) (bool, error)
@@ -26,6 +26,9 @@ type RemoteTarget struct {
 }
 
 type RemoteRoster interface {
+	PublishRemotePart(context.Context, string, func() error) error
+	RemoteUpdated(context.Context, *store.SessionSubagent)
+	RemoteResultLimit(context.Context, string) (int, error)
 	ReleaseRemoteInput(context.Context, *store.SourceDelegation, string, string) (bool, error)
 	BindRemote(RemoteDelegator)
 	RemoteChanged(context.Context, *store.SessionSubagent)

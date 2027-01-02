@@ -107,6 +107,27 @@ The first 20 returned names and 20 skipped paths appear in the result.
 Read the files in `$COMPOZY_HOME/subagents/<subagent_id>/files`. Your checkout stays unchanged.
 Deleting the subagent removes that folder. Oversized outputs stay in the worktree.
 
+## Receive remote results
+
+Use `compozy session subagents show <session-id> <subagent-id>` to inspect the return.
+Git stores committed changes in `refs/compozy/subagents/<subagent-id>`.
+Review `code_return.ref` with `git diff HEAD...<ref>`. The return leaves HEAD, branches, the index and your files unchanged.
+Uncommitted files stay in the remote worktree. The result includes their count.
+CompozyOS removes the private ref and returned folder when you delete the subagent.
+If you delete the parent session, the daemon removes orphaned refs and folders at its next start.
+
+Code and files return independently. The answer still arrives if a transfer fails.
+If the link drops, the return stays pending and resumes automatically on reconnection.
+Only a part with a saved copy has an `expires_at` deadline for a retry.
+Run `compozy session subagents return <session-id> <subagent-id>` before `expires_at` to retry failed parts.
+You have 14 days from settlement. A retry preserves successful parts and sends no additional wake.
+The command shows the accepted parts as `pending`. Use `show` again to see the result.
+For oversized code, increase `session.move.max_bundle_bytes` on both computers first.
+Oversized files stay in the remote worktree and cannot be retried.
+
+For a corrective round with a remote prior, omit `base_ref` to use the returned commit.
+If no commit arrived, the call returns `prior_code_not_returned`. An explicit `base_ref` takes precedence.
+
 ## Step 2: Watch the branches on the cards
 
 The three subagents share one group card in the transcript, the same as any subagents started
