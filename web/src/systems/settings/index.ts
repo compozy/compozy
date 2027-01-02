@@ -371,6 +371,7 @@ export {
 } from "./lib/revision";
 export type { SettingsSaveBarState } from "./lib/save-state";
 export { parsePositiveDurationMilliseconds } from "./lib/terminal-settings-duration";
+export { withoutDesktopAppKeys } from "./lib/general-config";
 export {
   useProductUpdate,
   useReloadOnProductVersionChange,
