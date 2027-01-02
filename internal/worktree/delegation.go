@@ -163,3 +163,23 @@ func (s *Service) HasCommittedFile(ctx context.Context, root, commit, name strin
 	out, _, err := s.runner.Run(ctx, root, "--no-replace-objects", "cat-file", "-t", commit+":"+name)
 	return err == nil && strings.TrimSpace(string(out)) == "blob"
 }
+
+// DeleteReturnedCommit preserves another writer's ref if an import failed or the ref has changed.
+func (s *Service) DeleteReturnedCommit(ctx context.Context, root, id, head string) error {
+	git, err := s.moveGit(root)
+	if err != nil {
+		return err
+	}
+	ref, err := git.privateRef(ctx, subagentRefPrefix, id)
+	if err != nil {
+		return err
+	}
+	if !moveOID(head) {
+		return ErrRefInvalid
+	}
+	current, err := git.value(ctx, "for-each-ref", "--format=%(objectname) %(refname)", ref)
+	if err != nil || current != head+" "+ref {
+		return err
+	}
+	return git.command(ctx, "update-ref", "--no-deref", "-d", ref, head)
+}

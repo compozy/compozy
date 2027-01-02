@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func (r *receipt) updateReturns(row *store.SessionSubagent) error {
@@ -18,6 +20,9 @@ func (r *receipt) updateReturns(row *store.SessionSubagent) error {
 	}
 	return facts(func(f *RemoteFacts) {
 		f.Code = r.Code
+		if r.Lost == removed {
+			f.Connection = removed
+		}
 		if r.Result.Output != nil {
 			f.Tree = &r.Result.Output.Tree
 		}
@@ -30,13 +35,7 @@ func (s *Source) settleReturn(ctx context.Context, e *sendEntry, r *receipt) err
 		now := s.Now().UTC()
 		r.SettledAt = &now
 	}
-	expires := r.SettledAt.Add(retentionPeriod)
-	if r.Code.State == fileFailed || r.Code.State == fileLarge {
-		r.Code.ExpiresAt = &expires
-	}
-	if r.Files != nil && r.Files.State == fileFailed {
-		r.Files.ExpiresAt = &expires
-	}
+	r.setExpiry()
 	r.Retry = false
 	if retry {
 		return s.writeReceipt(ctx, e, r, r.updateReturns)
@@ -68,34 +67,52 @@ func (s *Source) settleReturn(ctx context.Context, e *sendEntry, r *receipt) err
 		return facts(func(f *RemoteFacts) {
 			f.WaitingFor = ""
 			f.Stop = ""
-			f.Connection = connected
-			f.LastContact = timestamp(*r.SettledAt)
 		})(row)
 	})
 }
 
-func (s *Source) DeleteReturn(ctx context.Context, row *store.SessionSubagent) error {
-	var f RemoteFacts
-	if err := decode(row.RemoteJSON, &f); err != nil {
+func (r *receipt) setExpiry() {
+	out := r.Result.Output
+	if out == nil || r.Lost != "" {
+		return
+	}
+	expires := r.SettledAt.Add(retentionPeriod)
+	if out.Code.State == worktree.SubagentReturnPending && (r.Code.State == fileFailed || r.Code.State == fileLarge) {
+		r.Code.ExpiresAt = &expires
+	}
+	if r.Files != nil && r.Files.State == fileFailed && out.Files != nil && out.Files.State == filePending {
+		r.Files.ExpiresAt = &expires
+	}
+}
+
+func returnUnavailable(err error) bool {
+	return errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrDisabled) ||
+		errors.Is(err, computers.ErrNotFound) || errors.Is(err, store.ErrDelegationNotFound) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, store.ErrDelegationConflict)
+}
+
+func (s *Source) returnFailure(ctx context.Context, e *sendEntry, r *receipt, err error) error {
+	switch {
+	case errors.Is(err, computers.ErrOffline), errors.Is(err, computers.ErrDisabled):
+		return errors.Join(err, s.recordContact(ctx, e, err))
+	case errors.Is(err, computers.ErrNotFound):
+		r.Lost = removed
+	case errors.Is(err, store.ErrDelegationNotFound):
+		r.Lost = missingRecord
+	default:
 		return err
 	}
-	checkout := f.Checkout
-	if checkout == "" {
-		j, err := s.DB.AttachedDelegation(ctx, row.ID)
-		if errors.Is(err, store.ErrDelegationNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		e, err := loadSend(j)
-		if err != nil {
-			return err
-		}
-		checkout = e.req.Checkout
+	if r.Code.State == filePending {
+		r.Code.State = fileFailed
 	}
-	if checkout == "" || f.Code == nil {
-		return nil
+	r.Code.ExpiresAt = nil
+	if r.Files != nil {
+		if r.Files.State == filePending {
+			r.Files.State = fileFailed
+		}
+		r.Files.ExpiresAt = nil
 	}
-	return s.Trees.DeleteSubagentRef(ctx, checkout, row.ID)
+	r.Result.Status = store.SubagentStatusInterrupted
+	r.Result.Error = r.Lost
+	return s.settleReturn(ctx, e, r)
 }

@@ -81,8 +81,8 @@ func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChil
 	if child.quotaWaitErr != nil {
 		return active, child.quotaWaitErr
 	}
-	if child.WaitingForQuota {
-		return RemoteChildResult{Status: store.SubagentStatusWaiting, WaitingFor: "quota"}, nil
+	if wait := remoteWaitState(&child, false); wait.WaitingFor != "" {
+		return wait, nil
 	}
 	if child.Info.State == StateStopped && child.Info.StopReason == store.StopShutdown && !child.Delivering {
 		turn, err := r.Result(ctx, id)
@@ -105,7 +105,7 @@ func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChil
 	}
 	badge := BadgeForInfo(child.Info)
 	if deriveSubagentWorkState(child.Active, child.Queued, summary[id].Live) != store.SubagentWorkStateResultAvailable {
-		return remoteWaitState(badge, summary[id].Live > 0), nil
+		return remoteWaitState(&child, summary[id].Live > 0), nil
 	}
 	turn, err := r.Result(ctx, id)
 	if err != nil {
@@ -241,13 +241,15 @@ func (m *Manager) TryDelegationSlot(ctx context.Context, owner, id string, limit
 	return context.WithValue(ctx, agentSlotKey{}, slot), func() { slot.release(nil) }, nil
 }
 
-func remoteWaitState(badge Badge, descendants bool) RemoteChildResult {
+func remoteWaitState(child *subagentSnapshot, descendants bool) RemoteChildResult {
 	result := RemoteChildResult{Status: store.SubagentStatusWaiting}
 	switch {
-	case badge == BadgeWaitingForInput:
-		result.WaitingFor = "question"
-	case badge == BadgeWaitingForAuth || badge == BadgeNeedsAttention:
+	case child.WaitingForQuota:
+		result.WaitingFor = "quota"
+	case child.Info.State == StateActive && (child.Info.PendingPermission || child.Info.PendingPermissionCount > 0):
 		result.WaitingFor = "approval"
+	case child.Info.State == StateActive && child.Info.PendingClarifyCount > 0:
+		result.WaitingFor = "question"
 	case descendants:
 		result.WaitingFor = "subagents"
 	default:

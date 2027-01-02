@@ -173,20 +173,14 @@ func (s *subagentService) removeSubagent(
 				}
 				continue
 			}
-			if d, ok := s.remote.(RemoteReturns); ok && current.RemoteJSON != "" {
-				if err := d.DeleteReturn(ctx, &current); err != nil {
-					unlock()
-					return nil, nil, err
-				}
-			}
 			err = s.store.DeleteSubagent(ctx, target.workspace, target.id)
 			if err != nil {
 				unlock()
 				return nil, nil, fmt.Errorf("subagent delete: remove row %q: %w", target.id, err)
 			}
 		}
-		if row.FilesJSON != "" {
-			s.removeFiles(ctx, row.ID, true)
+		if row.FilesJSON != "" || row.RemoteJSON != "" {
+			s.clearSubagentArtifacts(ctx, row.ID)
 		}
 		s.cancelQueuedStart(row.ID)
 		wakeErr := s.rewriteDeletedWake(ctx, row.ParentSessionID)

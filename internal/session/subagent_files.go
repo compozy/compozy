@@ -357,7 +357,7 @@ func (s *subagentService) sweepUnownedFiles(ctx context.Context, owned map[strin
 		row, err := s.store.GetSubagentByID(ctx, id)
 		switch {
 		case errors.Is(err, store.ErrSubagentNotFound):
-			s.removeFiles(ctx, id, true)
+			s.clearSubagentArtifacts(ctx, id)
 		case err != nil:
 			s.logError(ctx, "subagent_file_owner", err)
 		case store.IsSubagentStatusTerminal(row.Status) || row.ChildSessionID != nil && row.PendingTask == nil:

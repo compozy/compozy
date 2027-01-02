@@ -18,7 +18,6 @@ var (
 
 type RemoteReturns interface {
 	RetryReturn(context.Context, string) error
-	DeleteReturn(context.Context, *store.SessionSubagent) error
 }
 
 func (s *subagentService) PublishRemotePart(ctx context.Context, parent string, fn func() error) error {
@@ -75,4 +74,12 @@ func (s *subagentService) RetryReturn(ctx context.Context, workspace, id string)
 		return Subagent{}, err
 	}
 	return s.Get(ctx, workspace, id)
+}
+
+func acknowledgeWaitResult(row *Subagent) bool {
+	if row.WakePolicy != store.SubagentWakePolicySettledOnly || row.Delivery != store.SubagentDeliveryPending {
+		return false
+	}
+	interrupted := row.Status == store.SubagentStatusInterrupted && row.ChildSessionID == nil && row.Result == nil
+	return row.RemoteJSON != "" || interrupted
 }

@@ -216,6 +216,9 @@ func TestPrivateDelegationRoute(t *testing.T) {
 	t.Run("Should return a frozen tree and retry only a lost file export (IT-006, IT-009, IT-013)", peerReturns)
 	t.Run("Should store offline stops before and after child creation (IT-008)", peerStops)
 	t.Run("Should preserve the files and answer when the private ref is occupied (IT-009)", peerBlockedImport)
+	t.Run("Should resume a pending export after the target worktree is gone", peerInterruptedReturn)
+	t.Run("Should keep text and imported code after unlink during the file return", peerRemovedReturn)
+	t.Run("Should exclude an unavailable snapshot from retry", peerCaptureFailure)
 	t.Parallel()
 	t.Run(
 		"Should accept the file limit, reject excess bytes and recover a partial upload (IT-015)",

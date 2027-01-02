@@ -22,6 +22,7 @@ type receipt struct {
 	Parts     map[string]Part
 	SettledAt *time.Time
 	Retry     bool
+	Lost      string
 }
 
 func (s *Source) receive(ctx context.Context, e *sendEntry) error {
@@ -47,12 +48,12 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 			}
 			return err
 		}
-		if err := s.writeReceipt(ctx, e, &r, nil); err != nil {
+		if err := s.writeReceipt(ctx, e, &r, r.updateReturns); err != nil {
 			return err
 		}
 	}
 	if err := s.receiveParts(ctx, e, &r, dir); err != nil {
-		return err
+		return s.returnFailure(ctx, e, &r, err)
 	}
 	if err := s.settleReturn(ctx, e, &r); err != nil {
 		return err
@@ -62,12 +63,16 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 
 func (s *Source) receiveParts(ctx context.Context, e *sendEntry, r *receipt, dir string) error {
 	if r.Code.State == filePending {
-		err := s.importCode(ctx, e, r, dir)
-		if err != nil {
-			r.Code.State = fileFailed
-			if _, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
-				r.Code.State = fileLarge
+		if err := s.receiveCode(ctx, e, r, dir); err != nil {
+			return err
+		}
+	}
+	if r.Files != nil && r.Files.State == filePending {
+		if err := s.importFiles(ctx, e, r, dir); err != nil {
+			if returnUnavailable(err) {
+				return err
 			}
+			r.Files.State = fileFailed
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -76,18 +81,24 @@ func (s *Source) receiveParts(ctx context.Context, e *sendEntry, r *receipt, dir
 			return err
 		}
 	}
-	if r.Files != nil && r.Files.State == filePending {
-		if err := s.importFiles(ctx, e, r, dir); err != nil {
-			r.Files.State = fileFailed
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err := s.writeReceipt(ctx, e, r, nil); err != nil {
-			return err
+	return nil
+}
+
+func (s *Source) receiveCode(ctx context.Context, e *sendEntry, r *receipt, dir string) error {
+	err := s.importCode(ctx, e, r, dir)
+	if returnUnavailable(err) {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		r.Code.State = fileFailed
+		if _, large := errors.AsType[*worktree.ErrCodeTooLarge](err); large {
+			r.Code.State = fileLarge
 		}
 	}
-	return nil
+	return s.writeReceipt(ctx, e, r, r.updateReturns)
 }
 
 func (s *Source) fetchPart(ctx context.Context, e *sendEntry, kind, path string) (Part, error) {
@@ -95,6 +106,7 @@ func (s *Source) fetchPart(ctx context.Context, e *sendEntry, kind, path string)
 	if err != nil {
 		return Part{}, err
 	}
+	e.contact = timestamp(s.Now())
 	if answer.Refusal != "" || answer.Part == nil || answer.Part.Kind != kind {
 		return Part{}, errInvalid
 	}
@@ -174,7 +186,16 @@ func (s *Source) importCode(ctx context.Context, e *sendEntry, r *receipt, dir s
 		return err
 	}
 	b := worktree.GitBundle{Path: path, SHA256: part.Digest, Size: part.Size}
-	return s.publishPart(ctx, e, func() error {
+	err = s.publishPart(ctx, e, func() error {
+		if err := session.TrackRemoteRef(
+			s.Home,
+			e.row.SubagentID,
+			e.grant.WorkspaceID,
+			e.grant.ProfileID,
+			r.Code.HeadSHA,
+		); err != nil {
+			return err
+		}
 		ref, err := s.Trees.ImportSubagentReturn(
 			ctx,
 			e.req.Checkout,
@@ -188,10 +209,13 @@ func (s *Source) importCode(ctx context.Context, e *sendEntry, r *receipt, dir s
 		}
 		r.Code.Ref = ref
 		r.Code.State = fileReturned
-		r.Code.Merge = string(s.Trees.CheckSubagentMerge(ctx, e.req.Checkout, r.Code.HeadSHA))
 		r.Parts[bundlePart] = part
 		return nil
 	})
+	if err == nil {
+		r.Code.Merge = string(s.Trees.CheckSubagentMerge(ctx, e.req.Checkout, r.Code.HeadSHA))
+	}
+	return err
 }
 
 func (s *Source) importFiles(ctx context.Context, e *sendEntry, r *receipt, dir string) error {
@@ -234,7 +258,23 @@ func (s *Source) writeReceipt(
 	}
 	next.ReturnJson = raw
 	next.Phase = returning
-	next.LastContactAt = timestamp(s.Now())
+	if r.Lost != "" {
+		next.Phase = closed
+	} else if e.contact != "" {
+		next.LastContactAt = e.contact
+		update := apply
+		apply = func(row *store.SessionSubagent) error {
+			if update != nil {
+				if err := update(row); err != nil {
+					return err
+				}
+			}
+			return facts(func(f *RemoteFacts) {
+				f.Connection = connected
+				f.LastContact = next.LastContactAt
+			})(row)
+		}
+	}
 	return s.save(ctx, e, &next, apply)
 }
 
@@ -295,8 +335,8 @@ func (s *Source) RetryReturn(ctx context.Context, id string) error {
 	if current.Attached == 0 || r.SettledAt == nil || r.Retry || r.Code == nil {
 		return session.ErrReturnNotNeeded
 	}
-	code := r.Code.State == fileFailed || r.Code.State == fileLarge
-	files := r.Files != nil && r.Files.State == fileFailed
+	code := r.Code.ExpiresAt != nil && (r.Code.State == fileFailed || r.Code.State == fileLarge)
+	files := r.Files != nil && r.Files.ExpiresAt != nil && r.Files.State == fileFailed
 	if !code && !files {
 		return session.ErrReturnNotNeeded
 	}

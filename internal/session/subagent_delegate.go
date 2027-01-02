@@ -418,9 +418,7 @@ func (s *subagentService) wait(
 		}
 		if store.IsSubagentStatusTerminal(current.Status) || current.Delivery == store.SubagentDeliveryDisposed ||
 			current.Delivery == "held" {
-			if (current.RemoteJSON != "" || current.Status == store.SubagentStatusInterrupted && current.ChildSessionID == nil && current.Result == nil) &&
-				current.WakePolicy == store.SubagentWakePolicySettledOnly &&
-				current.Delivery == store.SubagentDeliveryPending {
+			if acknowledgeWaitResult(&current) {
 				return s.Status(ctx, SubagentCaller{
 					WorkspaceID: row.WorkspaceID, SessionID: row.ParentSessionID, TurnID: row.ParentTurnID,
 				}, row.ID)

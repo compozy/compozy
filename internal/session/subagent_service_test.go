@@ -9109,15 +9109,99 @@ func TestRemotePriorReplay(t *testing.T) {
 
 func TestRemoteChildInteraction(t *testing.T) {
 	t.Parallel()
-	for _, step := range []struct {
-		badge   Badge
-		waiting string
-	}{{BadgeWaitingForAuth, "approval"}, {"", ""}, {BadgeWaitingForInput, "question"}, {"", ""}} {
-		if got := remoteWaitState(step.badge, false); got.WaitingFor != step.waiting {
-			t.Fatalf("IT-026: %+v", got)
+	active := &Info{State: StateActive}
+	steps := []struct {
+		info               *Info
+		quota, descendants bool
+		waiting            string
+	}{
+		{&Info{State: StateActive, PendingPermission: true}, false, false, "approval"},
+		{active, false, false, ""},
+		{&Info{State: StateActive, PendingClarifyCount: 1}, false, false, "question"},
+		{active, false, false, ""},
+		{active, true, false, "quota"},
+		{active, false, true, "subagents"},
+		{&Info{State: StateActive, EndedEarlyTurnID: "interrupted"}, false, false, ""},
+		{&Info{State: StateStopped, PendingPermissionCount: 1}, false, false, ""},
+	}
+	for _, step := range steps {
+		snapshot := subagentSnapshot{Info: step.info, WaitingForQuota: step.quota}
+		got := remoteWaitState(&snapshot, step.descendants)
+		if got.WaitingFor != step.waiting || (got.Status == store.SubagentStatusWaiting) != (step.waiting != "") {
+			t.Fatalf("IT-026, UT-048: got %+v, want %q", got, step.waiting)
 		}
 	}
-	if remoteWaitState("", true).WaitingFor != "subagents" {
-		t.Fatal("UT-048: child settled with live descendants")
+}
+
+func TestRemoteRefRecovery(t *testing.T) {
+	t.Parallel()
+	const id = "sub-0123456789abcdef"
+	const ref = "refs/compozy/subagents/" + id
+	root, home := t.TempDir(), t.TempDir()
+	runner, err := worktree.NewRealGitRunner(10 * time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
+	git := func(args ...string) string { return runMoveRecoveryGit(t, runner, root, args...) }
+	git("init", "-b", "main")
+	git(
+		"-c",
+		"user.name=Tester",
+		"-c",
+		"user.email=test@example.test",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"returned",
+	)
+	head := git("rev-parse", "HEAD")
+	service := worktree.NewService(
+		nil,
+		runner,
+		worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+	)
+	t.Cleanup(service.Close)
+	t.Run("Should remove the ref from the project after the parent worktree disappears", func(t *testing.T) {
+		child := t.TempDir()
+		git("worktree", "add", "--detach", child, head)
+		runMoveRecoveryGit(t, runner, child, "update-ref", ref, head)
+		git("worktree", "remove", child)
+		if err := removeRemoteRef(t.Context(), service, "ws", "default", id, head); err != nil {
+			t.Fatal(err)
+		}
+		if git("for-each-ref", "--format=%(refname)", ref) != "" {
+			t.Fatal("orphaned return ref")
+		}
+	})
+	t.Run("Should retry a parent cascade after restart without the original row or journal", func(t *testing.T) {
+		if err := TrackRemoteRef(home, id, "ws", "default", head); err != nil {
+			t.Fatal(err)
+		}
+		git("update-ref", ref, head)
+		path := filepath.Join(home, "subagents", id, "files")
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		s, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return nil })(s)
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil || git("rev-parse", ref) != head {
+			t.Fatalf("lost cleanup record: %v", err)
+		}
+		restarted, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return service })(restarted)
+		if err := restarted.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(
+			filepath.Dir(path),
+		); !errors.Is(err, os.ErrNotExist) ||
+			git("for-each-ref", "--format=%(refname)", ref) != "" {
+			t.Fatalf("orphaned ref or files: %v", err)
+		}
+	})
 }

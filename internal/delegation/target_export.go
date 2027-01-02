@@ -49,6 +49,25 @@ func (t *Target) capture(ctx context.Context, e *entry) *output {
 			Path:    p.Path,
 		},
 	}
+	for range 3 {
+		t.captureCode(ctx, e, out)
+		if ctx.Err() != nil || out.Code.State != worktree.SubagentReturnFailed {
+			break
+		}
+	}
+	if wantsFiles(&req.Pack) {
+		for range 3 {
+			t.captureFiles(ctx, e, out)
+			if ctx.Err() != nil || out.Files.State != fileFailed {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func (t *Target) captureCode(ctx context.Context, e *entry, out *output) {
+	req, p := &e.admission.Request, &e.progress
 	code, err := t.Trees.InspectSubagentReturn(ctx, p.Path, req.Head)
 	if err != nil {
 		code = worktree.SubagentReturn{Base: req.Head, State: worktree.SubagentReturnFailed}
@@ -64,10 +83,6 @@ func (t *Target) capture(ctx context.Context, e *entry) *output {
 		}
 	}
 	out.Code = code
-	if wantsFiles(&req.Pack) {
-		t.captureFiles(ctx, e, out)
-	}
-	return out
 }
 
 func wantsFiles(p *worktree.FilePack) bool {
@@ -173,7 +188,11 @@ func (t *Target) makePart(ctx context.Context, e *entry, out *output, kind, path
 	if out.Code.Commits <= 0 || out.Code.Head == "" {
 		return Answer{}, errMissing
 	}
-	b, err := t.Trees.CaptureSubagentBundle(ctx, e.progress.Path, worktree.SubagentBundleOptions{
+	ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+	if err != nil {
+		return Answer{}, err
+	}
+	b, err := t.Trees.CaptureSubagentBundle(ctx, ws.Root, worktree.SubagentBundleOptions{
 		Head: out.Code.Head, KnownCommits: []string{out.Code.Base}, BundlePath: path, MaxBundleBytes: t.BundleLimit})
 	if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 		return Answer{Part: &Part{Kind: kind, Size: large.Size}, Limit: large.Limit}, nil

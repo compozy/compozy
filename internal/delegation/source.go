@@ -77,6 +77,7 @@ type transfer struct {
 	Files      Part
 }
 type sendEntry struct {
+	contact  string
 	row      store.SourceDelegation
 	req      sourceRequest
 	grant    Grant

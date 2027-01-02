@@ -282,3 +282,118 @@ func peerReturns(t *testing.T) {
 		t.Fatalf("second retry: %v", err)
 	}
 }
+
+type interruptedExport struct {
+	*delegation.Client
+	part string
+	err  error
+}
+
+func (c *interruptedExport) Send(
+	ctx context.Context,
+	id, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	if call.Export == c.part {
+		return delegation.Answer{}, c.err
+	}
+	return c.Client.Send(ctx, id, op, call, path)
+}
+
+func (l *peerLink) settledChild(t *testing.T, c *delegation.Client) *delegation.Source {
+	t.Helper()
+	call := l.seed(t, "first", nil)
+	s := l.source(t, c, call)
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	l.confirmChild(t, s, c, call)
+	l.completeChild(t, s)
+	return s
+}
+
+func (l *peerLink) returnState(t *testing.T) (store.SessionSubagent, delegation.RemoteFacts) {
+	t.Helper()
+	row, err := l.db.GetSubagentByID(t.Context(), "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f delegation.RemoteFacts
+	if err := json.Unmarshal([]byte(row.RemoteJSON), &f); err != nil || f.Code == nil {
+		t.Fatalf("missing return: %+v, %v", f, err)
+	}
+	return row, f
+}
+
+func peerInterruptedReturn(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	git := l.prepareTree(t)
+	root := l.childPath
+	l.childPath = t.TempDir()
+	git(root, "worktree", "add", "--detach", l.childPath, "HEAD")
+	head := git(l.childPath, "rev-parse", "HEAD")
+	s := l.settledChild(t, c)
+	git(root, "worktree", "remove", l.childPath)
+	s.Client = &interruptedExport{Client: c, part: "bundle", err: computers.ErrOffline}
+	if err := s.Dispatch(t.Context(), "sub"); !errors.Is(err, computers.ErrOffline) {
+		t.Fatal(err)
+	}
+	row, f := l.returnState(t)
+	if row.SettledAt != nil || row.Status != store.SubagentStatusRunning || f.Connection != "offline" ||
+		f.Code.State != "pending" {
+		t.Fatalf("offline: %+v, status %s", f, row.Status)
+	}
+	s.Client = c
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, f = l.returnState(t)
+	if row.SettledAt == nil || f.Connection != "connected" || f.Code.State != "returned" ||
+		git(l.checkout, "rev-parse", f.Code.Ref) != head {
+		t.Fatalf("reconnected: %+v, status %s", f, row.Status)
+	}
+}
+
+func peerRemovedReturn(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	git := l.prepareTree(t)
+	s := l.settledChild(t, c)
+	s.Client = &interruptedExport{Client: c, part: "files", err: computers.ErrNotFound}
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, f := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if row.Status != store.SubagentStatusInterrupted || row.Result == nil || *row.Result != "answer" ||
+		f.Connection != "removed" || f.Code.State != "returned" || git(l.checkout, "rev-parse", f.Code.Ref) != git(l.childPath, "rev-parse", "HEAD") ||
+		files == nil || files.State != "failed" || files.ExpiresAt != nil {
+		t.Fatalf("removed: %+v, files %+v, status %s", f, files, row.Status)
+	}
+	if err := s.RetryReturn(t.Context(), "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
+		t.Fatal(err)
+	}
+}
+
+func peerCaptureFailure(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	l.prepareTree(t)
+	l.input.Head = strings.Repeat("a", 40)
+	l.input.Pack.Commit = l.input.Head
+	s := l.settledChild(t, c)
+	if err := s.Dispatch(t.Context(), "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, f := l.returnState(t)
+	files := session.SubagentFileReturn(&row)
+	if row.Result == nil || *row.Result != "answer" || f.Code.State != "failed" || f.Code.ExpiresAt != nil ||
+		files == nil || files.State != "failed" || files.ExpiresAt != nil {
+		t.Fatalf("capture: %+v, files %+v", f, files)
+	}
+	if err := s.RetryReturn(t.Context(), "sub"); !errors.Is(err, session.ErrReturnNotNeeded) {
+		t.Fatal(err)
+	}
+}
