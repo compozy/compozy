@@ -115,7 +115,7 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 			}
 		}
 		if u.State == store.InterruptionClosed {
-			return updateInterruptionItem(ctx, q, previous, "ended", u.Reason, now)
+			return updateInterruptionItem(ctx, exec, previous, "ended", u.Reason, now)
 		}
 		row, err := q.GetOpenSessionInterruption(ctx, u.SessionID)
 		if err != nil {
@@ -125,7 +125,7 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 		if row.State == store.InterruptionNeedsYou || row.State == store.InterruptionAsking {
 			outcome = store.InterruptionNeedsYou
 		}
-		return updateInterruptionItem(ctx, q, row, outcome, row.Reason, now)
+		return updateInterruptionItem(ctx, exec, row, outcome, row.Reason, now)
 	})
 }
 
@@ -141,13 +141,14 @@ func markInterruptionAttention(ctx context.Context, q *sqlcgen.Queries, sessionI
 
 func updateInterruptionItem(
 	ctx context.Context,
-	q *sqlcgen.Queries,
+	exec globalSQLExecutor,
 	row sqlcgen.SessionInterruption,
 	outcome, reason, now string,
 ) error {
 	if row.RestartID == "" {
 		return nil
 	}
+	q := sqlcgen.New(exec)
 	// The interruption can outlive its ledger. Never recreate a pruned restart.
 	retained, err := q.RestartRetained(ctx, row.RestartID)
 	if err != nil || !retained {
@@ -170,7 +171,7 @@ func updateInterruptionItem(
 	if err != nil {
 		return err
 	}
-	return settleRestart(ctx, q, row.RestartID, at)
+	return settleRestart(ctx, exec, row.RestartID, at)
 }
 
 func claimInterruptionInput(
@@ -274,7 +275,7 @@ func supersedeInterruption(ctx context.Context, exec globalSQLExecutor, sessionI
 	); err != nil {
 		return err
 	}
-	return updateInterruptionItem(ctx, q, row, "ended", "superseded", stamp)
+	return updateInterruptionItem(ctx, exec, row, "ended", "superseded", stamp)
 }
 
 func finishInterruptionInput(
@@ -301,7 +302,7 @@ func finishInterruptionInput(
 			return err
 		}
 	}
-	return updateInterruptionItem(ctx, q, row, state, reason, now)
+	return updateInterruptionItem(ctx, exec, row, state, reason, now)
 }
 
 // An Act keeps its job receipt. The replacement input and the open interruption

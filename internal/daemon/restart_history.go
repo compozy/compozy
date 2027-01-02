@@ -104,7 +104,7 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 		restart.StoppedAt = state.restartCrashAt
 	}
 	state.restartBootAt = now
-	if err := db.RecoverRestartDecision(ctx, now); err != nil {
+	if err := state.recoverRestartDecision(ctx, db, previous.StartedAt, now); err != nil {
 		return err
 	}
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, planned)

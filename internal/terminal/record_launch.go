@@ -206,6 +206,22 @@ func (m *Service) releaseRecord(ctx context.Context, r *Record, failed bool) {
 	if failed && r.Run > 1 {
 		to = EndedState
 		change.Reason, change.At = DidNotStart, m.now()
+		if r.Relaunch != nil && r.Relaunch.State == RelaunchStarting {
+			reason := startFailedReason
+			if r.State == Live {
+				reason = "exited_before_ready"
+			}
+			m.logger.WarnContext(
+				ctx,
+				"terminal: automatic start failed",
+				"terminal_id",
+				r.ID,
+				"run",
+				r.Run,
+				"reason",
+				reason,
+			)
+		}
 	}
 	cleanup, cancel := boundedCleanupContext(ctx, processCleanupTimeout)
 	defer cancel()
@@ -301,11 +317,7 @@ func (r *Record) startAttempt(previous Record) {
 func (s *session) saveAttempt(info Info) Info {
 	ctx, cancel := boundedCleanupContext(s.ctx, processCleanupTimeout)
 	defer cancel()
-	if tail, ok := s.outputTail(ctx); ok {
-		if err := s.manager.records.SaveTerminalOutputTail(ctx, s.record.RunRef, tail); err != nil {
-			s.manager.logger.WarnContext(ctx, "terminal: cannot save failed start output", "terminal_id", info.ID)
-		}
-	}
+	s.manager.saveRestartTail(ctx, s, s.record.RunRef)
 	if row, err := s.manager.lookupRecord(ctx, s.record.RunRef, false); err == nil && row.Run == info.Run {
 		// The journal needs the live identity and exit. The saved record only describes recovery.
 		info.Relaunch, info.Ended = row.Relaunch, row.info().Ended

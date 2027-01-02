@@ -32,6 +32,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/store/sessiondb"
+	"github.com/compozy/compozy/internal/telemetry"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -41,6 +42,37 @@ import (
 // Owner: session manager; canonical resume suite. The ACP boundary is fake; checkpoints and admissions use SQLite.
 func TestResumeInterruptedSession(t *testing.T) {
 	t.Parallel()
+	t.Run("Should classify restart failures without commands or private paths", func(t *testing.T) {
+		t.Parallel()
+		provider := telemetry.ProviderError(errors.New("private-provider-command --private-argument"))
+		storage := &fs.PathError{Op: "read", Path: "/private-session", Err: fs.ErrPermission}
+		refusal := errors.Join(provider, &restartRefusal{reason: restartDisabledReason})
+		if !errors.Is(refusal, ErrRestartContinuationSkipped) {
+			t.Fatal("lost the restart refusal")
+		}
+		for _, tc := range []struct {
+			err           error
+			class, reason string
+		}{
+			{provider, telemetry.ErrorProvider, ""},
+			{storage, telemetry.ErrorPermissionDenied, ""},
+			{refusal, telemetry.ErrorProvider, restartDisabledReason},
+			{ErrMonitorOwnerStopped, telemetry.ErrorInternal, ""},
+			{ErrRestartContinuationSkipped, telemetry.ErrorInternal, ""},
+			{&restartRefusal{reason: provider.Error()}, telemetry.ErrorInternal, ""},
+		} {
+			logs := newCaptureLogHandler()
+			manager := &Manager{logger: slog.New(logs)}
+			manager.warnRestartFailure(t.Context(), "session-a", tc.err)
+			record, found := logs.FindByMessage("session: restart continuation unavailable")
+			reason, hasReason := record.Attrs["reason"]
+			if !found || record.Level != slog.LevelWarn || record.Attrs["session_id"] != "session-a" ||
+				record.Attrs["error_type"] != tc.class || reason != tc.reason || hasReason != (tc.reason != "") ||
+				strings.Contains(fmt.Sprint(record.Attrs), "private") {
+				t.Fatalf("restart warning = %+v, want class %q and reason %q", record, tc.class, tc.reason)
+			}
+		}
+	})
 	t.Run("Should recover only the interrupted Act turn after provider startup fails", testInterruptedActResume)
 	t.Run(
 		"Should deliver a held continuation and a child message once after two shutdowns",
@@ -232,7 +264,7 @@ func TestResumeInterruptedSession(t *testing.T) {
 			}
 			if tc.disabled {
 				record, found := logs.FindByMessage("session: restart continuation unavailable")
-				if !found || !strings.Contains(record.Attrs["error"], "disabled") ||
+				if !found || record.Attrs["reason"] != restartDisabledReason || record.Attrs["error_type"] == "" ||
 					record.Attrs["session_id"] != main.ID {
 					t.Fatalf("missing boot refusal cause: %+v", logs.Records())
 				}

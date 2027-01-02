@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	startFailedReason     = "start_failed"
 	scopeChangedReason    = "scope_changed"
 	notCommandReason      = "not_command"
 	disabledRestartReason = "disabled"
@@ -220,7 +221,7 @@ func (m *Service) startPending(ctx context.Context, r Record, boot RelaunchBoot)
 }
 
 func (m *Service) stopRelaunch(ctx context.Context, r Record, err error) {
-	state := RelaunchInfo{State: RelaunchStopped, Reason: "start_failed", Port: r.port()}
+	state := RelaunchInfo{State: RelaunchStopped, Reason: startFailedReason, Port: r.port()}
 	blocked, isBlocked := errors.AsType[*relaunchBlocked](err)
 	switch {
 	case isBlocked:
@@ -236,6 +237,16 @@ func (m *Service) stopRelaunch(ctx context.Context, r Record, err error) {
 			state.Reason = relaunchFailureReason(failure)
 		}
 	}
+	m.logger.WarnContext(
+		ctx,
+		"terminal: automatic start stopped",
+		"terminal_id",
+		r.ID,
+		"run",
+		r.Run,
+		"reason",
+		state.Reason,
+	)
 	if err := m.records.UpdateTerminalRelaunch(ctx, r.RunRef, state); err == nil {
 		r.Relaunch = &state
 		m.notifyRelaunch(ctx, r.info())
@@ -262,7 +273,7 @@ func relaunchFailureReason(failure *Error) string {
 			return failure.Reason
 		}
 	}
-	return "start_failed"
+	return startFailedReason
 }
 
 type relaunchBlocked struct{ info RelaunchInfo }

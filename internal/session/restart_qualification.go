@@ -66,13 +66,13 @@ func (m *Manager) restartClaimReason(
 		return "interruption_expired", nil
 	}
 	if restartFailureRequiresOperator(meta.Failure) {
-		return "agent_failure", nil
+		return restartAgentFailureReason, nil
 	}
 	if PromptDelivery(checkpoint.Delivery).isCommand() {
-		return "maintenance_command", nil
+		return restartMaintenanceCommandReason, nil
 	}
 	if !sameRestartBinding(checkpoint, meta) {
-		return "binding_changed", nil
+		return restartBindingChangedReason, nil
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {

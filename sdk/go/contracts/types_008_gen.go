@@ -180,6 +180,26 @@ type CredentialPayload struct {
 	Result    string            `json:"result"`
 }
 
+type DaemonRestartCounts struct {
+	Continued  int64 `json:"continued"`
+	Relaunched int64 `json:"relaunched"`
+	Reopened   int64 `json:"reopened"`
+	Ended      int64 `json:"ended"`
+	NeedsYou   int64 `json:"needs_you"`
+	Pending    int64 `json:"pending"`
+}
+
+type DaemonRestartObservationPatch struct{}
+
+// DaemonRestartSettledPayload counts work from this restart across all profiles.
+type DaemonRestartSettledPayload struct {
+	Event     HookEvent           `json:"event"`
+	Timestamp time.Time           `json:"timestamp"`
+	RestartID string              `json:"restart_id"`
+	Kind      string              `json:"kind"`
+	Counts    DaemonRestartCounts `json:"counts"`
+}
+
 // DescribeHookEvent binds one supported hook event to every profile or one named profile.
 type DescribeHookEvent struct {
 	Event   HookEvent `json:"event"`
@@ -244,30 +264,4 @@ type DescribeProfileCredential struct {
 type DescribeProfileDefaults struct {
 	Agent    string `json:"agent,omitempty"`
 	Provider string `json:"provider,omitempty"`
-}
-
-// DescribeResourcePath binds one static resource path to every profile or one named profile.
-type DescribeResourcePath struct {
-	Path    string `json:"path"`
-	Profile string `json:"profile,omitempty"`
-}
-
-// DescribeResources declares source-relative static resource paths copied into a generation.
-type DescribeResources struct {
-	Skills        []DescribeResourcePath `json:"skills,omitempty"`
-	Loops         []DescribeResourcePath `json:"loops,omitempty"`
-	Agents        []DescribeResourcePath `json:"agents,omitempty"`
-	Automation    []DescribeResourcePath `json:"automation,omitempty"`
-	Layouts       []DescribeResourcePath `json:"layouts,omitempty"`
-	SessionPanels []SessionPanelManifest `json:"session_panels,omitempty"`
-	CmdPalette    CmdPaletteConfig       `json:"cmd_palette,omitzero"`
-	Transcript    *TranscriptConfig      `json:"transcript,omitempty"`
-}
-
-// DescribeSDKInfo identifies the SDK and compatibility floor that authored the payload.
-type DescribeSDKInfo struct {
-	Name              string `json:"name"`
-	Version           string `json:"version"`
-	ProtocolVersion   string `json:"protocol_version"`
-	MinCompozyVersion string `json:"min_compozy_version"`
 }

@@ -8060,6 +8060,28 @@ func pendingTerminal(now time.Time) Record {
 
 func TestTerminalAutomaticRestart(t *testing.T) {
 	t.Parallel()
+	t.Run("Should warn about a failed start and an unsaved tail without command text", func(t *testing.T) {
+		t.Parallel()
+		var logs bytes.Buffer
+		m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(&sequenceStore{}),
+			WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		row := pendingTerminal(time.Now())
+		row.Run++
+		row.State = Live
+		row.Command = "private-command"
+		row.Relaunch.State = RelaunchStarting
+		m.releaseRecord(t.Context(), &row, true)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		m.saveRestartTail(ctx, &session{record: &row}, row.RunRef)
+		output := logs.String()
+		if !strings.Contains(output, "reason=exited_before_ready") ||
+			!strings.Contains(output, "reason=capture_timeout") ||
+			strings.Contains(output, row.Command) ||
+			strings.Contains(output, row.LaunchJSON) {
+			t.Fatalf("restart warnings = %q", output)
+		}
+	})
 	t.Run("Should reserve Run again for commands outside automatic recovery [UT-063]", func(t *testing.T) {
 		t.Parallel()
 		now := time.Now()

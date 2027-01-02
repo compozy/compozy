@@ -61,7 +61,8 @@ func (g *SessionRepo) PutRestartItem(ctx context.Context, item store.DaemonResta
 	if item.UpdatedAt.IsZero() {
 		item.UpdatedAt = g.now()
 	}
-	return g.executeWriteQuery(ctx, "globaldb.PutRestartItem", func(ctx context.Context, q *sqlcgen.Queries) error {
+	return g.withImmediateTransaction(ctx, "globaldb.PutRestartItem", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
 		if err := q.PutDaemonRestartItem(ctx, sqlcgen.PutDaemonRestartItemParams{
 			RestartID: item.RestartID, Kind: item.Kind, ItemID: item.ItemID,
 			SessionID: item.SessionID, WorkspaceID: item.WorkspaceID, ProfileID: item.ProfileID,
@@ -69,7 +70,7 @@ func (g *SessionRepo) PutRestartItem(ctx context.Context, item store.DaemonResta
 		}); err != nil {
 			return err
 		}
-		return settleRestart(ctx, q, item.RestartID, g.now())
+		return settleRestart(ctx, exec, item.RestartID, g.now())
 	})
 }
 
@@ -93,8 +94,8 @@ func (g *SessionRepo) SettleRestart(ctx context.Context, id string, at time.Time
 	if err := g.checkReady(ctx, "settle daemon restart"); err != nil {
 		return err
 	}
-	return g.executeWriteQuery(ctx, "globaldb.SettleRestart", func(ctx context.Context, q *sqlcgen.Queries) error {
-		return settleRestart(ctx, q, id, at)
+	return g.withImmediateTransaction(ctx, "globaldb.SettleRestart", func(exec globalSQLExecutor) error {
+		return settleRestart(ctx, exec, id, at)
 	})
 }
 
@@ -122,7 +123,8 @@ func (g *SessionRepo) TouchRestart(ctx context.Context, id string, at time.Time)
 	})
 }
 
-func settleRestart(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) error {
+func settleRestart(ctx context.Context, exec globalSQLExecutor, id string, at time.Time) error {
+	q := sqlcgen.New(exec)
 	row, err := q.LatestRestartDecision(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -143,5 +145,5 @@ func settleRestart(ctx context.Context, q *sqlcgen.Queries, id string, at time.T
 			return err
 		}
 	}
-	return decideRestartNotices(ctx, q, id, at)
+	return decideRestartNotices(ctx, exec, row, at, ready)
 }

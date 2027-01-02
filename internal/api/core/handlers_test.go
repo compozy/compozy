@@ -8729,6 +8729,41 @@ func (m *subprocessHealthSessionManager) SubprocessHealthSnapshots() []session.S
 func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report automatic continuation only while the current boot is paused", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		controller := &testDrainController{}
+		fixture.Handlers.DrainController = controller
+		for _, paused := range []bool{false, true, false} {
+			controller.paused.Store(paused)
+			response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=daemon", nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("doctor = %d, body = %s", response.Code, response.Body.String())
+			}
+			var report contract.DoctorPayload
+			decodeJSON(t, response.Body.Bytes(), &report)
+			found := 0
+			for _, item := range report.Items {
+				if item.Code != contract.CodeDaemonRestartPaused {
+					continue
+				}
+				found++
+				if item.Severity != contract.SeverityWarn || item.DataFreshness != contract.FreshnessLive ||
+					item.SuggestedCommand != "compozy daemon restarts" || !strings.Contains(item.Message, "Continue") {
+					t.Fatalf("pause item = %+v", item)
+				}
+			}
+			if (found == 1) != paused || found > 1 {
+				t.Fatalf("paused = %t, warnings = %d", paused, found)
+			}
+		}
+	})
+
 	t.Run("Should report drain status without changing admission", func(t *testing.T) {
 		t.Parallel()
 
@@ -8903,9 +8938,12 @@ func TestDaemonDrainProjectsStatusAndDoctor(t *testing.T) {
 }
 
 type testDrainController struct {
+	paused   atomic.Bool
 	draining atomic.Bool
 	settled  atomic.Bool
 }
+
+func (c *testDrainController) RestartPaused() bool { return c.paused.Load() }
 
 func (c *testDrainController) DrainFor(ctx context.Context, _ string) error {
 	if err := ctx.Err(); err != nil {

@@ -7,6 +7,31 @@ import (
 	"time"
 )
 
+type ExtensionComponentListItem struct {
+	Extension   string                   `json:"extension"`
+	ID          string                   `json:"id"`
+	OpenUIName  string                   `json:"openui_name"`
+	Live        bool                     `json:"live"`
+	Status      ExtensionComponentStatus `json:"status"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Tools       []string                 `json:"tools"`
+	Args        []string                 `json:"args"`
+}
+
+type ExtensionComponentStatus string
+
+// ExtensionManifestSummary is the stable authoring-facing subset of a validated manifest.
+type ExtensionManifestSummary struct {
+	TranscriptComponents []ExtensionComponentListItem `json:"transcript_components,omitempty"`
+	Name                 string                       `json:"name"`
+	Version              string                       `json:"version"`
+	Description          string                       `json:"description,omitempty"`
+	MinCompozyVersion    string                       `json:"min_compozy_version"`
+	Provides             []string                     `json:"provides"`
+	Permissions          []string                     `json:"permissions"`
+}
+
 // ExtensionProvideToolsResponse is the extension host runtime descriptor response.
 type ExtensionProvideToolsResponse struct {
 	Tools []ExtensionToolRuntimeDescriptor `json:"tools"`
@@ -181,30 +206,4 @@ type ForgePRCreateResponse struct {
 type ForgePRReadRequest struct {
 	RemoteURLs []string `json:"remote_urls"`
 	Number     int      `json:"number"`
-}
-
-/*
-ForgePRSearchRequest is an optional paged discovery operation. Providers scope
-every result to the repository selected by RemoteURLs.
-*/
-type ForgePRSearchRequest struct {
-	RemoteURLs []string `json:"remote_urls"`
-	Query      string   `json:"query,omitempty"`
-	Page       int      `json:"page,omitempty"`
-	Limit      int      `json:"limit,omitempty"`
-}
-
-type ForgePRSearchResponse struct {
-	Items   []ForgePRCandidate `json:"items"`
-	HasMore bool               `json:"has_more"`
-}
-
-// ForgeReview is one submitted review. It never carries the review body.
-type ForgeReview struct {
-	ID          string     `json:"id"`
-	Author      string     `json:"author,omitempty"`
-	IsBot       bool       `json:"is_bot,omitempty"`
-	State       string     `json:"state"`
-	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
-	Commit      string     `json:"commit,omitempty"`
 }

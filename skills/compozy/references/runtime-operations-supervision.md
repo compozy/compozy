@@ -88,6 +88,15 @@ A process with reason `survived` appears in the list only. It does not increase 
 A claimed interruption stays `pending` until its turn starts or admission fails. Do not repeat the request.
 Only the operator can continue all open turns in a profile. A report never authorizes a permission or answers a question.
 
+The asynchronous hook `daemon.restart_settled` reports the restart ID, kind and outcome counts across all profiles.
+Only hooks common to all active profiles without a project receive it. It has no matcher fields.
+The daemon decides when all items have outcomes or five minutes after readiness, whichever comes first.
+A crash between the decision and dispatch can prevent delivery. The daemon never repeats the event for that restart.
+Use the scoped report for later results.
+
+During a crash loop, `compozy doctor --only daemon` reports `daemon_restart_paused` for the current start.
+The operator can select **Continue** for each interrupted turn in the restart report.
+
 ## Provider Errors In A Turn
 
 For a recoverable provider error, inspect the event's `provider_error`: `provider_auth_required`

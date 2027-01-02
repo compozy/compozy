@@ -17,6 +17,12 @@ var hookEventDescriptors = mergeHookEventDescriptors(
 	terminalHookEventDescriptors(),
 	browserHookEventDescriptors(),
 	remotePushHookEventDescriptors(),
+	map[HookEvent]EventDescriptor{
+		HookDaemonRestartSettled: {
+			Event: HookDaemonRestartSettled, Family: HookEventFamilyDaemon,
+			PayloadSchema: "DaemonRestartSettledPayload", PatchSchema: "DaemonRestartObservationPatch",
+		},
+	},
 )
 
 func mergeHookEventDescriptors(

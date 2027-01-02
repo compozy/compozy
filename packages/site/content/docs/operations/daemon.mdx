@@ -293,7 +293,9 @@ After a reboot, logout, external service restart or crash, CompozyOS can resume 
 At boot, an interruption of 24 hours or more produces `session.restart_skipped` with reason `interruption_expired`.
 After a crash, the last recorded turn activity supplies the interruption time.
 
-Three unclean starts within five minutes pause automatic continuation for that start. The bell shows one notice.
+Three unclean starts within five minutes pause automatic continuation for that start. The bell shows a notice for interrupted work.
+Run `compozy doctor --only daemon` to check for `daemon_restart_paused` during the current start.
+Open the restart report and select **Continue** for each interrupted turn.
 You can send input immediately. A later healthy start can continue pending work within the age limit.
 Planned restarts and explicit stops do not count.
 

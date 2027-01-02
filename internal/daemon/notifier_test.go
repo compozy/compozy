@@ -1149,6 +1149,19 @@ func TestScopeWorkspaceHookDeclsOnlyInjectsSupportedMatcherFields(t *testing.T) 
 	}
 }
 
+func TestScopeDaemonRestartHook(t *testing.T) {
+	t.Parallel()
+	decls := []hookspkg.HookDecl{{Name: "observe", Event: hookspkg.HookDaemonRestartSettled}}
+	project := workspaceResolvedForTest("ws-a", "/tmp/ws-a")
+	if got := scopeWorkspaceHookDecls(decls, &project); len(got) != 0 {
+		t.Fatalf("project received a daemon hook: %+v", got)
+	}
+	user := &workspacepkg.ResolvedWorkspace{Scope: workspacepkg.ScopeUser}
+	if got := scopeWorkspaceHookDecls(decls, user); len(got) != 1 || got[0].Name != "observe" {
+		t.Fatalf("user hooks = %+v", got)
+	}
+}
+
 func TestScopedSessionHooksWithoutRoot(t *testing.T) {
 	t.Parallel()
 	for _, event := range []hookspkg.HookEvent{

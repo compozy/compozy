@@ -60,6 +60,7 @@ const (
 	CodeDaemonHealthUnavailable       = diagnosticcontract.CodeDaemonHealthUnavailable
 	CodeDaemonDraining                = diagnosticcontract.CodeDaemonDraining
 	CodeDaemonRequestTimeout          = diagnosticcontract.CodeDaemonRequestTimeout
+	CodeDaemonRestartPaused           = diagnosticcontract.CodeDaemonRestartPaused
 	CodeDaemonStateSuspect            = diagnosticcontract.CodeDaemonStateSuspect
 	CodeDaemonStatusOK                = diagnosticcontract.CodeDaemonStatusOK
 	CodeDaemonUnavailable             = diagnosticcontract.CodeDaemonUnavailable

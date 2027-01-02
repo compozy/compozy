@@ -120,4 +120,5 @@ const (
 	HookEventLoopExecutionFailed             HookEvent = "loop.execution.failed"
 	HookEventAgentInstanceFollowUpChanged    HookEvent = "agent.instance.follow_up.changed"
 	HookEventAgentInstanceContentHeld        HookEvent = "agent.instance.content.held"
+	HookEventDaemonRestartSettled            HookEvent = "daemon.restart_settled"
 )

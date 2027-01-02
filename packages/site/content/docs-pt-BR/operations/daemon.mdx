@@ -243,7 +243,9 @@ Após reiniciar o sistema, encerrar a sessão do sistema, reiniciar o serviço e
 Na inicialização, uma interrupção de 24 horas ou mais gera `session.restart_skipped` com o motivo `interruption_expired`.
 Após uma falha, o daemon usa a última atividade registrada do turno como horário da interrupção.
 
-Três inicializações após falhas em cinco minutos pausam a continuação automática nessa inicialização. O sino mostra um aviso.
+Três inicializações após falhas em cinco minutos pausam a continuação automática nessa inicialização. O sino mostra um aviso quando há trabalho interrompido.
+Execute `compozy doctor --only daemon` para consultar o código `daemon_restart_paused` na inicialização atual.
+Abra o relatório de reinicialização e selecione **Continuar** para cada turno interrompido.
 Você pode enviar mensagens imediatamente. Uma inicialização posterior pode retomar o trabalho pendente dentro do limite de tempo.
 Reinícios planejados e paradas explícitas não entram na contagem.
 

@@ -54,6 +54,7 @@ type outboxSignalExecutor struct {
 	signals                *outboxSignalHub
 	messages               []messageCommit
 	decisions              sessionDecisions
+	restart                *RestartSettlement
 	supersededReplyWatches []string
 	reservations           []execution.Execution
 }
@@ -66,6 +67,7 @@ type outboxSignalHub struct {
 	goalSession        func()
 	reservation        func(context.Context, *execution.Execution)
 	credentialDecision func(context.Context, credential.Change)
+	restartSettled     func(context.Context, RestartSettlement)
 }
 
 // SetLoopEffectCommitSignal installs the callback invoked after a transaction

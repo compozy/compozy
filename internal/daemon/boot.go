@@ -90,6 +90,7 @@ type bootState struct {
 	idleUpgrades         []idleSessionUpgrade
 	restartHistory       restartHistory
 	restartID            string
+	recoveredRestart     *hookspkg.DaemonRestartSettledPayload
 	restartBootAt        time.Time
 	restartCrashAt       time.Time
 	restartPaused        bool
@@ -272,6 +273,8 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := d.startBackgroundUpdates(ctx, state, cleanup); err != nil {
 		return err
 	}
+	// Boot reconciliation has published the hook bindings, including extensions.
+	state.attachRestartObserver(ctx)
 	d.startTerminalRelaunch(ctx, state)
 	d.startRestartSchedule(ctx, state, cleanup)
 	if err := d.reconcileSupersededRestarts(); err != nil {

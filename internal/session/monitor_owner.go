@@ -235,7 +235,7 @@ func monitorOwnerBindingMatches(active *Session, checkpoint store.SessionRestart
 	}
 	if !sameRestartBinding(checkpoint, &current) ||
 		(checkpoint.PolicyDigest != "" && digest != checkpoint.PolicyDigest) {
-		return &MonitorOwnerIneligibleError{Reason: "binding_changed"}
+		return &MonitorOwnerIneligibleError{Reason: restartBindingChangedReason}
 	}
 	return nil
 }

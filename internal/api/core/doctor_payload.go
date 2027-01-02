@@ -117,6 +117,18 @@ func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
 				return nil, err
 			}
 			items := diagnosticItemsFromStatus(&status, false)
+			if reader, ok := h.DrainController.(interface{ RestartPaused() bool }); ok && reader.RestartPaused() {
+				items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
+					ID:            "doctor.daemon.restart_paused",
+					Code:          contract.CodeDaemonRestartPaused,
+					Category:      contract.CategoryDaemon,
+					Severity:      contract.SeverityWarn,
+					DataFreshness: contract.FreshnessLive,
+					Title:         "Automatic continuation paused",
+					Message: "CompozyOS stopped repeatedly. " +
+						"Open the restart report and select Continue for each interrupted turn.",
+				}, diagnostics.WithSuggestedCommand("compozy daemon restarts")))
+			}
 			if reader, ok := h.DrainController.(interface {
 				OpenRestartSummary(context.Context) (string, string, error)
 			}); ok {

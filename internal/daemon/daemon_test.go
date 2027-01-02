@@ -5489,6 +5489,23 @@ func TestDaemonExtensionServiceCheckReadyErrors(t *testing.T) {
 
 func TestExtensionDeclarationProviderReturnsRuntimeDeclarations(t *testing.T) {
 	t.Parallel()
+	t.Run("Should publish only a shared global restart declaration once", func(t *testing.T) {
+		t.Parallel()
+		profiles := []extensionpkg.ProfileLens{{ID: "a", Name: "alpha"}, {ID: "b", Name: "beta"}}
+		shared := hookspkg.HookDecl{Name: "shared", Event: hookspkg.HookDaemonRestartSettled, Command: "/bin/sh"}
+		local := shared
+		local.Name = "local"
+		project := shared
+		project.Name, project.Matcher.WorkspaceID = "project", "ws-1"
+		got, err := sharedRestartHooks([]hookspkg.HookDecl{
+			shared.WithPlacement("a", []string{"ws-1"}), shared.WithPlacement("b", nil),
+			local.WithPlacement("a", nil),
+			project.WithPlacement("a", nil), project.WithPlacement("b", nil),
+		}, profiles)
+		if err != nil || len(got) != 1 || got[0].Name != "shared" || got[0].PlacementProfileID() != "" {
+			t.Fatalf("restart hooks = %+v, error = %v", got, err)
+		}
+	})
 	t.Run("Should project one isolated declaration for every active profile", func(t *testing.T) {
 		t.Parallel()
 

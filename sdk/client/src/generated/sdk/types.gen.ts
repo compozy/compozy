@@ -14400,7 +14400,8 @@ export type SettingsHookDeclarationPayload = {
     | "loop.execution.completed"
     | "loop.execution.failed"
     | "agent.instance.follow_up.changed"
-    | "agent.instance.content.held";
+    | "agent.instance.content.held"
+    | "daemon.restart_settled";
   executor_kind?: "native" | "subprocess" | "wasm";
   matcher: HookMatcher;
   metadata?: {
@@ -34496,7 +34497,8 @@ export type GetHookCatalogData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "daemon.restart_settled";
     /**
      * Hook source
      */
@@ -54016,7 +54018,8 @@ export type GetHookRunsData = {
       | "loop.execution.completed"
       | "loop.execution.failed"
       | "agent.instance.follow_up.changed"
-      | "agent.instance.content.held";
+      | "agent.instance.content.held"
+      | "daemon.restart_settled";
     /**
      * Hook execution outcome
      */

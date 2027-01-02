@@ -26411,7 +26411,8 @@ export interface components {
         | "loop.execution.completed"
         | "loop.execution.failed"
         | "agent.instance.follow_up.changed"
-        | "agent.instance.content.held";
+        | "agent.instance.content.held"
+        | "daemon.restart_settled";
       /** @enum {string} */
       executor_kind?: "native" | "subprocess" | "wasm";
       matcher: components["schemas"]["HookMatcher"];
@@ -53666,7 +53667,8 @@ export interface operations {
           | "loop.execution.completed"
           | "loop.execution.failed"
           | "agent.instance.follow_up.changed"
-          | "agent.instance.content.held";
+          | "agent.instance.content.held"
+          | "daemon.restart_settled";
         /** @description Hook source */
         source?: "native" | "config" | "agent_definition" | "skill";
         /** @description Hook mode */
@@ -80578,7 +80580,8 @@ export interface operations {
           | "loop.execution.completed"
           | "loop.execution.failed"
           | "agent.instance.follow_up.changed"
-          | "agent.instance.content.held";
+          | "agent.instance.content.held"
+          | "daemon.restart_settled";
         /** @description Hook execution outcome */
         outcome?: "applied" | "denied" | "failed" | "skipped" | "dropped" | "rejected";
         /** @description Only runs recorded since this timestamp */

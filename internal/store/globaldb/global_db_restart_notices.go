@@ -19,7 +19,14 @@ type restartNoticeCounts struct {
 
 // The decision and the outbox mutation share the settlement transaction.
 // A retry after a committed write sees no undecided profile for this restart.
-func decideRestartNotices(ctx context.Context, q *sqlcgen.Queries, id string, at time.Time) error {
+func decideRestartNotices(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	restart sqlcgen.LatestRestartDecisionRow,
+	at, ready time.Time,
+) error {
+	id := restart.ID
+	q := sqlcgen.New(exec)
 	profiles, err := q.RestartDecisionProfiles(ctx, id)
 	if err != nil || len(profiles) == 0 {
 		return err
@@ -28,20 +35,7 @@ func decideRestartNotices(ctx context.Context, q *sqlcgen.Queries, id string, at
 	if err != nil {
 		return err
 	}
-	counts := make(map[string]*restartNoticeCounts, len(profiles))
-	for _, p := range profiles {
-		counts[p] = &restartNoticeCounts{}
-	}
-	for i := range rows {
-		row := &rows[i]
-		if row.RestartID != id || row.Kind == "process" {
-			continue
-		}
-		if c := counts[row.ProfileID]; c != nil {
-			c.counts.AddOutcome(row.Outcome, 1)
-			c.paused = c.paused || row.Reason == "crash_loop"
-		}
-	}
+	counts, totals, hasItems := countRestartNotices(id, profiles, rows)
 	for p, c := range counts {
 		decision := sqlcgen.RecordRestartDecisionParams{ProfileID: p, RestartID: id}
 		if c.counts.NeedsYou > 0 || c.counts.Pending > 0 {
@@ -59,7 +53,70 @@ func decideRestartNotices(ctx context.Context, q *sqlcgen.Queries, id string, at
 			return err
 		}
 	}
+	// The first pass commits a decision for every profile, including the permanent default profile.
+	// New profiles and late results can change the report but must not repeat this observation.
+	if restart.Decided == 0 && (hasItems || restart.Kind != "system" || restart.Cause != "") {
+		if tx, ok := exec.(*outboxSignalExecutor); ok {
+			tx.restart = &RestartSettlement{
+				ID: id, Kind: restart.Kind, Counts: totals, LiveTerminals: restart.LiveTerminals,
+				At: at, ReadyAt: ready,
+			}
+		}
+	}
 	return nil
+}
+
+func countRestartNotices(
+	id string,
+	profiles []string,
+	rows []ReportEntry,
+) (map[string]*restartNoticeCounts, store.RestartCounts, bool) {
+	counts := make(map[string]*restartNoticeCounts, len(profiles))
+	for _, p := range profiles {
+		counts[p] = &restartNoticeCounts{}
+	}
+	var totals store.RestartCounts
+	hasItems := false
+	for i := range rows {
+		row := &rows[i]
+		if row.RestartID != id {
+			continue
+		}
+		hasItems = true
+		if row.Kind == "process" {
+			continue
+		}
+		totals.AddOutcome(row.Outcome, 1)
+		if c := counts[row.ProfileID]; c != nil {
+			c.counts.AddOutcome(row.Outcome, 1)
+			c.paused = c.paused || row.Reason == "crash_loop"
+		}
+	}
+	return counts, totals, hasItems
+}
+
+// RestartSettlement describes the committed aggregate before any late results.
+type RestartSettlement struct {
+	ID, Kind      string
+	Counts        store.RestartCounts
+	LiveTerminals int64
+	At, ReadyAt   time.Time
+}
+
+func (g *SessionRepo) SetRestartSettlementSignal(signal func(context.Context, RestartSettlement)) {
+	h := g.outboxSignals
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.restartSettled = signal
+}
+
+func (h *outboxSignalHub) publishRestartSettlement(ctx context.Context, result RestartSettlement) {
+	h.mu.RLock()
+	signal := h.restartSettled
+	h.mu.RUnlock()
+	if signal != nil {
+		signal(ctx, result)
+	}
 }
 
 func writeRestartNotice(
