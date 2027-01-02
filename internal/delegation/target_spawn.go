@@ -2,6 +2,7 @@ package delegation
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -11,16 +12,17 @@ type spawnPolicy interface {
 	preCreate(context.Context, *Child, string) error
 }
 
-// The worker owns the decision. Each peer request only waits for its result.
+// The worker owns the hook decision. Retries narrow the bounds under the delegation lock.
 type spawnEvaluation struct {
-	done    chan struct{}
-	key     string
-	created string
-	grant   Grant
-	limit   int
-	denied  bool
-	answer  Answer
-	err     error
+	done     chan struct{}
+	key      string
+	created  string
+	bounds   Grant
+	decision Grant
+	limit    int
+	denied   bool
+	answer   Answer
+	err      error
 }
 
 func (s *spawnEvaluation) wait(ctx context.Context) (Answer, error) {
@@ -42,14 +44,17 @@ func (t *Target) beginSpawn(e *entry, key string, policy spawnPolicy, root strin
 	if t.RunSpawnHook == nil {
 		return Answer{}, errPeerUnavailable
 	}
-	s := &spawnEvaluation{done: make(chan struct{}), key: key, created: e.row.CreatedAt, limit: e.progress.Limit}
+	s := &spawnEvaluation{
+		done: make(chan struct{}), key: key, created: e.row.CreatedAt,
+		bounds: e.admission.Grant, limit: e.progress.Limit,
+	}
 	t.spawnRuns.Store(key, s)
 	e.spawn = s
 	e.afterUnlock = func() {
 		if !t.RunSpawnHook(func(ctx context.Context) {
 			defer close(s.done)
 			s.denied = policy.preCreate(ctx, e.child(), root) != nil
-			s.grant = e.admission.Grant
+			s.decision = e.admission.Grant
 			s.answer, s.err = t.finishSpawn(ctx, e.row.SourceComputerID, e.row.DelegationID, s)
 		}) {
 			t.spawnRuns.CompareAndDelete(key, s)
@@ -60,7 +65,13 @@ func (t *Target) beginSpawn(e *entry, key string, policy spawnPolicy, root strin
 	return Answer{}, nil
 }
 
-func (t *Target) joinSpawn(ctx context.Context, e *entry, s *spawnEvaluation) (Answer, error) {
+func (t *Target) joinSpawn(ctx context.Context, e *entry, s *spawnEvaluation, current *Grant) (Answer, error) {
+	// A refused retry must leave the previous bounds intact.
+	bounds := s.bounds
+	if err := bounds.narrow(current); err != nil {
+		return Answer{}, err
+	}
+	s.bounds = bounds
 	select {
 	case <-s.done:
 		// A failed journal write must not repeat the hooks.
@@ -115,7 +126,7 @@ func (t *Target) commitSpawn(ctx context.Context, e *entry, s *spawnEvaluation) 
 		answer.Refusal = spawnHookDenied
 		err = t.save(ctx, e, e.row.Phase, true)
 	} else {
-		e.admission.Grant = s.grant
+		e.admission.Grant = s.acceptedGrant()
 		e.progress.Limit = s.limit
 		answer, err = t.acceptStart(ctx, e)
 	}
@@ -123,4 +134,23 @@ func (t *Target) commitSpawn(ctx context.Context, e *entry, s *spawnEvaluation) 
 		t.spawnRuns.CompareAndDelete(s.key, s)
 	}
 	return answer, err
+}
+
+// A hook can turn an inherited bound into a list. Keep its mode, but remove
+// names that the parent lost while the hook ran.
+func (s *spawnEvaluation) acceptedGrant() Grant {
+	intersect := func(hook, limit Bound) Bound {
+		if slices.Equal(hook.Names, limit.Names) {
+			return hook
+		}
+		hook.Names = slices.DeleteFunc(slices.Clone(hook.Names), func(name string) bool {
+			return !slices.Contains(limit.Names, name)
+		})
+		return hook
+	}
+	g := s.bounds
+	g.Tools = intersect(s.decision.Tools, g.Tools)
+	g.Skills = intersect(s.decision.Skills, g.Skills)
+	g.MCPServers = intersect(s.decision.MCPServers, g.MCPServers)
+	return g
 }

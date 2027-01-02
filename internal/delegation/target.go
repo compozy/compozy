@@ -383,7 +383,7 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 		if !ok {
 			return Answer{}, errInvalid
 		}
-		return t.joinSpawn(ctx, e, run)
+		return t.joinSpawn(ctx, e, run, g)
 	}
 	if err := e.admission.Grant.narrow(g); err != nil {
 		return Answer{}, err
