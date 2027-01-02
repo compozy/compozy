@@ -52,6 +52,7 @@ import { Route as AppSettingsAutomationRouteImport } from './routes/_app/setting
 import { Route as AppSettingsBrowserRouteImport } from './routes/_app/settings/browser'
 import { Route as AppSettingsComputersRouteImport } from './routes/_app/settings/computers'
 import { Route as AppSettingsDefaultsRouteImport } from './routes/_app/settings/defaults'
+import { Route as AppSettingsDesktopAppsRouteImport } from './routes/_app/settings/desktop-apps'
 import { Route as AppSettingsExtensionsRouteImport } from './routes/_app/settings/extensions'
 import { Route as AppSettingsGatewayRouteImport } from './routes/_app/settings/gateway'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
@@ -298,6 +299,11 @@ const AppSettingsDefaultsRoute = AppSettingsDefaultsRouteImport.update({
   path: '/defaults',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsDesktopAppsRoute = AppSettingsDesktopAppsRouteImport.update({
+  id: '/desktop-apps',
+  path: '/desktop-apps',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsExtensionsRoute = AppSettingsExtensionsRouteImport.update({
   id: '/extensions',
   path: '/extensions',
@@ -495,6 +501,7 @@ export interface FileRoutesByFullPath {
   '/settings/browser': typeof AppSettingsBrowserRoute
   '/settings/computers': typeof AppSettingsComputersRoute
   '/settings/defaults': typeof AppSettingsDefaultsRoute
+  '/settings/desktop-apps': typeof AppSettingsDesktopAppsRoute
   '/settings/extensions': typeof AppSettingsExtensionsRoute
   '/settings/gateway': typeof AppSettingsGatewayRoute
   '/settings/general': typeof AppSettingsGeneralRoute
@@ -563,6 +570,7 @@ export interface FileRoutesByTo {
   '/settings/browser': typeof AppSettingsBrowserRoute
   '/settings/computers': typeof AppSettingsComputersRoute
   '/settings/defaults': typeof AppSettingsDefaultsRoute
+  '/settings/desktop-apps': typeof AppSettingsDesktopAppsRoute
   '/settings/extensions': typeof AppSettingsExtensionsRoute
   '/settings/gateway': typeof AppSettingsGatewayRoute
   '/settings/general': typeof AppSettingsGeneralRoute
@@ -640,6 +648,7 @@ export interface FileRoutesById {
   '/_app/settings/browser': typeof AppSettingsBrowserRoute
   '/_app/settings/computers': typeof AppSettingsComputersRoute
   '/_app/settings/defaults': typeof AppSettingsDefaultsRoute
+  '/_app/settings/desktop-apps': typeof AppSettingsDesktopAppsRoute
   '/_app/settings/extensions': typeof AppSettingsExtensionsRoute
   '/_app/settings/gateway': typeof AppSettingsGatewayRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
@@ -717,6 +726,7 @@ export interface FileRouteTypes {
     | '/settings/browser'
     | '/settings/computers'
     | '/settings/defaults'
+    | '/settings/desktop-apps'
     | '/settings/extensions'
     | '/settings/gateway'
     | '/settings/general'
@@ -785,6 +795,7 @@ export interface FileRouteTypes {
     | '/settings/browser'
     | '/settings/computers'
     | '/settings/defaults'
+    | '/settings/desktop-apps'
     | '/settings/extensions'
     | '/settings/gateway'
     | '/settings/general'
@@ -861,6 +872,7 @@ export interface FileRouteTypes {
     | '/_app/settings/browser'
     | '/_app/settings/computers'
     | '/_app/settings/defaults'
+    | '/_app/settings/desktop-apps'
     | '/_app/settings/extensions'
     | '/_app/settings/gateway'
     | '/_app/settings/general'
@@ -1207,6 +1219,13 @@ declare module '@tanstack/react-router' {
       path: '/defaults'
       fullPath: '/settings/defaults'
       preLoaderRoute: typeof AppSettingsDefaultsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/desktop-apps': {
+      id: '/_app/settings/desktop-apps'
+      path: '/desktop-apps'
+      fullPath: '/settings/desktop-apps'
+      preLoaderRoute: typeof AppSettingsDesktopAppsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/extensions': {
@@ -1582,6 +1601,7 @@ interface AppSettingsRouteChildren {
   AppSettingsBrowserRoute: typeof AppSettingsBrowserRoute
   AppSettingsComputersRoute: typeof AppSettingsComputersRoute
   AppSettingsDefaultsRoute: typeof AppSettingsDefaultsRoute
+  AppSettingsDesktopAppsRoute: typeof AppSettingsDesktopAppsRoute
   AppSettingsExtensionsRoute: typeof AppSettingsExtensionsRoute
   AppSettingsGatewayRoute: typeof AppSettingsGatewayRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
@@ -1610,6 +1630,7 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsBrowserRoute: AppSettingsBrowserRoute,
   AppSettingsComputersRoute: AppSettingsComputersRoute,
   AppSettingsDefaultsRoute: AppSettingsDefaultsRoute,
+  AppSettingsDesktopAppsRoute: AppSettingsDesktopAppsRoute,
   AppSettingsExtensionsRoute: AppSettingsExtensionsRoute,
   AppSettingsGatewayRoute: AppSettingsGatewayRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,

@@ -71,6 +71,12 @@ var settingsDestinations = []settingsDestination{
 		Keywords: []string{"remote access", "SSH", "devices"},
 	},
 	{
+		Slug:     "desktop-apps",
+		Title:    "Desktop apps",
+		Icon:     "app-window",
+		Keywords: []string{"macOS", "computer use", "accessibility", "permissions"},
+	},
+	{
 		Slug:     "account",
 		Title:    "Account",
 		Icon:     "user-round",

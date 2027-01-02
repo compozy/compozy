@@ -15,6 +15,7 @@ import {
   type AttentionBadgeParams,
   type GlobalShortcutBinding,
   type GlobalShortcutRegistration,
+  type NativeAppPermission,
   type OpenWithParams,
   type OpenInEditorParams,
   type OpenInEditorResult,
@@ -113,6 +114,12 @@ contextBridge.exposeInMainWorld("compozyShell", {
     /** Brings the product window forward, also from the Dock or the taskbar. */
     async reveal(): Promise<void> {
       await invoke("attention.reveal", {});
+    },
+  },
+  nativeApps: {
+    /** Opens the system settings page of one permission. The shell owns the address of the page. */
+    async openPermission(permission: NativeAppPermission): Promise<void> {
+      await invoke("native_apps.open_permission", { permission });
     },
   },
   dialogs: {
