@@ -83,12 +83,14 @@ export function followUpDate(
       format = new Intl.DateTimeFormat(locale, {
         dateStyle: "long",
         timeStyle: dateOnly ? undefined : "short",
+        hourCycle: "h23",
         timeZone: timeZone || undefined,
       });
     } catch {
       format = new Intl.DateTimeFormat(locale, {
         dateStyle: "long",
         timeStyle: dateOnly ? undefined : "short",
+        hourCycle: "h23",
       });
     }
     dates.set(key, format);

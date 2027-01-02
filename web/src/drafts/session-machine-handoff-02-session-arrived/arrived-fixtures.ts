@@ -30,7 +30,7 @@ export const DEVBOX: SessionMoveComputer = {
   iconKind: MOVE_DEVBOX_COMPUTER.iconKind,
 };
 
-export const DEVBOX_CWD = MOVE_TARGET_DEVBOX.projectPath ?? "/home/pedro/code/storefront";
+export const DEVBOX_CWD = MOVE_TARGET_DEVBOX.projectPath ?? "/home/dev/code/storefront";
 
 /** The derived name from screen 01's dialog warning (Q20), so both screens agree. */
 const DERIVED_NOTE = MOVE_NOTES_WARNINGS.find(note => note.kind === "derived-branch");
@@ -174,7 +174,7 @@ export const MOVE_BACK_MACBOOK: SessionMoveTargetRow = {
   platform: MOVE_MACBOOK.platform,
   iconKind: MOVE_MACBOOK.iconKind,
   status: "connected",
-  projectPath: "/Users/pedro/Code/storefront",
+  projectPath: "/Users/dev/Code/storefront",
   refusal: null,
   isThisComputer: true,
 };

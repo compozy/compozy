@@ -276,9 +276,9 @@ describe("The desktop apps page shows the real state", () => {
 
   it.each([
     {
-      name: "a browser",
+      name: "a browser without a system permission",
       shell: undefined,
-      change: {},
+      change: { state: "permission_missing" },
       text: "The CompozyOS desktop app is required",
     },
     {
@@ -341,6 +341,18 @@ describe("The desktop apps page shows the real state", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByTestId("settings-page-desktop-apps-error")).toBeNull();
   });
+
+  it.each(["ready", "operator_active"])(
+    "Should not ask for the desktop app in a browser while the daemon reports %s",
+    async state => {
+      installShell(undefined);
+      status = { ...nativeAppStatusFixture, state, active: nativeAppActivityFixture };
+      renderPage();
+      await block(storyAgentNames.cfo, "launch-hq");
+      expect(screen.queryByText("The CompozyOS desktop app is required")).toBeNull();
+      expect(screen.queryByRole("note")).toBeNull();
+    }
+  );
 
   it.each(["windows", "linux"])(
     "Should be ready on %s without a step for system permissions",

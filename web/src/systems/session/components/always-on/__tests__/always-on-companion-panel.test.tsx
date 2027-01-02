@@ -1478,7 +1478,11 @@ describe("Companion follow-ups (UT-024)", () => {
   it("Should keep the local hour for a legacy Local zone", () => {
     const at = "2026-12-21T01:00:00Z";
     expect(followUpDate(at, "en", false, "Local")).toBe(
-      new Intl.DateTimeFormat("en", { dateStyle: "long", timeStyle: "short" }).format(new Date(at))
+      new Intl.DateTimeFormat("en", {
+        dateStyle: "long",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(at))
     );
   });
 
@@ -1970,6 +1974,9 @@ describe("Companion activity [UT-024]", () => {
     );
     expect(screen.getAllByText("Prepare the report")).toHaveLength(1);
     expect(screen.getAllByText(/^Request [0-9]/)).toHaveLength(3);
+    // The panel has one time format: a 24-hour clock.
+    expect(screen.getAllByText(/^\w{3} \d{1,2}, \d{2}:\d{2}$/)).not.toHaveLength(0);
+    expect(document.body).not.toHaveTextContent(/\d:\d{2}\s?[AP]M/);
     expect(screen.getByText("Reviewing")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Blocked"));

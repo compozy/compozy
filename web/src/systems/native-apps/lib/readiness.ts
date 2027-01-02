@@ -34,6 +34,9 @@ const PERMISSIONS: readonly NativeAppPermission[] = [
   "input_monitoring",
 ];
 
+/** The desktop app is open and agents can use apps, so a browser asks for nothing. */
+const WORKING_STATES: ReadonlySet<string> = new Set(["ready", "operator_active"]);
+
 function readNotice(status: NativeAppStatus, shell: NativeAppShell): NativeAppNotice | null {
   if (!PLATFORMS.has(status.platform)) return "unsupported";
   if (status.state === "unsupported_platform") {
@@ -42,7 +45,9 @@ function readNotice(status: NativeAppStatus, shell: NativeAppShell): NativeAppNo
   if (status.state === "driver_stopped") return "driver_stopped";
   // The daemon refuses a page on another computer, so this state is a remote session on this one.
   if (status.state === "remote_session") return "remote_session";
-  if (shell === "browser") return "app_required";
+  if (shell === "browser") {
+    return status.enabled && WORKING_STATES.has(status.state) ? null : "app_required";
+  }
   if (!status.enabled) return null;
   if (shell === "outdated" || status.state === "desktop_app_update_required") {
     return "update_required";

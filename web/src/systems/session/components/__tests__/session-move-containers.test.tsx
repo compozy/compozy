@@ -91,7 +91,7 @@ const source: SessionPayload = {
 function releasePreview(digest: string, path: string): SessionReleaseCheckoutPreview {
   return {
     worktree_id: "wt_fix_checkout",
-    path: "/home/pedro/code/storefront/.worktrees/fix-checkout",
+    path: "/home/dev/code/storefront/.worktrees/fix-checkout",
     bytes: 4_096,
     differing_files: [{ path, change: "modified_after_move" }],
     differing_count: 1,
@@ -110,7 +110,7 @@ function devbox(
     status: "connected",
     eligible: release === null,
     profile,
-    project: { path: "/home/pedro/code/storefront", workspace_id: "ws_remote" },
+    project: { path: "/home/dev/code/storefront", workspace_id: "ws_remote" },
     ...(release
       ? {
           refusal: {
