@@ -108,7 +108,7 @@
     "restart_report_updated": "Atualizado para a versão {version}",
     "restart_report_restarted": "Reiniciado",
     "restart_report_settings": "Reiniciado para aplicar configurações",
-    "restart_report_system": "O computador reiniciou",
+    "restart_report_system": "O sistema parou o CompozyOS",
     "restart_report_crash": "O CompozyOS parou inesperadamente",
     "restart_report_operator_stop": "Você parou o CompozyOS",
     "restart_report_sentence": "{title}.",

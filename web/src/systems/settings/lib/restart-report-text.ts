@@ -15,7 +15,10 @@ export function restartTitle(restart: RestartSummary, locale: Locale): string {
     case "operator_stop":
       return m.restart_report_operator_stop({}, { locale });
     case "system":
-      return m.restart_report_system({}, { locale });
+      // Without a cause, the daemon has no record of what stopped the process before it.
+      return restart.cause
+        ? m.restart_report_system({}, { locale })
+        : m.restart_report_restarted({}, { locale });
     default:
       if (restart.to_version)
         return m.restart_report_updated({ version: restart.to_version }, { locale });

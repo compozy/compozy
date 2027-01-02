@@ -108,7 +108,7 @@
     "restart_report_updated": "Updated to {version}",
     "restart_report_restarted": "Restarted",
     "restart_report_settings": "Restarted to apply settings",
-    "restart_report_system": "The computer restarted",
+    "restart_report_system": "The system stopped CompozyOS",
     "restart_report_crash": "CompozyOS stopped unexpectedly",
     "restart_report_operator_stop": "You stopped CompozyOS",
     "restart_report_sentence": "{title}.",

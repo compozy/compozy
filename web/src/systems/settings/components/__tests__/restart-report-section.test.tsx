@@ -320,6 +320,25 @@ describe("restart report", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it.each([
+    { cause: "signal", title: "The system stopped CompozyOS" },
+    { cause: "", title: "Restarted" },
+  ])("Should say $title when a system stop has the cause '$cause'", async ({ cause, title }) => {
+    keepRestarts(
+      restartReportFixture([], {
+        kind: "system",
+        cause,
+        from_version: undefined,
+        to_version: undefined,
+      })
+    );
+    renderReport();
+
+    expect(await screen.findByTestId("settings-restart-last")).toHaveTextContent(
+      `${title} today at 15:02`
+    );
+  });
+
   it("Should open an earlier restart with only its own items", async () => {
     const user = userEvent.setup();
     const foreign = restartOpenTurnFixture("foreign", "Older open work", {
@@ -334,7 +353,7 @@ describe("restart report", () => {
     );
     renderReport();
 
-    await user.click(await screen.findByRole("button", { name: /The computer restarted/u }));
+    await user.click(await screen.findByRole("button", { name: /The system stopped CompozyOS/u }));
     expect(await rowOf("pnpm build")).toHaveTextContent("Ended");
     expect(screen.queryByText("Older open work")).toBeNull();
     // Nothing was interrupted at that time, so there is nothing to open.
@@ -348,7 +367,7 @@ describe("restart report", () => {
 
     expect(await rowOf("pnpm build")).toBeVisible();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /The computer restarted/u })).toHaveFocus()
+      expect(screen.getByRole("button", { name: /The system stopped CompozyOS/u })).toHaveFocus()
     );
 
     // A notice of an earlier version names no restart, so it opens the newest one.
