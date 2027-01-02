@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"sync"
 
 	"github.com/compozy/compozy/internal/hooks"
@@ -21,7 +22,19 @@ func remotePrior(prior *store.SessionSubagent, req *SubagentRequest) error {
 	}
 	if f.Code == nil || f.Code.State != fileReturnReturned || f.Code.HeadSHA == "" || f.Code.Ref == "" ||
 		f.Checkout == "" {
-		return ErrPriorCodeNotReturned
+		state := fileReturnPending
+		if f.Code != nil {
+			state = f.Code.State
+		}
+		return &SubagentError{
+			Code: "prior_code_not_returned",
+			Err:  ErrPriorCodeNotReturned,
+			Message: fmt.Sprintf(
+				"%s has no returned commits (%s). Return its code first, or set base_ref.",
+				prior.Title,
+				state,
+			),
+		}
 	}
 	req.BaseRef = f.Code.HeadSHA
 	req.priorCheckout = f.Checkout

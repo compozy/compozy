@@ -9,7 +9,7 @@ import (
 )
 
 type RemoteDelegator interface {
-	Begin(context.Context, *store.SessionSubagent, RemoteTarget) (store.SessionSubagent, bool, error)
+	Begin(context.Context, *store.SessionSubagent, *RemoteTarget) (store.SessionSubagent, bool, error)
 	Dispatch(context.Context, string) error
 	Cancel(context.Context, string, string) error
 	Owns(context.Context, string) (bool, error)

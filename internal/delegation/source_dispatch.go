@@ -3,6 +3,7 @@ package delegation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 
 	"github.com/compozy/compozy/internal/computers"
@@ -248,7 +249,9 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error { return place(r, &e.req, d) })
 	})
 	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
-		return s.finish(ctx, e, store.SubagentStatusFailed, "local_admission_failed")
+		slog.WarnContext(ctx, "Cannot admit the local subagent", "error", err, "subagent_id", e.row.SubagentID)
+		e.attempts = append(e.attempts, attempt{Computer: string(computers.LocalID), Reason: err.Error()})
+		return s.finish(ctx, e, store.SubagentStatusFailed, "no_eligible_computer")
 	}
 	return err
 }

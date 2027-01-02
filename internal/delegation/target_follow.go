@@ -145,13 +145,17 @@ func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
 func (t *Target) removeParts(ctx context.Context, e *entry) error {
 	if e.progress.MessageID != "" && t.Trees != nil &&
 		(e.progress.Child || e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
-		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
-		if err != nil {
-			return err
-		}
-		if err := t.Trees.DropSubagentPins(ctx, ws.Root, e.progress.MessageID); err != nil {
+		if err := t.dropPins(ctx, e); err != nil {
 			return err
 		}
 	}
 	return os.RemoveAll(t.directory(e))
+}
+
+func (t *Target) dropPins(ctx context.Context, e *entry) error {
+	ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+	if err != nil {
+		return err
+	}
+	return t.Trees.DropSubagentPins(ctx, ws.Root, e.progress.MessageID)
 }

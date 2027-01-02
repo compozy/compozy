@@ -36,6 +36,7 @@ type ParentReader interface {
 	RemoteChildDepth(context.Context, *session.Info) (int, error)
 }
 type Source struct {
+	Probe       func(context.Context, *Grant, *Request, *computers.PlacementDecision, string) error
 	DB          Journals
 	Client      Sender
 	Roster      session.RemoteRoster
@@ -99,7 +100,7 @@ func NewRemoteTarget(
 func (s *Source) Begin(
 	ctx context.Context,
 	row *store.SessionSubagent,
-	to session.RemoteTarget,
+	to *session.RemoteTarget,
 ) (store.SessionSubagent, bool, error) {
 	var d computers.PlacementDecision
 	if err := decode(to.DecisionJSON, &d); err != nil {
@@ -127,31 +128,52 @@ func (s *Source) Begin(
 	if err := g.restrict(req); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	fixed, err := s.snapshot(ctx, row, parent, &to, d)
+	delegationID := "del-" + rand.Text()
+	fixed, err := s.snapshot(ctx, row, parent, to, d, delegationID)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
+	if to.Named && s.Probe == nil {
+		return store.SessionSubagent{}, false, &Refusal{Code: notReady, Name: string(computers.NoAnswer)}
+	}
+	if to.Named {
+		if err := s.Probe(ctx, &g, &fixed.Wire, &d, fixed.Checkout); err != nil {
+			return store.SessionSubagent{}, false, err
+		}
+		fixed.Choice = d
+	}
+	return s.reserve(ctx, row, &fixed, &g, delegationID)
+}
+
+func (s *Source) reserve(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	fixed *sourceRequest,
+	g *Grant,
+	delegationID string,
+) (store.SessionSubagent, bool, error) {
 	now := timestamp(s.Now())
 	journal := store.SourceDelegation{
-		DelegationID:  "del-" + rand.Text(),
+		DelegationID:  delegationID,
 		SubagentID:    row.ID,
 		Attached:      1,
-		ComputerID:    id,
+		ComputerID:    string(fixed.Choice.Chosen.ComputerID),
 		Phase:         admitting,
 		LastContactAt: now,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	journal.RequestJson, err = encode(&fixed)
+	var err error
+	journal.RequestJson, err = encode(fixed)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
-	journal.GrantJson, err = encode(&g)
+	journal.GrantJson, err = encode(g)
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	row.FileReturnJSON = ""
-	if err := place(row, &fixed, &d); err != nil {
+	if err := place(row, fixed, &fixed.Choice); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
 	if err := s.Trees.PinSubagentCommit(ctx, fixed.Checkout, journal.DelegationID, fixed.Wire.Head); err != nil {
@@ -172,13 +194,14 @@ func (s *Source) snapshot(
 	p *session.Info,
 	to *session.RemoteTarget,
 	d computers.PlacementDecision,
+	delegationID string,
 ) (sourceRequest, error) {
 	ws, err := s.Trees.DelegationWorkspace(ctx, p.WorkspaceID, p.ProfileID)
 	if err != nil {
 		return sourceRequest{}, err
 	}
 	if len(ws.AdditionalDirs) > 0 {
-		return sourceRequest{}, errDenied
+		return sourceRequest{}, &Refusal{Code: notReady, Name: "not_permitted"}
 	}
 	var pack worktree.FilePack
 	if err := decode(row.FilesJSON, &pack); err != nil {
@@ -197,6 +220,9 @@ func (s *Source) snapshot(
 	}
 	git, err := s.Trees.InspectSubagentSource(ctx, input.CheckoutRoot, input.Commit)
 	if err != nil {
+		if p, reason := LocalConstraint(&to.Request, false, false, false, err); p.Cause != "" && reason != nil {
+			return sourceRequest{}, &Refusal{Code: notReady, Name: p.Cause}
+		}
 		return sourceRequest{}, err
 	}
 	key, err := s.Trees.RepositoryKey(ctx, input.CheckoutRoot)
@@ -204,7 +230,7 @@ func (s *Source) snapshot(
 		return sourceRequest{}, err
 	}
 	if key == "" || pack.Commit != "" && pack.Commit != git.Head {
-		return sourceRequest{}, errInvalid
+		return sourceRequest{}, &Refusal{Code: notReady, Name: "local_checkout_state"}
 	}
 	fixed := sourceRequest{CreatedAt: timestamp(row.CreatedAt),
 		Checkout: input.CheckoutRoot,
@@ -220,7 +246,10 @@ func (s *Source) snapshot(
 		Profile:       to.Profile,
 		Runtime:       to.Request.Target,
 		Task:          to.Prompt,
-		Branch:        to.Branch,
+		Branch: cmp.Or(
+			to.Branch,
+			worktree.RunBranchName(ws.Worktrees.RunBranchNamespace, row.Title, delegationID),
+		),
 		Head:          git.Head,
 		Pack:          pack,
 		Candidates:    git.Candidates,

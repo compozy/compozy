@@ -39,6 +39,9 @@ type SubagentFileReturnPayload struct {
 	ExpiresAt  *time.Time                   `json:"expires_at,omitempty"`
 }
 type SubagentSettledPayload struct {
+	Placement  *SubagentPlacementPayload  `json:"placement,omitempty"`
+	Computer   *SubagentComputerPayload   `json:"computer,omitempty"`
+	CodeReturn *SubagentCodeReturnPayload `json:"code_return,omitempty"`
 	FileReturn *SubagentFileReturnPayload `json:"file_return,omitempty"`
 	PayloadBase
 	Isolation       string                   `json:"isolation"`
@@ -148,6 +151,30 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 			usage.ToolUses = new(*usage.ToolUses)
 		}
 		p.Usage = &usage
+	}
+	if p.Placement != nil {
+		p.Placement = new(*p.Placement)
+	}
+	if p.Computer != nil {
+		c := *p.Computer
+		if c.WaitingFor != nil {
+			c.WaitingFor = new(*c.WaitingFor)
+		}
+		if c.Absent != nil {
+			a := *c.Absent
+			a.Skills = slices.Clone(a.Skills)
+			a.MCPServers = slices.Clone(a.MCPServers)
+			c.Absent = &a
+		}
+		p.Computer = &c
+	}
+	if p.CodeReturn != nil {
+		c := *p.CodeReturn
+		c.ChangedFiles = slices.Clone(c.ChangedFiles)
+		if c.ExpiresAt != nil {
+			c.ExpiresAt = new(*c.ExpiresAt)
+		}
+		p.CodeReturn = &c
 	}
 	if p.FileReturn != nil {
 		ret := *p.FileReturn

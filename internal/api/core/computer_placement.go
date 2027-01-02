@@ -193,7 +193,7 @@ func (h *BaseHandlers) readPlacementCapacity(
 			c.State = state
 			return
 		}
-		if !slices.Contains(identity.Capabilities, computers.PlacementProtocol) {
+		if !supportsPlacement(identity.Capabilities, r.Kind) {
 			c.State = computers.UpdateRequired
 			return
 		}

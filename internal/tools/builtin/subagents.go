@@ -14,7 +14,9 @@ const subagentDelegateDescription = "Delegate a self-contained task to a new age
 	"Keep working until every remaining step waits on a registered subagent or monitor, then end the turn. " +
 	"Call compozy__subagent_status only if you need the result mid-turn. For a corrective round, include " +
 	"prior_subagent_id from the same parent session and workspace and handoff with objections, findings, and files. " +
-	"With isolation=\"worktree\" and no base_ref, a linked prior worktree branch supplies the starting commit. " +
+	"Set computer to a name or ID for a remote worktree. Use computer.session_id for remote requests. " +
+	"Without base_ref, a new worktree uses the local prior branch or the remote prior's returned commit. " +
+	"Check code_return.ref for returned commits. The checkout does not change. " +
 	"Use isolation=\"worktree\" for a separate branch and checkout. It is retained when the child finishes. " +
 	"Use files to send ignored paths and return_files to collect reports in a worktree. " +
 	"Changed inputs return automatically. " +

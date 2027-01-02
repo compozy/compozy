@@ -34,6 +34,9 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 		}
 		fields["file_return"] = nullableSwarmComponent("SubagentFileReturnPayload")
 		fields["hints"] = stringList
+		fields["placement"] = nullableSwarmComponent("SubagentPlacementPayload")
+		fields["computer"] = nullableSwarmComponent("SubagentComputerPayload")
+		fields["code_return"] = nullableSwarmComponent("SubagentCodeReturnPayload")
 		return 1
 	}) == 0 {
 		t.Fatal("no historical subagent payloads for file return and hints")
@@ -49,6 +52,48 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 		"properties": map[string]any{
 			"cause": text, "fetch_warning": text, "from_computer": text, "from_computer_id": text, "limit": integer,
 			"message": text, "occupied": integer, "reason": text, "starting_commit": text,
+		},
+	}
+	components["SubagentPlacementPayload"] = swarmObjectSchema(map[string]any{"reason": text, "message": text})
+	components["SubagentAbsentPayload"] = swarmObjectSchema(
+		map[string]any{
+			"skills":            stringList,
+			"skills_total":      integer,
+			"mcp_servers":       stringList,
+			"mcp_servers_total": integer,
+		},
+	)
+	components["SubagentComputerPayload"] = map[string]any{
+		"type":     "object",
+		"required": []any{"cancel", "connection", "id", "last_contact_at", "name", "start", "waiting_for"},
+		"properties": map[string]any{
+			"id":              text,
+			"name":            text,
+			"session_id":      text,
+			"workspace_id":    text,
+			"connection":      text,
+			"start":           text,
+			"cancel":          text,
+			"waiting_for":     map[string]any{"type": "string", "nullable": true},
+			"account_label":   text,
+			"last_contact_at": text,
+			"absent":          nullableSwarmComponent("SubagentAbsentPayload"),
+		},
+	}
+	components["SubagentCodeReturnPayload"] = map[string]any{
+		"type":     "object",
+		"required": []any{"changed_files_total", "commits", "merge", "state", "uncommitted_files"},
+		"properties": map[string]any{
+			"state":               text,
+			"ref":                 text,
+			"base_sha":            text,
+			"head_sha":            text,
+			"commits":             integer,
+			"changed_files":       stringList,
+			"changed_files_total": integer,
+			"uncommitted_files":   integer,
+			"merge":               text,
+			"expires_at":          map[string]any{"type": "string", "format": "date-time", "nullable": true},
 		},
 	}
 	components["SubagentSkippedFilePayload"] = swarmObjectSchema(map[string]any{"path": text, "reason": text})
@@ -112,7 +157,7 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 		},
 	})
 	// Add cause after swarmObjectSchema computes the required fields. It is optional in both directions.
-	for _, name := range []string{"ComputerPlacementResponse", "SessionPlacementInput"} {
+	for _, name := range []string{"ComputerPlacementResponse", "SessionPlacementInput", "SubagentPlacementPayload"} {
 		nodeAt(t, components, name, "properties")["cause"] = text
 	}
 	byteCount := map[string]any{"type": "integer", "format": "uint64", "minimum": float64(0), "nullable": true}

@@ -40,6 +40,9 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		{"file return in list", "GET", "/api/workspaces/ws-public/sessions/parent/subagents", "", `"file_return":{"state":"pending"`, 200},
 		{"show", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"result_preview":"answer"`, 200},
 		{"cancel", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{"reason":"done"}`, `"status":"cancel_requested"`, 202},
+		{"return", "POST", "/api/workspaces/ws-public/subagents/sub-1/return", "", `"subagent_id":"sub-1"`, 202},
+		{"expired return", "POST", "/api/workspaces/ws-public/subagents/expired/return", "", `"code":"return_expired"`, 409},
+		{"foreign return", "POST", "/api/workspaces/ws-public/subagents/foreign/return", "", `"code":"subagent_not_found"`, 404},
 		{"cancel without body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", "", `"status":"cancel_requested"`, 202},
 		{"created timestamp", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"created_at":"2026-10-09T00:00:00Z"`, 200},
 		{"cancel terminal", "POST", "/api/workspaces/ws-public/subagents/completed/cancel", `{"reason":"done"}`, `"status":"completed"`, 202},
@@ -514,4 +517,11 @@ func TestSubagentSessionFacets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (s *subagentParityService) RetryReturn(ctx context.Context, workspace, id string) (session.Subagent, error) {
+	if id == "expired" {
+		return session.Subagent{}, session.ErrReturnExpired
+	}
+	return s.Get(ctx, workspace, id)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
@@ -49,7 +50,7 @@ func (h *BaseHandlers) ListSessionSubagents(c *gin.Context) {
 		h.respondSubagentError(c, err)
 		return
 	}
-	payload := contract.SubagentListPayload{Subagents: subagentPagePayloads(page)}
+	payload := contract.SubagentListPayload{Subagents: subagentPagePayloads(page, uilocale.FromRequest(c.Request))}
 	if page.NextCursor != "" {
 		payload.NextCursor = new(page.NextCursor)
 	}
@@ -61,7 +62,7 @@ func (h *BaseHandlers) GetSubagent(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, contract.SubagentFromDomain(&row))
+	c.JSON(http.StatusOK, contract.LocalizedSubagent(&row, uilocale.FromRequest(c.Request)))
 }
 
 func (h *BaseHandlers) CancelSubagent(c *gin.Context) {
@@ -266,13 +267,13 @@ func parseSubagentListQuery(c *gin.Context) (store.SubagentListQuery, error) {
 	return query, nil
 }
 
-func subagentPagePayloads(page store.SubagentPage) []contract.SubagentPayload {
+func subagentPagePayloads(page store.SubagentPage, locale uilocale.Locale) []contract.SubagentPayload {
 	payloads := make([]contract.SubagentPayload, 0, len(page.Items))
 	for i := range page.Items {
 		row := &page.Items[i]
-		payloads = append(payloads, contract.SubagentFromDomain(&session.Subagent{
+		payloads = append(payloads, contract.LocalizedSubagent(&session.Subagent{
 			SessionSubagent: *row, SubagentChildFields: page.ChildFields[row.ID],
-		}))
+		}, locale))
 	}
 	return payloads
 }

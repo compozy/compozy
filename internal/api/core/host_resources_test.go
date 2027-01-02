@@ -513,3 +513,46 @@ func TestComputerProjectOperator(t *testing.T) {
 		}
 	})
 }
+
+func TestSubagentProtocolSelection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		caps []string
+		full bool
+		want computers.CandidateState
+	}{
+		{nil, false, computers.UpdateRequired},
+		{[]string{computers.PlacementProtocol}, true, computers.UpdateRequired},
+		{[]string{remoteproto.DelegationProtocol}, true, computers.UpdateRequired},
+		{[]string{computers.PlacementProtocol, remoteproto.DelegationProtocol}, false, "setup_requires_full_access"},
+		{[]string{computers.PlacementProtocol, remoteproto.DelegationProtocol}, true, computers.Available},
+	} {
+		probed := false
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			var body strings.Builder
+			switch r.URL.Path {
+			case "/api/status/identity":
+				if err := json.MarshalWrite(&body, contract.RuntimeIdentityPayload{Capabilities: tc.caps}); err != nil {
+					t.Fatal(err)
+				}
+			case contract.HostCapacityPath:
+				probed = true
+				body.WriteString(`{"workspace_id":"project","state":"available","has_setup_command":true}`)
+			default:
+				t.Fatalf("unexpected route %s", r.URL.Path)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body.String()))}, nil
+		}}}
+		c := computers.PlacementCandidate{ComputerID: "peer", Name: "peer"}
+		h.SubagentPlacementService(tc.full).Capacity(t.Context(), computers.PlacementRequest{Kind: "subagent"}, &c)
+		if c.State != tc.want || probed != (len(tc.caps) == 2) ||
+			(namedSubagentReady(c) == nil) != (tc.want == computers.Available) {
+			t.Fatalf("IT-005, IT-016: caps=%v full=%v probed=%v state=%v", tc.caps, tc.full, probed, c.State)
+		}
+	}
+	for _, state := range []computers.CandidateState{hostProjectMissing, hostMCPMissing, "setup_requires_full_access"} {
+		if namedSubagentReady(computers.PlacementCandidate{Name: "peer", State: state}) == nil {
+			t.Fatalf("IT-005: accepted %s", state)
+		}
+	}
+}

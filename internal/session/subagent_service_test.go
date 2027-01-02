@@ -9012,16 +9012,57 @@ func TestRemoteResultDelivery(t *testing.T) {
 	})
 	t.Run("Should release both parents when the remote children wait for a slot (IT-018)", func(t *testing.T) {
 		t.Parallel()
-		for range 2 {
-			s, db, _ := newSubagentTestService(t)
+		type peer struct {
+			m   *Manager
+			s   *subagentService
+			db  *memorySubagents
+			rt  *subagentTestRuntime
+			end func()
+		}
+		var peers [2]peer
+		for i := range peers {
+			p := &peers[i]
+			p.m = &Manager{now: time.Now, agentLimit: newAgentLimit(1), sessions: map[string]*Session{
+				"parent": {ID: "parent", State: StateActive, currentTurnID: "turn"},
+			}}
+			p.s, p.db, p.rt = newSubagentTestService(t)
+			p.end = p.m.TrackSlotWait("parent")
+		}
+		for i := range peers {
+			p, target := &peers[i], peers[1-i].m
+			_, _, err := target.TryDelegationSlot(t.Context(), "computer:peer", "", 1)
+			if _, limited := errors.AsType[*AgentLimitError](err); !limited {
+				t.Fatalf("expected the remote hard limit: %v", err)
+			}
 			row := orphanedDelegationRow()
 			row.WakePolicy = store.SubagentWakePolicySettledOnly
 			row.RemoteJSON = `{"waiting_for":"slot"}`
-			db.rows[row.ID] = row
-			if got, err := s.wait(t.Context(), &row, time.Minute); err != nil || got.WaitTimedOut {
+			p.db.rows[row.ID] = row
+			got, err := p.s.wait(t.Context(), &row, time.Second)
+			if err != nil || got.WaitTimedOut || got.WakePolicy != store.SubagentWakePolicyAlways {
 				t.Fatalf("wait: %v", err)
 			}
-			row = db.rows[row.ID]
+			p.end()
+		}
+		for i := range peers {
+			p := &peers[i]
+			p.m.sessions["parent"].currentTurnID = ""
+			snapshot := p.rt.snapshots["parent"]
+			snapshot.Active = false
+			p.rt.snapshots["parent"] = snapshot
+		}
+		for i := range peers {
+			s, db := peers[i].s, peers[i].db
+			target := peers[1-i].m
+			_, release, err := target.TryDelegationSlot(t.Context(), "computer:peer", "", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target.AgentSlotAvailable() {
+				t.Fatal("the child did not occupy the slot")
+			}
+			release()
+			row := db.rows["orphan"]
 			row.Status = store.SubagentStatusCompleted
 			row.SettledAt = new(time.Now().UTC())
 			row.RemoteJSON = `{"start":"confirmed"}`
@@ -9063,5 +9104,20 @@ func TestRemotePriorReplay(t *testing.T) {
 	original.BaseRef = "explicit"
 	if err := s.resolvePriorDelegation(t.Context(), &original); err != nil || original.BaseRef != "explicit" {
 		t.Fatalf("override: %v", err)
+	}
+}
+
+func TestRemoteChildInteraction(t *testing.T) {
+	t.Parallel()
+	for _, step := range []struct {
+		badge   Badge
+		waiting string
+	}{{BadgeWaitingForAuth, "approval"}, {"", ""}, {BadgeWaitingForInput, "question"}, {"", ""}} {
+		if got := remoteWaitState(step.badge, false); got.WaitingFor != step.waiting {
+			t.Fatalf("IT-026: %+v", got)
+		}
+	}
+	if remoteWaitState("", true).WaitingFor != "subagents" {
+		t.Fatal("UT-048: child settled with live descendants")
 	}
 }

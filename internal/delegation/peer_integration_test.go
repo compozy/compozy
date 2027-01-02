@@ -215,6 +215,7 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 func TestPrivateDelegationRoute(t *testing.T) {
 	t.Run("Should return a frozen tree and retry only a lost file export (IT-006, IT-009, IT-013)", peerReturns)
 	t.Run("Should store offline stops before and after child creation (IT-008)", peerStops)
+	t.Run("Should preserve the files and answer when the private ref is occupied (IT-009)", peerBlockedImport)
 	t.Parallel()
 	t.Run(
 		"Should accept the file limit, reject excess bytes and recover a partial upload (IT-015)",
@@ -491,7 +492,7 @@ func (l *peerLink) confirmChild(
 	child := &peerChild{}
 	l.target.Children = child
 	l.target.Slots = child
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()

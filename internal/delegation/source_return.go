@@ -51,8 +51,18 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 	}
+	if err := s.receiveParts(ctx, e, &r, dir); err != nil {
+		return err
+	}
+	if err := s.settleReturn(ctx, e, &r); err != nil {
+		return err
+	}
+	return s.confirm(ctx, e, &r)
+}
+
+func (s *Source) receiveParts(ctx context.Context, e *sendEntry, r *receipt, dir string) error {
 	if r.Code.State == filePending {
-		err := s.importCode(ctx, e, &r, dir)
+		err := s.importCode(ctx, e, r, dir)
 		if err != nil {
 			r.Code.State = fileFailed
 			if _, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
@@ -62,25 +72,22 @@ func (s *Source) receive(ctx context.Context, e *sendEntry) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.writeReceipt(ctx, e, &r, nil); err != nil {
+		if err := s.writeReceipt(ctx, e, r, r.updateReturns); err != nil {
 			return err
 		}
 	}
 	if r.Files != nil && r.Files.State == filePending {
-		if err := s.importFiles(ctx, e, &r, dir); err != nil {
+		if err := s.importFiles(ctx, e, r, dir); err != nil {
 			r.Files.State = fileFailed
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err := s.writeReceipt(ctx, e, &r, nil); err != nil {
+		if err := s.writeReceipt(ctx, e, r, nil); err != nil {
 			return err
 		}
 	}
-	if err := s.settleReturn(ctx, e, &r); err != nil {
-		return err
-	}
-	return s.confirm(ctx, e, &r)
+	return nil
 }
 
 func (s *Source) fetchPart(ctx context.Context, e *sendEntry, kind, path string) (Part, error) {

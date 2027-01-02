@@ -49,7 +49,7 @@ func (h *BaseHandlers) writeSubagentsSnapshot(
 		if err != nil {
 			return err
 		}
-		all = append(all, subagentPagePayloads(page)...)
+		all = append(all, subagentPagePayloads(page, "")...)
 		if page.NextCursor == "" {
 			break
 		}

@@ -101,25 +101,7 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	answer, err := p.Target.Handle(ctx, caller, op, &call, r.Body)
 	if err != nil {
-		answer = refusal(err)
-		switch answer.Refusal {
-		case missingRecord:
-			respond(w, http.StatusNotFound, &answer)
-		case "":
-			slog.WarnContext(
-				ctx,
-				"Cannot process a delegation",
-				"delegation_id",
-				call.ID,
-				"operation",
-				op,
-				"error",
-				err,
-			)
-			respond(w, http.StatusServiceUnavailable, &answer)
-		default:
-			respond(w, http.StatusUnprocessableEntity, &answer)
-		}
+		peerFailure(ctx, w, op, call.ID, err)
 		return
 	}
 	if op == exportOp {
@@ -254,4 +236,26 @@ func (c *Client) send(
 		return Answer{}, computers.ErrRequestFailed
 	}
 	return answer, nil
+}
+
+func peerFailure(ctx context.Context, w http.ResponseWriter, op, id string, err error) {
+	answer := refusal(err)
+	switch answer.Refusal {
+	case missingRecord:
+		respond(w, http.StatusNotFound, &answer)
+	case "":
+		slog.WarnContext(
+			ctx,
+			"Cannot process a delegation",
+			"delegation_id",
+			id,
+			"operation",
+			op,
+			"error",
+			err,
+		)
+		respond(w, http.StatusServiceUnavailable, &answer)
+	default:
+		respond(w, http.StatusUnprocessableEntity, &answer)
+	}
 }

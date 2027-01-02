@@ -474,6 +474,9 @@ func (s *subagentService) reserveDelegation(
 		Status: store.SubagentStatusQueued, WorkState: store.SubagentWorkStateWorking,
 		WakePolicy: policyName, Delivery: store.SubagentDeliveryNone, CreatedAt: now, UpdatedAt: now,
 	}
+	if req.Computer == "local" {
+		row.PlacementJSON = `{"reason":"named"}`
+	}
 	if req.Remote != nil {
 		if s.remote == nil {
 			return store.SessionSubagent{}, false, ErrSubagentTargetUnavailable
@@ -483,7 +486,7 @@ func (s *subagentService) reserveDelegation(
 		req.Target = target
 		to.Request = req
 		to.Prompt = s.firstPrompt(ctx, &row, req.Task)
-		return s.remote.Begin(ctx, &row, to)
+		return s.remote.Begin(ctx, &row, &to)
 	}
 	return s.store.ReserveSubagent(ctx, &row)
 }

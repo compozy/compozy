@@ -228,7 +228,7 @@ func (t *Target) closeReturn(ctx context.Context, e *entry, dir string, received
 		}
 	}
 	if slices.Contains(receivedParts, bundlePart) && e.progress.Child && e.progress.Path != "" {
-		if err := t.Trees.DropSubagentPins(ctx, e.progress.Path, e.progress.MessageID); err != nil {
+		if err := t.dropPins(ctx, e); err != nil {
 			return Answer{}, err
 		}
 	}

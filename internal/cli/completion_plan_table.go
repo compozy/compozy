@@ -455,6 +455,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"roles show":                           {}, // role name
 	"secret rm":                            {}, // providers/<p>/<slot> or extensions/<e>/<k>, not vault: ref
 	"secret set":                           {}, // providers/<p>/<slot> or extensions/<e>/<k>, not vault: ref
+	"session subagents return":             {},
 	"session subagents show":               {}, // session-scoped subagent ID
 	"session subagents cancel":             {}, // session-scoped subagent ID
 	"session subagents delete":             {}, // session-scoped subagent ID

@@ -48,6 +48,9 @@ func (s *subagentService) reserveWithFiles(
 	if err := s.prepareFiles(ctx, req, snap, resolution.authority, id); err != nil {
 		return store.SessionSubagent{}, false, err
 	}
+	if req.Remote != nil {
+		req.PermissionMode = cmp.Or(resolution.mode, resolution.limit)
+	}
 	row, created, err := s.reserveDelegation(ctx, *req, resolution.target, depth, fingerprint)
 	if err != nil && req.fileManifest != "" {
 		s.removeFiles(ctx, id, true)
@@ -242,7 +245,7 @@ func SubagentFileReturn(row *store.SessionSubagent) *hooks.SubagentFileReturnPay
 	if err := json.Unmarshal([]byte(row.FileReturnJSON), &result); err != nil {
 		return &hooks.SubagentFileReturnPayload{State: fileReturnFailed}
 	}
-	if result.State == fileReturnPending && store.IsSubagentStatusTerminal(row.Status) {
+	if row.RemoteJSON == "" && result.State == fileReturnPending && store.IsSubagentStatusTerminal(row.Status) {
 		result.State = fileReturnEmpty
 	}
 	return &result

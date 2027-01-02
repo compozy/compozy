@@ -509,6 +509,7 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"DELETE /api/workspaces/:workspace_id/subagents/:subagent_id",
 		"GET /api/workspaces/:workspace_id/subagents/:subagent_id",
 		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/cancel",
+		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/return",
 		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/archive",
 		"POST /api/workspaces/:workspace_id/subagents/:subagent_id/unarchive",
 		"PATCH /api/workspaces/:workspace_id/subagents/:subagent_id",
@@ -2080,7 +2081,7 @@ func TestRuntimeIdentityHandlerStaysIndependentFromRuntimeAggregation(t *testing
 					contract.CapabilityCredentials,
 					contract.CapabilitySessionRows,
 					contract.CapabilityToolDetails,
-					"placement/1",
+					"placement/1", "delegation/1",
 				},
 			) {
 			t.Fatalf("identity capabilities = %v, error = %v", capabilities, err)

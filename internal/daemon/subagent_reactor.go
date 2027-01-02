@@ -78,7 +78,14 @@ func (b subagentSettledBridge) DispatchSubagentSettled(ctx context.Context, row 
 	if !ok {
 		return errors.New("daemon: hook runtime lacks subagent dispatch")
 	}
+	location := session.SubagentLocationFor(row, "")
+	if location.Tree != nil {
+		copy := *row
+		copy.Worktree = location.Tree
+		row = &copy
+	}
 	payload := hooks.SubagentSettledPayload{
+		Placement: location.Placement, Computer: location.Computer, CodeReturn: location.Code,
 		Isolation:       row.Isolation,
 		Worktree:        subagentSettledWorktree(row),
 		FileReturn:      session.SubagentFileReturn(row),

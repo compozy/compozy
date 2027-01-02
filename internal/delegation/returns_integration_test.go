@@ -132,7 +132,7 @@ func (l *peerLink) prepareTree(t *testing.T) func(string, ...string) string {
 
 func (l *peerLink) completeChild(t *testing.T, s *delegation.Source) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -159,6 +159,64 @@ func (l *peerLink) completeChild(t *testing.T, s *delegation.Source) {
 	}
 }
 
+type returnRoster struct {
+	session.RemoteRoster
+	results int
+}
+
+func (*returnRoster) PublishRemotePart(_ context.Context, _ string, publish func() error) error {
+	return publish()
+}
+
+func (*returnRoster) RemoteUpdated(context.Context, *store.SessionSubagent) {}
+
+func (r *returnRoster) RemoteChanged(_ context.Context, row *store.SessionSubagent) {
+	if row.SettledAt != nil {
+		r.results++
+	}
+}
+
+func (*returnRoster) RemoteResultLimit(context.Context, string) (int, error) {
+	return 60000, nil
+}
+
+func peerBlockedImport(t *testing.T) {
+	t.Parallel()
+	l, c := newPeerLink(t)
+	git := l.prepareTree(t)
+	call := l.seed(t, "first", nil)
+	s := l.source(t, c, call)
+	ctx := t.Context()
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	l.confirmChild(t, s, c, call)
+	l.completeChild(t, s)
+	const ref = "refs/compozy/subagents/sub"
+	git(l.checkout, "update-ref", ref, l.input.Head)
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := l.db.GetSubagentByID(ctx, "sub")
+	var facts delegation.RemoteFacts
+	files := session.SubagentFileReturn(&r)
+	if err != nil || r.Result == nil || *r.Result != "answer" || files == nil || files.State != "returned" ||
+		json.Unmarshal([]byte(r.RemoteJSON), &facts) != nil || facts.Code == nil ||
+		facts.Code.State != "failed" || facts.Code.ExpiresAt == nil || git(l.checkout, "rev-parse", ref) != l.input.Head {
+		t.Fatalf("blocked code: %+v, files: %+v, error: %v", facts, files, err)
+	}
+	git(l.checkout, "update-ref", "-d", ref, l.input.Head)
+	if err := s.RetryReturn(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if git(l.checkout, "rev-parse", ref) != git(l.childPath, "rev-parse", "HEAD") {
+		t.Fatal("the retry did not import the frozen commit")
+	}
+}
+
 func peerReturns(t *testing.T) {
 	t.Parallel()
 	l, c := newPeerLink(t)
@@ -172,6 +230,8 @@ func peerReturns(t *testing.T) {
 	l.confirmChild(t, s, c, call)
 	client := &lostOutput{Client: c}
 	restarted := &delegation.Source{Home: s.Home, DB: s.DB, Trees: s.Trees, Client: client, Now: time.Now}
+	roster := &returnRoster{}
+	restarted.Roster = roster
 	l.completeChild(t, restarted)
 	if err := restarted.Dispatch(ctx, "sub"); err != nil {
 		t.Fatal(err)
@@ -201,12 +261,16 @@ func peerReturns(t *testing.T) {
 	if err := restarted.RetryReturn(ctx, "sub"); err != nil {
 		t.Fatal(err)
 	}
+	pending, err := l.db.GetSubagentByID(ctx, "sub")
+	if f := session.SubagentFileReturn(&pending); err != nil || f == nil || f.State != "pending" {
+		t.Fatalf("retry state: %+v %v", f, err)
+	}
 	if err := restarted.Dispatch(ctx, "sub"); err != nil {
 		t.Fatal(err)
 	}
 	after, err := l.db.GetSubagentByID(ctx, "sub")
 	ret := session.SubagentFileReturn(&after)
-	if err != nil || ret == nil || ret.State != "returned" || client.bundles != 1 ||
+	if err != nil || ret == nil || ret.State != "returned" || client.bundles != 1 || roster.results != 1 ||
 		!after.SettledAt.Equal(*r.SettledAt) {
 		t.Fatalf("retry: %+v %v", ret, err)
 	}

@@ -155,3 +155,11 @@ func AuthorizeReturnedPack(input, output *FilePack) error {
 	}
 	return nil
 }
+
+func (s *Service) HasCommittedFile(ctx context.Context, root, commit, name string) bool {
+	if !moveOID(commit) || !safePackName(name) {
+		return false
+	}
+	out, _, err := s.runner.Run(ctx, root, "--no-replace-objects", "cat-file", "-t", commit+":"+name)
+	return err == nil && strings.TrimSpace(string(out)) == "blob"
+}

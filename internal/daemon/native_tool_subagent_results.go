@@ -134,10 +134,19 @@ func subagentPayload(s *session.Subagent) map[string]any {
 	if len(full.Labels) > 0 {
 		p["labels"] = full.Labels
 	}
+	if full.Computer != nil {
+		p["computer"] = full.Computer
+	}
+	if full.Placement != nil {
+		p["placement"] = full.Placement
+	}
+	if full.CodeReturn != nil {
+		p["code_return"] = full.CodeReturn
+	}
 	if full.FileReturn != nil {
 		p["file_return"] = full.FileReturn
 	}
-	if s.ResultTruncated && s.Hint == "" {
+	if full.Computer == nil && s.ResultTruncated && s.Hint == "" {
 		full.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 		full.Hints[0] = full.Hint
 	}
@@ -168,6 +177,9 @@ func subagentErrorResult(code, message string) (toolspkg.ToolResult, error) {
 }
 
 func subagentFailure(err error, id string) (toolspkg.ToolResult, error) {
+	if code, message := remoteSubagentError(err); code != "" {
+		return subagentErrorResult(code, message)
+	}
 	if detail, ok := errors.AsType[*session.SubagentError](err); ok {
 		return subagentErrorResult(detail.Code, detail.Message)
 	}

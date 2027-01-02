@@ -50,6 +50,7 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&query.Cursor, "cursor", "", "Continue from an opaque next_cursor")
 	cmd.AddCommand(
 		newSubagentShowCommand(deps),
+		newSubagentReturnCommand(deps),
 		newSubagentCancelCommand(deps),
 		newSubagentDeleteCommand(deps),
 		newSubagentArchiveCommand(deps, true),
@@ -57,26 +58,6 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 		newSubagentRenameCommand(deps),
 	)
 	return cmd
-}
-
-func newSubagentShowCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
-		Use: "show <subagent-id>", Short: "Show a subagent and its result", Args: exactOneNonBlankArg(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client, workspaceID, err := subagentCommandClient(cmd, deps)
-			if err != nil {
-				return err
-			}
-			row, err := client.GetSubagent(cmd.Context(), workspaceID, strings.TrimSpace(args[0]))
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(
-				cmd,
-				subagentOutput(row, func() (string, error) { return subagentDetails(&row, deps.now()), nil }),
-			)
-		},
-	}
 }
 
 type subagentCommandAction func(
@@ -362,6 +343,7 @@ func subagentDetails(row *contract.SubagentPayload, now time.Time) string {
 		humanLabel(row.Delivery),
 	)
 	output += humanLabel("Isolation     ") + humanLabel(row.Isolation) + "\n"
+	output += remoteSubagentDetails(row)
 	output += subagentWorktreeDetails(row.Worktree)
 	if files := row.FileReturn; files != nil {
 		count := humanLabel("1 file")

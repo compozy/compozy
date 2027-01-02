@@ -6,6 +6,7 @@ import (
 
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/hooks"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -131,7 +132,13 @@ func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string
 		if r.Delivery == store.SubagentDeliveryNone {
 			r.Delivery = store.SubagentDeliveryPending
 		}
+		if files := session.SubagentFileReturn(r); files != nil && files.State == filePending {
+			r.FileReturnJSON = `{"state":"failed"}`
+		}
 		return facts(func(f *RemoteFacts) {
+			if f.Code != nil && f.Code.State == filePending {
+				f.Code.State = fileFailed
+			}
 			if reason == removed {
 				f.Connection = removed
 			}

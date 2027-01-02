@@ -41,7 +41,7 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 		return nil
 	}
 	source := &delegation.Source{
-		DB:          journal,
+		Probe: handlers.ProbeSubagent(state.worktrees), DB: journal,
 		Roster:      roster,
 		Parents:     manager,
 		Trees:       state.worktrees,
