@@ -152,6 +152,36 @@ const PENDING_LABEL = (locale: Locale) => ({
   },
 });
 
+/** What the strip says: one state, its words, its step count and the help for a held Goal. */
+function goalStripView(
+  snapshot: SessionGoalSnapshot,
+  linked: boolean,
+  pendingAction: SessionGoalControlsProps["pendingAction"],
+  locale: Locale
+) {
+  const { state, label, tone } = linked
+    ? linkedGoalState(snapshot, locale)
+    : goalState(snapshot, locale);
+  const moved = snapshot.bound_session_id !== snapshot.origin_session_id;
+  const steps = m.session_inspector_step_turns_used_of_turn_limit(
+    { turns_used: snapshot.turns_used, turn_limit: snapshot.turn_limit },
+    { locale }
+  );
+  // A Goal that waits for its run has no steps yet.
+  const ownFacts = linked && !snapshot.run_id ? null : steps;
+  const pending = pendingAction !== undefined || state === "pausing" || state === "starting";
+  return {
+    state,
+    tone,
+    moved,
+    pending,
+    label: pendingAction ? PENDING_LABEL(locale)[pendingAction] : label,
+    facts: moved ? m.session_inspector_moved_facts({ facts: steps }, { locale }) : ownFacts,
+    guidance:
+      !pending || state === "pausing" ? goalStateGuidance(state, snapshot, linked, locale) : null,
+  };
+}
+
 /** One control surface: explicit state and actions, followed by the objective and its details. */
 export function SessionGoalStrip({
   snapshot,
@@ -164,27 +194,18 @@ export function SessionGoalStrip({
 
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const state = linked ? linkedGoalState(snapshot, locale) : goalState(snapshot, locale);
-  const moved = snapshot.bound_session_id !== snapshot.origin_session_id;
-  const facts = m.session_inspector_step_turns_used_of_turn_limit(
-    { turns_used: snapshot.turns_used, turn_limit: snapshot.turn_limit },
-    { locale }
+  const { state, label, tone, facts, guidance, moved, pending } = goalStripView(
+    snapshot,
+    linked,
+    controls.pendingAction,
+    locale
   );
-  // A Goal that waits for its run has no steps yet.
-  const ownFacts = linked && !snapshot.run_id ? null : facts;
-  const goalFacts = moved ? m.session_inspector_moved_facts({ facts }, { locale }) : ownFacts;
-  const pending =
-    controls.pendingAction !== undefined || state.state === "pausing" || state.state === "starting";
-  const guidance = goalStateGuidance(state.state, snapshot, linked, locale);
-  const label = controls.pendingAction
-    ? PENDING_LABEL(locale)[controls.pendingAction]
-    : state.label;
 
   return (
     <section
       aria-label={m.session_inspector_goal_status({}, { locale })}
       data-testid="session-goal-strip"
-      data-state={state.state}
+      data-state={state}
       data-goal-status={snapshot.status}
       data-run-status={snapshot.run_status}
       data-live={snapshot.live ? "true" : "false"}
@@ -199,7 +220,7 @@ export function SessionGoalStrip({
           </Eyebrow>
           <Pill
             form="plain"
-            tone={state.tone}
+            tone={tone}
             aria-live="polite"
             aria-atomic="true"
             data-testid="goal-control-state"
@@ -230,11 +251,11 @@ export function SessionGoalStrip({
             data-testid="goal-strip-facts"
             className="ml-auto shrink-0 text-transcript-meta text-subtle tabular-nums"
           >
-            {goalFacts}
+            {facts}
           </span>
         }
       />
-      {guidance && (!pending || state.state === "pausing") ? (
+      {guidance ? (
         <p className="px-1 pt-1 text-transcript-caption text-subtle">{guidance}</p>
       ) : null}
       {linked ? <LinkedGoalLine snapshot={snapshot} /> : null}
