@@ -3094,8 +3094,74 @@ func reportOtherProfile(t *testing.T, db *globaldb.GlobalDB, paths compozyconfig
 	return p.ID
 }
 
+func firstReportBoot(t *testing.T, interrupted bool) (*Daemon, *globaldb.GlobalDB, *bootState) {
+	t.Helper()
+	paths := testHomePaths(t)
+	cfg := testConfig(t, paths)
+	d := newTestDaemon(t, paths, &cfg)
+	db := openReportStore(t, paths)
+	d.registry = db
+	if interrupted {
+		reportInterruption(t, db, "", store.DefaultProfileID, "sess-upgrade")
+	}
+	state := &bootState{startedAt: time.Now().UTC()}
+	if err := d.recordBoot(t.Context(), state, db); err != nil {
+		t.Fatal(err)
+	}
+	settleReport(t, db, state.restartID, state.restartBootAt)
+	return d, db, state
+}
+
 func TestRestartReportNotices(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep the first heartbeat without a restart in a new home (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		d, db, first := firstReportBoot(t, false)
+		ctx := t.Context()
+		scope := tools.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		if at, err := db.LastRestartHeartbeat(ctx); err != nil || at.IsZero() {
+			t.Fatalf("first heartbeat = %v, err = %v", at, err)
+		}
+		if history, err := d.RestartHistory(ctx, scope, 20); err != nil || len(history.Restarts) != 0 {
+			t.Fatalf("first history = %+v, err = %v", history, err)
+		}
+		if _, err := d.RestartReport(ctx, scope, first.restartID, 20, ""); !errors.Is(err, core.ErrRestartNotFound) {
+			t.Fatalf("first report error = %v, want ErrRestartNotFound", err)
+		}
+	})
+	t.Run("Should list only the first restart after a system stop (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		d, db, first := firstReportBoot(t, false)
+		ctx := t.Context()
+		if err := first.restartHistory.save(ctx, db, systemExit); err != nil {
+			t.Fatal(err)
+		}
+		next := &bootState{startedAt: time.Now().UTC()}
+		if err := d.recordBoot(ctx, next, db); err != nil {
+			t.Fatal(err)
+		}
+		history, err := d.RestartHistory(ctx, tools.Scope{Operator: true, ProfileID: store.DefaultProfileID}, 20)
+		if err != nil || len(history.Restarts) != 1 || history.Restarts[0].ID != next.restartID ||
+			history.Restarts[0].Kind != systemExit || history.Restarts[0].Cause != "signal" {
+			t.Fatalf("history after system stop = %+v, err = %v", history, err)
+		}
+	})
+	t.Run("Should show a turn interrupted before the first recorded start (UT-051)", func(t *testing.T) {
+		t.Parallel()
+		d, _, first := firstReportBoot(t, true)
+		ctx := t.Context()
+		scope := tools.Scope{Operator: true, ProfileID: store.DefaultProfileID}
+		history, err := d.RestartHistory(ctx, scope, 20)
+		if err != nil || len(history.Restarts) != 1 || history.Restarts[0].ID != first.restartID ||
+			history.Restarts[0].Counts.NeedsYou != 1 {
+			t.Fatalf("upgrade history = %+v, err = %v", history, err)
+		}
+		report, err := d.RestartReport(ctx, scope, first.restartID, 20, "")
+		if err != nil || report.Kind != systemExit || report.Cause != "" || len(report.Items) != 1 ||
+			report.Items[0].SessionID != "sess-upgrade" {
+			t.Fatalf("upgrade report = %+v, err = %v", report, err)
+		}
+	})
 	t.Run("Should retry a failed pause notice without a partial decision (UT-052)", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

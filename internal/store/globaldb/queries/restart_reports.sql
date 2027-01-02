@@ -1,5 +1,9 @@
 -- name: RestartHistoryRows :many
-SELECT * FROM daemon_restarts ORDER BY rowid DESC LIMIT 50;
+-- Keep the first boot for heartbeats. An upgrade can recover work without a previous boot record.
+SELECT r.* FROM daemon_restarts r
+WHERE r.kind <> 'system' OR r.cause <> ''
+    OR EXISTS (SELECT 1 FROM daemon_restart_items i WHERE i.restart_id = r.id)
+ORDER BY r.rowid DESC LIMIT 50;
 
 -- name: RestartHistoryGroups :many
 SELECT i.restart_id, i.profile_id, i.workspace_id, i.session_id, i.kind,

@@ -271,9 +271,13 @@ func (q *Queries) RestartHistoryGroups(ctx context.Context) ([]RestartHistoryGro
 }
 
 const restartHistoryRows = `-- name: RestartHistoryRows :many
-SELECT id, kind, cause, from_version, to_version, stopped_at, ready_at, settled_at, last_seen_at, live_terminals FROM daemon_restarts ORDER BY rowid DESC LIMIT 50
+SELECT r.id, r.kind, r.cause, r.from_version, r.to_version, r.stopped_at, r.ready_at, r.settled_at, r.last_seen_at, r.live_terminals FROM daemon_restarts r
+WHERE r.kind <> 'system' OR r.cause <> ''
+    OR EXISTS (SELECT 1 FROM daemon_restart_items i WHERE i.restart_id = r.id)
+ORDER BY r.rowid DESC LIMIT 50
 `
 
+// Keep the first boot for heartbeats. An upgrade can recover work without a previous boot record.
 func (q *Queries) RestartHistoryRows(ctx context.Context) ([]DaemonRestart, error) {
 	rows, err := q.db.QueryContext(ctx, restartHistoryRows)
 	if err != nil {
