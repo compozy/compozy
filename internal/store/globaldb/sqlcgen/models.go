@@ -206,29 +206,32 @@ type AgentHeartbeatWakeState struct {
 }
 
 type AgentInstance struct {
-	ID                 string         `json:"id"`
-	ProfileID          string         `json:"profile_id"`
-	AgentName          string         `json:"agent_name"`
-	WorkspaceID        string         `json:"workspace_id"`
-	State              string         `json:"state"`
-	PauseReason        string         `json:"pause_reason"`
-	MainSessionID      sql.NullString `json:"main_session_id"`
-	GrantCeiling       string         `json:"grant_ceiling"`
-	PermissionCeiling  string         `json:"permission_ceiling"`
-	ChecksEnabled      int64          `json:"checks_enabled"`
-	Depth              int64          `json:"depth"`
-	CreatedByKind      string         `json:"created_by_kind"`
-	CreatedByID        string         `json:"created_by_id"`
-	CreatedAt          string         `json:"created_at"`
-	UpdatedAt          string         `json:"updated_at"`
-	ArchivedAt         sql.NullString `json:"archived_at"`
-	SkillAutoApprove   int64          `json:"skill_auto_approve"`
-	CreatorLimits      string         `json:"creator_limits"`
-	MonthlyLimitTokens sql.NullInt64  `json:"monthly_limit_tokens"`
-	MonthlyLimitUsd    sql.NullString `json:"monthly_limit_usd"`
-	FollowUpsEnabled   int64          `json:"follow_ups_enabled"`
-	AutoMemoryEnabled  int64          `json:"auto_memory_enabled"`
-	IgnoreAfter        int64          `json:"ignore_after"`
+	ID                  string         `json:"id"`
+	ProfileID           string         `json:"profile_id"`
+	AgentName           string         `json:"agent_name"`
+	WorkspaceID         string         `json:"workspace_id"`
+	State               string         `json:"state"`
+	PauseReason         string         `json:"pause_reason"`
+	MainSessionID       sql.NullString `json:"main_session_id"`
+	GrantCeiling        string         `json:"grant_ceiling"`
+	PermissionCeiling   string         `json:"permission_ceiling"`
+	ChecksEnabled       int64          `json:"checks_enabled"`
+	Depth               int64          `json:"depth"`
+	CreatedByKind       string         `json:"created_by_kind"`
+	CreatedByID         string         `json:"created_by_id"`
+	CreatedAt           string         `json:"created_at"`
+	UpdatedAt           string         `json:"updated_at"`
+	ArchivedAt          sql.NullString `json:"archived_at"`
+	SkillAutoApprove    int64          `json:"skill_auto_approve"`
+	CreatorLimits       string         `json:"creator_limits"`
+	MonthlyLimitTokens  sql.NullInt64  `json:"monthly_limit_tokens"`
+	MonthlyLimitUsd     sql.NullString `json:"monthly_limit_usd"`
+	FollowUpsEnabled    int64          `json:"follow_ups_enabled"`
+	AutoMemoryEnabled   int64          `json:"auto_memory_enabled"`
+	IgnoreAfter         int64          `json:"ignore_after"`
+	OwnerGeneration     int64          `json:"owner_generation"`
+	MovedToComputerID   string         `json:"moved_to_computer_id"`
+	MovedToComputerName string         `json:"moved_to_computer_name"`
 }
 
 type AgentInstanceCheckPreview struct {
@@ -374,6 +377,29 @@ type AgentInstanceJobReadStatus struct {
 	LastErrorCode    string `json:"last_error_code"`
 	UnsatisfiedReads string `json:"unsatisfied_reads"`
 	UpdatedAt        string `json:"updated_at"`
+}
+
+type AgentInstanceMove struct {
+	MoveID             string `json:"move_id"`
+	Role               string `json:"role"`
+	InstanceID         string `json:"instance_id"`
+	ProfileID          string `json:"profile_id"`
+	WorkspaceID        string `json:"workspace_id"`
+	Phase              string `json:"phase"`
+	Generation         int64  `json:"generation"`
+	Attempt            int64  `json:"attempt"`
+	Deadline           int64  `json:"deadline"`
+	SourceComputerID   string `json:"source_computer_id"`
+	TargetComputerID   string `json:"target_computer_id"`
+	PayloadDigest      string `json:"payload_digest"`
+	DecisionToken      string `json:"decision_token"`
+	PreviousStateJson  string `json:"previous_state_json"`
+	HeldAutomationJson string `json:"held_automation_json"`
+	ReceiptsJson       string `json:"receipts_json"`
+	MissingJson        string `json:"missing_json"`
+	ErrorCode          string `json:"error_code"`
+	CreatedAt          int64  `json:"created_at"`
+	UpdatedAt          int64  `json:"updated_at"`
 }
 
 type AgentInstancePausedRun struct {
