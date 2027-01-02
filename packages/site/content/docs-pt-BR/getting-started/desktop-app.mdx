@@ -98,12 +98,12 @@ Se o daemon ainda executar o binário anterior, o desktop mostrará **É necess�
 
 Uma reinicialização ou uma atualização do runtime abre primeiro uma janela. A janela agrupa o trabalho em execução:
 
-| Grupo                 | O que acontece                                                                           |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| **Termina**           | O comando para ou o CompozyOS cancela o pedido de permissão.                             |
-| **Continua**          | O CompozyOS tenta continuar o turno após a reinicialização.                              |
-| **Volta**             | O CompozyOS tenta iniciar o comando marcado após verificar os processos e as permissões. |
-| **Espera como antes** | As perguntas mantêm o prazo. Os monitores verificam os destinos de novo.                 |
+| Grupo                 | O que acontece                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Termina**           | O CompozyOS salva a saída quando possível. Você pode executar a maioria dos comandos de novo com um clique. Os pedidos de permissão abertos são cancelados. |
+| **Continua**          | A reinicialização corta o turno. O agente retoma o trabalho quando o CompozyOS volta.                                                                       |
+| **Volta**             | O agente marcou este comando como seguro para iniciar de novo. Por isso, o CompozyOS o inicia.                                                              |
+| **Espera como antes** | As perguntas continuam abertas para a sua resposta, e os monitores continuam ativos.                                                                        |
 
 A lista muda enquanto a janela está aberta. Um item novo recebe a marca **Novo**.
 

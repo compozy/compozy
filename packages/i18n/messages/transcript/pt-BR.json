@@ -240,7 +240,7 @@
     "transcript_restart_continue": "Continuar",
     "transcript_restart_continuing_action": "Continuando…",
     "transcript_restart_continue_failed": "A sessão não continuou. Tente novamente.",
-    "transcript_restart_why_interruption_too_old": "O turno parou há pelo menos 24 horas. Por isso, o agente não continuou automaticamente.",
+    "transcript_restart_why_interruption_too_old": "Isso foi há mais de 24 horas, por isso o agente não continuou sozinho.",
     "transcript_restart_why_operator_stop": "Nada continua sozinho depois que você para o CompozyOS.",
     "transcript_restart_why_crash_loop": "O CompozyOS parou inesperadamente 3 vezes em 5 minutos, por isso os agentes esperam por você.",
     "transcript_restart_why_attempt_limit": "O agente tentou continuar vezes demais, por isso espera por você.",

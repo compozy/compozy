@@ -144,12 +144,12 @@ Select **Restart CompozyOS** to use the installed version. The tab reconnects wh
 
 A restart or a runtime update first opens a dialog. The dialog groups the work that runs now:
 
-| Group               | What happens                                                                     |
-| ------------------- | -------------------------------------------------------------------------------- |
-| **Ends**            | The command stops or CompozyOS cancels the permission request.                   |
-| **Continues**       | CompozyOS tries to continue the turn after the restart.                          |
-| **Comes back**      | CompozyOS checks processes and permissions before it tries to start the command. |
-| **Waits as before** | Questions keep their deadlines. Monitors check their targets again.              |
+| Group               | What happens                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Ends**            | CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled. |
+| **Continues**       | The restart cuts the turn. The agent picks it up again when CompozyOS is back.                                                 |
+| **Comes back**      | The agent marked this command as safe to start again, so CompozyOS starts it.                                                  |
+| **Waits as before** | Questions stay open for your answer, and monitors keep watching.                                                               |
 
 The list changes while the dialog is open. A new item has the **New** label.
 

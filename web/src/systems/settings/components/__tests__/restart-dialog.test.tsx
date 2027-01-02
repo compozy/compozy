@@ -120,6 +120,7 @@ describe("restart dialog", () => {
   });
 
   it("Should list what ends, continues, comes back and waits, in that order", async () => {
+    const user = userEvent.setup();
     vi.mocked(getRestartImpact).mockResolvedValue({
       ...restartImpactFixture,
       hidden: { items: 3 },
@@ -136,6 +137,10 @@ describe("restart dialog", () => {
     ).toEqual(["Ends", "Continues", "Comes back", "Waits as before"]);
     expect(dialog).toHaveTextContent("2 agents work now.");
     expect(dialog).toHaveTextContent("3 more items belong to other profiles.");
+    await user.click(within(dialog).getByRole("button", { name: "About “Ends”" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled."
+    );
   });
 
   it("Should count the items that one answer does not list", async () => {
