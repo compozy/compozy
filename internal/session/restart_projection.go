@@ -87,7 +87,7 @@ func (m *Manager) projectRestartEvent(
 		}
 		u.QuestionID = row.QuestionID
 	}
-	if cp.Reason == restartPendingInteractionReason {
+	if cp.Reason == restartPendingInteractionReason || cp.Reason == restartUserStopReason {
 		if err := m.projectRestartQuestion(ctx, &u); err != nil {
 			return err
 		}

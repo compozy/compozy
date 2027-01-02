@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -62,6 +63,7 @@ type Service struct {
 	journal              Journal
 	logger               *slog.Logger
 	now                  func() time.Time
+	lastOperatorInput    atomic.Int64
 	entropy              io.Reader
 	inputRequestTTL      time.Duration
 	activityProbeTimeout time.Duration

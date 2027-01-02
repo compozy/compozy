@@ -239,7 +239,7 @@ func (m *Manager) restartTurnTerminal(ctx context.Context, meta *store.SessionMe
 	rows, err := m.Events(ctx, meta.ID, store.EventQuery{TurnID: turnID,
 		Types: []string{acp.EventTypeDone, acp.EventTypeError}, Limit: 1})
 	if err != nil || len(rows) == 0 || rows[0].Type != acp.EventTypeDone ||
-		sessionMetaStopReason(meta) != store.StopShutdown {
+		!isDaemonShutdownStop(sessionMetaStopReason(meta), meta.StopActor, meta.StopDetail) {
 		return len(rows) > 0, err
 	}
 	event, err := transcript.UnmarshalAgentEvent(rows[0].Content)

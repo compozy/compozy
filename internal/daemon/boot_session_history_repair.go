@@ -16,7 +16,13 @@ import (
 
 // bootSessionCaptureCandidate reports whether restart capture reads a session.
 func bootSessionCaptureCandidate(info *session.Info) bool {
-	return info != nil && strings.TrimSpace(info.ID) != "" && info.StopReason == store.StopShutdown
+	if info == nil || strings.TrimSpace(info.ID) == "" {
+		return false
+	}
+	_, detail := session.DaemonShutdownStopCause(false)
+	return info.StopReason == store.StopShutdown ||
+		(info.StopReason == store.StopUserCanceled && strings.TrimSpace(info.StopActor) == "daemon" &&
+			strings.TrimSpace(info.StopDetail) == detail)
 }
 
 // bootSessionRestartCandidate reports whether restart capture or history repair can act on a

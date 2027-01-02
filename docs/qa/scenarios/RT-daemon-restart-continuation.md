@@ -143,6 +143,11 @@ Use a disposable daemon with a running turn and a timer monitor.
    Let an interrupted Loop lease expire. Verify that the node stays unpaused and no retry starts until a healthy boot.
 6. Send input to one paused session. Verify that another pending turn continues on a healthy restart within 24 hours.
 7. Force exit during a planned restart. Verify that the helper removes stale discovery only after the original process releases the lock.
+8. Start a turn and two restartable commands. Keep one command in `launching` and the other in `live`.
+   Request `compozy daemon stop`. Force exit before the daemon saves checkpoints.
+   Start the daemon while the CLI holds the stop intent. Repeat after the CLI writes the stop receipt.
+   In both cases, verify that neither command starts and the turn stays interrupted. Check for `operator_stop`.
+   Select **Continue** and **Run again**. Verify one continuation and one new run per command.
 
 ## User service installation and restart
 
@@ -449,11 +454,15 @@ E2E-003 in `web/e2e/__tests__/session-hardening.spec.ts` owns steps 1 to 3 on th
 
 1. Start a turn, a build in an unmarked terminal and a timer. Run `compozy daemon restart --dry-run -o json`.
 2. Compare the output with `GET /api/daemon/restart-impact`. Expect the turn to continue, the build to end and the timer to reopen.
+   Start another turn in a workspace with `session.restart.auto_continue = false`. Repeat the preview.
+   Verify **Ends** for that turn and **Continues** for the first turn. Both must report `running_turn` in `waits_for`.
 3. Limit the profile and workspace. Confirm that only the hidden count reflects work outside this scope.
 4. Set `daemon.restart.ask_after` to `"5m"` in the lab home and restart. Start a long turn.
 5. Run `compozy daemon restart --when-idle --wait`. Check the schedule ID with `compozy daemon restart --status` in another shell.
 6. Ignore two questions. Verify that admission stays open. Answer an older revision and confirm HTTP 409 with `schedule_changed`.
-7. Type in the terminal. Finish the turn. Verify the two-minute grace period and the ten-minute total limit.
+7. Open two terminals. Finish the turn and type in the first terminal during the final idle check.
+   Confirm that the schedule stays in `waiting` and admission opens again. Check that the terminal receives the key.
+   Verify the two-minute wait after the last key and the ten-minute total limit across both terminals.
 8. Confirm that the replacement completes the same schedule. Check that the waiting command returns 0.
 9. Repeat with Cancel and confirm exit 1. A second cancellation must leave a later schedule unchanged.
 10. Repeat with a scheduled app update. Kill the disposable daemon after acceptance and confirm one operation after recovery.

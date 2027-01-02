@@ -15,4 +15,5 @@ type ScheduledRestart struct {
 
 type RestartWork struct {
 	SessionID, ProfileID, WorkspaceID, TurnID, Label string
+	Claimed                                          bool
 }

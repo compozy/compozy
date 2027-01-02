@@ -21,7 +21,7 @@ DELETE FROM scheduled_restarts WHERE id IN (
 );
 
 -- name: RestartContinuations :many
-SELECT i.session_id, i.profile_id, i.workspace_id, i.turn_id, COALESCE(s.name, '') AS label
+SELECT i.session_id, i.profile_id, i.workspace_id, i.turn_id, i.state, COALESCE(s.name, '') AS label
 FROM session_interruptions AS i JOIN sessions AS s ON s.id = i.session_id
 WHERE i.state IN ('held','claimed');
 
