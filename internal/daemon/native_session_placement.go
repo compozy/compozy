@@ -93,10 +93,10 @@ func (n *daemonNativeTools) autoSessionCreate(ctx context.Context, scope toolspk
 		}
 		target.Computer = ""
 		body, err := json.Marshal(struct {
-			Input     sessionCreateInput          `json:",inline"`
-			Placement core.NativeSessionPlacement `json:",inline"`
-			Profile   string                      `json:"profile,omitempty"`
-			View      toolspkg.ResultView         `json:"result_view,omitempty"`
+			sessionCreateInput
+			core.NativeSessionPlacement
+			Profile string              `json:"profile,omitempty"`
+			View    toolspkg.ResultView `json:"result_view,omitempty"`
 		}{target, placement, profile, req.View})
 		if err != nil {
 			return toolspkg.ToolResult{}, err
