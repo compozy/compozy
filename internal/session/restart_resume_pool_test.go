@@ -539,6 +539,19 @@ func TestRestartResumePool(t *testing.T) {
 // The session manager owns qualification. SQLite arbitrates the queue entry and the receipt.
 func TestRestartClaimCompetition(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name            string
+		refused, output bool
+	}{
+		{name: "Should retry a saved continuation after a delivery cursor read fails"},
+		{name: "Should retry a saved continuation after the provider refuses the prompt", refused: true},
+		{name: "Should refuse a retry after provider output despite a dispatch failure", refused: true, output: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testRecordedRestartFailure(t, tc.refused, tc.output)
+		})
+	}
 	for _, tc := range []restartDispatchCrash{
 		{name: "Should require one explicit retry after a crash without a continuation input"},
 		{name: "Should retry after saving only the continuation boundary", boundary: true},
@@ -660,6 +673,62 @@ func TestRestartClaimCompetition(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func testRecordedRestartFailure(t *testing.T, refused, output bool) {
+	t.Helper()
+	ctx := t.Context()
+	h, target := interruptedRestartSession(t)
+	m := h.manager
+	row, err := m.interruptions().SessionInterruption(ctx, target.ID, "")
+	if err != nil || row == nil {
+		t.Fatalf("interruption = %+v, %v", row, err)
+	}
+	active, entry := leaseRestartInput(t, m, row, nil)
+	wantCalls := 2 // The original prompt and one successful continuation.
+	if refused {
+		wantCalls++
+		h.driver.mu.Lock()
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			if output {
+				event := acp.AgentEvent{
+					TurnID:    req.TurnID,
+					Type:      acp.EventTypeAgentMessage,
+					Text:      "received",
+					Timestamp: m.now(),
+				}
+				if err := m.recordEvent(ctx, active, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return nil, errors.New("provider refused the prompt")
+		}
+		h.driver.mu.Unlock()
+	}
+	failed := failRecordedRestartInput(t, m, active, &entry, !refused)
+	h.driver.mu.Lock()
+	h.driver.promptHook = nil
+	h.driver.mu.Unlock()
+	if output {
+		_, err := m.ClaimInterruption(ctx, InterruptionClaim{
+			SessionID: target.ID, Actor: restartOperator, InterruptionID: row.ID,
+		})
+		refusal, ok := errors.AsType[*InterruptionError](err)
+		if !ok || refusal.Code != StaleInterruptionCode || len(managerPromptCalls(h)) != 2 {
+			t.Fatalf("accepted dispatch = %v, calls = %+v", err, managerPromptCalls(h))
+		}
+		return
+	}
+	retryFailedRestart(t, m, failed)
+	waitForCondition(t, "one accepted continuation", func() bool { return len(managerPromptCalls(h)) >= wantCalls })
+	if err := m.WaitForPromptDrains(ctx); err != nil {
+		t.Fatal(err)
+	}
+	calls := managerPromptCalls(h)
+	if len(calls) != wantCalls || calls[wantCalls-1].TurnID != restartDispatchTurn(row.TurnID, entry.ID) ||
+		calls[wantCalls-1].Message != restartUncertainInput+"finish the work" {
+		t.Fatalf("provider calls = %+v", calls)
 	}
 }
 

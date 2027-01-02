@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -96,34 +97,34 @@ func matchesRestartDispatch(row *store.SessionInterruption, entry *store.Session
 
 // A retry can fail before it replaces an earlier attempt's boundary. Follow
 // only failed inputs of this interruption, from the most recent lease back.
-func (m *Manager) matchesFailedRestartBoundary(
+func (m *Manager) failedRestartBoundary(
 	ctx context.Context, row *store.SessionInterruption, boundary string,
-) (bool, error) {
+) (*store.SessionInputQueueEntry, error) {
 	attempt := *row
 	seen := make(map[string]struct{})
 	for attempt.InputID != "" {
 		if _, repeated := seen[attempt.InputID]; repeated {
-			return false, nil
+			return nil, nil
 		}
 		seen[attempt.InputID] = struct{}{}
 		entry, err := m.inputQueue.Get(ctx, attempt.SessionID, attempt.InputID)
 		if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
-			return false, nil
+			return nil, nil
 		}
 		if err != nil || entry.Status != store.SessionInputQueueStatusFailed ||
 			!matchesRestartDispatch(&attempt, &entry) {
-			return false, err
+			return nil, err
 		}
 		if boundary == row.TurnID || boundary == entry.TurnID {
-			return true, nil
+			return &entry, nil
 		}
 		_, attempt.InputID, _ = strings.Cut(entry.MessageID, restartRetrySeparator)
 	}
-	return false, nil
+	return nil, nil
 }
 
-// Keep the original checkpoint for policy and binding checks when a failed
-// dispatch saved its boundary but never recorded an input.
+// Only a manual retry can use the original checkpoint after a failed dispatch.
+// The local input can exist even when the provider never accepted the prompt.
 func (m *Manager) unrecordedRestartDispatch(
 	ctx context.Context, meta *store.SessionMeta, row *store.SessionInterruption, interruptedSeq int64,
 ) (*store.SessionInterruption, error) {
@@ -131,19 +132,48 @@ func (m *Manager) unrecordedRestartDispatch(
 		row.SessionID != meta.ID || m.inputQueue == nil || meta.RestartBoundary == nil {
 		return nil, nil
 	}
-	matched, err := m.matchesFailedRestartBoundary(ctx, row, meta.RestartBoundary.TurnID)
-	if err != nil || !matched {
+	entry, err := m.failedRestartBoundary(ctx, row, meta.RestartBoundary.TurnID)
+	if err != nil || entry == nil {
 		return nil, err
 	}
-	// The last input must still belong to the interrupted turn, including a quota replay.
 	inputs, err := m.Events(ctx, meta.ID, store.EventQuery{
 		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 1,
 	})
-	if err != nil || len(inputs) == 0 || inputs[0].Archived || inputs[0].Sequence >= interruptedSeq {
+	if err != nil || len(inputs) == 0 || inputs[0].Archived {
 		return nil, err
 	}
-	turn, err := m.latestReplayTurn(ctx, meta.ID, inputs[0].TurnID, row.TurnID)
+	input := inputs[0]
+	if input.Sequence > interruptedSeq {
+		if input.TurnID != meta.RestartBoundary.TurnID {
+			return nil, nil
+		}
+		return m.unacceptedRestartInput(ctx, row, entry, input)
+	}
+	// Before dispatch records an input, the interrupted turn or its quota replay must still be last.
+	turn, err := m.latestReplayTurn(ctx, meta.ID, input.TurnID, row.TurnID)
 	if err != nil || turn != row.TurnID {
+		return nil, err
+	}
+	return row, nil
+}
+
+func (m *Manager) unacceptedRestartInput(
+	ctx context.Context,
+	row *store.SessionInterruption,
+	entry *store.SessionInputQueueEntry,
+	input store.SessionEvent,
+) (*store.SessionInterruption, error) {
+	if input.TurnID != entry.TurnID || input.Type != acp.EventTypeSyntheticReentry {
+		return nil, nil
+	}
+	event, err := transcript.UnmarshalAgentEvent(input.Content)
+	if err != nil || event.MessageIDValue() != entry.MessageID ||
+		event.Synthetic.InputKind() != restartContinuationKind ||
+		event.Synthetic.WakeEventID != restartEventID(row.TurnID, restartInterruptedEvent) {
+		return nil, err
+	}
+	accepted, err := m.restartProviderAccepted(ctx, row.SessionID, input)
+	if err != nil || accepted {
 		return nil, err
 	}
 	return row, nil
