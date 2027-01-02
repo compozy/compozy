@@ -314,13 +314,9 @@ func (m *Service) startExec(
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if !transferred {
-			m.failRecord(ctx, record)
-		}
-	}()
 	proc, delivery, err := m.startExecProcess(ctx, &request, &info, &spec)
 	if err != nil {
+		m.failRecord(ctx, record, startedBeforeFailure(err))
 		return nil, err
 	}
 	startedProc = proc
@@ -336,6 +332,7 @@ func (m *Service) startExec(
 	item.activity.command = true
 	item.environmentRelease = release
 	if err := m.registerExec(ctx, item, spec, delivery); err != nil {
+		m.failRecord(ctx, record, true)
 		return nil, err
 	}
 	item.activateRecord(ctx)
@@ -343,7 +340,13 @@ func (m *Service) startExec(
 	releaseWorktree = nil
 	releaseCommandID = false
 	transferred = true
-	return m.newExecRun(item, commandID), nil
+	run := m.newExecRun(item, commandID)
+	// Do not publish an automatic command without a durable process identity.
+	if request.automatic && (record == nil || record.State != Live) {
+		defer run.releaseUnpublishedEnvironment()
+		return nil, cleanupExecRun(ctx, run, unavailableRun(previousUncertain))
+	}
+	return run, nil
 }
 
 func (m *Service) newExecRun(item *session, commandID string) *execRun {

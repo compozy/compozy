@@ -4921,6 +4921,53 @@ func TestTerminalRecordTransitions(t *testing.T) {
 			LaunchJSON:  `{"argv":["echo"]}`,
 		}
 	}
+	t.Run("Should stop automatic retries after creation without a saved identity [IT-063]", func(t *testing.T) {
+		t.Parallel()
+		ctx, db := t.Context(), openTestGlobalDB(t)
+		r := record(1)
+		r.Restartable = true
+		if err := db.ReserveTerminalRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.EndTerminalRuns(ctx, r.InstanceID, terminal.DaemonRestarted, now); err != nil {
+			t.Fatal(err)
+		}
+		for i, started := range []bool{false, true} {
+			r.Run++
+			r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+			r.Relaunch = &terminal.RelaunchInfo{State: terminal.RelaunchStarting}
+			r.Window = &terminal.RelaunchWindow{Attempts: i + 1, FirstAttempt: now, LostAt: now}
+			if err := db.ReserveTerminalRun(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			change := terminal.RunChange{Reason: terminal.DidNotStart, ProcessStarted: started, At: now}
+			ok, err := db.AdvanceTerminalRun(ctx, r.RunRef, terminal.Launching, terminal.EndedState, change)
+			if err != nil || !ok {
+				t.Fatalf("failed start transition = %t, %v", ok, err)
+			}
+			rows, err := db.ListEndedTerminalRecords(ctx, scope)
+			if err != nil || len(rows) != 1 || rows[0].Relaunch == nil || rows[0].Window == nil ||
+				*rows[0].Window != *r.Window || rows[0].PID != 0 || rows[0].EndReason != terminal.DidNotStart {
+				t.Fatalf("failed run = %+v, %v", rows, err)
+			}
+			want := terminal.RelaunchInfo{State: terminal.RelaunchPending}
+			if started {
+				want.State, want.Reason = terminal.RelaunchStopped, "previous_process_uncertain"
+			}
+			if *rows[0].Relaunch != want {
+				t.Fatalf("relaunch = %+v, want %+v", rows[0].Relaunch, want)
+			}
+		}
+		r.Run++
+		r.SeqBase, r.SeqLimit = r.SeqLimit, r.SeqLimit+terminal.SequenceBlock
+		if err := db.ReserveTerminalRun(ctx, r); err == nil {
+			t.Fatal("automatic retry replaced an uncertain process")
+		}
+		r.Relaunch, r.Window = nil, nil
+		if err := db.ReserveTerminalRun(ctx, r); err != nil {
+			t.Fatalf("manual start: %v", err)
+		}
+	})
 	t.Run("Should keep readiness and refusal results on the matching run [IT-060, IT-062]", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)

@@ -122,23 +122,33 @@ func (q *Queries) EndTerminalRuns(ctx context.Context, arg EndTerminalRunsParams
 
 const failTerminalStart = `-- name: FailTerminalStart :execrows
 UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended_at = ?1,
-    relaunch = CASE WHEN relaunch <> 'starting' THEN 'none' WHEN relaunch_attempts >= 3 THEN 'stopped' ELSE 'pending' END,
-    relaunch_reason = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
+    relaunch = CASE WHEN relaunch <> 'starting' THEN 'none'
+        WHEN state = 'launching' AND CAST(?2 AS INTEGER) THEN 'stopped'
+        WHEN relaunch_attempts >= 3 THEN 'stopped' ELSE 'pending' END,
+    relaunch_reason = CASE WHEN relaunch <> 'starting' THEN ''
+        WHEN state = 'launching' AND CAST(?2 AS INTEGER) THEN 'previous_process_uncertain'
+        WHEN relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
     output_run = CASE WHEN state = 'live' THEN run ELSE output_run END,
     output_state = CASE WHEN state = 'live' THEN 'not_saved' ELSE output_state END,
     output_clipped = CASE WHEN state = 'live' THEN 0 ELSE output_clipped END,
     output_tail = CASE WHEN state = 'live' THEN NULL ELSE output_tail END
-WHERE terminal_id = ?2 AND run = ?3 AND state IN ('launching','live')
+WHERE terminal_id = ?3 AND run = ?4 AND state IN ('launching','live')
 `
 
 type FailTerminalStartParams struct {
-	EndedAt    string `json:"ended_at"`
-	TerminalID string `json:"terminal_id"`
-	Run        int64  `json:"run"`
+	EndedAt        string `json:"ended_at"`
+	ProcessStarted int64  `json:"process_started"`
+	TerminalID     string `json:"terminal_id"`
+	Run            int64  `json:"run"`
 }
 
 func (q *Queries) FailTerminalStart(ctx context.Context, arg FailTerminalStartParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failTerminalStart, arg.EndedAt, arg.TerminalID, arg.Run)
+	result, err := q.db.ExecContext(ctx, failTerminalStart,
+		arg.EndedAt,
+		arg.ProcessStarted,
+		arg.TerminalID,
+		arg.Run,
+	)
 	if err != nil {
 		return 0, err
 	}
