@@ -107,23 +107,23 @@ func FileBaseline(state jsontext.Value) (jsontext.Value, error) {
 	return json.Marshal(snapshot, json.Deterministic(true))
 }
 
-func (next fileSnapshot) page(changes map[string]string, limit int) (Result, error) {
+func (s fileSnapshot) page(changes map[string]string, limit int) (Result, error) {
 	result := Result{Items: []Item{}}
 	for _, name := range slices.Sorted(maps.Keys(changes)) {
 		change := changes[name]
-		pos := next[name]
+		pos := s[name]
 		if len(result.Items) == limit {
 			// Keep the observed change even if the file changes again before the next poll.
 			result.More = true
 			pos.Pending = change
-			next[name] = pos
+			s[name] = pos
 			continue
 		}
 		if change == "deleted" {
-			delete(next, name)
+			delete(s, name)
 		} else {
 			pos.Pending = ""
-			next[name] = pos
+			s[name] = pos
 		}
 		attrs, err := json.Marshal(map[string]string{"path": name, "change": change}, json.Deterministic(true))
 		if err != nil {
@@ -133,7 +133,7 @@ func (next fileSnapshot) page(changes map[string]string, limit int) (Result, err
 			Key: precheckDigest([]byte(name)), Title: boundUTF8(name, 200), Summary: change, Attributes: attrs,
 		})
 	}
-	state, err := json.Marshal(next, json.Deterministic(true))
+	state, err := json.Marshal(s, json.Deterministic(true))
 	if err != nil {
 		return Result{}, err
 	}
