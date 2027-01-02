@@ -192,7 +192,9 @@ func applySpawnCreatePatch(payload SpawnPreCreatePayload, patch SpawnCreatePatch
 	}
 	if patch.ChildPermissions != nil {
 		payload.ChildPermissions = normalizePermissionSet(patch.ChildPermissions)
-		payload.LimitsFolders = payload.LimitsFolders || patch.ChildPermissions.WorkspacePaths != nil
+		if folders := payload.ChildPermissions.WorkspacePaths; folders != nil {
+			payload.NamedFolders = folders
+		}
 	}
 	return payload
 }

@@ -392,7 +392,7 @@ type peerHookGates struct {
 func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookGates) *hooks.Hooks {
 	t.Helper()
 	exec := hooks.NewTypedNativeExecutor(
-		func(ctx context.Context, _ hooks.RegisteredHook, _ hooks.SpawnPreCreatePayload) (hooks.SpawnCreatePatch, error) {
+		func(ctx context.Context, _ hooks.RegisteredHook, p hooks.SpawnPreCreatePayload) (hooks.SpawnCreatePatch, error) {
 			deadline, ok := ctx.Deadline()
 			if !ok || time.Until(deadline) <= 6*time.Second {
 				return hooks.SpawnCreatePatch{}, errors.New("hook inherited the peer request deadline")
@@ -403,6 +403,11 @@ func slowPeerHooks(t *testing.T, disconnect context.CancelFunc, gates *peerHookG
 			case 1:
 				disconnect()
 				gate = gates.resume
+				// An unchanged folder list is not a limit, also when the next hook omits it.
+				patch.ChildPermissions = p.ChildPermissions
+				if p.ChildPermissions == nil || len(p.ChildPermissions.WorkspacePaths) != 1 {
+					return hooks.SpawnCreatePatch{}, errors.New("the target named no project folder")
+				}
 			case 2:
 				close(gates.waiting)
 				gate = gates.finish
@@ -513,6 +518,16 @@ func assertPeerSpawnOutcome(
 	}
 }
 
+func bindPeerProject(t *testing.T, link *peerLink, root string) {
+	t.Helper()
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.target.Trees = worktree.NewService(nil, runner, worktree.WithWorkspaceResolver(peerWorkspace{root: root}))
+	t.Cleanup(link.target.Trees.Close)
+}
+
 func peerSlowSpawn(t *testing.T) {
 	for _, outcome := range []string{"allow", retrySpawnSave, "stop", "expire"} {
 		t.Run(outcome, func(t *testing.T) {
@@ -537,6 +552,7 @@ func peerSlowSpawn(t *testing.T) {
 				waiting: make(chan struct{}),
 				finish:  make(chan struct{}),
 			}
+			bindPeerProject(t, link, t.TempDir())
 			policy := slowPeerHooks(t, disconnect, gates)
 			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
 			workers := bindPeerSpawnWorker(t, link, manager)
@@ -567,6 +583,8 @@ func peerSlowSpawn(t *testing.T) {
 			if outcome == retrySpawnSave && !journal.failed.Load() {
 				t.Fatal("the target did not attempt the first decision write")
 			}
+			// The stub child has no worktree.
+			link.target.Trees = nil
 			assertPeerSpawnOutcome(t, link, client, call, outcome)
 			if gates.calls.Load() != 2 {
 				t.Fatalf("expected each of the two hooks once, got %d calls", gates.calls.Load())
@@ -588,17 +606,8 @@ func peerSpawnDecision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			link, client := newPeerLink(t)
-			runner, err := worktree.NewRealGitRunner(time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
 			root := t.TempDir()
-			link.target.Trees = worktree.NewService(
-				nil,
-				runner,
-				worktree.WithWorkspaceResolver(peerWorkspace{root: root}),
-			)
-			t.Cleanup(link.target.Trees.Close)
+			bindPeerProject(t, link, root)
 			policy := &peerSpawnPolicy{deny: tc.deny, folders: tc.folders}
 			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
 			bindPeerSpawnWorker(t, link, manager)

@@ -82,8 +82,8 @@ type SpawnOpts struct {
 	// Only a reserved delegation can outlive the turn that requested it.
 	queuedGrant  *subagentStartGrant
 	subagentSlot *agentStartSlot
-	// No hook named the workspace_paths field, which differs from an empty list.
-	hookOmitsPaths bool
+	// The last folder list that a hook named. Nil means that no hook named one, which differs from an empty list.
+	hookFolders []string
 }
 
 const workspacePathsPermission = "workspace_paths"
