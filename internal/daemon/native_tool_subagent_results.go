@@ -74,7 +74,7 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 		"distribution": map[string]any{
 			enabledKey:           c.DistributionEnabled,
 			"requires_isolation": session.SubagentIsolationWorktree,
-			"computers":          c.Computers,
+			"computers":          append([]session.SubagentCapacity{}, c.Computers...),
 		},
 		"inherited":       subagentRuntimePayload(c.Inherited),
 		"permission_mode": c.PermissionMode,
