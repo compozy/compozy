@@ -75,6 +75,7 @@ type moveDaemonLab struct {
 type moveLabOptions struct {
 	sourceACP          func(string)
 	targetEdit         func(*config.OverlayEditor) error
+	seedGitignore      string
 	phaseTimeout       string
 	remoteController   bool
 	independentClock   bool
@@ -115,7 +116,7 @@ func newMoveDaemonLab(
 	}
 	phaseEdit := movePhaseEdit(settings.phaseTimeout)
 	// Register project cleanup first so both daemons stop before their workspaces disappear.
-	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t)
+	sourceProject, targetProject, origin, originRepo := newMoveGitProjects(t, settings.seedGitignore)
 	targetHome := filepath.Join(root, "target")
 	target, _ := startMoveComputer(t, fixture, targetHome, true, daemonAccountBoot{
 		options: targetOptions, edit: func(editor *config.OverlayEditor) error {
@@ -302,10 +303,10 @@ func (d *moveTestDirectory) handler(app *cloud.App) http.Handler {
 	})
 }
 
-func newMoveGitProjects(t *testing.T) (string, string, *httptest.Server, string) {
+func newMoveGitProjects(t *testing.T, gitignore string) (string, string, *httptest.Server, string) {
 	t.Helper()
 	root := t.TempDir()
-	seed := prepareOperatorProject(t, root)
+	seed := prepareOperatorProjectWithIgnore(t, root, gitignore)
 	origin := filepath.Join(root, "fixtures", "origin.git")
 	if err := os.Mkdir(filepath.Dir(origin), 0o700); err != nil {
 		t.Fatal(err)
