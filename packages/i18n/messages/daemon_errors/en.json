@@ -1137,6 +1137,8 @@
     "daemon_errors_credential_approver_proof_required": "Another device already approves. Confirm this one there.",
     "daemon_errors_credential_approver_synced_key": "This key syncs between devices. Use the CompozyOS app, the phone or a key that stays on this device.",
     "daemon_errors_credential_approval_required": "No active access covers this use. The agent must ask for approval.",
+    "daemon_errors_credential_approval_pending": "Review the credential request. After approval, run the command again.",
+    "daemon_errors_credential_owner_unavailable": "The original session cannot use this credential. Start a new command in an active session.",
     "daemon_errors_credential_use_mismatch": "The approval is for one exact command. This command is different.",
     "daemon_errors_credential_recently_denied": "You denied this request a short time ago. The agent must wait before it asks again.",
     "daemon_errors_credential_source_no_vault": "This token cannot read a vault. Create a service account with access to one vault.",

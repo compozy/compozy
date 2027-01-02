@@ -142,7 +142,10 @@ The bar under it says what ended the terminal and when.
 
 CompozyOS does not save the output after a crash, when the shutdown takes too long, or when you turn off saved output. The command and **Run again**
 stay available. If CompozyOS detects a secret in the arguments or environment, it omits **Run again**.
-If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
+If the command uses a 1Password reference in an environment variable, CompozyOS checks access in the original session.
+That session must still be active in the same project and profile. CompozyOS reads the current value for each start.
+If a credential request appears, review it. After approval, select **Run again**. The command can also require separate permission.
+
 At the terminal limit of the project, close one terminal and select **Run again**.
 
 CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most recent output. To turn this off, open
@@ -172,7 +175,7 @@ When a marked command does not come back, its window says why:
 | ---------------------------- | ---------------------------------------------------------------------------------- |
 | Port 5173 is in use by node. | End the other process, then select **Run again**.                                  |
 | The process … may still run. | End the process from before the restart, then select **Run again**.                |
-| Needs your approval          | The permissions of the session changed. **Run again** approves the command.        |
+| Needs your approval          | Select **Run again**. Review any permission or credential request.                 |
 | CompozyOS tried 3 times.     | Read the last output. Correct the cause, then select **Run again**.                |
 | Running, not confirmed ready | The command runs, but it was not ready in 60 seconds. CompozyOS keeps the process. |
 

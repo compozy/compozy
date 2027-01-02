@@ -95672,7 +95672,7 @@ export interface operations {
           "application/json": components["schemas"]["TerminalErrorResponse"];
         };
       };
-      /** @description Terminal operation forbidden */
+      /** @description Permission denied or credential approval pending */
       403: {
         headers: {
           [name: string]: unknown;
@@ -95690,7 +95690,7 @@ export interface operations {
           "application/json": components["schemas"]["TerminalErrorResponse"];
         };
       };
-      /** @description Terminal state or profile conflict */
+      /** @description Run, profile or credential owner unavailable */
       409: {
         headers: {
           [name: string]: unknown;
@@ -95701,6 +95701,15 @@ export interface operations {
       };
       /** @description Invalid launch request */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Credential request limit reached */
+      429: {
         headers: {
           [name: string]: unknown;
         };

@@ -93,6 +93,7 @@ func (b *terminalPermissionBridge) AuthorizeTerminalExec(
 		return "", fmt.Errorf("prepare terminal exec approval: %w", err)
 	}
 	scope := toolspkg.Scope{
+		Operator:  request.Actor.Kind == terminalpkg.ActorKindHuman,
 		ProfileID: request.Actor.ProfileID, WorkspaceID: request.WS, SessionID: request.Actor.SessionID,
 		RunID: request.Actor.RunID, Generation: request.Actor.Generation,
 		AgentName: request.Actor.ID, ActorKind: string(request.Actor.Kind),

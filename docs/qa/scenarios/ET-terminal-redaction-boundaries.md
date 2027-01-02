@@ -100,9 +100,14 @@ surfaces that must never show the answer. Walk the section Password in the conve
 1. Use synthetic secrets in arguments, environment variables and a title. Print a synthetic secret across the 64 KiB boundary.
 2. Restart the lab daemon and inspect the ended terminal, saved output and logs. Confirm that no synthetic secret appears.
 3. Verify that unsafe arguments and environment variables disable **Run again**.
-4. Repeat with a credential reference. Verify that the new run requests approval under the current policy.
-5. Set `terminal.save_output` to false and restart again. Confirm that output is off.
-6. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
+4. Repeat with a synthetic 1Password reference in an environment variable. Keep the original session active.
+5. Revoke its access. Select **Run again** twice. Expect one credential request and no process.
+6. Approve the request. Select **Run again** in two clients. Approve any separate command permission.
+7. Verify one process, the original session in credential history and the operator in the terminal event.
+8. Confirm that the saved command and output contain no credential value.
+9. Repeat after you delete the original session. Expect an explanation and no process.
+10. Set `terminal.save_output` to false and restart again. Confirm that output is off.
+11. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
 
 ## Automatic restart safety
 

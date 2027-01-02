@@ -81,8 +81,7 @@ func (s *session) answerCredential(
 	destination := credential.Destination{TerminalID: string(pending.TerminalID)}
 	delivery, err := s.manager.beginDelivery(
 		ctx,
-		actor,
-		pending.WorkspaceID,
+		credential.Caller{SessionID: actor.SessionID, ProfileID: actor.ProfileID, WorkspaceID: pending.WorkspaceID},
 		pending.TerminalID,
 		destination,
 		pending.ID,

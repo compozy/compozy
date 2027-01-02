@@ -54,8 +54,12 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	if err := m.commandPace.wait(ctx, request.Actor); err != nil {
 		return nil, err
 	}
+	owner, err := m.commandOwner(ctx, request)
+	if err != nil {
+		return nil, err
+	}
 	cwd, workspaceID, roots, releaseWorktree, err := m.resolveOpenWorkspace(
-		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &request.Actor,
+		ctx, request.WS, strings.TrimSpace(request.Worktree), request.Cwd, request.Actor.ProfileID, &owner,
 	)
 	if err != nil {
 		return nil, err
@@ -84,13 +88,13 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 			return nil, err
 		}
 	}
-	ctx, releaseMove, err := m.guardSessionWrite(ctx, request.Actor.SessionID)
+	ctx, releaseMove, err := m.guardSessionWrite(ctx, owner.SessionID)
 	if err != nil {
 		return nil, err
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
-	if err := m.authorizeRelaunch(ctx, &request, settings, roots); err != nil {
+	if err := m.authorizeRelaunch(ctx, &request, owner, settings, roots); err != nil {
 		return nil, err
 	}
 	releaseAdmission, err := m.admitExec(ctx, request, settings)

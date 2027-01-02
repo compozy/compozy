@@ -39,6 +39,8 @@ var (
 	ErrApproverProofRequired = &Error{Code: "credential_approver_proof_required", Status: 403}
 	ErrApproverSyncedKey     = &Error{Code: "credential_approver_synced_key", Status: 400}
 	ErrApprovalRequired      = &Error{Code: "credential_approval_required", Status: 403}
+	ErrApprovalPending       = &Error{Code: "credential_approval_pending", Status: 403}
+	ErrOwnerUnavailable      = &Error{Code: "credential_owner_unavailable", Status: 409}
 	ErrUseMismatch           = &Error{Code: "credential_use_mismatch", Status: 403}
 	ErrRecentlyDenied        = &Error{Code: "credential_recently_denied", Status: 409}
 	ErrSourceNoVault         = &Error{Code: "credential_source_no_vault", Status: 409}
@@ -80,6 +82,8 @@ var messages = map[string]string{
 	ErrApproverSyncedKey.Code: "This key syncs between devices. " +
 		"Use the CompozyOS app, the phone or a key that stays on this device.",
 	ErrApprovalRequired.Code: "No active access covers this use. The agent must ask for approval.",
+	ErrApprovalPending.Code:  "Review the credential request. After approval, run the command again.",
+	ErrOwnerUnavailable.Code: "The original session cannot use this credential. Start a new command in an active session.",
 	ErrUseMismatch.Code:      "The approval is for one exact command. This command is different.",
 	ErrRecentlyDenied.Code: "You denied this request a short time ago. " +
 		"The agent must wait before it asks again.",

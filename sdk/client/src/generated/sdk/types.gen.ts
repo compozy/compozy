@@ -65961,7 +65961,7 @@ export type RunTerminalAgainErrors = {
    */
   401: TerminalErrorResponse;
   /**
-   * Terminal operation forbidden
+   * Permission denied or credential approval pending
    */
   403: TerminalErrorResponse;
   /**
@@ -65969,13 +65969,17 @@ export type RunTerminalAgainErrors = {
    */
   404: TerminalErrorResponse;
   /**
-   * Terminal state or profile conflict
+   * Run, profile or credential owner unavailable
    */
   409: TerminalErrorResponse;
   /**
    * Invalid launch request
    */
   422: TerminalErrorResponse;
+  /**
+   * Credential request limit reached
+   */
+  429: TerminalErrorResponse;
   /**
    * Terminal transport failed
    */

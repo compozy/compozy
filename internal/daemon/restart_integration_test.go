@@ -2709,6 +2709,164 @@ func TestTerminalRunAgain(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires Unix shell commands")
 	}
+	for _, tc := range []struct {
+		name                   string
+		grant, revoke, deleted bool
+	}{
+		{name: "Should use the original grant for one of two operator clicks after restart", grant: true},
+		{name: "Should wait for approval without consuming the saved run"},
+		{name: "Should request new access after revocation", grant: true, revoke: true},
+		{name: "Should refuse a deleted credential owner", deleted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := newTerminalApprovals(t, t.TempDir(), bridgeTestWorkspace, &credentialProbe{root: root}, nil)
+			const script = `test -n "$KEY" && echo started >> starts; exec sleep 30`
+			fields := []credential.FieldBinding{{Ref: "op://Agents/Demo/key", Env: "KEY"}}
+			dest := credential.Destination{
+				Command: &credential.Command{Command: "sh", Args: []string{"-c", script}, Cwd: root},
+			}
+			var grant credential.Grant
+			if tc.grant {
+				grant = a.approve(t, a.request(t, dest, fields), credential.ScopeSession)
+			}
+			row := terminalpkg.Record{
+				RunRef: terminalpkg.RunRef{ID: "term-000000000009", WorkspaceID: bridgeTestWorkspace,
+					ProfileID: a.caller.ProfileID, Run: 1},
+				SessionID: a.caller.SessionID, HomeSessionID: a.caller.SessionID, OwnerRef: a.caller.SessionID,
+				OwnerKind: "session", Cwd: root, WorktreeID: "tree", Mode: terminalpkg.ModePipe,
+				InstanceID: "before", StartedAt: a.now(), SeqLimit: terminalpkg.SequenceBlock,
+			}
+			recipe, err := json.Marshal(map[string]any{"argv": []string{"sh", "-c", script}, "credentials": fields})
+			if err != nil {
+				t.Fatal(err)
+			}
+			row.LaunchJSON = string(recipe)
+			if err := a.db.ReserveTerminalRun(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+			ws := restartTerminalWorkspace{root: root}
+			permissions := make(chan acp.RequestPermissionRequest, 4)
+			requester := permissionRequesterFunc(
+				func(_ context.Context, id string, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+					if id != row.SessionID || len(req.Options) != 2 {
+						return selectedPermissionRequester(toolApprovalRejectOnceID).response, nil
+					}
+					permissions <- req
+					return selectedPermissionRequester(toolApprovalAllowOnceID).response, nil
+				},
+			)
+			approval := newToolApprovalBridge(
+				func() sessionPermissionRequester { return requester },
+				time.Second,
+				nil,
+				nil,
+				discardLogger(),
+			)
+			approval.actions = &daemonActionGate{}
+			bridge := newTerminalPermissionBridge()
+			bridge.bind(approval)
+			m := ws.manager(
+				t,
+				a.db,
+				restartCommandPolicy(),
+				terminalpkg.WithCredentialLeaser(a.engine),
+				terminalpkg.WithExecAuthorizer(bridge),
+			)
+			opened := make(chan terminalpkg.Actor, 2)
+			m.Observe(func(_ context.Context, event terminalpkg.Event) {
+				if event.Kind == terminalpkg.EventKindOpened {
+					opened <- event.Actor
+				}
+			})
+			if tc.revoke {
+				if err := a.engine.Revoke(ctx, a.actor, grant.GrantID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{TransportName: "httpapi", Terminal: m})
+			router := gin.New()
+			router.POST("/api/workspaces/:workspace_id/terminals/:id/run-again", handlers.RunTerminalAgain)
+			click := func() *httptest.ResponseRecorder {
+				response := httptest.NewRecorder()
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost,
+					"/api/workspaces/workspace-a/terminals/term-000000000009/run-again", strings.NewReader(`{"run":1}`))
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(response, req)
+				return response
+			}
+			if tc.deleted {
+				if err := a.db.DeleteSession(ctx, a.caller.SessionID); err != nil {
+					t.Fatal(err)
+				}
+				response := click()
+				if response.Code != http.StatusConflict ||
+					!strings.Contains(response.Body.String(), credential.ErrOwnerUnavailable.Code) ||
+					len(m.LiveTerminals()) != 0 || len(permissions) != 0 {
+					t.Fatalf("deleted owner returned HTTP %d", response.Code)
+				}
+				return
+			}
+			if !tc.grant || tc.revoke {
+				for range 2 {
+					response := click()
+					assertTerminalCredentialAbsent(t, "approval response", response.Body.Bytes())
+					if response.Code != http.StatusForbidden ||
+						!strings.Contains(response.Body.String(), credential.ErrApprovalPending.Code) ||
+						len(m.LiveTerminals()) != 0 || len(permissions) != 0 {
+						t.Fatalf("pending request returned HTTP %d", response.Code)
+					}
+				}
+				pending, _, err := a.engine.List(
+					ctx,
+					credential.Filter{Session: row.SessionID, Profile: row.ProfileID, Limit: 10},
+				)
+				if err != nil || len(pending) != 1 || pending[0].WorkspaceID != row.WorkspaceID {
+					t.Fatalf("pending credential requests = %d, %v", len(pending), err)
+				}
+				grant = a.approve(t, pending[0], credential.ScopeSession)
+			}
+			responses := make(chan *httptest.ResponseRecorder, 2)
+			for range 2 {
+				go func() { responses <- click() }()
+			}
+			first, second := <-responses, <-responses
+			if second.Code == http.StatusOK {
+				first, second = second, first
+			}
+			assertTerminalCredentialAbsent(t, "success", first.Body.Bytes())
+			assertTerminalCredentialAbsent(t, "conflict", second.Body.Bytes())
+			if first.Code != http.StatusOK || second.Code != http.StatusConflict ||
+				!strings.Contains(first.Body.String(), `"run":2`) ||
+				!strings.Contains(second.Body.String(), "terminal_run_changed") ||
+				len(opened) != 1 || len(permissions) == 0 {
+				t.Fatalf("two clicks returned HTTP %d and %d, starts = %d", first.Code, second.Code, len(opened))
+			}
+			if actor := <-opened; actor.Kind != terminalpkg.ActorKindHuman || actor.ID != terminalpkg.OperatorActorID ||
+				actor.SessionID != "" {
+				t.Fatal("the saved credential owner replaced the operator")
+			}
+			testutil.Eventually(t, "one process received the credential", 5*time.Second, func() bool {
+				data, err := os.ReadFile(filepath.Join(root, "starts"))
+				return err == nil && string(data) == "started\n"
+			})
+			row.Run++
+			saved, err := a.db.GetTerminalLaunch(ctx, row.RunRef)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTerminalCredentialAbsent(t, "saved command", []byte(saved))
+			if use := a.history(t, grant, credential.GrantActive, 1)[0]; use.Result != string(credential.Delivered) ||
+				use.SessionID != row.SessionID || use.TerminalID != string(row.ID) {
+				t.Fatal("credential history does not match the original session and terminal")
+			}
+		})
+	}
 	t.Run(
 		"Should preserve the worktree through HTTP and native calls and request fresh access [IT-012]",
 		func(t *testing.T) {
