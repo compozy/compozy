@@ -206,6 +206,55 @@ describe("DesktopDriver", () => {
     }
   });
 
+  it("keeps the macOS permission rows if the detector exits during the first status read", async () => {
+    vi.useFakeTimers();
+    const { writes } = fixture();
+    const observers: InputObserver[] = [];
+    vi.mocked(watchInput).mockImplementation((_directory, observer) => {
+      observers.push(observer);
+      if (observers.length === 2) observer.ready();
+      return vi.fn();
+    });
+    const relay = new DesktopInput(vi.fn(), "resources", "darwin");
+    const poll = { op: "status", quiet_ms: 3000 } as const;
+    const open = { ...request, op: "open", quiet_ms: 3000 } as const;
+    service.call.mockImplementationOnce(async name => {
+      expect(name).toBe("check_permissions");
+      observers[0]?.unavailable();
+      await Promise.resolve();
+      expect(service.close).not.toHaveBeenCalled();
+      return { data: { accessibility: true, screen_recording: true, input_monitoring: false } };
+    });
+    const permissions = [
+      { name: "accessibility", granted: true },
+      { name: "screen_recording", granted: true },
+      { name: "input_monitoring", granted: false },
+    ];
+    try {
+      const first = await relay.run(poll);
+      expect(first).toMatchObject({ status: { state: "permission_missing", permissions } });
+      expect(service.close).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(999);
+      expect(await relay.run(poll)).toEqual(first);
+      expect(await relay.run(open)).toEqual({ error: { code: "permission_missing" } });
+      expect(observers).toHaveLength(1);
+      expect(writes).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(await relay.run(poll)).toMatchObject({
+        status: {
+          state: "operator_active",
+          permissions: permissions.map(row => ({ ...row, granted: true })),
+        },
+      });
+      expect(observers).toHaveLength(2);
+      vi.advanceTimersByTime(3000);
+      expect(await relay.run(poll)).toMatchObject({ status: { state: "ready" } });
+    } finally {
+      relay.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("clears a field with an explicit empty value", async () => {
     const { driver, snapshot, writes } = fixture();
     const command = await snapshot();
