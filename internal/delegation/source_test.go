@@ -220,18 +220,28 @@ func TestSourceDispatch(t *testing.T) {
 			t.Fatalf("replay: %d %+v %v", calls, j, err)
 		}
 	})
-	t.Run("Should recover a lost hook refusal after the parent stops", func(t *testing.T) {
+	t.Run("Should restore contact when a pending hook denies the start after the parent stops", func(t *testing.T) {
 		t.Parallel()
 		for _, phase := range []string{reserved, received, closed} {
 			t.Run(phase, func(t *testing.T) {
 				s, db := seedSource(t, starting)
-				allowTestParent(s).info.State = session.StateStopped
+				parent := allowTestParent(s)
+				now := time.Now().UTC().Add(time.Minute)
+				s.Now = func() time.Time { return now }
+				pending := true
 				s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+					if op == start && pending {
+						pending = false
+						return Answer{}, errPeerUnavailable
+					}
 					if op == cancelOp && phase != closed {
 						return Answer{State: &State{ID: "first", Phase: closed}}, nil
 					}
 					if op != follow {
 						t.Fatalf("unexpected %s", op)
+					}
+					if pending {
+						return Answer{Changes: []State{{ID: "first", Phase: reserved, Revision: 1}}}, nil
 					}
 					state := State{
 						ID:       "first",
@@ -241,20 +251,32 @@ func TestSourceDispatch(t *testing.T) {
 					}
 					return Answer{Changes: []State{state}}, nil
 				})
-				if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				ctx := t.Context()
+				if err := s.Dispatch(ctx, "sub"); err != nil {
 					t.Fatal(err)
 				}
-				r, err := db.GetSubagentByID(t.Context(), "sub")
+				r, err := db.GetSubagentByID(ctx, "sub")
 				var f RemoteFacts
+				if err != nil || pending || r.SettledAt != nil || decode(r.RemoteJSON, &f) != nil ||
+					f.Connection != offline || f.LastContact != timestamp(now) {
+					t.Fatalf("pending hook: %+v %v", f, err)
+				}
+				parent.info.State = session.StateStopped
+				now = now.Add(5 * time.Second)
+				if err := s.Dispatch(ctx, "sub"); err != nil {
+					t.Fatal(err)
+				}
+				r, err = db.GetSubagentByID(ctx, "sub")
 				if err != nil || r.Status != store.SubagentStatusFailed || decode(r.RemoteJSON, &f) != nil ||
-					f.Failure == nil || f.Failure.Code != spawnHookDenied {
+					f.Failure == nil || f.Failure.Code != spawnHookDenied ||
+					f.Connection != connected || f.LastContact != timestamp(now) {
 					t.Fatalf("lost refusal: %+v %v", r, err)
 				}
 				if err := s.dispatch(t.Context(), "first"); err != nil {
 					t.Fatal(err)
 				}
 				j, err := db.SourceDelegation(t.Context(), "first")
-				if err != nil || j.Phase != closed {
+				if err != nil || j.Phase != closed || j.LastContactAt != timestamp(now) {
 					t.Fatalf("cleanup: %+v %v", j, err)
 				}
 			})
@@ -1361,9 +1383,12 @@ func sourceFailureDetails(t *testing.T) {
 		t.Run(tc.op, func(t *testing.T) {
 			t.Parallel()
 			s, db, _ := retrySource(t, Named, "target")
+			now := time.Now().UTC().Add(time.Minute)
+			s.Now = func() time.Time { return now }
 			s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
 				switch op {
 				case tc.op:
+					now = now.Add(time.Second)
 					return Answer{Refusal: tc.code, Name: tc.name}, nil
 				case cancelOp:
 					return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
@@ -1386,7 +1411,8 @@ func sourceFailureDetails(t *testing.T) {
 				t.Fatalf("unexpected subagent %+v, error %v", r, err)
 			}
 			if decode(r.RemoteJSON, &f) != nil || f.Failure == nil ||
-				f.Failure.Code != tc.code || f.Failure.Name != tc.name {
+				f.Failure.Code != tc.code || f.Failure.Name != tc.name ||
+				f.Connection != connected || f.LastContact != timestamp(now) {
 				t.Fatalf("row %+v, failure %+v, error %v", r, f.Failure, err)
 			}
 		})

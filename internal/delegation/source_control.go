@@ -128,6 +128,7 @@ func (s *Source) resolveCancel(ctx context.Context, e *sendEntry, state *State) 
 	if state.Phase == settled {
 		return s.apply(ctx, e, state)
 	}
+	e.contact = timestamp(s.Now())
 	if e.row.CancelRequestedAt != "" {
 		return s.finish(ctx, e, store.SubagentStatusCanceled, failure{})
 	}
@@ -155,7 +156,8 @@ func (s *Source) Follow(ctx context.Context, target string, rows []store.SourceD
 		return ctx.Err()
 	}
 	if reply.Refusal != "" {
-		sendErr = errDenied
+		// A refusal confirms contact but cannot supply state changes.
+		reply.Changes = nil
 	}
 	changes := make(map[string]State, len(reply.Changes))
 	for _, st := range reply.Changes {
