@@ -17,11 +17,11 @@ const (
 	OpRevoke                      = "revoke"
 	GrantsPath                    = "grants"
 	stateRemoteSession            = "remote_session"
-	stateReady                    = "ready"
+	StateReady                    = "ready"
 	stateDriverStopped            = "driver_stopped"
 	stateDesktopAppUpdateRequired = "desktop_app_update_required"
 	stateUnsupportedPlatform      = "unsupported_platform"
-	stateOff                      = "off"
+	StateOff                      = "off"
 	macPlatform                   = "darwin"
 )
 

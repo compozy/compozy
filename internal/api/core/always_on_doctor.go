@@ -39,7 +39,7 @@ func (h *BaseHandlers) registerAlwaysOnDoctorProbes(registry *doctor.Registry) e
 }
 
 func desktopPermissionItem(status *nativeapps.Status) contract.DiagnosticItem {
-	facts := map[string]any{"state": status.State, "enabled": status.Enabled, "platform": status.Platform}
+	facts := map[string]any{stateKey: status.State, "enabled": status.Enabled, "platform": status.Platform}
 	for _, p := range status.Permissions {
 		switch p.Name {
 		case "accessibility", "screen_recording", "input_monitoring":
@@ -55,9 +55,9 @@ func desktopPermissionItem(status *nativeapps.Status) contract.DiagnosticItem {
 
 func desktopPermissionText(state string) (string, string) {
 	switch state {
-	case "off":
+	case nativeapps.StateOff:
 		return contract.SeverityOK, "Desktop app access is off. You can enable it in Settings."
-	case "ready":
+	case nativeapps.StateReady:
 		return contract.SeverityOK, "The desktop app has the required permissions."
 	case nativeapps.Active:
 		return contract.SeverityOK, "The person is using the computer. Wait before the next action."

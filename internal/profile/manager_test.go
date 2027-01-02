@@ -74,7 +74,7 @@ func alwaysOnTables(t *testing.T) []string {
 			t.Fatal(err)
 		}
 		for line := range strings.Lines(string(data)) {
-			if m := create.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "new_") {
+			if m := create.FindStringSubmatch(line); len(m) == 2 && !strings.HasPrefix(m[1], "new_") {
 				tables = append(tables, m[1])
 			}
 		}

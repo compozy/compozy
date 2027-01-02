@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	browserStateKey = "state"
-	errorCodeKey    = "code"
-	limitKey        = "limit"
-	downloadIDKey   = "download_id"
+	stateKey      = "state"
+	errorCodeKey  = "code"
+	limitKey      = "limit"
+	downloadIDKey = "download_id"
 )
 
 type BrowserService interface {
@@ -68,7 +68,7 @@ func browserInput(c *gin.Context) ([]byte, error) {
 	}
 	fields := map[string]any{}
 	for _, key := range []string{
-		"mine", "group", browserStateKey, "creator_session_id", "closed", "life", "window_close",
+		"mine", "group", stateKey, "creator_session_id", "closed", "life", "window_close",
 		"kind", "level", "cursor", "failed_only", limitKey, "after_seq",
 		"tab_id", "session_id", sinceQueryKey, untilQueryKey, "format", "actor_kind", "q", "outcome",
 	} {

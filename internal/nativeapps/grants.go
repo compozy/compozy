@@ -95,11 +95,11 @@ func (s *Service) validateGrant(ctx context.Context, a Scope, app *App) error {
 		return Disabled(stateUnsupportedPlatform)
 	}
 	if !s.config().Enabled {
-		return Disabled(stateOff)
+		return Disabled(StateOff)
 	}
 	app.DisplayName = app.AppID
 	status := s.Status(ctx, a)
-	if s.platform != macPlatform && status.State != stateReady && status.State != Active {
+	if s.platform != macPlatform && status.State != StateReady && status.State != Active {
 		return Disabled(status.State)
 	}
 	for _, installed := range status.Apps {

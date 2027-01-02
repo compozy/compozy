@@ -84,7 +84,7 @@ func providerDiagnosticItem(status *contract.ProviderStatusPayload) contract.Dia
 	},
 		diagnostics.WithEvidence(map[string]any{
 			"provider":           status.Name,
-			"state":              status.State,
+			stateKey:             status.State,
 			"mode":               status.Mode,
 			"in_use":             status.InUse,
 			"unverified":         status.Unverified,

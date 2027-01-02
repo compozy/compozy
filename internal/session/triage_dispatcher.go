@@ -403,7 +403,7 @@ func triageStartRefusal(err error) (heartbeat.TriageOutcome, bool) {
 			Result: string(BadgeFailed),
 			Reason: "triage_unsupported",
 			Report: &agentinstance.ReportInput{
-				Kind: "failure",
+				Kind: instanceReportFailure,
 				Payload: []byte(
 					`{"reason":"triage_unsupported","detail":"The provider does not support read-only triage."}`,
 				),
