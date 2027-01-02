@@ -30,6 +30,7 @@ import {
   useAutomationCheckTest,
   useAutomationDiscarded,
   useAutomationEditor,
+  useAutomationLinkedAction,
 } from "@/systems/automation";
 import { useSettingsAutomation } from "@/systems/settings";
 import {
@@ -112,6 +113,7 @@ export function useAutomationDetailPage(
     profile: entity?.profile_name ?? "",
     check: savedCheckOf(entity),
   });
+  const linkedAction = useAutomationLinkedAction(entity, liveDataEnabled);
   const discarded = useAutomationDiscarded(entity, runs, {
     enabled: liveDataEnabled,
     profileScope: bellScope,
@@ -141,6 +143,7 @@ export function useAutomationDetailPage(
       // All projects: a run keeps the project it was recorded in, even after a retarget.
       runProject: breadthMode === "all" ? automationRunProjectResolver(workspaces) : undefined,
       check,
+      linkedAction,
       discarded,
       state: {
         isDeleting: mutations.remove.isPending,

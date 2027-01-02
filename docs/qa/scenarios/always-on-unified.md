@@ -44,6 +44,10 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
 4. **Scheduled Responsibilities, Verified `required_reads` & Briefings (`US-008`, `US-009`):**
    - Create a scheduled `agent_instance` job with an IANA timezone, `expires_at`, `delivery_mode` (`check` and `report_always`), `respect_quiet_window`, and `required_reads` (both from Check-ins & Schedules and the shared Automations editor, verifying Trigger <-> Schedule tab switching preserves all always-on fields).
    - Approve one `allow_writes` selector and one `auto_accept` action for the agent.
+   - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
+   - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
+   - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
    - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
    - Inspect the tool audit and the evidence for each required read.
    - Run the same task with `report_always` and `read_preview`. Verify zero writes and zero automatic picks.
@@ -59,9 +63,12 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Only success advances `verified_at`. A failed read shows a tool error. A check without reads has no verification badge.
    - Verify a run with incomplete or errored required reads fails closed to `incomplete_read`, surfaces an honest `@compozy/ui` `<Alert>` and per-job `last_read_status`, and never emits a false "nothing new" claim.
    - Without rules, let a read time out. Check the tool name, `observed`, `call_seq` and `call_incomplete` in the occurrence.
+   - In the panel and in the report, expect the source and the tool in words, without the `mcp__` ID.
+     Two equal failures give one row. The panel names the time of the next check.
    - Repeat with different input, then identical input. Only the successful identical retry clears the failure.
    - Repeat a failed briefing three times. Expect one failure report, no pause and no unattended turns.
    - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
+     Its card must say that there can be more.
    - Verify that a possible write stops retries. A different job must show its own failure.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
@@ -136,12 +143,15 @@ its name saves.
    Compare `gap`, `next_action` and `evidence` in `compozy agent instance reports` and `compozy__agent_instance_reports`.
    Check that each evidence item contains only the tool and status. Verify that the hook excludes all three fields.
    Repeat with a test token in both text fields. Verify that the correction and report omit the token.
+   In the conversation, expect a card with the title “Not finished”, the gap and the next step.
+   Open **Show evidence**. Each step shows its tool and its result. **Open the checked reply** goes to the checked turn.
+   Open the same delivery in the Activity panel. Expect the gap and the next step. Repeat in Portuguese.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
 7. Ask for work that the agent completes. Verify that the conversation shows no card for the check.
-8. Ask for work that needs your answer. Verify one "<agent> needs you" card below the reply.
+8. Ask for work that needs your answer. Verify one "<agent> needs you" card below the reply, with the gap.
 9. Disable `delivery_check`. Verify that the next turn starts no check. Restore the original setting.
 
 ## Approval results after a restart
@@ -219,3 +229,30 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
 10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
 11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
+
+### Import in the web app
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open **New agent → Bring an agent from another app**. Expect the three apps and the name of the computer.
+2. Keep one app open so that its database is locked. Expect "Close <app> and try again" and the agents of the other apps.
+3. Open a preview. Expect each item under **Enters** or **Stays out**, with a reason. The critical skill has no checkbox.
+4. Close the page before **Import**. Expect no new agent, note or routine.
+5. Clear one note and add one suspicious note. Change a source file, then select **Import**.
+   Expect a new preview, the cleared note still out and no write. Select **Import** again.
+6. Check the result. Expect the paused and failed routines, and the warning about the other app.
+7. Import an agent whose name is in use. Enter another name and expect a new preview.
+8. Repeat steps 1 to 6 with the keyboard, at 390px and in Brazilian Portuguese.
+
+## Agent deliveries in the web app (US-021)
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Let an agent change one file, open one pull request and state one file that it did not change.
+2. Open the agent and select the deliveries link. Expect two items in **Confirmed** and one in **Stated by the agent**.
+3. Compare the counts of each group with `compozy agent deliveries <agent> -o json`, with and without filters.
+4. Change the file again and delete another delivered file. Expect "Changed later" and "File missing".
+5. Delete the source session. Expect its title without a link.
+6. Switch projects and profiles. Expect no row of the earlier scope, also while the new list loads.
+7. Stop the daemon and select **Show more**. Expect the loaded rows, the error and a retry in that group only.
+8. At 390px in Brazilian Portuguese, expect a readable agent name on the agent home and on this page.

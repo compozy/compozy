@@ -1,12 +1,13 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
-import { Bot, CircleAlert } from "@compozy/ui/icons";
+import { Bot, CircleAlert, Download } from "@compozy/ui/icons";
 
 import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Button,
   ConfirmDialog,
   Dialog,
   DialogContent,
@@ -43,6 +44,7 @@ import {
   AgentCreateInstructions,
   AgentCreateInstructionsRead,
 } from "./agent-create-identity";
+import { AgentImportDialog } from "./agent-import/agent-import-dialog";
 import { AgentCreateRunFacts, AgentCreateRunSettings } from "./agent-create-run-settings";
 
 export interface AgentCreateScreenProps {
@@ -55,6 +57,7 @@ export interface AgentCreateScreenProps {
   onOpenProviderSettings: () => void;
   /** After a start failure, the way to the agent that was created. */
   onOpenCreatedAgent: () => void;
+  onOpenImportedAgent: (name: string) => void;
   providerOptions: RuntimeProviderOption[];
   providersLoading: boolean;
   providersError: string | null;
@@ -198,6 +201,20 @@ function AgentCreateMain({
         </>
       ) : (
         <>
+          {screen.duplicateSourceName ? null : (
+            <Button
+              className="self-start"
+              data-testid="agent-create-import"
+              disabled={screen.isSubmitting}
+              onClick={() => view.setImporting(true)}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
+              <Download aria-hidden="true" />
+              {m.agent_import_entry({}, { locale })}
+            </Button>
+          )}
           <AgentCreateIdentity
             draft={draft}
             issue={issue}
@@ -325,6 +342,19 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
   });
   const { close } = view;
   const blocked = screen.instanceCapacity.reached || view.signedOut !== null;
+
+  if (open && view.importing) {
+    return (
+      <AgentImportDialog
+        onBack={() => view.setImporting(false)}
+        onClose={close}
+        onOpenAgent={name => {
+          view.dismiss();
+          screen.onOpenImportedAgent(name);
+        }}
+      />
+    );
+  }
 
   return (
     <>

@@ -39,6 +39,7 @@ type FinishResult struct {
 }
 
 type FinishRequest struct {
+	Schedule            *agentinstance.PickSchedule
 	ObservedReadFailure bool
 	FollowUps           []followups.Check
 	DigestItemKeys      map[string]bool

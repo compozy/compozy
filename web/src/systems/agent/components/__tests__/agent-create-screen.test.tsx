@@ -3,8 +3,10 @@ import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { draftAgentInstructions } from "../../adapters/agent-instance-api";
 
@@ -12,13 +14,29 @@ vi.mock("../../hooks/use-permissions-provider", () => ({
   useActionReviewer: () => "available",
 }));
 
-vi.mock("../../adapters/agent-instance-api", () => ({ draftAgentInstructions: vi.fn() }));
+vi.mock("../../adapters/agent-instance-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/agent-instance-api")>()),
+  draftAgentInstructions: vi.fn(),
+}));
+vi.mock("@/systems/profiles", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+  useProfileReadScope: () => ({ destination: "default" }),
+}));
 
 import { UIProvider } from "@compozy/ui";
 
 import type { RuntimeModelOption, RuntimeProviderOption } from "@/systems/runtime";
 
 import { AgentCreateScreen, type AgentCreateScreenProps } from "../agent-create-screen";
+import {
+  importHandlers,
+  importItemFixture,
+  importItemsFixture,
+  importPlanFixture,
+  importResultFixture,
+  importSourcesFixture,
+} from "../../mocks/import-fixtures";
+import type { AgentImportItem, ApplyAgentImportParams, PlanAgentImportParams } from "../../types";
 import {
   buildCreateAgentParams,
   createDefaultAgentCreateDraft,
@@ -80,6 +98,7 @@ function makeProps(overrides: Partial<AgentCreateScreenProps> = {}): AgentCreate
     onRefreshCatalog: vi.fn(),
     onOpenProviderSettings: vi.fn(),
     onOpenCreatedAgent: vi.fn(),
+    onOpenImportedAgent: vi.fn(),
     providerOptions: providers,
     providersLoading: false,
     providersError: null,
@@ -712,5 +731,215 @@ describe("AgentCreateScreen", () => {
 
     expect(screen.getByTestId("submit-agent-create")).toBeDisabled();
     expect(screen.getByTestId("agent-create-cancel")).toBeDisabled();
+  });
+});
+
+describe("Bring an agent from another app [UT-036]", () => {
+  const server = setupServer(...importHandlers);
+  const plans: PlanAgentImportParams[] = [];
+  const applies: { id: string; body: ApplyAgentImportParams }[] = [];
+
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+  afterEach(() => {
+    server.resetHandlers();
+    plans.length = 0;
+    applies.length = 0;
+  });
+  afterAll(() => server.close());
+
+  /** Answers each preview with the same plan, and each import with the next answer. */
+  function serveImport(items: readonly AgentImportItem[], ...answers: (() => Response)[]) {
+    server.use(
+      http.post("*/api/agent-imports/plans", async ({ request }) => {
+        plans.push((await request.json()) as PlanAgentImportParams);
+        return HttpResponse.json(importPlanFixture({ items: [...items] }));
+      }),
+      http.post("*/api/agent-imports/plans/:id/apply", async ({ params, request }) => {
+        applies.push({
+          id: String(params.id),
+          body: (await request.json()) as ApplyAgentImportParams,
+        });
+        return answers.shift()?.() ?? HttpResponse.json(importResultFixture);
+      })
+    );
+  }
+
+  async function openPreview(props: Partial<AgentCreateScreenProps> = {}) {
+    const user = userEvent.setup();
+    renderScreen(props);
+    await user.click(screen.getByTestId("agent-create-import"));
+    await user.click(await screen.findByRole("button", { name: /Atlas/ }));
+    await screen.findByRole("list", { name: "Enters" });
+    return user;
+  }
+
+  const list = (name: string) => within(screen.getByRole("list", { name }));
+  const importButton = () => screen.getByTestId("submit-agent-import");
+
+  it("Should say what enters, what stays out and why, without a write", async () => {
+    serveImport(importItemsFixture);
+    const user = await openPreview();
+
+    const enters = list("Enters");
+    expect(enters.getAllByRole("checkbox")).toHaveLength(3);
+    for (const box of enters.getAllByRole("checkbox")) expect(box).toBeChecked();
+    expect(enters.getByText("2 lines with a secret stay out.")).toBeVisible();
+    expect(enters.getByText(/09:00 UTC/)).toBeVisible();
+
+    const out = list("Stays out");
+    expect(out.getByText("The memory is full. The newest notes enter first.")).toBeVisible();
+    expect(out.getByText("Its text is dangerous, so it can't enter.")).toBeVisible();
+    expect(out.getByText("It runs a script or a monitor of the other app.")).toBeVisible();
+    expect(out.getByText("Passwords, tokens and keys")).toBeVisible();
+    // Only the note over the memory limit can be added.
+    expect(out.getAllByRole("checkbox")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "Full text: AGENTS.md" }));
+    expect(await screen.findByText(/Ask before you tag\./)).toBeVisible();
+    expect(applies).toEqual([]);
+  });
+
+  it("Should import only the chosen items and say what the old app can still do", async () => {
+    serveImport(importItemsFixture);
+    const onOpenImportedAgent = vi.fn();
+    const onOpenChange = vi.fn();
+    const user = await openPreview({ onOpenImportedAgent, onOpenChange });
+
+    await user.click(screen.getByRole("checkbox", { name: "Release day" }));
+    expect(screen.getByText("You left it out.")).toBeVisible();
+    expect(screen.getByText("2 items enter. Routines arrive paused.")).toBeVisible();
+    await user.click(importButton());
+
+    expect(await screen.findByText("2 routines are paused.")).toBeVisible();
+    expect(
+      screen.getByText("The old app can still run them. Turn them off there first.")
+    ).toBeVisible();
+    expect(applies).toEqual([
+      { id: "plan-1", body: { digest: "digest-1", selection: ["instructions", "routine-1"] } },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Open agent" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onOpenImportedAgent).toHaveBeenCalledWith("atlas");
+  });
+
+  it("Should change nothing on Cancel, and keep the form behind Back", async () => {
+    serveImport(importItemsFixture);
+    const onOpenChange = vi.fn();
+    const user = await openPreview({ draft: validDraft(), onOpenChange });
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("list", { name: "Agents on studio" });
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Release Captain");
+    cleanup();
+
+    const again = await openPreview({ onOpenChange });
+    await again.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(applies).toEqual([]);
+  });
+
+  it("Should show a changed source again, keep the valid choices and ask for a new Import", async () => {
+    const next = importPlanFixture({
+      id: "plan-2",
+      digest: "digest-2",
+      items: [
+        ...importItemsFixture.filter(item => item.id !== "note-2"),
+        // The person read another text when adding this note, so the choice does not apply.
+        importItemFixture({
+          ...importItemsFixture.find(item => item.id === "note-2")!,
+          text: "- 2025-01-02 · general · Another text.",
+        }),
+        importItemFixture({ id: "note-3", title: "New note" }),
+      ],
+    });
+    serveImport(importItemsFixture, () =>
+      HttpResponse.json(
+        { code: "import_changed", error: "import_changed", plan: next },
+        { status: 409 }
+      )
+    );
+    const user = await openPreview();
+    await user.click(screen.getByRole("checkbox", { name: "Release day" }));
+    await user.click(screen.getByRole("checkbox", { name: "Old host" }));
+    await user.click(importButton());
+
+    expect(await screen.findByTestId("agent-import-changed")).toHaveTextContent(
+      "Nothing was imported."
+    );
+    expect(screen.getByRole("checkbox", { name: "Release day" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Old host" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "New note" })).toBeChecked();
+    expect(applies).toHaveLength(1);
+
+    await user.click(importButton());
+    await screen.findByText("2 routines are paused.");
+    expect(applies[1]).toEqual({
+      id: "plan-2",
+      body: { digest: "digest-2", selection: ["instructions", "routine-1", "note-3"] },
+    });
+  });
+
+  it("Should name the routines that failed and keep the agent", async () => {
+    serveImport(importItemsFixture, () =>
+      HttpResponse.json({
+        ...importResultFixture,
+        paused_routines: 1,
+        failed_routines: ["Morning triage"],
+      })
+    );
+    const user = await openPreview();
+    await user.click(importButton());
+
+    expect(await screen.findByTestId("agent-import-failed-routines")).toHaveTextContent(
+      "Morning triage"
+    );
+    expect(screen.getByText("1 routine is paused.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open agent" })).toBeEnabled();
+  });
+
+  it("Should ask for another name when the name is in use", async () => {
+    serveImport(importItemsFixture);
+    server.use(
+      http.post(
+        "*/api/agent-imports/plans",
+        () =>
+          HttpResponse.json(
+            { code: "agent_import_conflict", error: "agent_import_conflict" },
+            { status: 409 }
+          ),
+        { once: true }
+      )
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByTestId("agent-create-import"));
+    await user.click(await screen.findByRole("button", { name: /Atlas/ }));
+
+    const name = await screen.findByLabelText("Name here");
+    expect(name).toHaveValue("Atlas Hermes");
+    await user.click(screen.getByRole("button", { name: "Preview with this name" }));
+    await screen.findByRole("list", { name: "Enters" });
+    expect(plans).toEqual([{ source_id: "src-atlas", name: "atlas-hermes" }]);
+  });
+
+  it("Should say which app to close, and say that nothing was found", async () => {
+    server.use(
+      http.get("*/api/agent-imports/sources", () =>
+        HttpResponse.json({ ...importSourcesFixture, sources: [], unreadable: ["openbot"] })
+      )
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(screen.getByTestId("agent-create-import"));
+    expect(await screen.findByText(/^Close OpenBot and try again\./)).toBeVisible();
+
+    server.use(
+      http.get("*/api/agent-imports/sources", () =>
+        HttpResponse.json({ ...importSourcesFixture, sources: [] })
+      )
+    );
+    await user.click(screen.getByRole("button", { name: "Look again" }));
+    expect(await screen.findByText("No agent found on studio")).toBeVisible();
   });
 });

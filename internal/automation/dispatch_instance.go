@@ -5,7 +5,44 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation/model"
 )
+
+type actionResolver interface {
+	ResolveAction(context.Context, *Job) (agentinstance.ActionSnapshot, error)
+}
+
+func (m *Manager) validateAction(ctx context.Context, job *Job) error {
+	if m.dispatcher == nil {
+		return ErrActionNotFound
+	}
+	_, err := m.dispatcher.resolveAction(ctx, job)
+	return err
+}
+
+func (d *Dispatcher) resolveAction(ctx context.Context, job *Job) (agentinstance.ActionSnapshot, error) {
+	resolver, ok := d.instanceEvents.(actionResolver)
+	if !ok {
+		return agentinstance.ActionSnapshot{}, ErrActionNotFound
+	}
+	return resolver.ResolveAction(ctx, job)
+}
+
+func (d *Dispatcher) actionRevision(ctx context.Context, job *Job) (string, error) {
+	if job.ActionID == "" {
+		return "", nil
+	}
+	action, err := d.resolveAction(ctx, job)
+	if errors.Is(err, ErrActionNotFound) || errors.Is(err, ErrActionNeedsCheckMode) {
+		return model.ScheduleRevision(job, nil), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return model.ScheduleRevision(job, new(model.ScheduleAction(action))), nil
+}
 
 func WithDispatcherInstanceEvents(sink InstanceEventSink) DispatcherOption {
 	return func(d *Dispatcher) { d.instanceEvents = sink }
@@ -26,6 +63,13 @@ func (d *Dispatcher) dispatchInstanceEvent(
 		event.JobID, event.Event, event.Instruction = j.ID, "scheduled_job", j.Prompt
 		event.ExpiresAt, event.AuthorGrantCeiling = j.ExpiresAt, j.GrantCeiling
 		event.RequiredReads = j.RequiredReads
+		valid, err := d.bindAction(ctx, j, run, &event)
+		if err != nil {
+			return d.finishRun(ctx, run, RunFailed, err)
+		}
+		if !valid {
+			return d.refuseChangedJob(ctx, run)
+		}
 		event.DeliveryMode, event.RespectQuietWindow = j.EffectiveDeliveryMode(), j.RespectsQuietWindow()
 	} else {
 		event.TriggerID, event.Event, event.Instruction = req.Trigger.ID, req.Trigger.Event, req.Trigger.Prompt
@@ -76,4 +120,80 @@ func (d *Dispatcher) dispatchInstanceEvent(
 	run.Metadata["instance_event_reason"] = result.Reason
 	d.dispatchPostFireHook(ctx, req, *run)
 	return d.finishRun(ctx, run, RunCompleted, nil)
+}
+
+const (
+	actionRevisionKey = "action_revision"
+	actionIDKey       = "action_id"
+)
+
+func (d *Dispatcher) bindAction(ctx context.Context, job *Job, run *Run, event *InstanceEvent) (bool, error) {
+	if job.ActionID == "" {
+		if job.EffectiveDeliveryMode() == "check" {
+			// The entry must still match the instruction if triage proposes an auto_accept action.
+			event.ActionRevision = model.ScheduleRevision(job, nil)
+		}
+		return run.Metadata[actionRevisionKey] == nil, nil
+	}
+	revision, err := d.actionRevision(ctx, job)
+	if err != nil {
+		return false, err
+	}
+	if prior, ok := run.Metadata[actionRevisionKey].(string); ok && prior != revision {
+		return false, nil
+	}
+	if run.Metadata == nil {
+		run.Metadata = map[string]any{}
+	}
+	event.ActionID, event.ActionLinkedBy, event.ActionRevision = job.ActionID, job.ActionLinkedBy, revision
+	run.Metadata[actionIDKey], run.Metadata[actionRevisionKey] = job.ActionID, revision
+	return true, nil
+}
+
+func (d *Dispatcher) refuseChangedJob(ctx context.Context, run *Run) (*Run, error) {
+	run.Metadata["action_state"], run.Metadata["action_reason"] = "refused", "job_changed"
+	return d.finishRun(ctx, run, RunCancelled, nil)
+}
+
+// Recovery runs after projection. A durable event receipt already settled the run in reconcileRuns.
+func (m *Manager) recoverLinkedJobs(ctx context.Context, jobs []Job) error {
+	if len(m.pendingLinked) == 0 {
+		return nil
+	}
+	byID := jobMapFromSlice(jobs)
+	for _, run := range m.pendingLinked {
+		job := byID[run.JobID]
+		matches, err := m.matchesLinkedJob(ctx, &job, &run)
+		if err != nil {
+			return err
+		}
+		if !matches {
+			if _, err := m.dispatcher.refuseChangedJob(ctx, &run); err != nil {
+				return err
+			}
+			continue
+		}
+		req := DispatchRequest{Job: &job, Kind: DispatchKindSchedule, ReservedRun: &run, ScheduledAt: run.ScheduledAt}
+		if run.FireID == "" {
+			req.Kind = DispatchKindManual
+		}
+		if _, err := m.dispatcher.Dispatch(ctx, req); err != nil {
+			current, readErr := m.store.GetRun(ctx, run.ID)
+			if readErr != nil || current.Status == RunScheduled || current.Status == RunRunning {
+				return errors.Join(err, readErr)
+			}
+		}
+	}
+	m.pendingLinked = nil
+	return nil
+}
+
+func (m *Manager) matchesLinkedJob(ctx context.Context, job *Job, run *Run) (bool, error) {
+	if !job.Enabled || job.ActionID == "" || isJobExpired(*job, m.now()) ||
+		job.EffectiveDeliveryMode() != "check" || run.ProfileID != job.ProfileID ||
+		job.TargetKind != TargetKindAgentInstance || (run.WorkspaceID != nil && *run.WorkspaceID != job.WorkspaceID) {
+		return false, nil
+	}
+	revision, err := m.dispatcher.actionRevision(ctx, job)
+	return revision == run.Metadata[actionRevisionKey], err
 }

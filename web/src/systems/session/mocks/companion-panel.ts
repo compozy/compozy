@@ -4,7 +4,8 @@ import type { AlwaysOnCompanionPanelViewProps } from "../components/always-on/co
 import type { CompanionProposalItem } from "../components/always-on/companion/always-on-companion-types";
 import { companionActivityFixture } from "./companion-activity";
 import { companionBudgetFixture } from "./companion-budget";
-import { companionFollowUpsFixture } from "./companion-follow-ups";
+import { companionFollowUpsFixture, companionWaitsFixture } from "./companion-follow-ups";
+import { companionIncompleteCheckFixture } from "./companion-checks";
 import { companionNeedsFixture } from "./companion-needs";
 import { companionUncertainFixture } from "./companion-uncertain";
 
@@ -100,6 +101,23 @@ export function companionPanelState(state: string): AlwaysOnCompanionPanelViewPr
       return {
         ...base,
         followUps: { ...companionFollowUpsFixture, items: [], due: [], pendingCount: 0 },
+      };
+    case "waits":
+      return {
+        ...base,
+        followUps: {
+          ...companionFollowUpsFixture,
+          items: Object.values(companionWaitsFixture),
+          due: [],
+          pendingCount: 0,
+        },
+      };
+    case "incomplete":
+      return {
+        ...base,
+        instance: { ...base.instance, next_wake_at: "2026-12-29T15:30:00Z" },
+        checkIns: [companionIncompleteCheckFixture],
+        unsatisfiedReads: companionIncompleteCheckFixture.unsatisfied_reads,
       };
     case "loading":
       return { ...base, reportsState: "loading" };

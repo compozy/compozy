@@ -92,14 +92,7 @@ func (r *InstanceRepo) Pause(ctx context.Context, id, reason string) (agentinsta
 		"pause instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			q := sqlcgen.New(tx)
-			if err := q.CancelInstanceAutoPicks(
-				ctx,
-				sqlcgen.CancelInstanceAutoPicksParams{
-					CanceledAt: sql.NullString{String: store.FormatTimestamp(r.now()), Valid: true},
-					UpdatedAt:  store.FormatTimestamp(r.now()),
-					InstanceID: id,
-				},
-			); err != nil {
+			if err := cancelQueuedAutoPicks(ctx, q, id, r.now()); err != nil {
 				return err
 			}
 			if err := q.CancelInstanceWake(ctx, id); err != nil {
@@ -274,14 +267,7 @@ func (r *InstanceRepo) Archive(ctx context.Context, id string) (agentinstance.In
 		func(tx globalSQLExecutor) error {
 			q := sqlcgen.New(tx)
 			at := sql.NullString{String: now, Valid: true}
-			if err := q.CancelInstanceAutoPicks(
-				ctx,
-				sqlcgen.CancelInstanceAutoPicksParams{
-					CanceledAt: at,
-					UpdatedAt:  now,
-					InstanceID: id,
-				},
-			); err != nil {
+			if err := cancelQueuedAutoPicks(ctx, q, id, r.now()); err != nil {
 				return err
 			}
 			if err := cancelArchivedApprovals(ctx, q, id, r.now()); err != nil {

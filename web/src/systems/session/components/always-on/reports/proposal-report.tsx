@@ -309,6 +309,7 @@ export function ProposalReport({
       error={failure ? <ProposalFailure failure={failure} /> : undefined}
       footer={
         <ReportToolCalls
+          keptProposals
           instance={instance}
           occurrence={payload.occurrenceId}
           readEvidence={payload.readEvidence}

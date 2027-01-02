@@ -78,6 +78,17 @@ func (s *Scheduler) claimScheduledJob(
 		Misfire:             misfire,
 		SkipReason:          skipReason,
 	}
+	if job.ActionID != "" && skipReason == "" {
+		d, ok := s.dispatcher.(*Dispatcher)
+		if !ok {
+			return scheduledJobClaimResult{}, ErrActionNotFound
+		}
+		revision, err := d.actionRevision(ctx, &job)
+		if err != nil {
+			return scheduledJobClaimResult{}, err
+		}
+		claim.ActionID, claim.ActionRevision = job.ActionID, revision
+	}
 	if s.store != nil {
 		// Claims yield to scheduler backoff; finalization retains its independent persistence budget.
 		claimCtx, cancelClaim := context.WithTimeout(ctx, s.claimTimeout)

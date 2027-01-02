@@ -23,6 +23,7 @@ import {
   describeQuietChecks,
   triggerOffReason,
 } from "../automation-check-results";
+import { linkedActionRunText } from "../automation-linked-action";
 
 describe("automation formatter helpers", () => {
   beforeEach(() => {
@@ -216,6 +217,37 @@ describe("automation formatter helpers", () => {
     expect(
       triggerOffReason({ ...newIssueOffTrigger, disabled_reason: undefined }, "en")
     ).toBeNull();
+  });
+
+  it.each([
+    ["queued", undefined, "Action sort: sent to the agent."],
+    ["skipped", "not_proposed", "Action sort did not run. The check did not ask for it."],
+    ["refused", "unapproved", "Action sort did not run. It needs permission in HEARTBEAT.md."],
+    ["refused", "no_main", "Action sort did not run. The agent had no main session."],
+    ["refused", "inactive", "Action sort did not run. The agent was paused or did not check in."],
+    ["refused", "limit", "Action sort did not run. The agent reached a limit."],
+    ["refused", "queue_full", "Action sort did not run. The queue of the agent was full."],
+    [
+      "refused",
+      "action_missing",
+      "Action not found: sort. It was renamed or removed from HEARTBEAT.md.",
+    ],
+    [
+      "refused",
+      "job_changed",
+      "Action sort did not run. The schedule or the action changed during the check.",
+    ],
+    ["refused", "later_reason", "Action sort did not run."],
+    ["later_state", undefined, "Action sort: this version cannot read the result."],
+  ])("UT-034 says what a run did with its action (%s, %s)", (state, reason, text) => {
+    const metadata = { action_id: "sort", action_state: state, action_reason: reason };
+    expect(linkedActionRunText(metadata, "en")).toBe(text);
+  });
+
+  it("UT-034 says nothing about an action before a decision or without a link", () => {
+    expect(linkedActionRunText({ action_id: "sort" }, "en")).toBeNull();
+    expect(linkedActionRunText({ action_state: "queued" }, "en")).toBeNull();
+    expect(linkedActionRunText(undefined, "en")).toBeNull();
   });
 
   it("labels a last run's durable skip before its status", () => {

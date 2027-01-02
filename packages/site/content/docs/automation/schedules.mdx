@@ -154,6 +154,17 @@ Choose `--delivery-mode` for an `agent_instance` schedule. In the app, select th
 | `check`         | **Check quietly**        | Report findings only. The check can use approved writes and actions with automatic acceptance.      |
 | `report_always` | **Always send a report** | Send a read-only briefing even when nothing matches. The check cannot select actions automatically. |
 
+In the app, choose the action in **Then run**. It shows only for **Check quietly**.
+To link one approved action from `HEARTBEAT.md`, use `--delivery-mode check --action label-new-bugs`.
+In API requests and tools, use `"action_id": "label-new-bugs"`. Only an always-on agent schedule accepts this field.
+PATCH keeps the link if you omit the field. Use `"action_id": ""` or `--action ""` to remove it.
+
+Triage can only read. Each occurrence can run the action once.
+If the operator creates the link, this schedule can run the action without `auto_accept`.
+Links from agents, packages and files require `auto_accept: true`. The daemon records the source in `action_linked_by`.
+Run metadata shows `action_state` (`queued`, `skipped` or `refused`) and `action_reason`.
+A missing action returns `action_not_found`. An incompatible target or mode returns `action_needs_check_mode`.
+
 If you omit the mode on creation, CompozyOS uses `check` and warns you. The default changes to `act` in v0.10.0.
 Set the mode explicitly in `config.toml`, scripts, API requests and agent tools to preserve your intent.
 

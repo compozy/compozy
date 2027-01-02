@@ -84,6 +84,7 @@ type CreateJobRequest struct {
 	Precheck            *Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	ActionID            string             `json:"action_id,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
 	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`
@@ -147,6 +148,7 @@ type CreateTriggerRequest struct {
 	FilterRules         []FilterRule      `json:"filter_rules,omitzero"`
 	TemplateID          string            `json:"template_id,omitempty"`
 	TemplateConfig      json.RawMessage   `json:"template_config,omitzero"`
+	ActionID            string            `json:"action_id,omitempty"`
 	DeliveryMode        string            `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string            `json:"target_instance_scope,omitempty"`
 	Scope               ModelScope        `json:"scope"`

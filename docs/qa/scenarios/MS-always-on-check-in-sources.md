@@ -516,7 +516,7 @@ Capture the item ID, deadline, source read and nudge count for each step.
 7. For a different open item, fail the source read. Verify the reason and retry time. Restart and restore the source.
 8. Return no evidence in two checks for the same deadline. Expect one nudge, even after another restart.
 9. Select **Snooze follow-up** during a read. Expect no late nudge for the previous deadline.
-10. Select **Change date** on an open item. At the new deadline, expect a fresh read before any new reminder.
+10. Select **Change** on an open item and move its date. At the new deadline, expect a fresh read before any new reminder.
 11. Add a manual item without a quote. Set a deadline without a source. Expect **I cannot check this one**, **Done** and **Snooze follow-up**.
 12. Try to dismiss the item as the agent. Try to mark it done without evidence. Both attempts must leave the item open.
 13. Select **Done** as the operator. Compare the `open` and `done` filters with the IDs in the panel.
@@ -525,6 +525,12 @@ Capture the item ID, deadline, source read and nudge count for each step.
 16. Enable follow-ups. On Friday morning, promise to send a contract this Friday at 5pm. Expect today at 17:00 local time.
 17. Promise to send a proposal in the same thread. Send “Thanks” with the same subject. Both promises must remain open.
 18. Return a sent message with `attachments: [{"filename": "contract.pdf"}]`. Only the contract should close. Check its message ID.
+19. Wait for an approval from Ana and answer “Got it, thanks”. In the panel, expect the quote, its time and **Still waiting**.
+20. Answer “not approved”. Expect the quote with the neutral mark **Refused**. Then return a message without text.
+    Expect a line that says that the connection does not give the text of the answer. The wait stays open.
+21. Answer “Approved” while two approvals wait in the same thread. Each row must say that the answer must name one of them.
+22. Select **Change**, then **Reply**. Expect the quote to disappear. Change it back and select **Mark as approved**. Expect the item in `done`.
+23. Repeat steps 19 to 22 in Portuguese at 390 px, with the keyboard only. Expect no cut text and no lost focus.
 
 ```sh
 compozy agent instance follow-ups list issue-watch --workspace . --state open -o json

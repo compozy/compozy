@@ -25,6 +25,7 @@ import {
   type AgentInstanceCheckIn,
   type AgentInstancePayload,
 } from "@/systems/agent";
+import { unreadSources } from "@/systems/agent/companion-view";
 
 import { useReportSource } from "../../../hooks/use-report-source";
 import { reportClock } from "../../../lib/session-away";
@@ -63,11 +64,12 @@ function AskButton({ prompt, children }: { prompt: string; children: ReactNode }
 function formatFailureBody(
   detail: string | undefined,
   incomplete: boolean,
+  source: string,
   streak: number,
   locale: Locale
 ): string {
   const headline =
-    detail ||
+    (source ? m.session_background_follow_failed({ source }, { locale }) : detail) ||
     (incomplete
       ? m.session_background_required_external_reads_were_incomplete_so_no_absence({}, { locale })
       : m.session_background_the_check_stopped_before_it_was_done({}, { locale }));
@@ -141,7 +143,13 @@ function FailureReport({
     enabled: Boolean(instance),
   });
   const ticks = [...(checkIns?.check_ins ?? [])].reverse();
-  const body = formatFailureBody(detail, incomplete, instance?.failure_streak ?? 0, locale);
+  const body = formatFailureBody(
+    detail,
+    incomplete,
+    unreadSources(unsatisfiedReads, locale),
+    instance?.failure_streak ?? 0,
+    locale
+  );
   const showHeartbeatLink = Boolean(instance && !isRemoteComputerId(computerId));
   return (
     <Notice

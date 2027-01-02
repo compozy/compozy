@@ -7,6 +7,7 @@ import { invalidateAgentInstances } from "@/systems/agent";
 import { changeCompanionFollowUp, type FollowUpTarget } from "../adapters/companion-follow-ups-api";
 import type { CompanionScope } from "../components/always-on/companion/always-on-companion-types";
 import { followUpsOptions } from "../lib/companion-follow-ups-query-options";
+import { companionNextCheckAt } from "../lib/companion-next-check";
 import {
   partitionFollowUps,
   type CompanionFollowUps,
@@ -38,8 +39,6 @@ export function useCompanionFollowUps({
   const now = useRelativeTick(query.data?.map(item => item.due_at).join() ?? "");
   const locked = readOnly || archived || !instance;
   const enabled = instance?.follow_ups_enabled ?? true;
-  const next =
-    instance?.next_wake?.kind === "check" ? instance.next_wake.at : instance?.next_wake_at;
   return {
     ...partitionFollowUps(query.data ?? [], target.id, now),
     scopeKey: JSON.stringify(options.queryKey),
@@ -51,14 +50,7 @@ export function useCompanionFollowUps({
     busy: mutation.isPending,
     onOpenMessage: (id, search) => void navigate({ to: "/session/$id", params: { id }, search }),
     remoteComputer: isRemoteComputerId(computerId) ? computerId : undefined,
-    nextCheckAt:
-      enabled &&
-      instance?.checks_enabled &&
-      instance.state === "active" &&
-      next &&
-      Date.parse(next) > now
-        ? next
-        : undefined,
+    nextCheckAt: enabled ? companionNextCheckAt(instance, now) : undefined,
     onRetry: () => void query.refetch(),
     onAction: async action => {
       if (locked || mutation.isPending || client.isMutating({ mutationKey: options.queryKey }))

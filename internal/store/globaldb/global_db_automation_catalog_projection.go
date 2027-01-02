@@ -11,7 +11,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-const automationJobRichSelectSQL = `SELECT precheck_json, profile_id, target_instance_scope, expires_at,
+const automationJobRichSelectSQL = `SELECT action_id, action_linked_by, precheck_json,
+ profile_id, target_instance_scope, expires_at,
 	delivery_mode, authored_by, author_level, author_words_json, author_instance_id, respect_quiet_window, required_reads,
 	failure_limit, grant_ceiling, id, scope, name,
 	agent_name, workspace_id, prompt, schedule, task,

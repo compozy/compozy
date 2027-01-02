@@ -278,6 +278,13 @@ func (d *Dispatcher) reserveRun(ctx context.Context, req DispatchRequest, attemp
 	}
 	if req.Job != nil {
 		run.JobID = req.Job.ID
+		if req.Job.ActionID != "" {
+			revision, err := d.actionRevision(ctx, req.Job)
+			if err != nil {
+				return nil, err
+			}
+			run.Metadata = map[string]any{actionIDKey: req.Job.ActionID, actionRevisionKey: revision}
+		}
 		if revision := actRevision(*req.Job); revision != "" {
 			run.Metadata = map[string]any{"act_revision": revision}
 		}

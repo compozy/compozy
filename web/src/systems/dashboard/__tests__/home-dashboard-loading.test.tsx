@@ -531,7 +531,7 @@ async function openTask(user: ReturnType<typeof userEvent.setup>, goal: RegExp, 
 const runButton = () => screen.getByTestId("home-first-task-run");
 
 describe("First task of Home [UT-035]", () => {
-  beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+  beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
   beforeEach(() => openForAgent.mockClear());
   afterEach(() => server.resetHandlers());
   afterAll(() => server.close());
@@ -713,6 +713,7 @@ describe("First task of Home [UT-035]", () => {
     await user.click(runButton());
 
     expect(await screen.findByText("The preview changed after you opened this task")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Hide the files" })).toBeVisible();
     const added = screen.getByText("docs/plan.md").closest("li");
     expect(added).toHaveTextContent("New");
     expect(screen.getByText("README.md").closest("li")).not.toHaveTextContent("New");

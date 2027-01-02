@@ -16,7 +16,7 @@ type responsibilityFlags struct {
 	ClearPrecheck                                                        bool
 	Reads                                                                []string
 	ClearReads                                                           bool
-	Timezone, ExpiresAt, DeliveryMode                                    string
+	ActionID, Timezone, ExpiresAt, DeliveryMode                          string
 	ClearTimezone, ClearExpiresAt, IgnoreQuietWindow, RespectQuietWindow bool
 	FailureLimit                                                         int
 }
@@ -27,6 +27,7 @@ func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
 	flags.StringVar(&f.PrecheckFile, precheckFileFlag, "", "Path to a JSON precheck file")
 	flags.StringVar(&f.Timezone, "timezone", "", "IANA time zone for the schedule")
 	flags.StringVar(&f.ExpiresAt, "expires-at", "", "Expiration time in RFC3339 format")
+	flags.StringVar(&f.ActionID, "action", "", "Action ID for Check mode. Use an empty ID to remove the link.")
 	flags.StringVar(&f.DeliveryMode, "delivery-mode", "", "Instance delivery mode (act, check or report_always)")
 	flags.BoolVar(&f.IgnoreQuietWindow, "ignore-quiet-window", false, "Run this job outside active days and hours")
 	if update {
@@ -90,6 +91,9 @@ func (f responsibilityFlags) apply(
 		return err
 	}
 	req.ExpiresAt, req.ClearExpiresAt = expiry, f.ClearExpiresAt
+	if cmd.Flags().Changed("action") {
+		req.ActionID = new(f.ActionID)
+	}
 	if cmd.Flags().Changed("delivery-mode") {
 		req.DeliveryMode = new(f.DeliveryMode)
 	}

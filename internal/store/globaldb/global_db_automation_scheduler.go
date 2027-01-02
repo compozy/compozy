@@ -363,6 +363,9 @@ func scheduledRunAfterClaim(
 		ScheduledAt: automationTimePointer(claim.ScheduledAt),
 		StartedAt:   automationTimePointer(claim.ClaimedAt),
 	}
+	if claim.ActionRevision != "" {
+		run.Metadata = map[string]any{"action_id": claim.ActionID, "action_revision": claim.ActionRevision}
+	}
 	if claim.ActRevision != "" {
 		run.Metadata = map[string]any{"act_revision": claim.ActRevision}
 	}

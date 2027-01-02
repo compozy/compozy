@@ -25,6 +25,7 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 		"finish instance wake",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			req := *input
+			req.Schedule = nil
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
 			row, err := q.GetInstanceWakeState(ctx, req.InstanceID)
@@ -215,14 +216,7 @@ func pauseFatiguedInstance(
 		} else if changed == 0 {
 			return nil
 		}
-		if err := q.CancelInstanceAutoPicks(
-			ctx,
-			sqlcgen.CancelInstanceAutoPicksParams{
-				CanceledAt: sql.NullString{String: store.FormatTimestamp(req.Now), Valid: true},
-				UpdatedAt:  store.FormatTimestamp(req.Now),
-				InstanceID: req.InstanceID,
-			},
-		); err != nil {
+		if err := cancelQueuedAutoPicks(ctx, q, req.InstanceID, req.Now); err != nil {
 			return err
 		}
 		if req.Reason == heartbeat.ReasonIncompleteRead {

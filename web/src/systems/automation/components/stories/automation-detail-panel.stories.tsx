@@ -8,6 +8,7 @@ import {
   type AutomationDetailPanelProps,
 } from "../automation-detail/automation-detail-panel";
 import type { AutomationEntity } from "../../lib/automation-entity";
+import type { LinkedActionBlock } from "../../lib/automation-linked-action";
 import { toAutomationView } from "../../lib/automation-view";
 import { automationDiscardedRows } from "../../lib/automation-discarded";
 import {
@@ -28,6 +29,7 @@ import {
   rerunDeliveryRuns,
   rerunDeliveryTrigger,
 } from "../../mocks/detail-fixtures";
+import { linkedActionJob } from "../../mocks/linked-action-fixtures";
 
 const ctx = {
   timeZone: "UTC",
@@ -64,6 +66,19 @@ function detailArgs(
     onSetUpRetries: fn(),
     onToggleEnabled: fn(),
     ...overrides,
+  };
+}
+
+function linkedActionState(
+  block: LinkedActionBlock | null
+): NonNullable<AutomationDetailPanelProps["linkedAction"]> {
+  return {
+    options: [],
+    title: block === "missing" ? "draft-replies" : "Draft replies",
+    block,
+    isLoading: false,
+    isError: false,
+    onRetry: fn(),
   };
 }
 
@@ -151,6 +166,33 @@ export const CheckFirst: Story = {
     lastRanAt: "2026-10-07T09:00:00Z",
     runs: [quietRun, ...morningDigestRuns],
   }),
+};
+
+/** US-011 — a quiet check that runs one action, and the runs that say what the action did. */
+export const ThenRun: Story = {
+  args: detailArgs(linkedActionJob, {
+    linkedAction: linkedActionState(null),
+    lastRanAt: "2026-10-07T09:00:00Z",
+    runs: [
+      makeDetailRun({
+        id: "run_action_sent",
+        metadata: { action_id: "draft-replies", action_state: "queued" },
+      }),
+      makeDetailRun({
+        id: "run_action_refused",
+        metadata: {
+          action_id: "draft-replies",
+          action_state: "refused",
+          action_reason: "limit",
+        },
+      }),
+    ],
+  }),
+};
+
+/** US-011 EC — the action was renamed or removed, so the schedule only reports. */
+export const ThenRunMissing: Story = {
+  args: detailArgs(linkedActionJob, { linkedAction: linkedActionState("missing") }),
 };
 
 /** US-012 EC — the address is in a private network, so the check cannot read it. */

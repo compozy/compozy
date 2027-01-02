@@ -44,8 +44,15 @@ vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => (
 const checkScripts = vi.hoisted(() => ({
   value: [] as Array<{ name: string; sha256: string }>,
 }));
+const heartbeat = vi.hoisted(() => ({
+  read: (async () => ({
+    actions: [],
+    authority: { digest: "", status: "none", check_ins: {}, actions: [] },
+  })) as () => Promise<unknown>,
+}));
 vi.mock("@/systems/agent/adapters/agent-heartbeat-api", async importOriginal => ({
   ...(await importOriginal<object>()),
+  fetchAgentHeartbeat: () => heartbeat.read(),
   fetchAgentHeartbeatSources: async (agent: string) => {
     const { heartbeatSourceCatalogFixture } = await import("@/systems/agent/mocks/fixtures");
     return { ...heartbeatSourceCatalogFixture(agent), scripts: checkScripts.value };
@@ -80,10 +87,12 @@ vi.mock("@/systems/profiles", async importOriginal => ({
 import { AutomationApiError } from "../../adapters/automation-api-error";
 import * as checksApi from "../../adapters/automation-checks-api";
 import { checkTestFixture, removedPricesTrigger } from "../../mocks/check-fixtures";
+import { heartbeatActionsFixture, linkedActionJob } from "../../mocks/linked-action-fixtures";
 import * as computersApi from "@/systems/computers/adapters/computers-api";
 import { AutomationEditorDialog } from "../automation-editor-dialog";
 import {
   automationCondition,
+  automationJobToFormDraft,
   automationTriggerToFormDraft,
   createAutomationFormDraft,
   type AutomationEditorSection,
@@ -1236,6 +1245,114 @@ describe("AutomationEditorDialog", () => {
       expect(screen.queryByTestId("automation-always-on-missing")).not.toBeInTheDocument();
       expect(screen.getByTestId("automation-always-on-scope")).toHaveValue("");
     });
+  });
+});
+
+describe("Then run (US-011)", () => {
+  const previousRead = heartbeat.read;
+  afterEach(() => {
+    heartbeat.read = previousRead;
+  });
+
+  const action = (id: string) => screen.findByTestId(`automation-action-${id}`);
+
+  it("Should offer the actions only to a quiet check, and save the chosen one", async () => {
+    heartbeat.read = async () => heartbeatActionsFixture();
+    const onSubmit = vi.fn();
+    const { action_id: _action, ...job } = linkedActionJob;
+    render(<EditorHarness draft={automationJobToFormDraft(job)} mode="edit" onSubmit={onSubmit} />);
+
+    expect(await action("none")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(await action("draft-replies"));
+    expect(await action("draft-replies")).toHaveTextContent("Allowed");
+    expect(status()).toHaveTextContent("Ready");
+    fireEvent.click(submit());
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action_id: "draft-replies" })
+    );
+
+    fireEvent.click(screen.getByTestId("automation-delivery-act"));
+    expect(screen.queryByTestId("automation-then-run")).not.toBeInTheDocument();
+  });
+
+  it("Should only report when an agent linked an action that nobody allowed", async () => {
+    heartbeat.read = async () => heartbeatActionsFixture();
+    const job = { ...linkedActionJob, action_linked_by: "agent" };
+    render(<EditorHarness draft={automationJobToFormDraft(job)} mode="edit" />);
+
+    expect(await action("draft-replies")).toHaveTextContent("Needs permission");
+    expect(screen.getByTestId("automation-action-permission")).toHaveTextContent(
+      "You did not choose this action, so you must allow it"
+    );
+    expect(status()).toHaveTextContent("Only reports");
+    expect(submit()).toBeEnabled();
+
+    fireEvent.click(await action("label-new-bugs"));
+    expect(screen.queryByTestId("automation-action-permission")).not.toBeInTheDocument();
+    expect(status()).toHaveTextContent("Ready");
+  });
+
+  it("Should ask for approval when the actions of the agent wait for it", async () => {
+    heartbeat.read = async () => heartbeatActionsFixture("unapproved");
+    render(<EditorHarness draft={automationJobToFormDraft(linkedActionJob)} mode="edit" />);
+
+    expect(await action("label-new-bugs")).toHaveTextContent("Needs permission");
+    expect(screen.getByTestId("automation-action-permission")).toHaveTextContent(
+      "wait for your approval"
+    );
+    expect(status()).toHaveTextContent("Only reports");
+  });
+
+  it("Should name an action that is gone and wait for another choice", async () => {
+    heartbeat.read = async () => heartbeatActionsFixture("approved", []);
+    render(<EditorHarness draft={automationJobToFormDraft(linkedActionJob)} mode="edit" />);
+
+    const gone = await action("missing");
+    expect(gone).toHaveTextContent("draft-replies");
+    expect(gone).toHaveTextContent("Not found");
+    expect(status()).toHaveTextContent("Needs a fix");
+    expect(submit()).toBeDisabled();
+
+    fireEvent.click(await action("none"));
+    expect(await screen.findByTestId("automation-no-actions")).toBeInTheDocument();
+    expect(submit()).toBeEnabled();
+  });
+
+  it("Should keep the saved action when the actions cannot be read", async () => {
+    heartbeat.read = async () => {
+      throw new Error("offline");
+    };
+    const onSubmit = vi.fn();
+    render(
+      <EditorHarness
+        draft={automationJobToFormDraft(linkedActionJob)}
+        mode="edit"
+        onSubmit={onSubmit}
+      />
+    );
+
+    const unread = await screen.findByTestId("automation-actions-error");
+    fireEvent.click(submit());
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ action_id: "draft-replies" }));
+
+    heartbeat.read = async () => heartbeatActionsFixture();
+    fireEvent.click(within(unread).getByRole("button"));
+    expect(await action("draft-replies")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("Should hide Then run for a CompozyOS without checks", async () => {
+    const templates = vi
+      .spyOn(checksApi, "listAutomationTriggerTemplates")
+      .mockRejectedValue(new AutomationApiError("not found", 404));
+    try {
+      const { action_id: _action, ...job } = linkedActionJob;
+      render(<EditorHarness draft={automationJobToFormDraft(job)} mode="edit" />);
+      await vi.waitFor(() =>
+        expect(screen.queryByTestId("automation-then-run")).not.toBeInTheDocument()
+      );
+    } finally {
+      templates.mockRestore();
+    }
   });
 });
 

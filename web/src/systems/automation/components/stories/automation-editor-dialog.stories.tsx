@@ -1,6 +1,7 @@
 import { agentFixtures } from "@/systems/agent/mocks";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { http, HttpResponse } from "msw";
 import { userEvent, within } from "storybook/test";
 
 import {
@@ -13,9 +14,14 @@ import { AutomationEditorDialog } from "@/systems/automation/components/automati
 import { filterRuleRow } from "@/systems/automation/lib/automation-filter-rules";
 import {
   automationCondition,
+  automationJobToFormDraft,
   createAutomationFormDraft,
   type AutomationFormDraft,
 } from "@/systems/automation/lib/automation-form-draft";
+import {
+  heartbeatActionsFixture,
+  linkedActionJob,
+} from "@/systems/automation/mocks/linked-action-fixtures";
 
 const meta: Meta<typeof AutomationEditorDialog> = {
   title: "systems/automation/components/AutomationEditorDialog",
@@ -148,6 +154,56 @@ export const CheckFirst: Story = {
         ...readySchedule(),
         precheck: { kind: "http", with: { url: "https://status.example.com/orders" } },
       })}
+      mode="edit"
+    />
+  ),
+};
+
+function heartbeatHandlers(...args: Parameters<typeof heartbeatActionsFixture>) {
+  return {
+    msw: {
+      handlers: [
+        http.get("*/api/agents/:name/heartbeat", () =>
+          HttpResponse.json(heartbeatActionsFixture(...args))
+        ),
+      ],
+    },
+  };
+}
+
+/** US-011: a quiet check runs one action of HEARTBEAT.md. */
+export const ThenRun: Story = {
+  args: {},
+  parameters: heartbeatHandlers(),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() => automationJobToFormDraft(linkedActionJob)}
+      mode="edit"
+    />
+  ),
+};
+
+/** US-011 EC-2: an agent linked the action, so the schedule only reports until a person allows it. */
+export const ThenRunNeedsPermission: Story = {
+  args: {},
+  parameters: heartbeatHandlers(),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() =>
+        automationJobToFormDraft({ ...linkedActionJob, action_linked_by: "agent" })
+      }
+      mode="edit"
+    />
+  ),
+};
+
+/** US-011 EC-1: the action is not in HEARTBEAT.md anymore. */
+export const ThenRunMissing: Story = {
+  args: {},
+  parameters: heartbeatHandlers("approved", []),
+  render: () => (
+    <AutomationEditorHarness
+      initialDraft={() => automationJobToFormDraft(linkedActionJob)}
       mode="edit"
     />
   ),

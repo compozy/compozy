@@ -129,7 +129,7 @@ export function HistoryCard({
     <EditorCard className="gap-4">
       <h2 className="flex items-center gap-2 text-item-title font-medium text-fg">
         <History aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        {m.agent_editors_history({}, { locale })}
+        {m.agent_editors_memory_older_versions({}, { locale })}
       </h2>
       <Timeline ariaLabel={m.agent_editors_memory_history({}, { locale })}>
         {revisions.map((revision, index) => (

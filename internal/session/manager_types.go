@@ -201,6 +201,7 @@ type Manager struct {
 	extensionTurnCacheOrder       *list.List
 	extensionTurnCacheGen         uint64
 	deferredActInputs             sync.Map // Queue entry ID to session ID until maintenance retries Act.
+	pickAdmission                 atomic.Pointer[PickAdmissionFactory]
 	automationActAdmission        atomic.Pointer[func(context.Context, string, string) error]
 	actRestartFilter              atomic.Pointer[CheckpointResumeFilter]
 	restartInputsHeld             sync.Map

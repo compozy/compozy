@@ -88,6 +88,7 @@ func sameJobDefinition(left Job, right Job) bool {
 
 func sameJobDelivery(left, right *Job) bool {
 	return left.TargetInstanceScope == right.TargetInstanceScope &&
+		left.ActionID == right.ActionID && left.ActionLinkedBy == right.ActionLinkedBy &&
 		left.EffectiveDeliveryMode() == right.EffectiveDeliveryMode() &&
 		left.AuthorInstanceID == right.AuthorInstanceID &&
 		left.AuthoredBy == right.AuthoredBy &&

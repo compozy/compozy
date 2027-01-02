@@ -249,6 +249,7 @@ type AutomationJobCreateParams struct {
 	Precheck            *Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string             `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time         `json:"expires_at,omitempty"`
+	ActionID            string             `json:"action_id,omitempty"`
 	DeliveryMode        string             `json:"delivery_mode,omitempty"`
 	RequiredReads       []RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool              `json:"respect_quiet_window,omitempty"`

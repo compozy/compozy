@@ -9,7 +9,9 @@ import {
   toolCallLine,
   toolCallRows,
   toolCallSummaryHasErrors,
+  unreadSources,
   unsatisfiedReadReasonLabel,
+  unsatisfiedReadRows,
   type CheckInToolCall,
 } from "../agent-check-in-tool-calls";
 import {
@@ -152,6 +154,54 @@ describe("agent-check-in-tool-calls [UT-011]", () => {
     );
     expect(unsatisfiedReadReasonLabel("missing_call")).toBe("Required read tool was not called");
     expect(unsatisfiedReadReasonLabel("tool_error")).toBe("Tool call returned an error");
+  });
+
+  it("Should count a read without a result as failed, like the daemon [UT-033]", () => {
+    const calls = [
+      toolCall({ seq: 1, outcome: "error", error_code: "timeout" }),
+      toolCall({ seq: 2, outcome: "cancelled" }),
+      toolCall({ seq: 3, outcome: "unknown" }),
+      toolCall({ seq: 4, outcome: "running" }),
+      toolCall({ seq: 5, access: "write", outcome: "unknown", effect: "maybe" }),
+      toolCall({ seq: 6 }),
+    ];
+
+    expect(summarizeToolCalls(calls).errors).toBe(4);
+    expect(toolCallRows(calls).map(row => [row.failed, row.errorCode])).toEqual([
+      [true, "timeout"],
+      [true, "cancelled"],
+      [true, "unknown"],
+      [true, "running"],
+      [false, undefined],
+      [false, undefined],
+    ]);
+  });
+
+  it("Should give two equal failures one readable row and name each source once [UT-033]", () => {
+    const failed = {
+      read_id: "mcp__sentry__search_issues",
+      reason: "call_incomplete",
+      call_seq: 3,
+      observed: true,
+    };
+    const reads = [failed, { ...failed, call_seq: 4 }, { ...failed, reason: "tool_error" }];
+
+    expect(unsatisfiedReadRows(reads, "en")).toMatchObject([
+      { name: "search issues", server: "sentry", reason: "The tool did not finish the call" },
+      { name: "search issues", server: "sentry", reason: "Tool call returned an error" },
+    ]);
+    expect(
+      unreadSources([...reads, { ...failed, read_id: "mcp__gmail__search_threads" }], "en")
+    ).toBe("sentry and gmail");
+    expect(unsatisfiedReadRows([failed], "pt-BR")[0]?.reason).toBe(
+      "A ferramenta não terminou a chamada"
+    );
+
+    const declared = { read_id: "ana-thread", reason: "expected_args_mismatch" };
+    expect(unsatisfiedReadRows([declared], "en")).toMatchObject([
+      { name: "ana-thread", code: "expected_args_mismatch" },
+    ]);
+    expect(unreadSources([declared], "en")).toBe("");
   });
 });
 

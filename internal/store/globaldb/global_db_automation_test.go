@@ -91,7 +91,7 @@ func TestOpenGlobalDBCreatesAutomationSchemaAndIndexes(t *testing.T) {
 		"author_level",
 		"author_words_json",
 		"author_instance_id",
-		"precheck_json",
+		"precheck_json", "action_id", "action_linked_by",
 	})
 	assertTableColumns(t, globalDB.db, "automation_triggers", []string{
 		"grant_ceiling",
