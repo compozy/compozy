@@ -957,19 +957,23 @@ func TestRestartBlockingQuestion(t *testing.T) {
 		)
 	}
 	for _, tc := range []struct {
-		action                 string
-		done, boundary, cursor bool
+		action                          string
+		done, boundary, cursor, planned bool
 	}{
 		{action: "answer"}, {action: "skip"}, {action: "replace"}, {action: "expire"},
 		{action: "provider done"}, {action: "answer before stop"}, {action: "cancel before stop"},
 		{action: "retry answer"}, {action: "retry skip"},
 		{action: "retry answer", done: true}, {action: "retry skip", done: true},
 		{action: "retry answer", done: true, cursor: true},
+		{action: "retry answer", done: true, planned: true},
 		{action: "retry answer", done: true, boundary: true}, {action: "retry skip", done: true, boundary: true},
 	} {
 		action, name := tc.action, tc.action
 		if tc.done {
 			name += " after provider completion"
+		}
+		if tc.planned {
+			name += " with a failed cursor read and a planned restart before Continue"
 		}
 		if tc.cursor {
 			name += " with a failed delivery cursor read on retry"
@@ -1109,7 +1113,14 @@ func TestRestartBlockingQuestion(t *testing.T) {
 					change.Answer, change.AnswerText = storedClarifyAnswer(answer), clarifyAnswerText(&answer)
 					want = "You asked: Which currency?\nThe operator answered: BRL"
 				}
-				retryRestartQuestion(t, h.manager, row, &change, tc.done, tc.boundary, tc.cursor)
+				if tc.planned {
+					resumed, entry := leaseRestartInput(t, h.manager, row, &change)
+					failed := failRecordedRestartInput(t, h.manager, resumed, &entry, true)
+					restartAfterFailedInput(t, h.manager, failed, &entry, false)
+					retryFailedRestart(t, h.manager, failed)
+				} else {
+					retryRestartQuestion(t, h.manager, row, &change, tc.done, tc.boundary, tc.cursor)
+				}
 			case "answer", "provider done":
 				want = raceRestartAnswers(t, h.manager, scope)
 			case "skip":

@@ -181,17 +181,38 @@ func (m *Manager) unacceptedRestartInput(
 	return row, nil
 }
 
-// Capture precedes stale lease recovery. A recorded synthetic input proves
-// that the new turn started even if the previous daemon missed its receipt.
-func (m *Manager) reconcileRestartDispatch(ctx context.Context, meta *store.SessionMeta) error {
+// A failed dispatch that still permits Continue belongs to the original interruption.
+// A new checkpoint for its local input would make the original claim stale.
+func (m *Manager) reconcileRestartDispatch(ctx context.Context, meta *store.SessionMeta) (bool, error) {
 	repo := m.interruptions()
 	if repo == nil || m.inputQueue == nil {
-		return nil
+		return false, nil
 	}
 	row, err := repo.SessionInterruption(ctx, meta.ID, "")
-	if err != nil || row == nil || row.State != store.InterruptionClaimed {
-		return err
+	if err != nil || row == nil {
+		return false, err
 	}
+	if row.State == store.InterruptionClaimed {
+		return false, m.reconcileClaimedRestartDispatch(ctx, meta, row)
+	}
+	if row.Reason != restartDispatchFailed {
+		return false, nil
+	}
+	events, err := m.Events(ctx, meta.ID, store.EventQuery{
+		Type: restartInterruptedEvent, Limit: 1, Archive: store.EventArchiveUnarchived,
+	})
+	if err != nil || len(events) == 0 || events[0].TurnID != row.TurnID {
+		return false, err
+	}
+	retry, err := m.unrecordedRestartDispatch(ctx, meta, row, events[0].Sequence)
+	return retry != nil, err
+}
+
+// Capture precedes stale lease recovery. A recorded synthetic input proves
+// that the new turn started even if the previous daemon missed its receipt.
+func (m *Manager) reconcileClaimedRestartDispatch(
+	ctx context.Context, meta *store.SessionMeta, row *store.SessionInterruption,
+) error {
 	entry, err := m.inputQueue.Get(ctx, meta.ID, row.InputID)
 	if err != nil || entry.Status != store.SessionInputQueueStatusDispatching || !matchesRestartDispatch(row, &entry) {
 		return err

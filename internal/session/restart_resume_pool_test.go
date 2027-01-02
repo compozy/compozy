@@ -602,16 +602,18 @@ func TestRestartResumePool(t *testing.T) {
 func TestRestartClaimCompetition(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name            string
-		refused, output bool
+		name                     string
+		refused, output, planned bool
 	}{
 		{name: "Should retry a saved continuation after a delivery cursor read fails"},
+		{name: "Should keep Continue after a failed cursor read and a planned restart", planned: true},
+		{name: "Should capture a dispatch with provider output on a planned restart", refused: true, output: true, planned: true},
 		{name: "Should retry a saved continuation after the provider refuses the prompt", refused: true},
 		{name: "Should refuse a retry after provider output despite a dispatch failure", refused: true, output: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			testRecordedRestartFailure(t, tc.refused, tc.output)
+			testRecordedRestartFailure(t, tc.refused, tc.output, tc.planned)
 		})
 	}
 	for _, tc := range []restartDispatchCrash{
@@ -738,7 +740,7 @@ func TestRestartClaimCompetition(t *testing.T) {
 	}
 }
 
-func testRecordedRestartFailure(t *testing.T, refused, output bool) {
+func testRecordedRestartFailure(t *testing.T, refused, output, planned bool) {
 	t.Helper()
 	ctx := t.Context()
 	h, target := interruptedRestartSession(t)
@@ -772,6 +774,9 @@ func testRecordedRestartFailure(t *testing.T, refused, output bool) {
 	h.driver.mu.Lock()
 	h.driver.promptHook = nil
 	h.driver.mu.Unlock()
+	if planned {
+		restartAfterFailedInput(t, m, failed, &entry, output)
+	}
 	if output {
 		_, err := m.ClaimInterruption(ctx, InterruptionClaim{
 			SessionID: target.ID, Actor: restartOperator, InterruptionID: row.ID,
@@ -791,6 +796,61 @@ func testRecordedRestartFailure(t *testing.T, refused, output bool) {
 	if len(calls) != wantCalls || calls[wantCalls-1].TurnID != restartDispatchTurn(row.TurnID, entry.ID) ||
 		calls[wantCalls-1].Message != restartUncertainInput+"finish the work" {
 		t.Fatalf("provider calls = %+v", calls)
+	}
+}
+
+func restartAfterFailedInput(
+	t *testing.T, m *Manager, failed *store.SessionInterruption, entry *store.SessionInputQueueEntry, accepted bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	db := m.inputQueueStore.(*globaldb.GlobalDB)
+	open := func(id string) {
+		t.Helper()
+		if err := db.OpenRestart(ctx, store.DaemonRestart{ID: id, Kind: "planned"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.AttachRestartInterruptions(ctx, id, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("rst-original")
+	if err := m.PrepareDaemonShutdown(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopWithCause(
+		WithDaemonStopActor(ctx),
+		failed.SessionID,
+		CauseShutdown,
+		daemonRestartStopDetail,
+	); err != nil {
+		t.Fatal(err)
+	}
+	simulateDaemonRestart(m)
+	m.SetRestartLedger("rst-planned", time.Time{})
+	open("rst-planned")
+	if err := m.captureStoppedSession(ctx, failed.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	captured, err := m.restartEventExists(ctx, failed.SessionID, entry.TurnID, restartInterruptedEvent)
+	if err != nil || captured != accepted {
+		t.Fatalf("captured dispatch = %t, provider accepted = %t, %v", captured, accepted, err)
+	}
+	if accepted {
+		return
+	}
+	if started, err := m.ResumeInterruptedSession(ctx, failed.SessionID); err != nil || started {
+		t.Fatalf("automatic retry = %t, %v", started, err)
+	}
+	row, err := db.SessionInterruption(ctx, failed.SessionID, "")
+	if err != nil || row == nil || row.ID != failed.ID || row.InputID != failed.InputID ||
+		row.State != store.InterruptionNeedsYou || row.Reason != restartDispatchFailed {
+		t.Fatalf("open interruption = %+v, %v", row, err)
+	}
+	report, err := db.ReadRestartReport(ctx, "rst-planned", nil)
+	if err != nil || len(report.Entries) != 1 || report.Entries[0].InterruptionID != failed.ID ||
+		report.Entries[0].Outcome != store.InterruptionNeedsYou {
+		t.Fatalf("latest report = %+v, %v", report.Entries, err)
 	}
 }
 
