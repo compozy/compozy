@@ -72,7 +72,7 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 	return map[string]any{
 		parentSessionIDPayloadKey: c.ParentSessionID,
 		"distribution": map[string]any{
-			"enabled":            c.DistributionEnabled,
+			enabledKey:           c.DistributionEnabled,
 			"requires_isolation": session.SubagentIsolationWorktree,
 			"computers":          c.Computers,
 		},

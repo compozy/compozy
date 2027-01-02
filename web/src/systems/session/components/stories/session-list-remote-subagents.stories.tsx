@@ -9,6 +9,7 @@ import {
   LOCAL_COMPUTER,
   makeComputerFixture,
 } from "@/systems/computers/mocks/remote-computers-fixtures";
+import { primaryWorkspaceFixture } from "@/systems/workspace/mocks";
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
@@ -51,7 +52,7 @@ const STUDIO_ROWS: SessionPayload[] = [
   minutesAgo(sidebarSession("sess-nightly", "Check the nightly build", "qa", "done"), 9),
 ];
 
-const PROJECTS = [{ id: "ws-product", name: "Product" }];
+const PROJECTS = [{ ...primaryWorkspaceFixture, id: "ws-product", name: "Product" }];
 
 function sourceFixture(
   overrides: Partial<ComputerSessionsSource> & Pick<ComputerSessionsSource, "key" | "name">

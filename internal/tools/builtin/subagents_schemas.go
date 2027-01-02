@@ -18,7 +18,8 @@ const subagentDistributionSchema = `{"type":"object","additionalProperties":fals
  "required":["enabled","requires_isolation","computers"],"properties":{
  "enabled":{"type":"boolean"},"requires_isolation":{"type":"string","enum":["worktree"]},
  "computers":{"type":"array","items":{"type":"object","additionalProperties":false,
- "required":["name","free_slots"],"properties":{"name":{"type":"string"},"free_slots":{"type":"integer","minimum":0}}}}}}`
+ "required":["name","free_slots"],"properties":{
+ "name":{"type":"string"},"free_slots":{"type":"integer","minimum":0}}}}}}`
 
 const subagentDelegateInputSchema = `{
   "type": "object",
