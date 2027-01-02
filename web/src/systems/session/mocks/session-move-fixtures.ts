@@ -67,7 +67,7 @@ const STAGING_BOX = makeComputerFixture({
 export const MOVE_SESSION_TITLE = "Fix flaky checkout spec";
 export const MOVE_PROJECT = "storefront";
 export const MOVE_BRANCH = "fix/checkout-flake";
-export const MOVE_ORIGIN_URL = "github.com/pedro/storefront";
+export const MOVE_ORIGIN_URL = "github.com/acme/storefront";
 
 export const MOVE_MACBOOK: SessionMoveComputer = {
   name: "MacBook",
@@ -93,8 +93,8 @@ function row(
   };
 }
 
-export const MOVE_TARGET_DEVBOX = row(DEVBOX, "/home/pedro/code/storefront");
-export const MOVE_TARGET_STUDIO = row(STUDIO, "/Users/pedro/Code/storefront");
+export const MOVE_TARGET_DEVBOX = row(DEVBOX, "/home/dev/code/storefront");
+export const MOVE_TARGET_STUDIO = row(STUDIO, "/Users/dev/Code/storefront");
 export const MOVE_TARGET_BUILD_EU = row(BUILD_EU, "/srv/code/storefront");
 export const MOVE_TARGET_CI_RUNNER = row(CI_RUNNER, "/home/ci/storefront");
 export const MOVE_TARGET_MAC_MINI = row(MAC_MINI, "/Users/lab/Code/storefront");
@@ -102,7 +102,7 @@ export const MOVE_TARGET_STAGING_BOX = row(STAGING_BOX, null);
 /** `move_target_unavailable` */
 export const MOVE_TARGET_OFFLINE = row(
   WORKSTATION,
-  "/home/pedro/storefront",
+  "/home/dev/storefront",
   "workstation is offline. Last seen 3 hours ago."
 );
 /** `move_unsupported_version` */
@@ -187,7 +187,7 @@ export const MOVE_NOTES_WARNINGS: readonly SessionMoveNote[] = [
 ];
 
 export const MOVE_NOTES_PROJECT_MISSING: readonly SessionMoveNote[] = [
-  { kind: "clone", originUrl: MOVE_ORIGIN_URL, path: "/home/pedro/code/storefront" },
+  { kind: "clone", originUrl: MOVE_ORIGIN_URL, path: "/home/dev/code/storefront" },
   { kind: "ignored-not-copied" },
 ];
 
@@ -351,7 +351,7 @@ export const MOVE_TARGET_DEVBOX_FALLBACK: SessionMoveTargetRow = {
 export const MOVE_TARGET_DEVBOX_CLONE: SessionMoveTargetRow = {
   ...MOVE_TARGET_DEVBOX_DEFAULT,
   projectPath: null,
-  clone: { originUrl: MOVE_ORIGIN_URL, path: "/home/pedro/code/storefront" },
+  clone: { originUrl: MOVE_ORIGIN_URL, path: "/home/dev/code/storefront" },
 };
 
 /** US-009.EC-2: this session's kept worktree on devbox holds the branch. */

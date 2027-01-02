@@ -23,7 +23,7 @@ const meta: Meta<typeof StorybookRouteCanvas> = {
     docs: {
       description: {
         component:
-          "Settings → Desktop apps route stories rendered through the real app shell. Storybook is a browser, so the page also says that the desktop app is required.",
+          "Settings → Desktop apps route stories rendered through the real app shell. Storybook is a browser, so the page asks for the desktop app in each state where agents cannot use apps.",
       },
     },
   },

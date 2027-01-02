@@ -7,9 +7,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"path"
 
 	"github.com/compozy/compozy/internal/agentmemory"
 	"github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/session"
@@ -107,7 +109,9 @@ func (s *instanceMoveState) moveCheckoutStatus(
 	if err != nil {
 		return nil, err
 	}
-	return s.state.worktrees.ProjectMoveStatus(ctx, project.RootDir)
+	// Each registered project gets an identity file, which Git reports as untracked until it is ignored.
+	identity := path.Join(config.DirName, workspace.IdentityFileName)
+	return s.state.worktrees.ProjectMoveStatus(ctx, project.RootDir, identity)
 }
 
 func (s *instanceMoveState) Admit(

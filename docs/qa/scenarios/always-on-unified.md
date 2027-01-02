@@ -417,9 +417,10 @@ Check project boundaries and encoded secrets before the agent leaves the source.
 2. Edit a tracked file in the registered directory. Expect `uncommitted_work`. Commit the change.
 3. Set the upstream to a local branch at the same commit. Expect `unpushed_work` until a remote contains the commit.
 4. Repeat the edit and the local commit in separate moves after freeze. Expect both exports to stop.
-5. Send a discarded JSON event with `\u0026` in a value. Register the decoded value as a test secret.
-6. Expect `move_discarded_event_secret`. Verify the original event digest. Repeat with an escaped key.
-7. Repeat with an escaped test secret in a report or a JSON skill file. Expect no transfer.
+5. Use a project that does not ignore `.compozy/`. Keep only `.compozy/workspace.toml` untracked. Expect no blocker.
+6. Send a discarded JSON event with `\u0026` in a value. Register the decoded value as a test secret.
+7. Expect `move_discarded_event_secret`. Verify the original event digest. Repeat with an escaped key.
+8. Repeat with an escaped test secret in a report or a JSON skill file. Expect no transfer.
 
 Check the move when Cloud or the destination cannot complete a step.
 

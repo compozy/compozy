@@ -97,6 +97,7 @@ const CHECK_TIME = localeFormatter(Intl.DateTimeFormat, {
   day: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 });
 
 /** The next check in the time zone of the person. The daemon sends its time with the checks. */

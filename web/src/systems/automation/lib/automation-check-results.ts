@@ -78,9 +78,11 @@ export function describeQuietChecks(quiet: AutomationQuietChecks, locale = getLo
       ? m.automation_checked_one_time({ count }, { locale })
       : m.automation_checked_times({ count }, { locale });
   }
-  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    since
-  );
+  const time = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hourCycle: "h23",
+  }).format(since);
   return one
     ? m.automation_checked_one_time_since({ count, time }, { locale })
     : m.automation_checked_times_since({ count, time }, { locale });

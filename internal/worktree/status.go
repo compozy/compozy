@@ -32,11 +32,16 @@ func (s *Service) Status(ctx context.Context, workspaceID, id string, refresh bo
 }
 
 // ProjectMoveStatus reads the project checkout without creating a managed worktree or a status cache entry.
-func (s *Service) ProjectMoveStatus(ctx context.Context, root string) (*Status, error) {
+// The owned files are paths below root that CompozyOS writes. They are not work of the project.
+func (s *Service) ProjectMoveStatus(ctx context.Context, root string, owned ...string) (*Status, error) {
 	if err := s.discoverMoveProject(ctx, root); err != nil {
 		return nil, err
 	}
-	parsed, stderr, err := s.readCheckoutStatus(ctx, root, nil, ".")
+	paths := []string{"."}
+	for _, file := range owned {
+		paths = append(paths, ":(exclude,literal)"+file)
+	}
+	parsed, stderr, err := s.readCheckoutStatus(ctx, root, nil, paths...)
 	if err != nil {
 		return nil, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
 	}
