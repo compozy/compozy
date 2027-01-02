@@ -1505,6 +1505,20 @@ func TestInstanceReportPublication(t *testing.T) {
 		}
 	})
 
+	t.Run("Should notify only for a new day card revision", func(t *testing.T) {
+		t.Parallel()
+		report := InstanceReportEvent{
+			Kind:    "activity",
+			Payload: []byte(`{"day_card_notice":true,"title":"Inbox","detail":"Review"}`),
+		}
+		if title, body, err := instanceReportNotification(report); err != nil || title != "Inbox" || body != "Review" {
+			t.Fatal(title, body, err)
+		}
+		report.Payload = []byte(`{"day_card_ref":{"revision":1},"title":"Inbox","detail":"Review"}`)
+		if title, body, err := instanceReportNotification(report); err != nil || title != "" || body != "" {
+			t.Fatal(title, body, err)
+		}
+	})
 	t.Run("Should only notify about changes when a write occurred or could have occurred", func(t *testing.T) {
 		t.Parallel()
 		for _, state := range []string{"done", "waiting", "blocked", "needs_you"} {

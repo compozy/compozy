@@ -1441,6 +1441,15 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 			ExecContext(ctx, `UPDATE agent_instances SET archived_at = NULL WHERE id = 'profile-instance'`); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := database.DB().ExecContext(ctx, `INSERT INTO agent_instance_day_cards
+ (instance_id,day,time_zone,anchor_report_id,revision,sections_json,checked_at,updated_at)
+ VALUES ('profile-instance','2027-01-01','UTC','report',1,'[]','2027-01-01','2027-01-01')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := database.DB().ExecContext(ctx, `INSERT INTO agent_instance_day_card_keys
+ (instance_id,day,key_digest) VALUES ('profile-instance','2027-01-01','digest')`); err != nil {
+			t.Fatal(err)
+		}
 		blockedPlan, err := manager.PrepareDelete(ctx, "growth")
 		if err != nil {
 			t.Fatal(err)
@@ -1599,6 +1608,12 @@ auth = { registration = "pre_registered", issuer_url = "https://example.com", cl
 		deleted, err := manager.Delete(ctx, "growth", deletePlan.Revision)
 		if err != nil {
 			t.Fatalf("Delete() error = %v", err)
+		}
+		var remaining int
+		if err := database.DB().QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM agent_instance_day_cards WHERE instance_id='profile-instance') +
+ (SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id='profile-instance')`).Scan(&remaining); err != nil || remaining != 0 {
+			t.Fatalf("day card rows after profile deletion = %d, %v", remaining, err)
 		}
 		var approvals int
 		if err := database.DB().

@@ -16,10 +16,9 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 	if err != nil {
 		return invalidTriageReply(reply, err), true
 	}
-	var envelope struct {
-		Summary *briefingSummary `json:"summary"`
-	}
+	var envelope Briefing
 	if text == triageQuietReply {
+		envelope.Items = []BriefingItem{}
 		envelope.Summary = &briefingSummary{Title: "Scheduled briefing", Body: "No items matched for this briefing."}
 	} else {
 		err := json.Unmarshal([]byte(text), &envelope, json.RejectUnknownMembers(true))
@@ -29,7 +28,7 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 		}
 	}
 	summary := envelope.Summary
-	if strings.TrimSpace(summary.Title) == "" || strings.TrimSpace(summary.Body) == "" ||
+	if !envelope.validItems() || strings.TrimSpace(summary.Title) == "" || strings.TrimSpace(summary.Body) == "" ||
 		utf8.RuneCountInString(summary.Title) > TriageTitleMaxRunes ||
 		utf8.RuneCountInString(summary.Body) > TriageBodyMaxRunes ||
 		len(summary.ItemKeys) > len(digest.Items) {
@@ -41,14 +40,14 @@ func briefingReply(reply string, digest CheckDigest) (TriageOutcome, bool) {
 		}
 	}
 	payload, err := json.Marshal(struct {
-		Summary  *briefingSummary `json:"summary"`
-		Reason   string           `json:"reason"`
-		Detail   string           `json:"detail"`
-		Title    string           `json:"title"`
-		ItemKeys []string         `json:"item_keys,omitempty"`
-	}{summary, "scheduled_briefing", summary.Body, summary.Title, summary.ItemKeys})
-	if err != nil {
-		return invalidTriageReply(reply, err), true
+		Briefing
+		Reason   string   `json:"reason"`
+		Detail   string   `json:"detail"`
+		Title    string   `json:"title"`
+		ItemKeys []string `json:"item_keys,omitempty"`
+	}{envelope, "scheduled_briefing", summary.Body, summary.Title, summary.ItemKeys})
+	if err != nil || len(payload) > dayCardBytes-512 {
+		return invalidTriageReply(reply, ErrTriageOutputInvalid), true
 	}
 	return TriageOutcome{
 		Result: string(WakeResultReported),

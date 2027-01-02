@@ -305,6 +305,23 @@ type AgentInstanceDailyBudgetUsage struct {
 	Invalid          int64          `json:"invalid"`
 }
 
+type AgentInstanceDayCard struct {
+	InstanceID     string `json:"instance_id"`
+	Day            string `json:"day"`
+	TimeZone       string `json:"time_zone"`
+	AnchorReportID string `json:"anchor_report_id"`
+	Revision       int64  `json:"revision"`
+	SectionsJson   string `json:"sections_json"`
+	CheckedAt      string `json:"checked_at"`
+	UpdatedAt      string `json:"updated_at"`
+}
+
+type AgentInstanceDayCardKey struct {
+	InstanceID string `json:"instance_id"`
+	Day        string `json:"day"`
+	KeyDigest  string `json:"key_digest"`
+}
+
 type AgentInstanceEvent struct {
 	ID                 string         `json:"id"`
 	InstanceID         string         `json:"instance_id"`
@@ -459,6 +476,8 @@ type AgentInstanceWakeState struct {
 	OccurrenceStartedAt  string        `json:"occurrence_started_at"`
 	RotationDueSession   string        `json:"rotation_due_session"`
 	OccurrenceCancelled  int64         `json:"occurrence_cancelled"`
+	OccurrenceDay        string        `json:"occurrence_day"`
+	OccurrenceZone       string        `json:"occurrence_zone"`
 }
 
 type AgentMemoryChange struct {

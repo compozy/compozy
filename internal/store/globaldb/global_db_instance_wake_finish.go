@@ -49,6 +49,14 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			if err != nil {
 				return err
 			}
+			req.Day, req.TimeZone = row.OccurrenceDay, row.OccurrenceZone
+			if req.Day == "" && row.OccurrenceStartedAt != "" {
+				started, err := store.ParseTimestamp(row.OccurrenceStartedAt)
+				if err != nil {
+					return err
+				}
+				req.Day, req.TimeZone = started.In(time.Local).Format(time.DateOnly), time.Local.String()
+			}
 			if err := prepareWakeReport(ctx, q, &req, &instance, row.OccurrenceCancelled != 0); err != nil {
 				return err
 			}
@@ -193,7 +201,7 @@ func insertInstanceWakeReport(ctx context.Context, q *sqlcgen.Queries, req *hear
 	}); err != nil {
 		return err
 	}
-	return nil
+	return mergeBriefingReport(ctx, q, req, reportID, report.Payload)
 }
 
 const instanceWakeCanceledResult = "cancelled" //nolint:misspell // Matches the persisted wake result.

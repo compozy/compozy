@@ -62,6 +62,7 @@ var MobileOperations = slices.Concat(
 )
 
 var mobileSessionOperations = []MobileOperation{
+	{Method: http.MethodGet, Route: "/api/agent-instances/:id/day-cards", Query: []string{"limit"}},
 	// A phone can change only reminder delivery on its paired computer.
 	{Method: http.MethodGet, Route: "/api/settings/always-on", Query: []string{}},
 	{Method: http.MethodPatch, Route: "/api/settings/always-on", Fields: []string{fieldExpectedRevision, "config"},

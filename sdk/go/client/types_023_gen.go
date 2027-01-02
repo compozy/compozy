@@ -4,6 +4,43 @@ package client
 
 import "encoding/json"
 
+// PanelCause is a daemon API value.
+type PanelCause struct {
+	Code   string `json:"code"`
+	Until  string `json:"until,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// PanelCommit is a daemon API value.
+type PanelCommit struct {
+	ID              string `json:"id"`
+	Title           string `json:"title"`
+	Author          string `json:"author"`
+	Status          string `json:"status"`
+	SHA             string `json:"sha,omitempty"`
+	SourceSHA       string `json:"source_sha,omitempty"`
+	SourceBranch    string `json:"source_branch,omitempty"`
+	BaseCommitID    string `json:"base_commit_id,omitempty"`
+	ConflictsWithID string `json:"conflicts_with_id,omitempty"`
+	Tag             string `json:"tag,omitempty"`
+	Trailer         string `json:"trailer,omitempty"`
+	At              *int64 `json:"at,omitempty"`
+	TimeLabel       string `json:"time_label,omitempty"`
+	Files           *int   `json:"files,omitempty"`
+	Added           *int   `json:"added,omitempty"`
+	Removed         *int   `json:"removed,omitempty"`
+	ConflictCount   *int   `json:"conflict_count,omitempty"`
+	ConflictSummary string `json:"conflict_summary,omitempty"`
+	Body            string `json:"body,omitempty"`
+}
+
+// PanelConfirmation is a daemon API value.
+type PanelConfirmation struct {
+	Title       string `json:"title"`
+	Body        string `json:"body"`
+	ActionLabel string `json:"action_label"`
+}
+
 // PanelDescriptor is a daemon API value.
 type PanelDescriptor struct {
 	ID          string      `json:"id"`
@@ -405,46 +442,4 @@ type PanelState struct {
 type PanelStop struct {
 	Code  string `json:"code"`
 	Label string `json:"label,omitempty"`
-}
-
-// PanelSubmit is a daemon API value.
-type PanelSubmit struct {
-	Action PanelAction `json:"action"`
-	Field  string      `json:"field,omitempty"`
-}
-
-// PanelTab is a daemon API value.
-type PanelTab struct {
-	ID       string       `json:"id"`
-	Title    string       `json:"title"`
-	Badge    *int         `json:"badge,omitempty"`
-	Blocks   []PanelBlock `json:"blocks"`
-	Deferred bool         `json:"deferred,omitzero"`
-	Unread   bool         `json:"unread,omitzero"`
-}
-
-// PanelWindow is a daemon API value.
-type PanelWindow struct {
-	First      int64 `json:"first"`
-	Last       int64 `json:"last"`
-	Total      int64 `json:"total"`
-	HasEarlier bool  `json:"has_earlier"`
-}
-
-// ParentClosePolicy is a daemon API value.
-type ParentClosePolicy string
-
-// PartsPatch is a daemon API value.
-type PartsPatch struct {
-	BaseSequence int64 `json:"base_sequence"`
-	BaseCount    int   `json:"base_count"`
-	PartCount    int   `json:"part_count"`
-	Indexes      []int `json:"indexes"`
-}
-
-// PatchComputerRequest is a daemon API value.
-type PatchComputerRequest struct {
-	Name    *string `json:"name,omitempty"`
-	Enabled *bool   `json:"enabled,omitempty"`
-	Weight  *int    `json:"load_balancing_weight,omitempty"`
 }

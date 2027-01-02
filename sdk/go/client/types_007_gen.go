@@ -7,6 +7,27 @@ import (
 	"time"
 )
 
+// CaseOutcome is a daemon API value.
+type CaseOutcome struct {
+	Kind      string        `json:"kind"`
+	Strength  int           `json:"strength"`
+	Label     string        `json:"label,omitempty"`
+	Artifact  *CaseArtifact `json:"artifact,omitempty"`
+	URL       string        `json:"url,omitempty"`
+	At        string        `json:"at,omitempty"`
+	AttemptID string        `json:"attempt_id,omitempty"`
+	Note      string        `json:"note,omitempty"`
+	StatedBy  string        `json:"stated_by"`
+	Evidence  string        `json:"evidence"`
+}
+
+// CaseOutcomeRequest is a daemon API value.
+type CaseOutcomeRequest struct {
+	Kind           string `json:"kind"`
+	Note           string `json:"note,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 // CasePage is a daemon API value.
 type CasePage struct {
 	Cases           []CaseSummary `json:"cases"`
@@ -421,20 +442,4 @@ type ClarificationPendingPayload struct {
 // ClarificationsResponse is a daemon API value.
 type ClarificationsResponse struct {
 	Clarifications []ClarificationPendingPayload `json:"clarifications"`
-}
-
-// ClarifyAnswer is a daemon API value.
-type ClarifyAnswer struct {
-	Choice         *int                `json:"choice"`
-	ChoiceIndices  []int               `json:"choice_indices"`
-	Text           string              `json:"text"`
-	Fallback       bool                `json:"fallback"`
-	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
-	Canceled       bool                `json:"canceled,omitzero"`
-	Outcome        string              `json:"outcome,omitempty"`
-	InteractionID  string              `json:"interaction_id,omitempty"`
-	RequestID      string              `json:"request_id,omitempty"`
-	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
-	ResolvedBy     string              `json:"resolved_by,omitempty"`
-	ResolvedAt     *time.Time          `json:"resolved_at,omitempty"`
 }

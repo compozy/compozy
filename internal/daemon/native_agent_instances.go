@@ -70,6 +70,7 @@ func (n *daemonNativeTools) agentInstanceBindings() map[toolspkg.ToolID]nativeTo
 		toolspkg.ToolIDAgentInstanceProposalPick,
 		toolspkg.ToolIDAgentInstanceProposalSnooze,
 		toolspkg.ToolIDAgentInstanceProposalUnsnooze,
+		toolspkg.ToolIDAgentInstanceDayCards,
 		toolspkg.ToolIDAgentInstanceReports,
 		toolspkg.ToolIDAgentActivity,
 		toolspkg.ToolIDAgentDeliveries,
@@ -220,6 +221,12 @@ func executeNativeInstanceAction(
 		return nativeInstanceAway(ctx, api, instance.ID)
 	case "mark_seen":
 		return nativeInstanceMarkSeen(ctx, api, instance.ID)
+	case nativeInstanceActionDayCards:
+		cards, err := api.DayCards(ctx, instance.ID, input.Limit)
+		if err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		return structuredResult(cards, "Instance day cards")
 	case nativeInstanceActionCheckIns:
 		return nativeInstanceCheckIns(ctx, api, instance.ID, input)
 	case "pause":
@@ -379,6 +386,7 @@ const (
 	nativeInstanceActionUnarchive     = "unarchive"
 	nativeInstanceActionCheck         = "check"
 	nativeInstanceActionGet           = "get"
+	nativeInstanceActionDayCards      = "day_cards"
 	nativeInstanceActionCheckIns      = "check_ins"
 	nativeInstanceActionDecisions     = "decisions"
 	nativeInstanceActionAlwaysAsk     = "always_ask"

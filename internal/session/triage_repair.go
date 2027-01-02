@@ -36,3 +36,18 @@ func (d *TriageDispatcher) repairProposals(ctx context.Context, id string, keys 
 	result, denied, err := d.triageTurn(ctx, id, repairPrompt(target)+string(data))
 	return result.Text, denied, err
 }
+
+func briefingOutput(evidence bool) string {
+	output := `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
+		`You can add top-level items beside summary. Include at most 20 items. ` +
+		`Each item needs title and state (pending, info or done). ` +
+		`Only item titles can exceed the summary title limit. Limit item titles to 200 characters. ` +
+		`Reuse key from present_items for the same item. Include resource_ref only from read_evidence. ` +
+		`Use "proposals" for actionable items. `
+	if evidence {
+		output += `Set "quiet" to true for an empty briefing. `
+	} else {
+		output += "Return NOTHING_TO_REPORT only for an empty briefing. "
+	}
+	return output
+}

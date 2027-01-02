@@ -4,6 +4,37 @@ package client
 
 import "time"
 
+// ExtensionKitChangePayload is a daemon API value.
+type ExtensionKitChangePayload struct {
+	Kind   ResourceKind       `json:"kind"`
+	ID     string             `json:"id"`
+	Name   string             `json:"name"`
+	Change ExtensionKitChange `json:"change"`
+}
+
+// ExtensionKitItemPayload is a daemon API value.
+type ExtensionKitItemPayload struct {
+	Kind ResourceKind `json:"kind"`
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	Live bool         `json:"live"`
+}
+
+// ExtensionLogPayload is a daemon API value.
+type ExtensionLogPayload struct {
+	Sequence       int64     `json:"sequence"`
+	Timestamp      time.Time `json:"timestamp"`
+	Message        string    `json:"message"`
+	GenerationHash string    `json:"generation_hash,omitempty"`
+	StreamEpoch    string    `json:"stream_epoch"`
+}
+
+// ExtensionLogsResponse is a daemon API value.
+type ExtensionLogsResponse struct {
+	Logs        []ExtensionLogPayload `json:"logs"`
+	StreamEpoch string                `json:"stream_epoch"`
+}
+
 // ExtensionPayload is a daemon API value.
 type ExtensionPayload struct {
 	TranscriptComponents []ExtensionComponent              `json:"transcript_components,omitempty"`
@@ -413,34 +444,4 @@ type FinishedSessionDayPayload struct {
 // FinishedSessionsSummaryResponse is a daemon API value.
 type FinishedSessionsSummaryResponse struct {
 	Days []FinishedSessionDayPayload `json:"days"`
-}
-
-// FireLimitConfig is a daemon API value.
-type FireLimitConfig struct {
-	Max    int    `json:"max"`
-	Window string `json:"window"`
-}
-
-// FirstTaskCatalog is a daemon API value.
-type FirstTaskCatalog struct {
-	ReadOnlySupported  bool              `json:"read_only_supported"`
-	AlternateProviders []string          `json:"alternate_providers"`
-	Workspace          string            `json:"workspace"`
-	Provider           string            `json:"provider"`
-	Model              string            `json:"model"`
-	CreditNotice       string            `json:"credit_notice"`
-	FileBytes          int               `json:"file_bytes"`
-	Tasks              []FirstTaskOption `json:"tasks"`
-}
-
-// FirstTaskOption is a daemon API value.
-type FirstTaskOption struct {
-	ID        string   `json:"id"`
-	Goal      string   `json:"goal"`
-	GoalTitle string   `json:"goal_title"`
-	Title     string   `json:"title"`
-	Input     string   `json:"input"`
-	Reads     []string `json:"reads"`
-	Notice    string   `json:"notice,omitempty"`
-	PreviewID string   `json:"preview_id"`
 }

@@ -8748,10 +8748,12 @@ func addProviderQuotaWaitSchemas(t *testing.T, baseline map[string]any) {
 		"type":     "object",
 		"required": []any{"attempt", "message_waiting", "provider", "since", "state"},
 		"properties": map[string]any{
-			"attempt":         map[string]any{"type": "integer"},
-			"message_waiting": map[string]any{"type": "boolean"},
-			"provider":        map[string]any{"type": "string"},
-			"since":           map[string]any{"type": "string", "format": "date-time"},
+			"all_limited":       map[string]any{"type": "boolean"},
+			"attempt":           map[string]any{"type": "integer"},
+			"message_waiting":   map[string]any{"type": "boolean"},
+			"next_selection_at": map[string]any{"type": "string", "format": "date-time", "nullable": true},
+			"provider":          map[string]any{"type": "string"},
+			"since":             map[string]any{"type": "string", "format": "date-time"},
 			"state": map[string]any{
 				"type": "string",
 				"enum": []any{"waiting", "resume_off", "continuing", "attempts_ended"},

@@ -124,6 +124,14 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 			return agentinstance.ListQuery{}, err
 		}
 	}
+	if action == nativeInstanceActionDayCards {
+		if input.Limit == 0 {
+			input.Limit = agentinstance.DefaultDayCardLimit
+		}
+		if input.Limit < 1 || input.Limit > agentinstance.MaxDayCardLimit {
+			return agentinstance.ListQuery{}, errors.New("The day card limit must be from 1 to 90.")
+		}
+	}
 	if input.Limit == 0 {
 		input.Limit = 50
 	}
@@ -243,7 +251,7 @@ func nativeInstanceReadOnly(verb, action string) bool {
 	return verb == "check_dry_run" || verb == "occurrence" || action == nativeInstanceActionReports ||
 		action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
-		action == nativeInstanceActionCheckIns
+		action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns
 }
 
 // nativeInstanceAuthorityVerb maps a native instance action to the authority verb it must hold.
@@ -251,7 +259,7 @@ func nativeInstanceAuthorityVerb(input nativeInstanceInput, action string) (stri
 	switch {
 	case action == nativeInstanceActionGet || action == nativeInstanceActionProposalKinds ||
 		action == nativeInstanceActionDecisions || action == nativeInstanceActionAlwaysAsk ||
-		action == nativeInstanceActionCheckIns:
+		action == nativeInstanceActionDayCards || action == nativeInstanceActionCheckIns:
 		return nativeInstanceActionReports, nil
 	case action == "checks":
 		if input.Enabled == nil {
