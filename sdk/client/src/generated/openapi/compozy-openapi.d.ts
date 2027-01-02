@@ -21533,7 +21533,7 @@ export interface components {
       key?: string;
       menu?: string[];
       snapshot_id?: string;
-      text?: string;
+      text?: string | null;
       window_id?: string;
     };
     NativeAppPermission: {

@@ -9,3 +9,7 @@ CREATE TABLE native_app_grants (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (profile_id, workspace_id, agent_name, platform, app_id)
 );
+
+CREATE TABLE native_app_stops (
+    session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE
+);

@@ -415,6 +415,7 @@ func TestNoticeDelivery(t *testing.T) { // UT-023
 		t.Parallel()
 		f := newPushFixture()
 		f.phones.recipients = append(f.phones.recipients, mobilepush.Recipient{DeviceID: "other"})
+		f.phones.recipients = append(f.phones.recipients, mobilepush.Recipient{DeviceID: "uncertain"})
 		q := new(noticeQueue)
 		q.add("a", now)
 		q.add("b", now)
@@ -424,7 +425,8 @@ func TestNoticeDelivery(t *testing.T) { // UT-023
 		}
 		f.relay.outcomes = []remoteproto.PushDeviceOutcome{
 			{DeviceID: "dev_phone", State: remoteproto.PushStateProviderAccepted},
-			{DeviceID: "other", State: remoteproto.PushStateDropped},
+			{DeviceID: "other", State: remoteproto.PushStateDropped, Reason: remoteproto.PushReasonExpired},
+			{DeviceID: "uncertain", State: remoteproto.PushStateDropped, Reason: remoteproto.PushReasonDeliveryUnknown},
 		}
 		later := now.Add(25 * time.Hour)
 		q.stopBeforeClaim = true

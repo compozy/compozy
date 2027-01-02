@@ -226,6 +226,15 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 4. Mute the computer on that phone. Send another notice. Neither phone receives it.
 5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.
 
+## Delivery order and interrupted sends on staging
+
+1. Start two Cloud workers. Submit a question and a notice for the same phone.
+2. Delay the provider response to the question. Check that neither worker sends the notice during this delay.
+3. Return a temporary error. Check that the notice can proceed before the next scheduled retry.
+4. Send another notice. Stop Cloud after provider acceptance and before Cloud records the result.
+5. Restart Cloud after 11 minutes. Check for `delivery_unknown` in the receipt.
+6. Reconnect the computer after 25 hours. Check that the summary excludes that notice for this phone.
+
 ## Agent notice recovery
 
 1. Enable **Agent notices** on two phones. Enable the same switch in Settings on the computer.

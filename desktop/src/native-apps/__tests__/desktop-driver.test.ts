@@ -1,10 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExecutableTargets, executableID } from "../executable-target";
+import { DesktopInput } from "../relay";
+import { watchInput, type InputObserver } from "../detector";
 import { DesktopDriver } from "../desktop-driver";
 import { capabilityManifest, type Call, type Fields } from "../bounded-service";
 import { processIdentity } from "../target";
 import type { App, Command } from "../protocol";
+
+vi.mock("../detector", async importOriginal => ({
+  ...(await importOriginal<typeof import("../detector")>()),
+  watchInput: vi.fn(),
+}));
+vi.mock("../../browser/uds-transport", () => ({ openNativeAppTransport: vi.fn() }));
+vi.mock("../x11", async importOriginal => ({
+  ...(await importOriginal<typeof import("../x11")>()),
+  environmentRefusal: () => undefined,
+}));
 
 const service = vi.hoisted(() => ({
   call: vi.fn<Call>(),
@@ -136,6 +148,72 @@ describe("DesktopDriver", () => {
     service.manifests.length = 0;
     service.close.mockReset();
     vi.mocked(processIdentity).mockReset().mockResolvedValue(identity);
+  });
+
+  it("replaces a failed observer once on the same relay and waits for fresh quiet time", async () => {
+    vi.useFakeTimers();
+    const physical = vi.fn();
+    const relay = new DesktopInput(physical, "resources");
+    const observers: InputObserver[] = [];
+    const retire = vi.fn();
+    vi.mocked(watchInput).mockImplementation((_directory, observer) => {
+      observers.push(observer);
+      return retire;
+    });
+    const close = vi.spyOn(DesktopDriver.prototype, "close").mockResolvedValue(undefined);
+    const status = vi.spyOn(DesktopDriver.prototype, "status").mockImplementation(async ready => ({
+      state: ready() ? "ready" : "driver_stopped",
+      apps: [],
+    }));
+    const execute = vi
+      .spyOn(DesktopDriver.prototype, "execute")
+      .mockResolvedValue({ effect: "confirmed" });
+    const poll = { op: "status", quiet_ms: 3000 } as const;
+    const open = { ...request, op: "open", quiet_ms: 3000 } as const;
+    try {
+      await relay.run(poll);
+      const first = observers[0];
+      if (!first) throw new Error("missing observer");
+      first.ready();
+      await relay.run(poll);
+      first.unavailable();
+      expect(physical).toHaveBeenCalledOnce();
+      expect(retire).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(999);
+      await relay.run(open);
+      expect(observers).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      await Promise.all([relay.run(poll), relay.run(poll)]);
+      expect(observers).toHaveLength(2);
+      expect(status.mock.contexts.at(-1)).not.toBe(status.mock.contexts[0]);
+      first.ready();
+      vi.advanceTimersByTime(4000);
+      await relay.run(open);
+      expect(execute).not.toHaveBeenCalled();
+      const second = observers[1];
+      if (!second) throw new Error("missing replacement observer");
+      second.ready();
+      vi.advanceTimersByTime(2999);
+      await expect(relay.run(open)).rejects.toThrow("operator_active");
+      expect(execute).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await expect(relay.run(open)).resolves.toEqual({ effect: "confirmed" });
+      expect(execute).toHaveBeenCalledOnce();
+    } finally {
+      relay.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears a field with an explicit empty value", async () => {
+    const { driver, snapshot, writes } = fixture();
+    const command = await snapshot();
+    const result = await driver.execute({ ...command, action: "set_value", text: "" }, vi.fn());
+    expect(result.effect).toBe("confirmed");
+    expect(writes).toEqual([
+      { name: "set_value", args: { pid: 71, element_token: "s00000002:0", value: "" } },
+    ]);
   });
 
   it("lists installed apps without process metadata and names missing permissions", async () => {

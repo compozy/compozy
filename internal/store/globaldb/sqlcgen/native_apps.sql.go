@@ -9,6 +9,18 @@ import (
 	"context"
 )
 
+const clearNativeAppStop = `-- name: ClearNativeAppStop :execrows
+DELETE FROM native_app_stops WHERE session_id = ?
+`
+
+func (q *Queries) ClearNativeAppStop(ctx context.Context, sessionID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, clearNativeAppStop, sessionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteNativeAppGrant = `-- name: DeleteNativeAppGrant :exec
 DELETE FROM native_app_grants
 WHERE profile_id = ? AND workspace_id = ? AND agent_name = ? AND platform = ? AND app_id = ?
@@ -83,6 +95,42 @@ func (q *Queries) ListNativeAppGrants(ctx context.Context, arg ListNativeAppGran
 	return items, nil
 }
 
+const listNativeAppStops = `-- name: ListNativeAppStops :many
+SELECT h.session_id, s.workspace_id, s.agent_name
+FROM native_app_stops h JOIN sessions s ON s.id = h.session_id
+WHERE s.profile_id = ?
+ORDER BY h.session_id
+`
+
+type ListNativeAppStopsRow struct {
+	SessionID   string `json:"session_id"`
+	WorkspaceID string `json:"workspace_id"`
+	AgentName   string `json:"agent_name"`
+}
+
+func (q *Queries) ListNativeAppStops(ctx context.Context, profileID string) ([]ListNativeAppStopsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNativeAppStops, profileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNativeAppStopsRow{}
+	for rows.Next() {
+		var i ListNativeAppStopsRow
+		if err := rows.Scan(&i.SessionID, &i.WorkspaceID, &i.AgentName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProfileNativeAppGrants = `-- name: ListProfileNativeAppGrants :many
 SELECT profile_id, workspace_id, agent_name, platform, app_id, display_name, access, created_at FROM native_app_grants
 WHERE profile_id = ?
@@ -121,6 +169,17 @@ func (q *Queries) ListProfileNativeAppGrants(ctx context.Context, profileID stri
 	return items, nil
 }
 
+const nativeAppStopped = `-- name: NativeAppStopped :one
+SELECT COUNT(*) FROM native_app_stops WHERE session_id = ?
+`
+
+func (q *Queries) NativeAppStopped(ctx context.Context, sessionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nativeAppStopped, sessionID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const putNativeAppGrant = `-- name: PutNativeAppGrant :exec
 INSERT INTO native_app_grants (profile_id, workspace_id, agent_name, platform, app_id, display_name, access, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -150,5 +209,15 @@ func (q *Queries) PutNativeAppGrant(ctx context.Context, arg PutNativeAppGrantPa
 		arg.Access,
 		arg.CreatedAt,
 	)
+	return err
+}
+
+const stopNativeApps = `-- name: StopNativeApps :exec
+INSERT OR IGNORE INTO native_app_stops(session_id)
+SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(CAST(?1 AS TEXT)))
+`
+
+func (q *Queries) StopNativeApps(ctx context.Context, ids string) error {
+	_, err := q.db.ExecContext(ctx, stopNativeApps, ids)
 	return err
 }

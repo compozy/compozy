@@ -1,8 +1,7 @@
 package nativeapps
 
 import (
-	"cmp"
-	"slices"
+	"context"
 	"time"
 )
 
@@ -37,7 +36,7 @@ func (s *Service) clearActivityLocked() {
 	}
 }
 
-// PromptRunChanged keeps the stop notice until the next run, even if that run never uses an app.
+// A run transition retires its snapshot but cannot release a session hold.
 func (s *Service) PromptRunChanged(sessionID, runID string, active bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -45,22 +44,17 @@ func (s *Service) PromptRunChanged(sessionID, runID string, active bool) {
 	if !ok || active && run.id == runID || !active && run.id != runID {
 		return
 	}
-	s.retireLocked(sessionID, !active && run.stopped)
+	s.retireLocked(sessionID)
 }
 
-func (s *Service) retireLocked(id string, keepStop bool) {
+func (s *Service) retireLocked(id string) {
 	if s.active != nil && s.active.SessionID == id {
 		s.clearActivityLocked()
 	}
 	if s.latest != nil && s.latest.scope.SessionID == id {
 		s.latest = nil
 	}
-	if !keepStop {
-		if s.runs[id].stopped {
-			s.changedLocked(id)
-		}
-		delete(s.runs, id)
-	}
+	delete(s.runs, id)
 }
 
 func (s *Service) beginActivityLocked(a Scope, op string, in Input, apps []App) {
@@ -126,7 +120,7 @@ func (s *Service) refreshActivityLocked() {
 	}
 }
 
-func (s *Service) operatorStatusLocked(profile string, status *Status) {
+func (s *Service) operatorStatusLocked(ctx context.Context, profile string, status *Status) {
 	if s.active != nil && s.runs[s.active.SessionID].profileID == profile {
 		if !s.activityUntil.IsZero() && !time.Now().Before(s.activityUntil) {
 			s.clearActivityLocked()
@@ -136,11 +130,13 @@ func (s *Service) operatorStatusLocked(profile string, status *Status) {
 			status.Active = &item
 		}
 	}
-	status.Stopped = []StoppedRun{}
-	for _, run := range s.runs {
-		if run.stopped && run.profileID == profile {
-			status.Stopped = append(status.Stopped, run.owner)
-		}
+	if s.store == nil {
+		return
 	}
-	slices.SortFunc(status.Stopped, func(a, b StoppedRun) int { return cmp.Compare(a.SessionID, b.SessionID) })
+	stops, err := s.store.NativeAppStops(ctx, profile)
+	if err != nil {
+		status.State = "store_unavailable"
+		return
+	}
+	status.Stopped = stops
 }

@@ -17,3 +17,19 @@ DO UPDATE SET display_name = excluded.display_name, access = excluded.access;
 -- name: DeleteNativeAppGrant :exec
 DELETE FROM native_app_grants
 WHERE profile_id = ? AND workspace_id = ? AND agent_name = ? AND platform = ? AND app_id = ?;
+
+-- name: StopNativeApps :exec
+INSERT OR IGNORE INTO native_app_stops(session_id)
+SELECT id FROM sessions WHERE id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT)));
+
+-- name: ClearNativeAppStop :execrows
+DELETE FROM native_app_stops WHERE session_id = ?;
+
+-- name: NativeAppStopped :one
+SELECT COUNT(*) FROM native_app_stops WHERE session_id = ?;
+
+-- name: ListNativeAppStops :many
+SELECT h.session_id, s.workspace_id, s.agent_name
+FROM native_app_stops h JOIN sessions s ON s.id = h.session_id
+WHERE s.profile_id = ?
+ORDER BY h.session_id;

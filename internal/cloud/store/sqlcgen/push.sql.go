@@ -51,9 +51,15 @@ SET state = 'sending', attempts = outbox.attempts + 1, next_attempt_at = $1
 FROM (
     SELECT candidate.id FROM push_outbox AS candidate
     WHERE candidate.state IN ('queued', 'sending') AND candidate.next_attempt_at <= $2
+        AND (candidate.kind <> 'notice' OR NOT EXISTS (
+            SELECT 1 FROM push_outbox AS priority
+            WHERE priority.device_id = candidate.device_id AND priority.kind = 'needs_you'
+                AND (priority.state = 'sending'
+                    OR (priority.state = 'queued' AND priority.next_attempt_at <= $2))
+        ))
     ORDER BY candidate.next_attempt_at, candidate.id
     LIMIT $3
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF candidate SKIP LOCKED
 ) AS due
 WHERE outbox.id = due.id
 RETURNING outbox.id, outbox.event_id, outbox.device_id, outbox.account_id, outbox.computer_id, outbox.session_id,
@@ -208,7 +214,9 @@ func (q *Queries) DropDevicePushAlerts(ctx context.Context, arg DropDevicePushAl
 }
 
 const expirePushOutbox = `-- name: ExpirePushOutbox :execrows
-UPDATE push_outbox SET state = 'dropped', reason = 'expired', payload = NULL, terminal_at = $1
+UPDATE push_outbox SET state = 'dropped',
+    reason = CASE WHEN kind = 'notice' AND state = 'sending' THEN 'delivery_unknown' ELSE 'expired' END,
+    payload = NULL, terminal_at = $1
 WHERE state IN ('queued', 'sending') AND created_at <= $2
 `
 
@@ -506,7 +514,7 @@ func (q *Queries) PushOutboxState(ctx context.Context, arg PushOutboxStateParams
 }
 
 const pushOutcome = `-- name: PushOutcome :many
-SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code,
+SELECT outbox.device_id, outbox.state, outbox.reason, outbox.provider_code, outbox.kind, outbox.attempts,
     COALESCE(registration.platform, '')::text AS platform
 FROM push_outbox AS outbox
 LEFT JOIN push_registrations AS registration ON registration.device_id = outbox.device_id
@@ -524,6 +532,8 @@ type PushOutcomeRow struct {
 	State        string
 	Reason       pgtype.Text
 	ProviderCode pgtype.Text
+	Kind         string
+	Attempts     int32
 	Platform     string
 }
 
@@ -541,6 +551,8 @@ func (q *Queries) PushOutcome(ctx context.Context, arg PushOutcomeParams) ([]Pus
 			&i.State,
 			&i.Reason,
 			&i.ProviderCode,
+			&i.Kind,
+			&i.Attempts,
 			&i.Platform,
 		); err != nil {
 			return nil, err

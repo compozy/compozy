@@ -363,9 +363,15 @@ func (q *Queries) PushOutcome(
 	}
 	outcomes := make([]remoteproto.PushDeviceOutcome, 0, len(rows))
 	for _, row := range rows {
+		reason := row.Reason.String
+		// A later drop cannot prove that an earlier provider attempt failed.
+		if row.Kind == remoteproto.PushKindNotice && row.State == remoteproto.PushStateDropped &&
+			(row.Attempts > 1 || row.ProviderCode.Valid) {
+			reason = remoteproto.PushReasonDeliveryUnknown
+		}
 		outcomes = append(outcomes, remoteproto.PushDeviceOutcome{
 			DeviceID: remoteproto.DeviceID(row.DeviceID), State: publicPushState(row.State),
-			Reason: row.Reason.String, ProviderCode: row.ProviderCode.String, Platform: row.Platform,
+			Reason: reason, ProviderCode: row.ProviderCode.String, Platform: row.Platform,
 		})
 	}
 	return outcomes, nil
