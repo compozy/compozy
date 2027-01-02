@@ -104,6 +104,7 @@ function modelFixture(
     onChange: vi.fn(),
     onSpeedChange: vi.fn(),
     onUseDefault: vi.fn(),
+    reserve: { routes: [], fixedByConfig: false, onChange: vi.fn() },
     providerOptions: [{ id: "claude", name: "Claude", runtime_provider: "claude" }],
     providersLoading: false,
     providerSourceError: null,
@@ -587,7 +588,7 @@ describe("AgentProfileHome", () => {
         model: modelFixture({
           providerOptions: [],
           providerSourceError: "Couldn't load providers",
-          conflictMessage: "This agent changed somewhere else. Pick the model again.",
+          conflictMessage: "This agent changed somewhere else. Make your change again.",
           onRetryProviderSource,
         }),
       })
@@ -613,6 +614,54 @@ describe("AgentProfileHome", () => {
     const row = screen.getByTestId("agent-setup-model");
     expect(within(row).getByTestId("agent-setup-model-select")).toHaveTextContent("Opus");
     expect(within(row).queryByRole("button", { name: "Use default" })).not.toBeInTheDocument();
+    const reserve = screen.getByTestId("agent-setup-reserve");
+    expect(within(reserve).queryByRole("button", { name: "Add a reserve model" })).toBeNull();
+  });
+
+  const reserveOf = (
+    routes: UseAgentRuntimeEditorResult["reserve"]["routes"],
+    onChange = vi.fn(),
+    fixedByConfig = false
+  ) => pageFixture({ model: modelFixture({ reserve: { routes, fixedByConfig, onChange } }) });
+
+  it("Should add a reserve model when its model is picked, not before", async () => {
+    const onChange = vi.fn();
+    renderHome(reserveOf([], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    expect(section).toHaveTextContent(
+      "No reserve models. The agent waits until the model returns."
+    );
+
+    const user = userEvent.setup();
+    await user.click(within(section).getByRole("button", { name: "Add a reserve model" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(within(section).getByTestId("agent-setup-reserve-select-1"));
+    const popup = await screen.findByTestId("runtime-selector-popup");
+    await waitFor(() => expect(popup).toBeVisible());
+    const sonnet = popup.querySelector<HTMLElement>('[data-model="sonnet"]');
+    if (!sonnet) throw new Error("Missing Sonnet row");
+    await user.click(sonnet);
+    expect(onChange).toHaveBeenCalledWith([{ provider: "claude", model: "sonnet" }]);
+  });
+
+  it("Should remove one reserve model and keep the focus in the list", async () => {
+    const onChange = vi.fn();
+    const sonnet = { provider: "claude", model: "sonnet" };
+    renderHome(reserveOf([{ provider: "claude", model: "opus" }, sonnet], onChange));
+    const section = screen.getByTestId("agent-setup-reserve");
+    await userEvent
+      .setup()
+      .click(within(section).getByRole("button", { name: "Remove reserve model 1" }));
+    expect(onChange).toHaveBeenCalledWith([sonnet]);
+    expect(within(section).getByRole("button", { name: "Add a reserve model" })).toHaveFocus();
+  });
+
+  it("Should only show reserve models that the configuration file sets", () => {
+    renderHome(reserveOf([{ provider: "claude", model: "sonnet" }], vi.fn(), true));
+    const section = screen.getByTestId("agent-setup-reserve");
+    expect(section).toHaveTextContent("Set in the configuration file.");
+    expect(within(section).getByTestId("agent-setup-reserve-select-1")).toHaveTextContent("Sonnet");
+    expect(within(section).queryByRole("button", { name: /Remove|Add/ })).toBeNull();
   });
 });
 

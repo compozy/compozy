@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
-import { ArrowRightLeft, Hourglass } from "@compozy/ui/icons";
+import { ArrowRightLeft, Hourglass, Plus } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, AlertTitle, Button, Spinner } from "@compozy/ui";
 
@@ -13,6 +13,8 @@ export interface SessionQuotaWaitNoticeProps {
   accounts: SessionQuotaAccounts;
   /** Opens the handoff to another agent; omitted where no dialog can open. */
   onContinueWithAgent?: () => void;
+  /** Opens the list of reserve models; omitted when a model there would have no effect. */
+  onAddReserveModel?: () => void;
   /** Stops the wait; omitted when the reader cannot act on the session. */
   onCancel?: () => void;
   /** The request to stop the wait is on the wire. */
@@ -21,20 +23,23 @@ export interface SessionQuotaWaitNoticeProps {
 
 /**
  * The session has no quota and waits, so nothing in the operator's work failed: the notice takes the
- * place of the refusal's error. It says what happens next and when, and offers the two ways out.
+ * place of the refusal's error. It says what happens next and when, and offers the ways out.
  * The daemon owns the state, and the notice stays until the daemon says that the wait ended.
  */
 export function SessionQuotaWaitNotice({
   wait,
   accounts,
   onContinueWithAgent,
+  onAddReserveModel,
   onCancel,
   isCanceling = false,
 }: SessionQuotaWaitNoticeProps) {
   const locale = useLocale();
-  const now = useQuotaWaitClock(wait.state !== "continuing" && Boolean(wait.until));
+  const back = wait.all_limited ? wait.next_selection_at : wait.until;
+  const now = useQuotaWaitClock(wait.state !== "continuing" && Boolean(back));
   const { title, text, busy, cancelable } = sessionQuotaNotice(wait, accounts, now, locale);
   const canContinue = !busy && onContinueWithAgent !== undefined;
+  const canAddReserve = !busy && !wait.all_limited && onAddReserveModel !== undefined;
   const canCancel = cancelable && onCancel !== undefined;
 
   return (
@@ -56,7 +61,7 @@ export function SessionQuotaWaitNotice({
         {title}
       </AlertTitle>
       <AlertDescription data-testid="session-quota-wait-text">{text}</AlertDescription>
-      {canContinue || canCancel ? (
+      {canContinue || canAddReserve || canCancel ? (
         <AlertActions>
           {canContinue ? (
             <Button
@@ -68,6 +73,18 @@ export function SessionQuotaWaitNotice({
             >
               <ArrowRightLeft aria-hidden="true" className="size-3" />
               {m.transcript_continue_with_another_agent({}, { locale })}
+            </Button>
+          ) : null}
+          {canAddReserve ? (
+            <Button
+              data-testid="session-quota-wait-add-reserve"
+              onClick={onAddReserveModel}
+              size="sm"
+              type="button"
+              variant="neutral"
+            >
+              <Plus aria-hidden="true" className="size-3" />
+              {m.transcript_limit_add_reserve({}, { locale })}
             </Button>
           ) : null}
           {canCancel ? (

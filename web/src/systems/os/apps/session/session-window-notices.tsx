@@ -22,6 +22,7 @@ import { RemoteEntitlementPausedBanner } from "@/systems/session/components/remo
 import { RemoteOfflineComposerBanner } from "@/systems/session/components/remote-offline-composer-banner";
 
 import { OsShellContext } from "../../contexts/os-shell-context";
+import { useAddReserveModel } from "./hooks/use-add-reserve-model";
 import { useSessionQuotaAccounts } from "./hooks/use-session-quota-accounts";
 import type { useSessionWindowController } from "./use-session-window-controller";
 
@@ -109,7 +110,7 @@ function SessionWindowNoticeContent({
   return null;
 }
 
-/** Only a session that waits for quota reads the usage and holds the two actions. */
+/** Only a session that waits for quota reads the usage and holds the actions. */
 function SessionWindowQuotaWait({
   readOnly,
   session,
@@ -121,11 +122,13 @@ function SessionWindowQuotaWait({
 }) {
   const accounts = useSessionQuotaAccounts(session, wait.provider, sessionComputerOf(session));
   const requestContinue = use(SessionDeriveContext);
+  const addReserveModel = useAddReserveModel(session, wait, readOnly);
   const { cancel, isCanceling } = useCancelQuotaWait(session);
   return (
     <SessionQuotaWaitNotice
       accounts={accounts}
       isCanceling={isCanceling}
+      onAddReserveModel={addReserveModel}
       onCancel={readOnly ? undefined : cancel}
       onContinueWithAgent={readOnly || !requestContinue ? undefined : () => requestContinue()}
       wait={wait}

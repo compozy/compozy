@@ -15,6 +15,7 @@ function modelView(overrides: Partial<UseAgentRuntimeEditorResult> = {}) {
     onChange: fn(),
     onSpeedChange: fn(),
     onUseDefault: fn(),
+    reserve: { routes: [], fixedByConfig: false, onChange: fn() },
     providerOptions: [{ id: "claude", name: "Claude", runtime_provider: "claude" }],
     providersLoading: false,
     providerSourceError: null,

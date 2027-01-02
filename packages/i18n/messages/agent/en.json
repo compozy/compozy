@@ -534,7 +534,7 @@
     "agent_failed": "Failed",
     "agent_hung": "Hung",
     "agent_unhealthy": "Unhealthy",
-    "agent_this_agent_changed_somewhere_else_pick_the_model": "This agent changed somewhere else. Pick the model again.",
+    "agent_this_agent_changed_somewhere_else_change_again": "This agent changed somewhere else. Make your change again.",
     "agent_couldnt_load_this_agents_latest_version": "Couldn't load this agent's latest version.",
     "agent_couldnt_update_the_model": "Couldn't update the model",
     "agent_this_agent_changed_elsewhere_reload_the_latest_definition": "This agent changed elsewhere. Reload the latest definition, then retry your edits.",
@@ -691,5 +691,13 @@
     "agent_import_routines_failed_help": "The agent is here. Create these routines again in Automations.",
     "agent_import_heartbeat_off": "The heartbeat is off. The agent does nothing until you start it from its page.",
     "agent_import_catalog_pending": "The agent can take a moment to appear in the list.",
-    "agent_import_provenance_pending": "A later import can offer the same routines again."
+    "agent_import_provenance_pending": "A later import can offer the same routines again.",
+    "agent_reserve_models": "Reserve models",
+    "agent_reserve_models_meaning": "Used in this order when the model reaches its limit.",
+    "agent_reserve_models_from_config": "Set in the configuration file.",
+    "agent_reserve_models_empty": "No reserve models. The agent waits until the model returns.",
+    "agent_reserve_model_position": "Reserve model {position}",
+    "agent_reserve_model_remove": "Remove reserve model {position}",
+    "agent_reserve_model_add": "Add a reserve model",
+    "agent_reserve_models_updated": "Reserve models updated"
 }

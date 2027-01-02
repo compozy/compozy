@@ -24,6 +24,7 @@ import {
 
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
 import { AgentSetupModelRow } from "./agent-profile-model-row";
+import { AgentSetupReserveModels } from "./agent-profile-reserve-models";
 
 export function SetupRow({
   icon: Icon,
@@ -135,6 +136,7 @@ export function AgentProfileSetup({
             title={m.agent_instructions({}, { locale })}
           />
           <AgentSetupModelRow model={model} readOnly={readOnly} />
+          <AgentSetupReserveModels model={model} readOnly={readOnly} />
           {alwaysOn ? (
             <SetupRow
               help={{

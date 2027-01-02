@@ -269,6 +269,7 @@ export {
 export { agentPausePlain, agentPauseShort } from "./lib/agent-pause-copy";
 export { AGENT_PLACE_LATER } from "./lib/agent-create-draft";
 export { formatAgentOwner, isAgentReadOnly } from "./lib/agent-ownership";
+export { agentReserveFixedByConfig, agentReserveRoutes } from "./lib/agent-reserve-models";
 
 // Hooks
 export {

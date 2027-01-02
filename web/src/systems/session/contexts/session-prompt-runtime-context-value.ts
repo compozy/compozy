@@ -15,9 +15,9 @@ export interface SessionPromptRuntimeSnapshot {
 }
 
 export const SessionPromptRuntimeContext = createContext<SessionPromptRuntimeStore | null>(null);
-/** The loaded session owns runtime capabilities and the profile used for its requests. */
+/** The loaded session owns its runtime, its reserve model, and the scope used for its requests. */
 export const SessionPromptRuntimeSessionContext = createContext<
-  Pick<SessionPayload, "profile_name" | "runtime"> | undefined
+  Pick<SessionPayload, "limit_fallback" | "profile_name" | "runtime" | "workspace_id"> | undefined
 >(undefined);
 
 /** The live session badge, so runtime notes follow the turn without a reread. */

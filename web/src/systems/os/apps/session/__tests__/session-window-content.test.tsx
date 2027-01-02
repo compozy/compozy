@@ -215,6 +215,8 @@ import { SessionDeriveContext } from "@/systems/session/contexts/session-derive-
 import { codexPoolTarget } from "@/systems/provider-usage/mocks/proxy-fixtures";
 import { usageEnvelope } from "@/systems/provider-usage/mocks/fixtures";
 import { providerUsageHandlers } from "@/systems/provider-usage/mocks/handlers";
+import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
+import { primaryAgentFixture } from "@/systems/agent/mocks";
 import { handlers as agentHandlers } from "@/systems/agent/mocks/handlers";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks/handlers";
 import { handlers as runtimeHandlers } from "@/systems/runtime/mocks/handlers";
@@ -809,6 +811,57 @@ describe("SessionWindowContent", () => {
       await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith(words));
       expect(cancels).toHaveBeenCalledTimes(1);
       expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
+    it("Should open the agent page for a reserve model only when a list can help", async () => {
+      const userOpen = vi.fn().mockResolvedValue(null);
+      const shell = { coordinator: { userOpen } } as unknown as OsShellHandle;
+      const reads = vi.fn();
+      const answerAgent = (overrides: Partial<typeof primaryAgentFixture>) =>
+        server.use(
+          http.get("*/api/agents", () => {
+            reads();
+            return HttpResponse.json({
+              agents: [{ ...primaryAgentFixture, name: "codex-agent", ...overrides }],
+            });
+          })
+        );
+      const shown = (session: SessionPayload) => (
+        <OsShellContext value={shell}>{renderContent(session)}</OsShellContext>
+      );
+      const withoutList = { fallback_chain: undefined, effective_runtime: undefined };
+      answerAgent(withoutList);
+      const first = render(shown(waitingSession));
+      fireEvent.click(await screen.findByRole("button", { name: "Add a reserve model" }));
+      expect(userOpen).toHaveBeenCalledWith({
+        app: "agents",
+        route: {
+          pathname: "/agents/codex-agent",
+          search: expect.objectContaining({ workspace: "ws-alpha" }),
+        },
+      });
+      first.unmount();
+
+      // The daemon keeps a model that the person selected, so a list has no effect there.
+      const chosen = render(
+        shown({
+          ...waitingSession,
+          runtime: {
+            ...waitingSession.runtime,
+            selected: { provider: "codex", model: "gpt-6" },
+          },
+        })
+      );
+      expect(await screen.findByTestId("session-quota-wait-cancel")).toBeInTheDocument();
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
+      chosen.unmount();
+
+      reads.mockClear();
+      answerAgent({ ...withoutList, fallback_chain: [{ provider: "claude", model: "opus" }] });
+      render(shown(waitingSession));
+      expect(await screen.findByTestId("session-quota-wait-cancel")).toBeInTheDocument();
+      await waitFor(() => expect(reads).toHaveBeenCalled());
+      expect(screen.queryByTestId("session-quota-wait-add-reserve")).toBeNull();
     });
 
     it("Should keep the notice and say why when the wait could not stop", async () => {
