@@ -33,6 +33,18 @@ func TestAdmitMobile(t *testing.T) {
 		}
 	})
 
+	t.Run("Should admit all_profiles and limit on day card reads and refuse a named profile", func(t *testing.T) {
+		t.Parallel()
+		const route = "/api/agent-instances/:id/day-cards"
+		query := url.Values{"all_profiles": {"true"}, "limit": {"1"}}
+		if err := AdmitMobile(phone, http.MethodGet, route, query, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := AdmitMobile(phone, http.MethodGet, route, url.Values{"profile": {"work"}}, nil); err == nil {
+			t.Fatal("accepted a named profile")
+		}
+	})
+
 	t.Run("Should admit only a paged subagent roster and refuse subagent changes", func(t *testing.T) {
 		t.Parallel()
 		const roster = session + "/subagents"
