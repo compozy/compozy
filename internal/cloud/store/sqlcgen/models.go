@@ -77,8 +77,6 @@ type AgentOwnerGeneration struct {
 	OriginID           string
 	Generation         int64
 	SourceComputerID   string
-	SourceTokenDigest  []byte
-	RelinkedSourceID   pgtype.Text
 	TargetComputerID   string
 	MoveID             string
 	TokenDigest        []byte

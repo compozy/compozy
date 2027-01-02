@@ -15,7 +15,7 @@ import (
 
 const agentMove = `-- name: AgentMove :one
 
-SELECT account_id, origin_id, generation, source_computer_id, source_token_digest, relinked_source_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
+SELECT account_id, origin_id, generation, source_computer_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
 WHERE account_id = $1 AND origin_id = $2 AND move_id = $3
 `
 
@@ -34,8 +34,6 @@ func (q *Queries) AgentMove(ctx context.Context, arg AgentMoveParams) (AgentOwne
 		&i.OriginID,
 		&i.Generation,
 		&i.SourceComputerID,
-		&i.SourceTokenDigest,
-		&i.RelinkedSourceID,
 		&i.TargetComputerID,
 		&i.MoveID,
 		&i.TokenDigest,
@@ -47,7 +45,7 @@ func (q *Queries) AgentMove(ctx context.Context, arg AgentMoveParams) (AgentOwne
 }
 
 const agentOwner = `-- name: AgentOwner :one
-SELECT account_id, origin_id, generation, source_computer_id, source_token_digest, relinked_source_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
+SELECT account_id, origin_id, generation, source_computer_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
 WHERE account_id = $1 AND origin_id = $2 AND state IN ('confirmed', 'active')
 ORDER BY generation DESC LIMIT 1
 `
@@ -65,8 +63,6 @@ func (q *Queries) AgentOwner(ctx context.Context, arg AgentOwnerParams) (AgentOw
 		&i.OriginID,
 		&i.Generation,
 		&i.SourceComputerID,
-		&i.SourceTokenDigest,
-		&i.RelinkedSourceID,
 		&i.TargetComputerID,
 		&i.MoveID,
 		&i.TokenDigest,
@@ -79,22 +75,21 @@ func (q *Queries) AgentOwner(ctx context.Context, arg AgentOwnerParams) (AgentOw
 
 const createAgentMove = `-- name: CreateAgentMove :one
 INSERT INTO agent_owner_generations (account_id, origin_id, generation, source_computer_id, target_computer_id,
-    move_id, token_digest, state, restored_from, source_token_digest)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING account_id, origin_id, generation, source_computer_id, source_token_digest, relinked_source_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from
+    move_id, token_digest, state, restored_from)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING account_id, origin_id, generation, source_computer_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from
 `
 
 type CreateAgentMoveParams struct {
-	AccountID         string
-	OriginID          string
-	Generation        int64
-	SourceComputerID  string
-	TargetComputerID  string
-	MoveID            string
-	TokenDigest       []byte
-	State             string
-	RestoredFrom      pgtype.Text
-	SourceTokenDigest []byte
+	AccountID        string
+	OriginID         string
+	Generation       int64
+	SourceComputerID string
+	TargetComputerID string
+	MoveID           string
+	TokenDigest      []byte
+	State            string
+	RestoredFrom     pgtype.Text
 }
 
 func (q *Queries) CreateAgentMove(ctx context.Context, arg CreateAgentMoveParams) (AgentOwnerGeneration, error) {
@@ -108,7 +103,6 @@ func (q *Queries) CreateAgentMove(ctx context.Context, arg CreateAgentMoveParams
 		arg.TokenDigest,
 		arg.State,
 		arg.RestoredFrom,
-		arg.SourceTokenDigest,
 	)
 	var i AgentOwnerGeneration
 	err := row.Scan(
@@ -116,8 +110,6 @@ func (q *Queries) CreateAgentMove(ctx context.Context, arg CreateAgentMoveParams
 		&i.OriginID,
 		&i.Generation,
 		&i.SourceComputerID,
-		&i.SourceTokenDigest,
-		&i.RelinkedSourceID,
 		&i.TargetComputerID,
 		&i.MoveID,
 		&i.TokenDigest,
@@ -133,7 +125,7 @@ UPDATE agent_owner_generations
 SET state = $1, confirmation_digest = COALESCE($2::bytea, confirmation_digest)
 WHERE account_id = $3 AND origin_id = $4
     AND generation = $5 AND state = $6
-RETURNING account_id, origin_id, generation, source_computer_id, source_token_digest, relinked_source_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from
+RETURNING account_id, origin_id, generation, source_computer_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from
 `
 
 type DecideAgentMoveParams struct {
@@ -160,8 +152,6 @@ func (q *Queries) DecideAgentMove(ctx context.Context, arg DecideAgentMoveParams
 		&i.OriginID,
 		&i.Generation,
 		&i.SourceComputerID,
-		&i.SourceTokenDigest,
-		&i.RelinkedSourceID,
 		&i.TargetComputerID,
 		&i.MoveID,
 		&i.TokenDigest,
@@ -173,7 +163,7 @@ func (q *Queries) DecideAgentMove(ctx context.Context, arg DecideAgentMoveParams
 }
 
 const latestAgentMove = `-- name: LatestAgentMove :one
-SELECT account_id, origin_id, generation, source_computer_id, source_token_digest, relinked_source_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
+SELECT account_id, origin_id, generation, source_computer_id, target_computer_id, move_id, token_digest, state, confirmation_digest, restored_from FROM agent_owner_generations
 WHERE account_id = $1 AND origin_id = $2 ORDER BY generation DESC LIMIT 1
 `
 
@@ -190,8 +180,6 @@ func (q *Queries) LatestAgentMove(ctx context.Context, arg LatestAgentMoveParams
 		&i.OriginID,
 		&i.Generation,
 		&i.SourceComputerID,
-		&i.SourceTokenDigest,
-		&i.RelinkedSourceID,
 		&i.TargetComputerID,
 		&i.MoveID,
 		&i.TokenDigest,
@@ -236,31 +224,4 @@ func (q *Queries) ReadAgentMoveDecision(ctx context.Context, arg ReadAgentMoveDe
 		&i.OwnerGeneration,
 	)
 	return i, err
-}
-
-const relinkAgentMoveSource = `-- name: RelinkAgentMoveSource :one
-UPDATE agent_owner_generations
-SET relinked_source_id = $1::text
-WHERE account_id = $2 AND origin_id = $3
-    AND generation = $4 AND state = 'released'
-RETURNING generation
-`
-
-type RelinkAgentMoveSourceParams struct {
-	ComputerID string
-	AccountID  string
-	OriginID   string
-	Generation int64
-}
-
-func (q *Queries) RelinkAgentMoveSource(ctx context.Context, arg RelinkAgentMoveSourceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, relinkAgentMoveSource,
-		arg.ComputerID,
-		arg.AccountID,
-		arg.OriginID,
-		arg.Generation,
-	)
-	var generation int64
-	err := row.Scan(&generation)
-	return generation, err
 }
