@@ -2575,47 +2575,80 @@ func TestSubagentRecovery(t *testing.T) {
 			t.Fatalf("recovered admission = %+v, %v", db.rows[row.ID], err)
 		}
 	})
-	t.Run("Should deliver a committed child result after routing and parking both fail", func(t *testing.T) {
-		t.Parallel()
-		s, db, r := newSubagentTestService(t)
-		row := requireSubagent(t, s, subagentTestRequest())
-		child := *row.ChildSessionID
-		r.snapshots[child] = subagentSnapshot{
-			Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
-		}
-		r.completedTurns = map[string]bool{child: true}
-		r.results[child] = "completed work"
-		var jobs restartJobs
-		if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
-			t.Fatal(err)
-		}
-		parent := r.snapshots["parent"]
-		parent.Active = false
-		r.snapshots["parent"] = parent
-		r.afterSnapshot = func(snap subagentSnapshot) error {
-			if snap.Info.ID == "parent" {
-				return errors.New("parent unavailable")
+	for _, tc := range []struct {
+		name                 string
+		claimed, failPending bool
+	}{
+		{"Should deliver a committed child result after routing and parking both fail", false, true},
+		{"Should recover a committed wake when release and parking fail", true, true},
+		{"Should recover a committed wake when parking leaves the claim unchanged", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			r.snapshots[child] = subagentSnapshot{
+				Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
 			}
-			return nil
-		}
-		db.pendingErr = errors.New("cannot park result")
-		err := jobs.run(t.Context())
-		got := db.rows[row.ID]
-		if err != nil || len(jobs) != 1 || got.Status != store.SubagentStatusCompleted ||
-			got.Delivery != store.SubagentDeliveryNone || len(r.queues) != 0 {
-			t.Fatalf("committed result = %+v, pending jobs = %d, error = %v", got, len(jobs), err)
-		}
-		db.pendingErr, r.afterSnapshot = nil, nil
-		if err := jobs.run(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		got = db.rows[row.ID]
-		if len(jobs) != 0 || db.finalizeCalls != 1 || len(r.resumeAttempts) != 0 ||
-			len(r.queues) != 1 || got.Delivery != store.SubagentDeliveryClaimed || got.Result == nil ||
-			*got.Result != "completed work" {
-			t.Fatalf("recovered result = %+v, wakes = %v, finalizations = %d", got, r.queues, db.finalizeCalls)
-		}
-	})
+			r.completedTurns = map[string]bool{child: true}
+			r.results[child] = "completed work"
+			var jobs restartJobs
+			if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			parent := r.snapshots["parent"]
+			parent.Active = false
+			r.snapshots["parent"] = parent
+			if tc.claimed {
+				db.readWakeErrs = []error{errors.New("cannot read committed wake")}
+				db.settleWakeErr = errors.New("cannot release claim")
+			} else {
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == "parent" {
+						return errors.New("parent unavailable")
+					}
+					return nil
+				}
+			}
+			if tc.failPending {
+				db.pendingErr = errors.New("cannot park result")
+			}
+			err := jobs.run(t.Context())
+			got := db.rows[row.ID]
+			if err != nil || len(jobs) != 1 || got.Status != store.SubagentStatusCompleted ||
+				len(r.queues) != 0 {
+				t.Fatalf("committed result = %+v, pending jobs = %d, error = %v", got, len(jobs), err)
+			}
+			var wakeID string
+			if tc.claimed {
+				if got.Delivery != store.SubagentDeliveryClaimed || got.WakeMessageID == nil {
+					t.Fatalf("missing committed claim = %+v", got)
+				}
+				wakeID = *got.WakeMessageID
+				db.readWakeErrs = []error{errors.New("wake still unavailable")}
+				if err := jobs.run(t.Context()); err != nil || len(jobs) != 1 || len(r.queues) != 0 {
+					t.Fatalf("unreadable wake = %v, pending jobs = %d, queues = %v", err, len(jobs), r.queues)
+				}
+			} else if got.Delivery != store.SubagentDeliveryNone {
+				t.Fatalf("unexpected delivery = %q", got.Delivery)
+			}
+			db.pendingErr, db.settleWakeErr, r.afterSnapshot = nil, nil, nil
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got = db.rows[row.ID]
+			if len(jobs) != 0 || db.finalizeCalls != 1 || len(r.resumeAttempts) != 0 ||
+				len(r.queues) != 1 || got.Delivery != store.SubagentDeliveryClaimed || got.Result == nil ||
+				*got.Result != "completed work" {
+				t.Fatalf("recovered result = %+v, wakes = %v, finalizations = %d", got, r.queues, db.finalizeCalls)
+			}
+			if tc.claimed && (got.WakeMessageID == nil || *got.WakeMessageID != wakeID ||
+				db.wakes[wakeID].InputEntryID != "input-"+wakeID || !strings.Contains(r.queues[wakeID], row.ID)) {
+				t.Fatalf("recovered wake = %+v, queues = %v", db.wakes[wakeID], r.queues)
+			}
+		})
+	}
 	t.Run("Should preserve a completed child across a failed settlement", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)

@@ -35,6 +35,10 @@ func (m *Manager) selectUnblockedInput(
 ) (deferred []string, ready, retry bool) {
 	_, limited := m.sessionProviderLimit(session)
 	for {
+		// The cancellation retry restarts selection after the refused queue head is gone.
+		if _, refused := m.refusedRestartInputs.Load(selected.ID); refused {
+			return deferred, false, false
+		}
 		_, waiting := m.deferredActInputs.Load(selected.ID)
 		dropped, dropFailed := m.dropEndedQuotaReplay(ctx, session, selected)
 		if dropFailed {

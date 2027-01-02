@@ -27,7 +27,8 @@ Start worktree delivery before the last child retry. Verify that the child resum
 Interrupt the first admission read after delivery. Restore access. Verify that the child receives its task once.
 Make the workspace unavailable when the child result is ready. Restore access and verify one completed result.
 After the result commits, block both parent delivery and the pending write. Restore access.
-Verify one parent wake, one result and no additional child start.
+Repeat after the wake claim commits. Block the wake read and claim release, with and without a failed pending write.
+Restore access. Verify one parent wake with the original ID, one result and no additional child start.
 
 ## Recover the exact parent turn
 

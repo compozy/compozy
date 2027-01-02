@@ -29,6 +29,7 @@ type memorySubagents struct {
 	orphans              []string
 	committedAdmission   bool
 	pendingErr           error
+	settleWakeErr        error
 	finalizeFailures     int
 	markFailures         int
 	readWakeErrs         []error
@@ -386,6 +387,9 @@ func (d *memorySubagents) MarkWakeDispatched(_ context.Context, id string) error
 func (d *memorySubagents) SettleWake(_ context.Context, id string, canceled bool) ([]store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.settleWakeErr != nil {
+		return nil, d.settleWakeErr
+	}
 	wake := d.wakes[id]
 	wake.State = store.SubagentWakeStateSettled
 	if canceled {

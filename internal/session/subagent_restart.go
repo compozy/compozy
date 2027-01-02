@@ -98,7 +98,7 @@ func (s *subagentService) restartChild(ctx context.Context, recovery *childResta
 }
 
 // A terminal write can succeed before both routing and parking the result fail.
-// Recheck ownership under the parent lock. A claimed wake already owns its delivery.
+// Recheck ownership under the parent lock before repairing an incomplete claim.
 func (s *subagentService) finishRestartDelivery(ctx context.Context, row *store.SessionSubagent) error {
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
@@ -113,12 +113,32 @@ func (s *subagentService) finishRestartDelivery(ctx context.Context, row *store.
 		*current.ChildSessionID != *row.ChildSessionID || s.deletingDelivery(current.ID) {
 		return nil
 	}
-	if current.Delivery == store.SubagentDeliveryNone {
-		if err := s.planDelivery(ctx, &current); err != nil {
-			return err
+	switch current.Delivery {
+	case store.SubagentDeliveryNone:
+		err = s.planDelivery(ctx, &current)
+	case store.SubagentDeliveryClaimed:
+		if current.WakeMessageID != nil {
+			err = s.finishRestartWake(ctx, *current.WakeMessageID)
 		}
 	}
+	if err != nil {
+		return err
+	}
 	return s.settleParent(ctx, current.ParentSessionID)
+}
+
+// The queue may have accepted the wake before its input ID was saved.
+// Reuse the message ID so the queue can return the same receipt.
+func (s *subagentService) finishRestartWake(ctx context.Context, id string) error {
+	wake, rows, err := s.store.GetWake(ctx, id)
+	if err != nil {
+		return err
+	}
+	if wake.State != store.SubagentWakeStateOpen || wake.InputEntryID != "" ||
+		wake.Route == store.SubagentWakeRouteSteer {
+		return nil
+	}
+	return s.deliver(ctx, wake, rows, true)
 }
 
 func (s *subagentService) resumeStoppedChild(

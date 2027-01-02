@@ -30,7 +30,7 @@ type restartInputHold struct {
 }
 
 // Admission reserves a slot before it writes to the queue. A refusal closes
-// admission and keeps the hold until each reserved entry has settled.
+// admission for this batch until its writers return.
 type restartManualInputs struct {
 	mu        sync.Mutex
 	entries   []string
@@ -65,28 +65,50 @@ func (batch *restartManualInputs) admitted(result *SendPromptResult) {
 	}
 }
 
+// Transfer the hold to individual entries before a manual resume can select them.
+func (m *Manager) releaseRefusedBatch(id string, claim *restartInputHold) bool {
+	batch := claim.manual
+	batch.mu.Lock()
+	defer batch.mu.Unlock()
+	batch.refused = true
+	if batch.admitting != 0 {
+		return false
+	}
+	for _, entry := range batch.entries {
+		m.refusedRestartInputs.Store(entry, true)
+	}
+	m.restartInputsHeld.CompareAndDelete(id, claim)
+	return true
+}
+
 func (m *Manager) cancelRefusedInputs(id string, claim *restartInputHold) {
 	ctx := m.resumeLifecycle.retryCtx
 	batch := claim.manual
 	cancel := func(entry string) bool {
 		err := m.cancelUndeliverableInput(ctx, id, entry, nil)
-		return err == nil || errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) ||
-			errors.Is(err, store.ErrSessionInputQueueEntryNotFound) || errors.Is(err, store.ErrSessionNotFound)
-	}
-	settled := func() bool {
-		batch.mu.Lock()
-		batch.refused = true
-		admitting := batch.admitting
-		batch.mu.Unlock()
-		// Once admission is closed and all writers returned, only this job owns the entries.
-		if admitting != 0 {
+		if err != nil && !errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) &&
+			!errors.Is(err, store.ErrSessionInputQueueEntryNotFound) && !errors.Is(err, store.ErrSessionNotFound) {
 			return false
 		}
+		m.refusedRestartInputs.Delete(entry)
+		return true
+	}
+	released := false
+	settled := func() bool {
+		if !released && !m.releaseRefusedBatch(id, claim) {
+			return false
+		}
+		released = true
 		batch.entries = slices.DeleteFunc(batch.entries, cancel)
-		return len(batch.entries) == 0
+		if len(batch.entries) != 0 {
+			return false
+		}
+		if _, live := m.Get(id); live && !m.daemonShuttingDown() {
+			m.startNextQueuedInputPrompt(id)
+		}
+		return true
 	}
 	if settled() {
-		m.restartInputsHeld.CompareAndDelete(id, claim)
 		return
 	}
 	m.startTrackedPromptTask(func() {

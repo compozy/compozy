@@ -768,9 +768,11 @@ func TestRestartContinuationRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		limit, outages int
+		blockCancel    bool
 	}{
-		{"Should allow recovery after three workspace failures with a five attempt budget", 5, 3},
-		{"Should settle held manual input when two workspace failures exhaust the budget", 2, 2},
+		{"Should allow recovery after three workspace failures with a five attempt budget", 5, 3, false},
+		{"Should settle held manual input when two workspace failures exhaust the budget", 2, 2, false},
+		{"Should accept new work while cancellation of a refused prompt retries", 2, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -807,7 +809,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 					if err != nil || manual.Status != store.SessionPromptResultStatusQueued {
 						t.Fatalf("manual input = %+v, error = %v", manual, err)
 					}
-					queue.blockCancel.Store(true)
+					queue.blockCancel.Store(tc.blockCancel)
 					t.Cleanup(func() { queue.blockCancel.Store(false) })
 				}
 			}
@@ -820,19 +822,27 @@ func TestRestartContinuationRetry(t *testing.T) {
 				}
 				return
 			}
-			if _, err := m.Resume(ctx, target.ID); !errors.Is(err, ErrPromptInProgress) {
-				t.Fatalf("resume before queue cancellation = %v", err)
-			}
-			_, sendErr := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "during cancellation"})
-			if !errors.Is(sendErr, ErrPromptInProgress) {
-				t.Fatalf("admission during queue cancellation = %v", sendErr)
-			}
-			queue.blockCancel.Store(false)
-			if err := m.WaitForPromptDrains(ctx); err != nil {
+			if _, err := m.Resume(ctx, target.ID); err != nil {
 				t.Fatal(err)
 			}
-			if _, held := m.restartInputsHeld.Load(target.ID); held || len(jobs) != 0 {
-				t.Fatal("the committed cancellation did not release the hold")
+			result, err := m.SendPrompt(
+				ctx,
+				target.ID,
+				SendPromptOpts{Message: "new manual work", Caller: PromptCaller{Kind: "human"}},
+			)
+			if err != nil || result.Events == nil {
+				t.Fatalf("new prompt status = %q, error = %v", result.Status, err)
+			}
+			collectEvents(t, result.Events)
+			if tc.blockCancel {
+				entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
+				if err != nil || entry.Status != store.SessionInputQueueStatusQueued {
+					t.Fatalf("refused prompt before retry = %q, error = %v", entry.Status, err)
+				}
+			}
+			queue.blockCancel.Store(false)
+			if err := m.WaitForPromptDrains(ctx); err != nil || len(jobs) != 0 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
 			}
 			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
 			if err != nil || len(rows) != 1 {
@@ -844,16 +854,8 @@ func TestRestartContinuationRetry(t *testing.T) {
 				t.Fatalf("refusal = %+v, error = %v", checkpoint, err)
 			}
 			entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
-			if err != nil || entry.Status != store.SessionInputQueueStatusCanceled || len(managerPromptCalls(h)) != 1 {
+			if err != nil || entry.Status != store.SessionInputQueueStatusCanceled {
 				t.Fatalf("held prompt = %q, error = %v", entry.Status, err)
-			}
-			result, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "new manual work"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			collectEvents(t, result.Events)
-			if err := m.WaitForPromptDrains(ctx); err != nil {
-				t.Fatal(err)
 			}
 			calls := managerPromptCalls(h)
 			if len(calls) != 2 || !strings.Contains(calls[1].Message, "new manual work") {
