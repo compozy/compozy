@@ -37,7 +37,11 @@ export function readNotificationOpen(fields: Record<string, unknown>): Notificat
 }
 
 function readTarget(fields: Record<string, unknown>): NotificationTarget | null {
-  if (fields.kind === "needs_you_list" || fields.kind === "finished_list") {
+  if (
+    fields.kind === "needs_you_list" ||
+    fields.kind === "finished_list" ||
+    fields.kind === "notice_list"
+  ) {
     return { kind: fields.kind };
   }
   const computerId = readId(fields.computer_id);
@@ -47,6 +51,7 @@ function readTarget(fields: Record<string, unknown>): NotificationTarget | null 
   // A return from Later has no request. A request reminder opens the original card.
   if (
     fields.kind === "finished" ||
+    fields.kind === "notice" ||
     (fields.kind === "reminder" && (fields.request_id == null || fields.request_id === ""))
   )
     return { kind: fields.kind, computerId, workspaceId, sessionId };

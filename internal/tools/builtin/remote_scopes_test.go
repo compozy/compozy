@@ -51,6 +51,7 @@ func TestForwardableCallerInventory(t *testing.T) {
 			toolspkg.ToolIDFollowUpUpdate,
 			toolspkg.ToolIDAgentInstanceQuietCheckIns,
 			toolspkg.ToolIDAgentInstanceDayCards,
+			toolspkg.ToolIDAgentInstanceGoals,
 			toolspkg.ToolIDAgentInstanceReports,
 			toolspkg.ToolIDAgentList,
 			toolspkg.ToolIDAutomationJobsCreate,

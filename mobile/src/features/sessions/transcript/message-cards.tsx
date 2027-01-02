@@ -102,13 +102,23 @@ export function SessionMessageCard({ row, session, open, onToggle }: SessionMess
   );
 }
 
-function CardHead({ icon, children }: { icon: IconComponent; children: ReactNode }) {
+export function CardHead({
+  icon,
+  trailing,
+  children,
+}: {
+  icon: IconComponent;
+  /** A short fact at the end of the line. */
+  trailing?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <View className="flex-row items-center gap-2.25">
       <Icon icon={icon} size={15} color="muted-foreground" />
       <Text variant="meta" weight="medium" accessibilityRole="header" className="flex-1">
         {children}
       </Text>
+      {trailing}
     </View>
   );
 }

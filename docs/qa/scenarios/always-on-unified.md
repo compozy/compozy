@@ -315,7 +315,12 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 6. Keep the panel open past midnight in the time zone of the computer. Expect an empty **Today**, and not the card of the day before.
 7. Stop the connection and reload the panel. Expect an error with **Try again**.
 8. Open an agent on a remote computer with an older version. Expect no **Today** block and no error.
-9. Repeat steps 2 and 4 at 390 px in Portuguese with the keyboard only.
+9. Set the daily limit of notices to 2 and send one notice. Expect "1 of 2 notices today" below the card, and the help text about the events that do not use the limit.
+10. Send two more notices. Expect the third one in the card of the day without an alert, in a section with a fixed title for notices, and **Change limit**. Select it. Expect the automation settings.
+11. Repeat step 10 on a day without a report. Expect the card in **Today**, and no extra card in the conversation.
+12. Set the limit to 0. Expect the count only, without a limit.
+13. Do not answer two proposals of one kind. Expect the kind in **Needs you** and in the check-in editor, with the reason and the end time. Select **Return to normal pace**. Expect the kind to leave the list. Dismiss proposals of another kind, and expect the other reason.
+14. Repeat steps 2, 4, 10 and 13 at 390 px in Portuguese with the keyboard only.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
 

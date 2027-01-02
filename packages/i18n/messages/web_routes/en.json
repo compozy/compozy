@@ -494,7 +494,7 @@
     "web_routes_chrome_logins_background_profile": "{profile} (background)",
     "web_routes_chrome_logins_desktop_profile": "{profile} (this computer)",
     "web_routes_limit_switch": "Switch models at a usage limit",
-    "web_routes_limit_switch_hint": "When a provider reaches its limit, the session continues with the next fallback model of the agent. Without one, the session waits.",
+    "web_routes_limit_switch_hint": "When a provider reaches its limit, the session continues with the next reserve model of the agent. Without one, the session waits.",
     "web_routes_limit_wait": "Switch only for a wait of at least",
     "web_routes_limit_wait_hint": "In a shorter wait, the session keeps its model and continues after the limit resets.",
     "web_routes_checks_enabled": "Use the “Check first” step",

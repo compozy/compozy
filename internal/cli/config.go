@@ -176,6 +176,7 @@ var configScalarMutationKinds = mergeConfigSetValueKinds(map[string]configSetVal
 	"native_apps.action_timeout":                      configSetDuration,
 	"provider_usage.providers.agy.keychain_access":    configSetBool,
 	"provider_usage.providers.claude.keychain_access": configSetBool,
+	"agents.always_on.notices_per_day":                configSetInt,
 	"agents.always_on.monthly_token_limit":            configSetInt64,
 	"agents.always_on.monthly_usd_limit":              configSetFloat,
 	"daemon.keep_awake":                               configSetString,

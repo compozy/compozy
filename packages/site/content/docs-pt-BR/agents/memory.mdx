@@ -19,18 +19,18 @@ Ele pode adicionar um fato duradouro ou substituir uma nota sobre o mesmo assunt
 Cada nota aprendida exige um trecho exato da sua mensagem.
 O daemon filtra segredos e ignora detalhes temporários, como códigos de verificação.
 
-Após uma reinicialização, o daemon verifica quais alterações chegaram aos arquivos de memória.
+Após uma reinicialização, o daemon verifica quais mudanças chegaram aos arquivos de memória.
 Ele ignora o mesmo turno de origem. Uma mensagem posterior pode ensinar o fato de novo.
 
-## Desfaça uma alteração
+## Desfaça uma mudança
 
 A manutenção diária verifica a memória quando ela muda e tem pelo menos dez notas.
-O daemon junta notas iguais com o mesmo escopo e vencimento.
+O daemon une notas iguais com o mesmo escopo e vencimento.
 Ele mantém a linha mais recente e as fontes. Cada execução arquiva até dez linhas e preserva as regras.
 
 Com uma instância ativa, o modelo em segundo plano pode sugerir pares de notas semelhantes.
-Ele envia somente IDs. O daemon verifica os fatos antes de juntar as notas.
-Para desativar essa comparação, abra **Configurações → Automação** e desligue **Juntar notas semelhantes da memória**.
+Ele envia somente IDs. O daemon verifica os fatos antes de unir as notas.
+Para desativar essa comparação, abra **Configurações → Automação** e desligue **Unir notas semelhantes da memória**.
 Você também pode definir `agents.always_on.memory_tidy` como `false`. Notas iguais continuam sendo unidas.
 
 No aplicativo web, abra **Memória** e veja **Mudanças**. Cada mudança mostra o autor, o horário e somente as linhas alteradas.
@@ -41,16 +41,16 @@ No aplicativo web, abra **Memória** e veja **Mudanças**. Cada mudança mostra 
 
 Uma nota unida mostra quantas fontes tem, por exemplo **2 fontes**. Abra a lista para chegar a cada mensagem original.
 
-No terminal, consulte as últimas 200 alterações. Substitua `chg_55` pelo ID da alteração que quer desfazer.
+No terminal, consulte as últimas 200 mudanças. Substitua `chg_55` pelo ID da mudança que quer desfazer.
 
 ```bash
 compozy agent memory changes assistant --workspace site
 compozy agent memory undo assistant chg_55 --workspace site
 ```
 
-Somente você pode desfazer uma alteração. As outras notas ficam intactas.
-Se você desfizer uma junção, as notas recuperam suas fontes e saem do arquivo.
-Cada importação adiciona as notas em uma alteração. Desfazer remove essas notas e suas fontes de importação.
+Somente você pode desfazer uma mudança. As outras notas ficam intactas.
+Se você desfizer uma união, as notas recuperam suas fontes e saem do arquivo.
+Cada importação adiciona as notas em uma mudança. Desfazer remove essas notas e suas fontes de importação.
 O agente, as rotinas e as notas posteriores permanecem.
 O daemon recusa a operação se a nota mudou, já voltou ou ultrapassaria o limite de memória.
 Um agente pode consultar o histórico com `compozy__agent_memory_changes`.

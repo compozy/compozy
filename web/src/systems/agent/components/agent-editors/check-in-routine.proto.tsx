@@ -8,7 +8,7 @@ export const meta = definePrototype({
     { id: "priced", label: "Known input prices" },
     { id: "unpriced", label: "Unknown price" },
     { id: "fallback", label: "Agent model" },
-    { id: "released", label: "Hold released" },
+    { id: "released", label: "Normal pace" },
     { id: "error", label: "Unavailable" },
   ],
 });

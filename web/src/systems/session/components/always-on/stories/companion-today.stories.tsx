@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
   companionTodayFixture,
   incompleteDayCardFixture,
+  noticesDayCardFixture,
   quietDayCardFixture,
 } from "../../../mocks/companion-day-card";
 import { CompanionTodaySection } from "../companion/companion-today";
@@ -23,6 +24,16 @@ export const Incomplete: Story = {
 };
 export const Quiet: Story = {
   args: { today: { ...companionTodayFixture, card: quietDayCardFixture } },
+};
+/** The notices above the daily limit enter the card of the day without an alert. */
+export const NoticeLimit: Story = {
+  args: {
+    today: {
+      ...companionTodayFixture,
+      card: noticesDayCardFixture,
+      notices: { used: 6, limit: 6, onChangeLimit: () => undefined },
+    },
+  },
 };
 export const Empty: Story = { args: { today: { ...companionTodayFixture, card: null } } };
 export const Loading: Story = {

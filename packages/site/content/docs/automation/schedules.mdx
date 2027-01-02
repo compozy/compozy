@@ -122,6 +122,7 @@ An Act job receives only the change count.
 
 History combines consecutive quiet checks in one row. Read `quiet_count` and `quiet_since` for the number of checks and the start time.
 The run and `last_run` include the applicable `precheck_result` and `change_count`.
+If the last read of a source failed, `compozy doctor --only task` reports `automation_precheck_failed`.
 See [filter rules and discarded events](/docs/automation/events#filter-rules-and-discarded-events).
 
 Use `file` for a project path or pattern, `http` for public HTTPS, or `extension/kind` for an extension reader.

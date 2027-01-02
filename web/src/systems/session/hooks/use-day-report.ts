@@ -1,5 +1,6 @@
 import { useAuiState } from "@assistant-ui/react";
 import type { SessionReportData } from "@compozy/client-core";
+import type { ReportDay } from "@compozy/client-core/always-on";
 import { useQuery } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -9,7 +10,7 @@ import {
   type AgentInstancePayload,
 } from "@/systems/agent";
 
-import { threadDayRuns, type ReportDay } from "../lib/session-day-reports";
+import { threadDayRuns } from "../lib/session-day-reports";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 

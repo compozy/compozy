@@ -87,7 +87,6 @@ var (
 		configDefaultsTimezonePath:                                 ConfigValueString,
 		"agents.always_on.delivery_check":                          ConfigValueBool,
 		"agents.always_on.routine_suggestions":                     ConfigValueBool,
-		"agents.always_on.notices_per_day":                         ConfigValueInt,
 		"agents.always_on.memory_tidy":                             ConfigValueBool,
 		"agents.always_on.rotation_threshold":                      ConfigValueFloat,
 		"agents.always_on.unattended_turn_limit":                   ConfigValueInt,

@@ -1,4 +1,5 @@
 /** The day in the conversation: one card that keeps the present items, and one line for a later run. */
+import { daySections, dayTitle, freshCount } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { AgentAvatar, Button, Marker } from "@compozy/ui";
@@ -8,7 +9,7 @@ import type { ReactNode } from "react";
 import type { AgentDayCard } from "@/systems/agent/companion-view";
 import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
-import { daySections, dayTitle, freshCount } from "../../../lib/day-card";
+import { daySectionWords } from "../../../lib/day-card";
 import { reportClock } from "../../../lib/session-away";
 import type { DayRunResult } from "../../../lib/session-day-reports";
 import type { ReportAgent } from "../../../lib/session-report-identity";
@@ -26,7 +27,7 @@ export function DayCard({
 }) {
   const locale = useLocale();
   const title = dayTitle(card.day, locale);
-  const sections = daySections(card, locale);
+  const sections = daySections(card, daySectionWords(locale));
   return (
     <article
       aria-label={title}
