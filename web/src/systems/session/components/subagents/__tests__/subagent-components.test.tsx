@@ -1139,13 +1139,13 @@ describe("Failure of a subagent on another computer", () => {
       "a file conflict with its path",
       { code: "file_path_conflict", name: "docs/plan.md" },
       "en",
-      "docs/plan.md and another file have the same destination in the worktree.",
+      "The file docs/plan.md on studio conflicts with the file in the request.",
     ],
     [
       "a file conflict without a path in Portuguese",
       { code: "file_path_conflict" },
       "pt-BR",
-      "Dois arquivos têm o mesmo destino na worktree.",
+      "Um arquivo em studio entra em conflito com um arquivo da solicitação.",
     ],
     [
       "a denied spawn hook in Portuguese",
