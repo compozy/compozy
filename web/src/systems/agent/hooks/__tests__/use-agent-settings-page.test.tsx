@@ -594,7 +594,7 @@ describe("useAgentRuntimeEditor", () => {
       provider: "claude",
       model: "opus",
       command: "my-claude",
-      session_env: { TEAM: { value: "ops" } },
+      session_env: { TEAM_TOKEN: { ref: "vault:team-token", required: true } },
     };
     const codex = { provider: "codex", model: "gpt-6", reasoning_effort: "high" };
     const agent = workspaceAgent({ fallback_chain: [{ ...claude, command_fingerprint: "abc" }] });
