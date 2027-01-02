@@ -64,6 +64,22 @@ func openNoFollowAt(parent *os.File, name string, expectation entryExpectation, 
 	return windowsFile(handle, name)
 }
 
+// OpenSingleLinkFile refuses aliases on the handle that supplies the data.
+func (d *Directory) OpenSingleLinkFile(name string) (*os.File, error) {
+	file, err := d.OpenRegularFile(name)
+	if err != nil {
+		return nil, err
+	}
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
+		return nil, closeFileWithError(file, fmt.Errorf("fileutil: inspect file handle: %w", err))
+	}
+	if info.NumberOfLinks != 1 {
+		return nil, closeFileWithError(file, ErrNotRegular)
+	}
+	return file, nil
+}
+
 func windowsPathParts(path string) (string, []string, error) {
 	absPath, err := filepath.Abs(path)
 	if err != nil {

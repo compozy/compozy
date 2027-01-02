@@ -94,6 +94,34 @@ func previewJSON(t *testing.T, p *ImportPlan) string {
 // UT-019. Every fixture lives in an isolated source directory.
 func TestImportReaders(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse hard links before reading text or copying SQLite files", func(t *testing.T) {
+		t.Parallel()
+		root := tempHome(t)
+		secret := fixture(t, root, "auth.json", "private material")
+		fixture(t, root, "AGENTS.md", "Review changes.")
+		for _, name := range []string{soulFile, openBotDatabase, openBotDatabase + walSuffix} {
+			if err := os.Link(secret, filepath.Join(root, name)); err != nil {
+				t.Fatal(err)
+			}
+			r, err := openReader(t.Context(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { closeImportFile(r.root) })
+			if f := r.open(name); f != nil {
+				closeImportFile(f)
+				t.Fatalf("reader accepted %s", name)
+			}
+			if isDatabaseFile(name) != errors.Is(r.err, ErrUnavailable) {
+				t.Fatalf("open %s: %v", name, r.err)
+			}
+		}
+		_, p := previewSource(t, hermes{override: root})
+		if len(selection(&p).Selection) != 1 || p.Items[0].Text != "Review changes." ||
+			strings.Contains(previewJSON(t, &p), "private material") {
+			t.Fatal("preview included a linked file or omitted the regular file")
+		}
+	})
 	t.Run("Should report unreadable databases without hiding a readable agent", func(t *testing.T) {
 		t.Parallel()
 		home := tempHome(t)
@@ -310,6 +338,26 @@ func (j *testJobs) create(_ context.Context, job *model.Job) error {
 // IT-030. Publication precedes any call to the scheduler.
 func TestImportApply(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a hard link with the same bytes after preview", func(t *testing.T) {
+		t.Parallel()
+		dir := tempHome(t)
+		file := fixture(t, dir, soulFile, "Review")
+		secret := fixture(t, dir, "auth.json", "Review")
+		s, p := previewSource(t, hermes{override: dir})
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(secret, file); err != nil {
+			t.Fatal(err)
+		}
+		_, next, err := s.Apply(t.Context(), "profile", p.ID, selection(&p), nil, nil)
+		if !errors.Is(err, ErrChanged) || next == nil || len(selection(next).Selection) != 0 {
+			t.Fatalf("replacement plan = %+v, err = %v", next, err)
+		}
+		if _, err := os.Stat(s.agents); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("stale preview published an agent")
+		}
+	})
 	t.Run("Should leave no agent after cancellation or a changed source", func(t *testing.T) {
 		t.Parallel()
 		dir := tempHome(t)
