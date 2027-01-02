@@ -1,17 +1,19 @@
 // Invariant: a report starts nothing. Picking a proposal goes through the daemon's pick route;
 // its state (picked, auto-accepted, tool calls) reads from the instance's projected reports.
 // A pending pick settles against the computer where it started.
+// A notice is seen only by input of a person in the focused window that shows it, one time.
 import type { SessionReportData } from "@compozy/client-core";
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { personAtScreen } from "@/test/person-at-screen";
 import type {
   AgentDayCard,
   AgentInstanceAway,
@@ -73,6 +75,12 @@ vi.mock("@/systems/agent/adapters/agent-instance-actions-api", async importOrigi
 
 vi.mock("@/systems/agent/adapters/agent-day-card-api", () => ({
   fetchAgentDayCards: reads.dayCards,
+}));
+
+const receipts = vi.hoisted(() => ({ send: vi.fn(async () => "sent" as string) }));
+
+vi.mock("@/systems/session/adapters/session-notice-seen-api", () => ({
+  markSessionNoticeSeen: receipts.send,
 }));
 
 const sourceCatalog = vi.hoisted(() => vi.fn());
@@ -2195,5 +2203,217 @@ describe("SessionReportPart day card [UT-032]", () => {
       sequence: 41,
       text: "",
     });
+  });
+});
+
+// The sent receipts live as long as the page, so each case has its own report.
+describe("SessionReportPart phone notices [SC-006]", () => {
+  const AT = "2026-12-28T18:30:00Z";
+  const MAIN = {
+    workspaceId: INSTANCE.workspace_id,
+    sessionId: INSTANCE.main_session_id,
+  };
+  const activity = (id: string): SessionReportData => ({
+    report_id: id,
+    instance_id: INSTANCE.id,
+    kind: "activity",
+    created_at: AT,
+    payload: { reason: "scheduled_briefing", summary: { title: "Brief", body: `Text of ${id}` } },
+  });
+  const click = () => new MouseEvent("pointerdown", { bubbles: true });
+  let person: ReturnType<typeof personAtScreen>;
+
+  /** The conversation of the agent in the focused window, next to another window of a split. */
+  function desktop(data: SessionReportData, { computerId = "local", focused = true } = {}) {
+    return (
+      <ComputerScopeContext value={computerId}>
+        <section aria-label="Agent" data-focused={focused ? "" : undefined} data-window-id="w-1">
+          <SessionReportPart data={data} />
+        </section>
+        <section aria-label="Terminal" data-focused={focused ? undefined : ""} data-window-id="w-2">
+          <button type="button">Run</button>
+        </section>
+      </ComputerScopeContext>
+    );
+  }
+
+  async function open(data: SessionReportData, options?: Parameters<typeof desktop>[1]) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(profilesListOptions(true, options?.computerId).queryKey, [
+      defaultProfileFixture,
+    ]);
+    const view = render(desktop(data, options), { wrapper: harness(vi.fn(), client) });
+    // The owner of the report names the session of its notice.
+    await screen.findAllByText(INSTANCE.label);
+    return { ...view, content: await screen.findByText(`Text of ${data.report_id}`) };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-28T18:31:00Z") });
+    reads.messages = [];
+    reads.instances.mockResolvedValue([INSTANCE]);
+    reads.reports.mockResolvedValue([]);
+    reads.projected.mockReset().mockResolvedValue([]);
+    reads.away.mockResolvedValue(null);
+    reads.dayCards.mockReset().mockResolvedValue([]);
+    receipts.send.mockReset().mockResolvedValue("sent");
+    person = personAtScreen();
+  });
+
+  afterEach(() => {
+    person.leave();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ["a click", () => new MouseEvent("pointerdown", { bubbles: true })],
+    ["a key", () => new KeyboardEvent("keydown", { bubbles: true, key: "j" })],
+    ["a turn of the wheel", () => new WheelEvent("wheel", { bubbles: true })],
+  ])("Should send one receipt after %s on a visible report", async (name, event) => {
+    const id = `arpt-seen-${name}`;
+    const { content } = await open(activity(id));
+    person.show(content);
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.input(content, event());
+    person.input(content, event());
+    expect(receipts.send).toHaveBeenCalledExactlyOnceWith({
+      ...MAIN,
+      noticeId: `report:${id}`,
+      computerId: "local",
+    });
+  });
+
+  it("Should send no second receipt when the report shows again", async () => {
+    const first = await open(activity("arpt-again"));
+    person.show(first.content);
+    person.input(first.content, click());
+    first.unmount();
+    const second = await open(activity("arpt-again"));
+    person.show(second.content);
+    person.input(second.content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should not count what a program does, or a key that goes to another application", async () => {
+    const { content } = await open(activity("arpt-program"));
+    person.show(content);
+    content.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    content.dispatchEvent(click());
+    person.input(content, new Event("scroll", { bubbles: true }));
+    person.input(content, new KeyboardEvent("keydown", { bubbles: true, key: "Meta" }));
+    expect(receipts.send).not.toHaveBeenCalled();
+  });
+
+  it("Should not count input while the report is off the screen or before it arrived", async () => {
+    person.input(document.body, click());
+    const { content } = await open(activity("arpt-hidden"));
+    person.input(content, click());
+    person.show(content);
+    person.hide(content);
+    person.input(content, click());
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.show(content);
+    expect(receipts.send).not.toHaveBeenCalled();
+    person.input(content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should wait for input after a window in the background or a restored tab returns", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const { content } = await open(activity("arpt-restored"));
+      person.show(content);
+      person.input(content, click());
+      visibility.mockReturnValue("visible");
+      person.setApplicationFocus(false);
+      person.input(content, click());
+      person.setApplicationFocus(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+      expect(receipts.send).not.toHaveBeenCalled();
+      person.input(content, click());
+      expect(receipts.send).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it("Should count only input in the window that shows the report", async () => {
+    const key = () => new KeyboardEvent("keydown", { bubbles: true, key: "PageDown" });
+    const data = activity("arpt-split");
+    const { content, rerender } = await open(data, { focused: false });
+    person.show(content);
+    person.input(screen.getByRole("button", { name: "Run" }), click());
+    person.input(document.body, key());
+    expect(receipts.send).not.toHaveBeenCalled();
+    rerender(desktop(data));
+    person.input(document.body, key());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should ask a computer without receipts one time and show no error", async () => {
+    receipts.send.mockResolvedValue("unsupported");
+    reads.notify.mockReset();
+    for (const id of ["arpt-old-1", "arpt-old-2"]) {
+      const { content, unmount } = await open(activity(id), { computerId: "cmp_older" });
+      person.show(content);
+      person.input(content, click());
+      await act(async () => undefined);
+      unmount();
+    }
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    expect(reads.notify).not.toHaveBeenCalled();
+  });
+
+  it("Should keep quiet after a failed receipt and not send it again", async () => {
+    receipts.send.mockRejectedValue(new Error("offline"));
+    reads.notify.mockReset();
+    const { content } = await open(activity("arpt-offline"));
+    person.show(content);
+    person.input(content, click());
+    await act(async () => undefined);
+    person.input(content, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    expect(reads.notify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["of another profile", { profile_name: "design" }, AT],
+    ["from before the alerts that can wait", {}, "2026-12-26T18:00:00Z"],
+  ])("Should send nothing for a report %s", async (name, owner, created_at) => {
+    reads.instances.mockResolvedValue([{ ...INSTANCE, ...owner }]);
+    const { content } = await open({ ...activity(`arpt-none ${name}`), created_at });
+    person.show(content);
+    person.input(content, click());
+    expect(receipts.send).not.toHaveBeenCalled();
+  });
+
+  it("Should send a receipt for each revision of the day card", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const anchor = "arpt-card-seen";
+    const card = { ...dayCardFixture, anchor_report_id: anchor };
+    reads.dayCards.mockResolvedValue([card]);
+    const data = { ...activity(anchor), payload: { day_card: card } };
+    render(desktop(data), { wrapper: harness(vi.fn(), client) });
+    await screen.findAllByText(INSTANCE.label);
+    const shown = screen.getByRole("article", { name: "Monday, December 28" });
+    person.show(shown);
+    person.input(shown, click());
+
+    person.input(shown, click());
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+
+    reads.dayCards.mockResolvedValue([
+      { ...card, revision: 3, sections: incompleteDayCardFixture.sections },
+    ]);
+    await act(() => client.invalidateQueries());
+    await screen.findByText("The last check was incomplete. This is from the last complete check.");
+    expect(receipts.send).toHaveBeenCalledTimes(1);
+    person.show(screen.getByTestId("day-card"));
+    person.input(screen.getByTestId("day-card"), click());
+    expect(receipts.send.mock.calls).toEqual([
+      [{ ...MAIN, noticeId: `card:${anchor}:2`, computerId: "local" }],
+      [{ ...MAIN, noticeId: `card:${anchor}:3`, computerId: "local" }],
+    ]);
   });
 });

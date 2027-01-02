@@ -35,6 +35,7 @@ import { moveSessionToLater, resumeSessionFromLater } from "../session-later-api
 import { searchSessions } from "../session-search-api";
 import { deleteSessionSide, SessionSideDeletePartialError } from "../session-side-api";
 import { markSessionSeen, markSessionsSeen } from "../session-mark-seen-api";
+import { markSessionNoticeSeen } from "../session-notice-seen-api";
 import { setSessionPinned } from "../session-pin-api";
 import {
   archiveSubagent,
@@ -1532,6 +1533,33 @@ describe("session Later", () => {
     );
     expect(error).toBeInstanceOf(SessionApiError);
     expect(error).toMatchObject({ code: "attention_requires_action", status: 409 });
+  });
+});
+
+describe("markSessionNoticeSeen", () => {
+  const notice = { workspaceId: WORKSPACE_ID, sessionId: "sess-001", noticeId: "card:arpt-1:2" };
+
+  it("Should send the ID of one notice through the session endpoint", async () => {
+    mockEmptyResponse({ status: 204 });
+    await expect(markSessionNoticeSeen(notice)).resolves.toBe("sent");
+    await expectFetchRequest({
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/notices/seen",
+      body: { notice_id: "card:arpt-1:2" },
+    });
+  });
+
+  it.each([
+    { status: 404, body: { code: "route_not_found", error: "No route" }, result: "unsupported" },
+    { status: 404, body: { code: "route_not_remote", error: "No route" }, result: "unsupported" },
+    { status: 404, body: {}, result: "unsupported" },
+    { status: 405, body: {}, result: "unsupported" },
+    { status: 403, body: { code: "person_only", error: "Refused" }, result: "unsupported" },
+    { status: 404, body: { code: "session_not_found", error: "Gone" }, result: "refused" },
+    { status: 503, body: { error: "Unavailable" }, result: "refused" },
+  ])("Should read $status $body.code as $result", async ({ status, body, result }) => {
+    mockJsonResponse(body, { status });
+    await expect(markSessionNoticeSeen(notice)).resolves.toBe(result);
   });
 });
 
