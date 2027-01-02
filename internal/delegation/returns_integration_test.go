@@ -218,11 +218,13 @@ func peerBlockedImport(t *testing.T) {
 	}
 }
 
+const returnDelegationID = "del-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
 func peerReturns(t *testing.T) {
 	t.Parallel()
 	l, c := newPeerLink(t)
 	git := l.prepareTree(t)
-	call := l.seed(t, "first", nil)
+	call := l.seed(t, returnDelegationID, nil)
 	s := l.source(t, c, call)
 	ctx := t.Context()
 	if err := s.Dispatch(ctx, "sub"); err != nil {
@@ -292,13 +294,24 @@ func recoverReturnStages(t *testing.T, s *delegation.Source, id string) {
 	if err != nil || row.Phase != "closed" {
 		t.Fatalf("closed delegation: %s %v", row.Phase, err)
 	}
+	root := filepath.Join(s.Home, "delegation-returns")
+	backup := filepath.Join(root, "backup")
+	orphan := filepath.Join(root, "del-ZYXWVUTSRQPONMLKJIHGFEDCBA")
+	for _, dir := range []string{backup, orphan} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "keep"), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, phase := range []string{"returning", "closed"} {
 		next := row
 		next.Phase = phase
 		if err := s.DB.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
 			t.Fatal(err)
 		}
-		dir := filepath.Join(s.Home, "delegation-returns", id)
+		dir := filepath.Join(root, id)
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -310,6 +323,12 @@ func recoverReturnStages(t *testing.T, s *delegation.Source, id string) {
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("return stage after %s: %v", phase, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(backup, "keep")); err != nil || string(data) != "original" {
+			t.Fatalf("backup: %q %v", data, err)
+		}
+		if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("orphan: %v", err)
 		}
 		current, err := s.DB.SourceDelegation(ctx, id)
 		if err != nil {
@@ -339,7 +358,7 @@ func (c *interruptedExport) Send(
 
 func (l *peerLink) settledChild(t *testing.T, c *delegation.Client) *delegation.Source {
 	t.Helper()
-	call := l.seed(t, "first", nil)
+	call := l.seed(t, returnDelegationID, nil)
 	s := l.source(t, c, call)
 	if err := s.Dispatch(t.Context(), "sub"); err != nil {
 		t.Fatal(err)
@@ -369,11 +388,11 @@ func peerInterruptedReport(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(l.childPath, "qa", "second"), []byte("two"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(l.target.Home, "delegations", "source", "first", "output")
+	dir := filepath.Join(l.target.Home, "delegations", "source", returnDelegationID, "output")
 	targetStage := interruptedPackStage(t, dir, "collected", "qa/report")
 	s := l.settledChild(t, c)
 	stage := interruptedPackStage(t, filepath.Join(s.Home, "subagents", "sub"), "files", "qa/report")
-	if err := os.MkdirAll(filepath.Join(s.Home, "delegation-returns", "first"), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(s.Home, "delegation-returns", returnDelegationID), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Recover(t.Context(), slog.Default()); err != nil {
@@ -628,7 +647,7 @@ func peerTimeoutReturn(t *testing.T) {
 	if err := s.Dispatch(ctx, "sub"); err != nil {
 		t.Fatal(err)
 	}
-	child := &peerChild{}
+	child := &peerChild{expectedID: "child-" + call.ID}
 	l.target.Children, l.target.Slots = child, child
 	l.runUntil(t, "running")
 	future := time.Now().Add(25 * time.Hour)

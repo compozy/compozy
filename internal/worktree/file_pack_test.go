@@ -341,6 +341,8 @@ func TestCollectFiles(t *testing.T) {
 			in.ReturnFiles = []string{"logs"}
 			stage := packStagePrefix("files") + strings.Repeat("a", 32)
 			f.write(f.root, stage+"/data/logs/first", "one")
+			replaced := packStagePrefix("files") + strings.Repeat("b", 32)
+			f.write(f.root, replaced, "replacement")
 			f.write(f.root, "untouched/keep", "foreign")
 			if err := DiscardPackStages(f.root, "files"); err != nil {
 				t.Fatal(err)
@@ -349,6 +351,7 @@ func TestCollectFiles(t *testing.T) {
 				t.Fatalf("interrupted stage: %v", err)
 			}
 			f.expectFile(f.root, "untouched/keep", "foreign")
+			f.expectFile(f.root, replaced, "replacement")
 			f.write(f.source, "logs/first", "one")
 			f.write(f.source, "logs/second", "two")
 			request := CollectInput{WorktreePath: f.source, Destination: filepath.Join(f.root, "files"),

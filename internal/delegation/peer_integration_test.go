@@ -782,6 +782,7 @@ func slowPeerFetch(t *testing.T) {
 }
 
 type peerChild struct {
+	expectedID string
 	delegation.Children
 	delegation.Slots
 	creates, prompts, stops atomic.Int32
@@ -792,7 +793,7 @@ func (*peerChild) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (co
 	return ctx, func() {}, nil
 }
 func (c *peerChild) Create(_ context.Context, child *delegation.Child) error {
-	if child.SessionID != "child-first" {
+	if child.SessionID != c.expectedID {
 		return errors.New("unexpected child ID")
 	}
 	c.creates.Add(1)
@@ -815,7 +816,7 @@ func (l *peerLink) confirmChild(
 	call *delegation.Call,
 ) {
 	t.Helper()
-	child := &peerChild{}
+	child := &peerChild{expectedID: "child-" + call.ID}
 	l.target.Children = child
 	l.target.Slots = child
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -843,7 +844,7 @@ func (l *peerLink) confirmChild(
 		}
 	}
 	replay, err := client.Send(ctx, "target", "start", call, "")
-	if err != nil || replay.State == nil || replay.State.SessionID != "child-first" || child.creates.Load() != 1 ||
+	if err != nil || replay.State == nil || replay.State.SessionID != child.expectedID || child.creates.Load() != 1 ||
 		child.prompts.Load() != 1 {
 		t.Fatalf("confirmed child: %+v %v", replay, err)
 	}

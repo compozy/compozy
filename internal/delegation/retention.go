@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -66,6 +67,9 @@ func (s *Source) Recover(ctx context.Context, logger *slog.Logger) error {
 	return s.releasePendingInputs(ctx, logger)
 }
 
+// Source.Plan uses "del-" and the 26 RFC 4648 base32 characters from rand.Text.
+var sourceStageID = regexp.MustCompile(`^del-[A-Z2-7]{26}$`)
+
 func (s *Source) recoverStages(
 	ctx context.Context,
 	root string,
@@ -81,7 +85,7 @@ func (s *Source) recoverStages(
 	}
 	var failures error
 	for _, file := range files {
-		if !file.IsDir() || !validID.MatchString(file.Name()) {
+		if !file.IsDir() || !sourceStageID.MatchString(file.Name()) {
 			continue
 		}
 		unlock, err := s.locks.acquire(ctx, file.Name())

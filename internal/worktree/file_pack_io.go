@@ -85,7 +85,12 @@ func readPackFile(root *fileutil.Directory, name string, used int64) (data []byt
 	return data, err
 }
 
-func (sel *selection) save(ctx context.Context, pack *FilePack, unchanged map[string]string) (err error) {
+func (sel *selection) save(
+	ctx context.Context,
+	pack *FilePack,
+	unchanged map[string]string,
+	marker string,
+) (err error) {
 	if len(sel.names) == 0 {
 		return nil
 	}
@@ -133,10 +138,16 @@ func (sel *selection) save(ctx context.Context, pack *FilePack, unchanged map[st
 	if len(contents) == 0 {
 		return nil
 	}
-	return writeFilePack(ctx, pack, contents, sel.returning)
+	return writeFilePack(ctx, pack, contents, sel.returning && marker == "", marker)
 }
 
-func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, returning bool) (err error) {
+func writeFilePack(
+	ctx context.Context,
+	pack *FilePack,
+	contents [][]byte,
+	allowExisting bool,
+	marker string,
+) (err error) {
 	parent, base, err := fileutil.OpenOrCreateParentDirectory(pack.Path, 0700)
 	if err != nil {
 		return err
@@ -152,6 +163,11 @@ func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, retur
 	if err != nil {
 		return err
 	}
+	if marker != "" {
+		if err := out.AtomicWriteFile(marker, []byte(marker), 0600, false); err != nil {
+			return errors.Join(err, out.Close())
+		}
+	}
 	if err := errors.Join(writePackContents(ctx, out, pack, contents), out.Close()); err != nil {
 		return err
 	}
@@ -164,7 +180,7 @@ func writeFilePack(ctx context.Context, pack *FilePack, contents [][]byte, retur
 	if !result.Collision() {
 		return errors.Join(err, result.PostCommitErr)
 	}
-	if !returning {
+	if !allowExisting {
 		return errors.Join(os.ErrExist, err)
 	}
 	if err != nil && !errors.Is(err, fileutil.ErrTargetExists) {
@@ -204,7 +220,15 @@ func DiscardPackStages(dir, base string) (err error) {
 		if !ok || len(suffix) != 32 || strings.Trim(suffix, "0123456789abcdef") != "" {
 			continue
 		}
-		if err := parent.RemoveAll(name); err != nil {
+		stage, err := parent.OpenDirectoryForMove(name)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, fileutil.ErrNotDirectory) ||
+			errors.Is(err, fileutil.ErrSymlink) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(stage.RemoveBoundTree(), stage.Close()); err != nil {
 			return err
 		}
 	}
