@@ -366,16 +366,7 @@ func triagePrompt(
 		final = "Return only the JSON object. Include read_evidence with each result, including a quiet result. "
 	}
 	if target.Scheduled != nil && target.Scheduled.DeliveryMode == heartbeat.CheckModeReportAlways {
-		output = `Return a JSON object with "summary" containing title, body and optional item_keys. ` +
-			`You can add top-level items beside summary. Include at most 20 items. ` +
-			`Each item needs title (up to 200 characters) and state (pending, info or done). ` +
-			`Reuse key from present_items for the same item. Include resource_ref only from read_evidence. ` +
-			`Use "proposals" for actionable items. `
-		if evidence {
-			output += `Set "quiet" to true for an empty briefing. `
-		} else {
-			output += "Return NOTHING_TO_REPORT only for an empty briefing. "
-		}
+		output = briefingOutput(evidence)
 	}
 	prompt := fmt.Sprintf(
 		task+output+"Keep each title within %d Unicode code points and each body within %d "+

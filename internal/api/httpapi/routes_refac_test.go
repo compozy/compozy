@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	apispec "github.com/compozy/compozy/internal/api/spec"
@@ -23,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/providerproxy"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
@@ -37,6 +39,19 @@ func TestHandlerBoundHostReachesCore(t *testing.T) {
 	if handlers.boundHost != handlerBoundHost(cfg) || handlers.Config.HTTP.Host != handlers.boundHost {
 		t.Fatalf("bound host %q, core host %q", handlers.boundHost, handlers.Config.HTTP.Host)
 	}
+}
+
+type phoneDayCards struct {
+	agentinstance.InstanceStore
+	revision int64
+}
+
+func (r *phoneDayCards) Get(_ context.Context, id string) (agentinstance.Instance, error) {
+	return agentinstance.Instance{ID: id, ProfileID: store.DefaultProfileID}, nil
+}
+
+func (r *phoneDayCards) ListDayCards(_ context.Context, id string, _ int) ([]agentinstance.DayCard, error) {
+	return []agentinstance.DayCard{{InstanceID: id, Day: "2027-01-01", Revision: r.revision}}, nil
 }
 
 // UT-039. Safety Invariants 5, 11 and 20.
@@ -187,6 +202,55 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		for _, op := range remotehost.MobileOperations {
 			if !registered[op.Method+" "+op.Route] {
 				t.Fatalf("mobile operation %s %s is not registered on the remote router", op.Method, op.Route)
+			}
+		}
+	})
+
+	t.Run("Should admit only scoped phone reads of the current day card [IT-033]", func(t *testing.T) {
+		t.Parallel()
+		cards := &phoneDayCards{revision: 1}
+		handlers := newHandlers(nil)
+		handlers.AgentInstances = &core.AgentInstanceAPI{Store: cards}
+		router := newRemoteOperatorRouter(handlers, false)
+		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		read := func(query string) *httptest.ResponseRecorder {
+			t.Helper()
+			response := httptest.NewRecorder()
+			router.ServeHTTP(
+				response,
+				httptest.NewRequestWithContext(phone, http.MethodGet, "/api/agent-instances/a/day-cards"+query, nil),
+			)
+			return response
+		}
+		for _, revision := range []int64{1, 2} {
+			cards.revision = revision
+			res := read("?limit=1")
+			var result contract.AgentInstanceDayCardsResponse
+			err := json.Unmarshal(res.Body.Bytes(), &result)
+			if err != nil || res.Code != http.StatusOK || len(result.DayCards) != 1 ||
+				result.DayCards[0].Revision != revision || result.DayCards[0].InstanceID != "a" {
+				t.Fatalf("day card %d: %d %s (%v)", revision, res.Code, res.Body, err)
+			}
+		}
+		for _, tc := range []struct{ query, code string }{
+			{"?unknown=true", "field_not_allowed_for_device_kind"},
+			{"", "remote_scope_denied"},
+		} {
+			if tc.query == "" {
+				principal, ok := remotehost.PrincipalFromContext(phone)
+				if !ok {
+					t.Fatal("missing phone principal")
+				}
+				delete(principal.Scopes, remoteproto.ScopeSessions)
+			}
+			res := read(tc.query)
+			var problem contract.ErrorPayload
+			if err := json.Unmarshal(
+				res.Body.Bytes(),
+				&problem,
+			); err != nil || res.Code != http.StatusForbidden ||
+				problem.Code != tc.code {
+				t.Fatalf("expected %s, got %d %s (%v)", tc.code, res.Code, res.Body, err)
 			}
 		}
 	})

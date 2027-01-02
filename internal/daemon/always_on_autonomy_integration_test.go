@@ -815,3 +815,78 @@ func TestLinkedActionHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestScheduledBriefingHistory(t *testing.T) {
+	t.Run("Should deliver three original reports to the main prompt for one day card [IT-008]", func(t *testing.T) {
+		t.Parallel()
+		h := newHeartbeatSourceRuntime(t, true, false)
+		ctx := t.Context()
+		for i := range 3 {
+			h.dispatchScheduledJob(t, fmt.Sprintf("calendar-%d", i), nil)
+			h.clock.Add(int64(i) * int64(time.Minute))
+			check, err := h.checks.Check(ctx, h.instance.ID, false)
+			if err != nil || check.OccurrenceID == "" {
+				t.Fatalf("check %d: %+v %v", i, check, err)
+			}
+			h.waitIdle(t, i+1)
+		}
+		cards, err := h.db.Instances().ListDayCards(ctx, h.instance.ID, 14)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 3 || cards[0].Revision != 1 {
+			t.Fatal(cards, err)
+		}
+		publisher := agentinstance.ReportPublisher{
+			Store:     h.db.InstanceReports(),
+			Writer:    instanceReportEventWriter{sessions: h.manager},
+			BatchSize: 10,
+		}
+		if err := publisher.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		req := store.SessionPromptAdmissionRequest{
+			ID:                 "admission-brief",
+			WorkspaceID:        h.instance.WorkspaceID,
+			SessionID:          h.instance.MainSessionID,
+			MessageID:          "message-brief",
+			IdempotencyKey:     "idem-brief",
+			Operation:          store.SessionPromptOperationPrompt,
+			FingerprintVersion: "prompt/v1",
+			RequestFingerprint: "sha256:brief",
+			Mode:               store.SessionInputQueueModeQueue,
+			AuthoredText:       "Review the briefings.",
+			TurnID:             "turn-brief",
+			EventID:            "event-brief",
+			Now:                h.now(),
+			HumanIngress:       true,
+		}
+		if _, created, err := h.db.ClaimSessionPromptAdmission(ctx, req); err != nil || !created {
+			t.Fatalf("admit prompt: %v %v", created, err)
+		}
+		reports, err := h.db.DispatchSessionReports(
+			ctx,
+			req.WorkspaceID,
+			req.SessionID,
+			[]string{req.MessageID},
+			h.now(),
+		)
+		if err != nil || len(reports) != 3 {
+			t.Fatal(reports, err)
+		}
+		for i, report := range reports {
+			var body contract.AgentInstanceReportPayload
+			if err := json.Unmarshal(
+				report.Payload,
+				&body,
+			); err != nil || body.Summary == nil ||
+				body.Summary.Title != "Calendar" {
+				t.Fatal(body, err)
+			}
+			if i == 0 {
+				if body.DayCard == nil || body.DayCard.AnchorReportID != report.ID || len(body.DayCard.Sections) != 1 {
+					t.Fatal(body)
+				}
+			} else if body.DayCardRef == nil || body.DayCardRef.AnchorReportID != reports[0].ID || body.DayCard != nil {
+				t.Fatal(body)
+			}
+		}
+	})
+}

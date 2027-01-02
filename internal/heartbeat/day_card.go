@@ -120,16 +120,8 @@ func itemRank(item agentinstance.DayCardItem) int {
 	}
 }
 
-// MergeDayCard returns the pending keys to remember even after their sections leave the bounded view.
-func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
-	announced map[string]bool, now time.Time,
-) (agentinstance.DayCard, []string, error) {
-	card.Sections = slices.Clone(card.Sections)
-	index := slices.IndexFunc(card.Sections, func(s agentinstance.DayCardSection) bool { return s.JobID == next.JobID })
-	var prior agentinstance.DayCardSection
-	if index >= 0 {
-		prior = card.Sections[index]
-	}
+func markPending(next *agentinstance.DayCardSection, previous []agentinstance.DayCardItem,
+	announced map[string]bool, now time.Time) []string {
 	next.Items = slices.Clone(next.Items)
 	var keys []string
 	if !next.Incomplete {
@@ -142,7 +134,7 @@ func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
 				next.Items[i].NewAt = now
 				continue
 			}
-			for _, old := range prior.Items {
+			for _, old := range previous {
 				if old.Key == item.Key {
 					next.Items[i].NewAt = old.NewAt
 					break
@@ -151,8 +143,25 @@ func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
 		}
 	}
 	slices.SortStableFunc(next.Items, func(a, b agentinstance.DayCardItem) int {
-		return cmp.Compare(itemRank(a), itemRank(b))
+		if rank := cmp.Compare(itemRank(a), itemRank(b)); rank != 0 {
+			return rank
+		}
+		return b.NewAt.Compare(a.NewAt)
 	})
+	return keys
+}
+
+// MergeDayCard returns the pending keys to remember even after their sections leave the bounded view.
+func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
+	announced map[string]bool, now time.Time,
+) (agentinstance.DayCard, []string, error) {
+	card.Sections = slices.Clone(card.Sections)
+	index := slices.IndexFunc(card.Sections, func(s agentinstance.DayCardSection) bool { return s.JobID == next.JobID })
+	var prior agentinstance.DayCardSection
+	if index >= 0 {
+		prior = card.Sections[index]
+	}
+	keys := markPending(&next, prior.Items, announced, now)
 	if index < 0 {
 		card.Sections = append(card.Sections, next)
 		index = len(card.Sections) - 1

@@ -26,7 +26,6 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 		func(ctx context.Context, tx *store.WriteTx) error {
 			req := *input
 			req.Schedule = nil
-			req.Day, req.TimeZone = "", ""
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
 			row, err := q.GetInstanceWakeState(ctx, req.InstanceID)

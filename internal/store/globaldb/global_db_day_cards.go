@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -39,15 +40,32 @@ func (r *InstanceRepo) ListDayCards(ctx context.Context, id string, limit int) (
 	if err != nil {
 		return nil, err
 	}
+	seen, err := r.LastSeen(ctx, id, agentinstance.LocalOperator)
+	if err != nil {
+		return nil, err
+	}
 	cards := make([]agentinstance.DayCard, 0, len(rows))
 	for _, row := range rows {
 		card, err := dayCardFromRow(row)
 		if err != nil {
 			return nil, err
 		}
+		if seen != nil {
+			clearSeenItems(&card, *seen)
+		}
 		cards = append(cards, card)
 	}
 	return cards, nil
+}
+
+func clearSeenItems(card *agentinstance.DayCard, seen time.Time) {
+	for _, section := range card.Sections {
+		for i, item := range section.Items {
+			if !item.NewAt.After(seen) {
+				section.Items[i].NewAt = time.Time{}
+			}
+		}
+	}
 }
 
 func (r *InstanceRepo) DayCardItems(ctx context.Context, id, day, job string) ([]agentinstance.DayCardItem, error) {
@@ -138,10 +156,8 @@ func saveDayCard(ctx context.Context, q *sqlcgen.Queries, card *agentinstance.Da
 			AnchorReportID: card.AnchorReportID,
 			Revision:       card.Revision,
 			SectionsJson:   string(sections),
-			CheckedAt: store.FormatTimestamp(
-				card.CheckedAt,
-			),
-			UpdatedAt: store.FormatTimestamp(card.UpdatedAt),
+			CheckedAt:      store.FormatTimestamp(card.CheckedAt),
+			UpdatedAt:      store.FormatTimestamp(card.UpdatedAt),
 		},
 	); err != nil {
 		return err
@@ -169,6 +185,13 @@ func mergeBriefingReport(
 	if req.Schedule == nil || req.DeliveryMode != heartbeat.CheckModeReportAlways ||
 		req.Result == instanceWakeCanceledResult {
 		return nil
+	}
+	// A replay can hit the unique source key without inserting the proposed report ID.
+	saved, err := q.GetAgentInstanceReportBySource(ctx, sqlcgen.GetAgentInstanceReportBySourceParams{
+		SourceKey: "occ:" + req.OccurrenceID, InstanceID: req.InstanceID,
+	})
+	if err != nil || saved.ID != id {
+		return err
 	}
 	incomplete := req.ReadStatus == heartbeat.ReasonIncompleteRead || req.Reason == heartbeat.ReasonIncompleteRead
 	var b heartbeat.Briefing
@@ -245,6 +268,17 @@ func attachDayCard(
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return err
+	}
+	if len(raw) > 64<<10 && card.AnchorReportID == id {
+		// The anchor already has the canonical items in its section.
+		delete(fields, "items")
+		raw, err = json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+	}
+	if len(raw) > 64<<10 {
+		return heartbeat.ErrTriageOutputInvalid
 	}
 	return q.AttachDayCard(ctx, sqlcgen.AttachDayCardParams{ID: id, InstanceID: card.InstanceID, Payload: string(raw)})
 }

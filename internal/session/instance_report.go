@@ -121,20 +121,8 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 		}
 	}
 	if report.Kind == "activity" {
-		var briefing struct {
-			Notify bool   `json:"day_card_notice"`
-			Title  string `json:"title"`
-			Detail string `json:"detail"`
-		}
-		if err := json.Unmarshal(report.Payload, &briefing); err != nil {
-			return "", "", err
-		}
-		if briefing.Notify {
-			return briefing.Title, briefing.Detail, nil
-		}
-		// Other activity reports only notify for writes.
 		if report.WritesDone == 0 && report.WritesMaybe == 0 {
-			return "", "", nil
+			return briefingNotification(report.Payload)
 		}
 		title := fmt.Sprintf("Your agent made %d changes", report.WritesDone)
 		switch report.WritesDone {
@@ -168,6 +156,28 @@ func instanceReportNotification(report InstanceReportEvent) (string, string, err
 	default:
 		return "", "", nil
 	}
+}
+
+func briefingNotification(payload jsontext.Value) (string, string, error) {
+	if len(payload) == 0 {
+		return "", "", nil
+	}
+	var briefing struct {
+		Notify bool           `json:"day_card_notice"`
+		Title  jsontext.Value `json:"title"`
+		Detail string         `json:"detail"`
+	}
+	if err := json.Unmarshal(payload, &briefing); err != nil {
+		return "", "", err
+	}
+	if !briefing.Notify {
+		return "", "", nil
+	}
+	var title string
+	if err := json.Unmarshal(briefing.Title, &title); err != nil {
+		return "", "", err
+	}
+	return title, briefing.Detail, nil
 }
 
 func (m *Manager) reportExhaustedContext(ctx context.Context, sessionID string, event acp.AgentEvent) error {

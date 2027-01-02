@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
-
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 

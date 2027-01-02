@@ -3159,6 +3159,38 @@ func TestDayCard(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("Should bound the card to 64 KiB without announcing an evicted item again", func(t *testing.T) {
+		t.Parallel()
+		var card agentinstance.DayCard
+		seen := map[string]bool{}
+		now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+		for i := range 7 {
+			job := fmt.Sprint(i % 6)
+			b := Briefing{Summary: &agentinstance.CheckSummary{Title: "Reviews", Body: "Queue"}}
+			for n := range 20 {
+				b.Items = append(
+					b.Items,
+					BriefingItem{Title: fmt.Sprintf("%02d", n) + strings.Repeat("🟢", 198), State: "pending"},
+				)
+			}
+			section := b.Section(&card, job, nil, false)
+			next, keys, err := MergeDayCard(card, section, seen, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(next)
+			if err != nil || len(raw) > 64<<10 || next.Sections[len(next.Sections)-1].JobID != job {
+				t.Fatalf("job %s card size %d: %v", job, len(raw), err)
+			}
+			if i == 6 && (len(keys) != 0 || next.Revision != 6 || len(seen) != 120) {
+				t.Fatal(keys, next.Revision, len(seen))
+			}
+			for _, key := range keys {
+				seen[key] = true
+			}
+			card = next
+		}
+	})
 	t.Run("Should compare legacy text and bound structured items", func(t *testing.T) {
 		t.Parallel()
 		digest := CheckDigest{DeliveryMode: CheckModeReportAlways}

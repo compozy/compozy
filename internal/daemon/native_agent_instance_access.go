@@ -124,6 +124,14 @@ func (n *daemonNativeTools) nativeInstanceQuery(
 			return agentinstance.ListQuery{}, err
 		}
 	}
+	if action == nativeInstanceActionDayCards {
+		if input.Limit == 0 {
+			input.Limit = agentinstance.DefaultDayCardLimit
+		}
+		if input.Limit < 1 || input.Limit > agentinstance.MaxDayCardLimit {
+			return agentinstance.ListQuery{}, errors.New("The day card limit must be from 1 to 90.")
+		}
+	}
 	if input.Limit == 0 {
 		input.Limit = 50
 	}
