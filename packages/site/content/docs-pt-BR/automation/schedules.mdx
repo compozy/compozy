@@ -154,6 +154,30 @@ Use `--expires-at` com um horário RFC3339 posterior à criação e a qualquer d
 
 Em `check` e `report_always`, uma execução concluída confirma a entrega. A lista mostra o resultado da verificação em `last_read_status`. HTTP, UDS e ferramentas nativas aplicam `target=agent_instance` e o `agent_name` exato antes da paginação. Cada instância aceita 100 verificações agendadas pendentes. Uma fila cheia recusa o próximo evento com `instance_event_queue_full`. Após três tentativas sem sucesso, o CompozyOS consome o evento e registra uma falha.
 
+### Consulte o cartão do dia
+
+Cada job com `report_always` tem uma seção no cartão diário do agente.
+O início da verificação determina o dia local, mesmo quando ela termina depois da meia-noite.
+O primeiro relatório ancora o cartão. Cada relatório posterior inclui `day_card_ref`.
+A sessão principal recebe todos os relatórios.
+
+```bash
+compozy agent instance day-cards assistant --global --limit 1
+```
+
+Por padrão, o comando retorna os 14 cartões mais recentes. Use um limite de 1 a 90.
+O CompozyOS mantém os cartões e as chaves dos itens por 90 dias.
+A primeira leitura útil e cada leitura com novas pendências aumentam a revisão.
+Uma mudança no texto atualiza o cartão sem outro aviso.
+Uma leitura incompleta preserva os itens anteriores. Se um item voltar no mesmo dia, ele não gera outro aviso.
+
+O resumo pode incluir `items` ao lado de `summary`. Cada item tem um título e um estado `pending`, `info` ou `done`.
+O daemon usa primeiro uma `resource_ref` que a evidência de leitura confirma.
+Depois, tenta uma `key` conhecida para o job naquele dia e, por fim, o título normalizado para o job.
+Sem `items`, ele compara o texto do resumo. Uma lista vazia indica que nenhum item correspondeu aos critérios.
+Cada seção aceita 20 itens com até 200 caracteres por título.
+O cartão comporta 64 KiB. Seções antigas podem sair do cartão e manter seus relatórios no histórico.
+
 ### Exija evidências de uma leitura agendada
 
 [Confira a prévia da leitura](/docs/agents/heartbeat#verify-a-read-before-you-schedule-a-check) antes de adicionar a regra a um job `agent_instance`. Repita `--require-read` para cada recurso. Dê um ID único a cada regra.
