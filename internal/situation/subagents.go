@@ -18,6 +18,7 @@ func (s *Service) appendSubagentSection(
 	ctx context.Context,
 	sections []renderedSection,
 	workspaceID, sessionID string,
+	lineage *store.SessionLineage,
 ) ([]renderedSection, error) {
 	if s == nil || s.subagents == nil || sessionID == "" {
 		return sections, nil
@@ -26,13 +27,17 @@ func (s *Service) appendSubagentSection(
 	if provider == nil {
 		return sections, nil
 	}
-	row, err := provider.GetSubagentByChild(ctx, sessionID)
-	if err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
-		return nil, fmt.Errorf("situation: read subagent depth: %w", err)
-	}
 	depth := 0
-	if err == nil && row.WorkspaceID == workspaceID {
-		depth = row.Depth
+	if lineage.RemoteSubagentRoot(sessionID) {
+		depth = lineage.SpawnDepth
+	} else {
+		row, err := provider.GetSubagentByChild(ctx, sessionID)
+		if err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
+			return nil, fmt.Errorf("situation: read subagent depth: %w", err)
+		}
+		if err == nil && row.WorkspaceID == workspaceID {
+			depth = row.Depth
+		}
 	}
 	summaries, err := provider.Summaries(ctx, []string{sessionID})
 	if err != nil {
