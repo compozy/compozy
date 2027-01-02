@@ -5,6 +5,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { AuiConfig, AuiProvider } from "@assistant-ui/react";
 import { Button } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
 import { SessionNativeSubagentActivity } from "@/components/assistant-ui/session-native-subagent-activity";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -54,13 +55,21 @@ function SubagentTranscriptFailure({
 }) {
   const locale = useLocale();
   const { computer } = subagent;
+  const offline = computer?.connection === "offline";
+  const wasOffline = useRef(offline);
+  // The read failed while the computer was away. Its return starts one new read.
+  useEffect(() => {
+    const returned = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (returned) onRetry();
+  }, [offline, onRetry]);
   return (
     <div
       role="alert"
       className="flex min-h-0 flex-col items-start gap-2 overflow-y-auto p-4 wrap-anywhere"
     >
       <p>
-        {computer?.connection === "offline"
+        {computer && offline
           ? m.shell_apps_subagent_computer_offline({ computer: computer.name }, { locale })
           : m.shell_apps_couldnt_load_the_subagent_session({}, { locale })}
       </p>

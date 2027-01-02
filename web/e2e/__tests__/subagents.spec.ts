@@ -630,6 +630,7 @@ linkedTest.describe("a subagent on another computer", () => {
       await reconnectComputer(page, host.socket, host.id);
       await expect(detail).toHaveAttribute("data-status", "completed", { timeout: 120_000 });
       await expect(detail).toContainText(host.name);
+      await expect(detail.getByText("Couldn't load the subagent session.")).toHaveCount(0);
       const code = detail.locator('[data-slot="subagent-code-return"]');
       await expect(code).toContainText("1 commit · 1 changed file");
       await expect(code).toContainText("CHECKLIST.md");
