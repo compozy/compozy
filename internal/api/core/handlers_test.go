@@ -48,6 +48,7 @@ import (
 	"github.com/compozy/compozy/internal/firsttask"
 	"github.com/compozy/compozy/internal/followups"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/nativeapps"
 	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/operations"
@@ -11029,8 +11030,84 @@ func (doctorDesktopDriver) Exchange(context.Context, nativeapps.Command) (native
 	}}, nil
 }
 
+type doctorMoveHistory struct {
+	agentinstance.InstanceStore
+	rows    map[string]*instancemove.Journal
+	reads   int
+	readErr error
+}
+
+func (s *doctorMoveHistory) OpenMoves(context.Context) ([]string, error) {
+	s.reads++
+	return []string{"im_late", "im_fresh", "im_gone", "im_finished"}, nil
+}
+
+func (s *doctorMoveHistory) ReadMove(_ context.Context, id string) (*instancemove.Journal, error) {
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
+	if row := s.rows[id]; row != nil {
+		return row, nil
+	}
+	return nil, instancemove.ErrMissing
+}
+
+func testDoctorUnfinishedMove(t *testing.T) {
+	t.Parallel()
+	fixture := newHandlerFixture(t, &testutil.StubSessionManager{}, okStatusObserver(), testutil.StubWorkspaceService{})
+	now := fixture.Handlers.Now()
+	const secret = "private-decision-token"
+	const lateID = "im_late"
+	history := &doctorMoveHistory{rows: map[string]*instancemove.Journal{
+		lateID:        {Phase: instancemove.Activate, Deadline: now.Add(-time.Minute), Token: secret},
+		"im_fresh":    {Phase: instancemove.Freeze, Deadline: now.Add(time.Minute)},
+		"im_finished": {Phase: instancemove.Completed, Deadline: now.Add(-time.Hour)},
+	}}
+	fixture.Handlers.AgentInstances = &core.AgentInstanceAPI{Store: history}
+	report := func(scoped bool) []contract.DiagnosticItem {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+			"/doctor?only=runtime.agent_moves&quiet=true", http.NoBody)
+		if scoped {
+			req.Header.Set(agentidentity.HeaderShellSession, "caller")
+		}
+		res := httptest.NewRecorder()
+		fixture.Engine.ServeHTTP(res, req)
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), secret) {
+			t.Fatalf("move report status = %d or private data present", res.Code)
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, res.Body.Bytes(), &payload)
+		return payload.Items
+	}
+	if items := report(true); len(items) != 0 || history.reads != 0 {
+		t.Fatalf("scoped caller read the journal: %d reads, %d items", history.reads, len(items))
+	}
+	items := report(false)
+	if len(items) != 1 || items[0].Code != contract.CodeAgentMoveUnfinished ||
+		items[0].Severity != contract.SeverityWarn || items[0].Evidence["phase"] != instancemove.Activate ||
+		items[0].Evidence["move_id"] != lateID ||
+		items[0].SuggestedCommand != "compozy agent instance move-to-computer status "+lateID {
+		t.Fatalf("overdue move = %+v", items)
+	}
+	row := history.rows[lateID]
+	row.Phase, row.CleanupPending = instancemove.Canceled, true
+	if items := report(false); len(items) != 1 || items[0].Evidence["phase"] != instancemove.Canceled {
+		t.Fatalf("pending cleanup = %+v", items)
+	}
+	row.CleanupPending = false
+	if items := report(false); len(items) != 0 {
+		t.Fatalf("after cleanup = %+v", items)
+	}
+	history.readErr = errors.New(secret)
+	if items := report(false); len(items) != 1 || items[0].Code != contract.CodeProbeFailed {
+		t.Fatalf("move history error = %+v", items)
+	}
+}
+
 func TestDoctorAlwaysOn(t *testing.T) {
 	t.Parallel()
+	t.Run("Should show only overdue moves to the operator without private journal data", testDoctorUnfinishedMove)
 	t.Run("Should report live permissions and retain a failure while the scheduler is paused", func(t *testing.T) {
 		t.Parallel()
 		failures := 2

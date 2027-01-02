@@ -668,6 +668,11 @@ func TestConfigSetShouldManageLoopLifecycleDefaults(t *testing.T) {
 	})
 }
 
+const (
+	moveSizeConfigPath    = "agents.always_on.move.max_payload_bytes"
+	moveTimeoutConfigPath = "agents.always_on.move.phase_timeout"
+)
+
 func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 	t.Parallel()
 	const path = "agents.overrides.orchestrator.permissions"
@@ -725,9 +730,9 @@ func TestConfigSetAgentOverrideIsOperatorOnly(t *testing.T) {
 				{"edit"}, {"reload"},
 				{"set", "roles.action_review.enabled", "false"}, {"unset", "roles.action_review.enabled"},
 				{"set", "roles", "{}"}, {"unset", "roles"},
-				{"set", "agents.always_on.move.max_payload_bytes", "16777216"},
-				{"unset", "agents.always_on.move.max_payload_bytes"},
-				{"set", "agents.always_on.move.phase_timeout", "10m"}, {"unset", "agents.always_on.move.phase_timeout"},
+				{"set", moveSizeConfigPath, "16777216"},
+				{"unset", moveSizeConfigPath},
+				{"set", moveTimeoutConfigPath, "10m"}, {"unset", moveTimeoutConfigPath},
 				{"set", "agents.always_on.hold_timeout", "1ms"}, {"unset", "agents.always_on.hold_timeout"},
 				{"set", "agents.always_on.delivery_check", "false"}, {"unset", "agents.always_on.delivery_check"},
 				{"set", "remote.push.enabled", "false"}, {"unset", "remote.push.enabled"},
@@ -823,6 +828,14 @@ func TestConfigSetReportsMutationLifecycle(t *testing.T) {
 		{
 			name: "Should apply a new log level without a daemon restart",
 			path: "log.level", value: "debug", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the payload size limit to new agent moves without a daemon restart",
+			path: moveSizeConfigPath, value: "1048576", wantLifecycle: "live", wantApplied: true,
+		},
+		{
+			name: "Should apply the phase timeout to new agent moves without a daemon restart",
+			path: moveTimeoutConfigPath, value: "15m", wantLifecycle: "live", wantApplied: true,
 		},
 		{
 			name: "Should disable agent notices on the phone without a daemon restart",

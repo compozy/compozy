@@ -1,4 +1,8 @@
 {
+    "Unfinished agent move": "Transferência de agente incompleta",
+    "Reconnect both computers and check the move status.": "Reconecte os dois computadores e verifique o estado da transferência.",
+    "Check the daemon logs and run doctor again.": "Verifique os logs do daemon e execute doctor novamente.",
+    "Cannot read the agent move history.": "Não foi possível ler o histórico de transferências de agentes.",
     "This copy cannot be restored here.": "Não é possível restaurar esta cópia aqui.",
     "Restore %q here from the copy made at %s? [y/N] ": "Restaurar %q aqui com a cópia de %s? [s/N] ",
     "The agent cannot move yet.": "Ainda não é possível transferir o agente.",

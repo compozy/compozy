@@ -1,4 +1,5 @@
 {
+    "daemon_errors_agent_move_unfinished": "An agent move exceeded its deadline. Reconnect both computers and check the move status.",
     "daemon_errors_automation_precheck_failed": "An automation precheck failed. Review the source in automation history.",
     "daemon_errors_native_app_permission": "Check the desktop app permissions.",
     "daemon_errors_move_blocked": "Resolve the blockers before you move the agent.",
