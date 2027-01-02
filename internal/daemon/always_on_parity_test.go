@@ -21,7 +21,7 @@ var alwaysOnRoute = regexp.MustCompile(
 		`agent-instances/\{id\}/(computer-move|follow-ups|goals|day-cards|occurrences)|` +
 		`agent-instance-moves/\{id\}|agents/\{name\}/(deliveries|memory/changes))(/|$)|` +
 		`^/api/agent-instances/\{id\}/(check|check-ins|reports|proposal-kinds)$|` +
-		`^/api/workspaces/\{workspace_id\}/sessions/\{session_id\}/goal$`,
+		`^/api/workspaces/\{workspace_id\}/sessions/\{session_id\}/(goal|notices/seen)$`,
 )
 
 var ginParameter = regexp.MustCompile(`/:(\w+)`)
@@ -37,7 +37,7 @@ func alwaysOnRouter(engine *gin.Engine) map[string]bool {
 	return routes
 }
 
-// Only the person can import, start a first task, replay a discarded event, undo memory or control app access.
+// Person-only operations have no native tool. A receipt requires input in the window that shows the notice.
 var personCommands = map[string]string{
 	"startAgentInstanceMove":   "agent instance move-to-computer",
 	"cancelAgentInstanceMove":  "agent instance move-to-computer cancel",
@@ -47,6 +47,7 @@ var personCommands = map[string]string{
 	"cancelFirstTaskRun": "first-task cancel", "suggestFirstTaskRoutine": "first-task routine",
 	"replayAutomationDiscardedEvent": "automation discarded run", "undoAgentMemoryChange": "agent memory undo",
 	"nativeAppAllow": "native-apps allow", "nativeAppRevoke": "native-apps revoke", "nativeAppStop": "native-apps stop",
+	"markSessionNoticeSeen": "",
 }
 
 func alwaysOnNames(op *spec.OperationSpec) (command, tool string) {
@@ -199,12 +200,19 @@ func assertAlwaysOnClients(
 	t.Helper()
 	key := op.Method + " " + op.Path
 	command, tool := alwaysOnNames(op)
-	cmd, args, err := root.Find(strings.Fields(command))
-	if err != nil || len(args) != 0 || command == "" || !cmd.Runnable() ||
-		cmd.CommandPath() != root.Name()+" "+command {
-		t.Errorf("%s: missing CLI command %q: %v", key, command, err)
+	_, person := personCommands[op.OperationID]
+	if person && command == "" {
+		if op.AppAccess != spec.AppAccessDenied {
+			t.Errorf("%s: apps must not submit a receipt for the operator", key)
+		}
+	} else {
+		cmd, args, err := root.Find(strings.Fields(command))
+		if err != nil || len(args) != 0 || command == "" || !cmd.Runnable() ||
+			cmd.CommandPath() != root.Name()+" "+command {
+			t.Errorf("%s: missing CLI command %q: %v", key, command, err)
+		}
 	}
-	if _, person := personCommands[op.OperationID]; !person && !tools["compozy__"+tool] {
+	if !person && !tools["compozy__"+tool] {
 		t.Errorf("%s: missing native tool compozy__%s", key, tool)
 	}
 	name := op.OperationID

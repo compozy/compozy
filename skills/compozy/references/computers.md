@@ -210,7 +210,7 @@ Never submit a read receipt for the operator. A visible session alone does not i
 For `invalid_request`, check Cloud support for `expires_at`. Test pushes omit this field.
 Check `push.last_error` after a real notification.
 
-Config keys, global only, applied live: `remote.push.enabled` (default `true`) and `remote.push.preview` (`full`, `title`, or `none`; default `full`). Use `compozy__config_set` to change these keys. Only the operator can use `compozy config set remote.push.enabled false` in the CLI. An invalid preview returns a validation error on `remote.push.preview`.
+Config keys, global only, applied live: `remote.push.enabled` (default `true`), `remote.push.notices` (default `true`), and `remote.push.preview` (`full`, `title`, or `none`; default `full`). Use `compozy__config_set` to change these keys. Only the operator can use `compozy config set remote.push.enabled false` in the CLI. An invalid preview returns a validation error on `remote.push.preview`.
 
 ### Test push
 

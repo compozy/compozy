@@ -2721,7 +2721,7 @@ veem um texto genérico e dados de roteamento, mas não o texto criptografado. C
 ```toml
 [remote.push]
 enabled = true      # false: o computador não envia notificações a nenhum celular
-notices = true
+notices = true      # false: o computador não envia avisos dos agentes
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 preview = "full"    # "full": título da sessão e pedido; "title": só o título da sessão; "none": sem texto
@@ -2741,14 +2741,20 @@ preview = "full"    # "full": título da sessão e pedido; "title": só o títul
   `title` envia só o título da sessão. `none` não envia texto criptografado. O celular então mostra
   "CompozyOS: uma sessão precisa de você", sem o nome do computador.
 
+- `notices` envia as mensagens que seus agentes escrevem aos celulares com **Avisos dos agentes** ativado.
+  Só o perfil padrão as envia. Com `false`, perguntas e aprovações continuam chegando ao celular. Consulte
+  [Avisos dos agentes](/docs/computers/remote-host#agent-notices).
+
 O prazo de cada lembrete começa quando a solicitação é aberta.
-O horário de silêncio adia os lembretes e permite o primeiro alerta. O intervalo pode atravessar a meia-noite.
+O horário de silêncio adia os lembretes e permite o primeiro alerta de uma solicitação.
+Os avisos de rotina dos agentes também esperam o fim desse horário. Prazos e falhas de acesso não esperam.
+O intervalo pode atravessar a meia-noite.
 
 Nos alertas e lembretes do 1Password, `full` e `title` incluem apenas o nome do computador e o título da sessão.
 O celular mostra o texto da notificação no idioma do app. O ID do pedido nunca aparece na prévia.
 Nos três modos, o celular usa o ID do pedido nos dados de roteamento para abrir o cartão.
 
-As quatro chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
+As cinco chaves são somente globais, como as outras chaves `remote.*`. Defina-as no `config.toml`
 global. Uma mudança entra em vigor sem reiniciar o daemon.
 
 ```sh
