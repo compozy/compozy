@@ -207,12 +207,16 @@ func (s *instanceMoveState) Import(
 		if err := a.Definitions.ValidateMove(x, jobs, triggers); err != nil {
 			return err
 		}
-		if len(jobs)+len(triggers) > 0 {
+		previous, err := s.repo.PreviousMoveResources(ctx, x)
+		if err != nil {
+			return err
+		}
+		if len(jobs)+len(triggers)+len(previous) > 0 {
 			manager, ok := s.state.automation.(*automation.Manager)
 			if !ok {
 				return moveBlocked()
 			}
-			return manager.AdmitMoveDefinitions(ctx, x, &a.Definitions)
+			return manager.AdmitMoveDefinitions(ctx, x, &a.Definitions, previous)
 		}
 		return nil
 	})
@@ -294,12 +298,16 @@ func (s *instanceMoveState) activate(ctx context.Context, x *instancemove.Transf
 		if err := s.state.agentMemory.MergeMoveNotes(d.key, a.Notes); err != nil {
 			return err
 		}
-		if len(a.Definitions.Jobs)+len(a.Definitions.Triggers) > 0 {
+		previous, err := s.repo.PreviousMoveResources(ctx, x)
+		if err != nil {
+			return err
+		}
+		if len(a.Definitions.Jobs)+len(a.Definitions.Triggers)+len(previous) > 0 {
 			manager, ok := s.state.automation.(*automation.Manager)
 			if !ok {
 				return moveBlocked()
 			}
-			revisions, err = manager.ImportMoveDefinitions(ctx, x, &a.Definitions)
+			revisions, err = manager.ImportMoveDefinitions(ctx, x, &a.Definitions, previous)
 			if err != nil {
 				return err
 			}

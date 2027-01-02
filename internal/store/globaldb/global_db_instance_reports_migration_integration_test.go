@@ -80,6 +80,37 @@ func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
 // IT-018 exercises the same journal, source hold and destination admission as a real transfer.
 func TestInstanceMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should select only the archived generation of the local dynamic inventory", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		ctx := t.Context()
+		for _, item := range []struct{ id, source, agent string }{
+			{"original", "dynamic", "coder"}, {"managed", "config", "coder"}, {"unrelated", "dynamic", "other"},
+		} {
+			f.exec(t, f.a, `INSERT INTO resource_records(kind,id,version,scope_kind,scope_id,owner_kind,owner_id,
+ source_kind,source_id,spec_json,created_at,updated_at)
+ VALUES ('automation.job',?,3,'workspace',?,'daemon','automation',
+ 'daemon','automation',json_object('profile_id',?,'workspace_id',?,'target_kind','agent_instance',
+ 'agent_name',?,'source',?,'enabled',1),?,?)`, item.id, f.x.Source.WorkspaceID, store.DefaultProfileID,
+				f.x.Source.WorkspaceID, item.agent, item.source, store.FormatTimestamp(f.now), store.FormatTimestamp(f.now))
+		}
+		f.freeze(t)
+		f.x.Generation++
+		if err := f.a.Instances().ArchiveMove(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		f.exec(t, f.a, `UPDATE agent_instance_moves SET generation=?,phase='completed'`, f.x.Generation)
+		f.x.Source, f.x.Target = f.x.Target, f.x.Source
+		prior, err := f.a.Instances().PreviousMoveResources(ctx, &f.x)
+		if err != nil || len(prior) != 1 || prior[0].ID != "original" || prior[0].Version != 3 ||
+			prior[0].CreatedAt != store.FormatTimestamp(f.now) {
+			t.Fatalf("local inventory = %+v, %v", prior, err)
+		}
+		f.exec(t, f.a, `UPDATE agent_instances SET owner_generation=owner_generation+1`)
+		if prior, err := f.a.Instances().PreviousMoveResources(ctx, &f.x); err != nil || len(prior) != 0 {
+			t.Fatalf("unrelated generation = %+v, %v", prior, err)
+		}
+	})
 	t.Run("Should refuse a discarded body with a secret registered after ingestion", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)

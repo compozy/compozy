@@ -36,6 +36,12 @@ var (
 	ErrTriggerOverlayNotFound = errors.New("automation: trigger enabled overlay not found")
 )
 
+// MoveResource identifies one local definition at the time its agent left this computer.
+type MoveResource struct {
+	Kind, ID, CreatedAt string
+	Version             int64
+}
+
 // RunOwnerKind selects the independent automation run owner namespace.
 type RunOwnerKind string
 
