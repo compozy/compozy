@@ -16,6 +16,7 @@ type AlwaysOnSection struct {
 }
 
 type AlwaysOnPatch struct {
+	Notices        *bool
 	ReminderDelays *[]string
 	QuietHours     *string
 	Config         compozyconfig.AlwaysOnOverlay
@@ -69,6 +70,10 @@ func alwaysOnChanges(cfg *compozyconfig.Config, patch *AlwaysOnPatch) (AlwaysOnS
 		desired.Push.ReminderDelays = slices.Clone(*patch.ReminderDelays)
 		changed = append(changed, "remote.push.reminder_delays")
 	}
+	if patch.Notices != nil && *patch.Notices != desired.Push.Notices {
+		desired.Push.Notices = *patch.Notices
+		changed = append(changed, "remote.push.notices")
+	}
 	if patch.QuietHours != nil && *patch.QuietHours != desired.Push.QuietHours {
 		desired.Push.QuietHours = *patch.QuietHours
 		changed = append(changed, "remote.push.quiet_hours")
@@ -99,6 +104,7 @@ func (s *service) updateAlwaysOnSection(ctx context.Context, req SectionUpdateRe
 	return s.updateConfigSection(ctx, req.Section, changed, target, func(editor *compozyconfig.OverlayEditor) error {
 		values := alwaysOnValues(desired.Config)
 		values["remote.push.reminder_delays"] = desired.Push.ReminderDelays
+		values["remote.push.notices"] = desired.Push.Notices
 		values["remote.push.quiet_hours"] = desired.Push.QuietHours
 		for _, field := range changed {
 			if field == inspectionPath {

@@ -96,6 +96,7 @@ func alwaysOnPatch(p contract.SettingsAlwaysOnPatch) (*settingspkg.AlwaysOnPatch
 		}
 		*field.dst = &value
 	}
+	patch.Notices = p.Notices
 	patch.ReminderDelays, patch.QuietHours = p.ReminderDelays, p.QuietHours
 	if p.Inspection != nil {
 		patch.Inspection = make([]compozyconfig.InspectionPattern, len(*p.Inspection))
@@ -118,6 +119,7 @@ func settingsAlwaysOnResponse(envelope settingspkg.SectionEnvelope) (any, error)
 	return contract.SettingsAlwaysOnResponse{
 		SettingsUserSectionResponseMetaPayload: settingsUserSectionMetaPayload(envelope),
 		Config: contract.SettingsAlwaysOnConfigPayload{
+			Notices:               envelope.AlwaysOn.Push.Notices,
 			PushEnabled:           envelope.AlwaysOn.Push.Enabled,
 			ReminderDelays:        append([]string{}, envelope.AlwaysOn.Push.ReminderDelays...),
 			QuietHours:            envelope.AlwaysOn.Push.QuietHours,

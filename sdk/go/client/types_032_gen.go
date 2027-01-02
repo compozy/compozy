@@ -358,6 +358,11 @@ type SessionMoveRequest struct {
 	ResolvedAt         time.Time
 }
 
+// SessionNoticeSeenRequest is a daemon API value.
+type SessionNoticeSeenRequest struct {
+	NoticeID string `json:"notice_id"`
+}
+
 // SessionOwner is a daemon API value.
 type SessionOwner struct {
 	SessionID     string `json:"session_id"`

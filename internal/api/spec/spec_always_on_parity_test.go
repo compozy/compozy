@@ -89,7 +89,7 @@ func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 		"CreateTriggerRequest":            {"action_id", "event", "template_id", "template_config", "filter_rules"},
 		"UpdateTriggerRequest":            {"action_id", "template_id", "template_config", "filter_rules"},
 		"SessionGoalCommandRequest":       {"request_id"},
-		"SettingsAlwaysOnPatch":           {"swarm_enabled", "swarm_max_live_members", "memory_tidy", "notices_per_day"},
+		"SettingsAlwaysOnPatch":           {"swarm_enabled", "swarm_max_live_members", "memory_tidy", "notices", "notices_per_day"},
 		"SettingsGeneralConfigPayload":    generalSettingsInputs,
 		"SettingsAutomationConfigPayload": automationSettingsInputs,
 	} {

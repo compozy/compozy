@@ -5,6 +5,7 @@ type SettingsInspectionPattern struct {
 }
 
 type SettingsAlwaysOnConfigPayload struct {
+	Notices               bool                        `json:"notices"`
 	SwarmEnabled          bool                        `json:"swarm_enabled"`
 	SwarmMaxLiveMembers   int                         `json:"swarm_max_live_members"`
 	InspectionBuiltins    []string                    `json:"inspection_builtins"`
@@ -34,6 +35,7 @@ type SettingsAlwaysOnConfigPayload struct {
 }
 
 type SettingsAlwaysOnPatch struct {
+	Notices               *bool                        `json:"notices,omitempty"`
 	SwarmEnabled          *bool                        `json:"swarm_enabled,omitempty"`
 	SwarmMaxLiveMembers   *int                         `json:"swarm_max_live_members,omitempty"`
 	ReminderDelays        *[]string                    `json:"reminder_delays,omitempty"`
