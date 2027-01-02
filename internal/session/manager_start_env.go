@@ -185,15 +185,17 @@ func sessionStartEnvForProvider(
 	if envPolicy == compozyconfig.ProviderEnvPolicyIsolated {
 		env = procutil.IsolatedDaemonEnv(base)
 	}
-	if session == nil {
+	identity := session.IdentityInfo()
+	if identity == nil {
 		return env
 	}
 
-	env = setSessionStartEnvValue(env, "COMPOZY_SESSION_ID", strings.TrimSpace(session.ID))
-	env = setSessionStartEnvValue(env, "COMPOZY_PROFILE_ID", session.ProfileID)
-	env = setSessionStartEnvValue(env, "COMPOZY_WORKSPACE_ID", session.WorkspaceID)
-	env = setSessionStartEnvValue(env, "COMPOZY_AGENT", strings.TrimSpace(session.AgentName))
-	env = setSessionStartEnvValue(env, "COMPOZY_AGENT_NAME", strings.TrimSpace(session.AgentName))
+	agentName := strings.TrimSpace(identity.AgentName)
+	env = setSessionStartEnvValue(env, "COMPOZY_SESSION_ID", strings.TrimSpace(identity.ID))
+	env = setSessionStartEnvValue(env, "COMPOZY_PROFILE_ID", identity.ProfileID)
+	env = setSessionStartEnvValue(env, "COMPOZY_WORKSPACE_ID", identity.WorkspaceID)
+	env = setSessionStartEnvValue(env, "COMPOZY_AGENT", agentName)
+	env = setSessionStartEnvValue(env, "COMPOZY_AGENT_NAME", agentName)
 
 	if effort := strings.TrimSpace(reasoningEffort); effort != "" {
 		env = setSessionStartEnvValue(env, "COMPOZY_REASONING_EFFORT", effort)

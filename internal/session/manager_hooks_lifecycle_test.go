@@ -37,6 +37,58 @@ func TestFallbackLifecycleContextUsesManagerLifecycleContext(t *testing.T) {
 func TestStopWithCauseLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should apply a pre-stop identity change during a prompt runtime launch", func(t *testing.T) {
+		t.Parallel()
+
+		preStop := make(chan struct{})
+		blockLaunch := errors.New("test: stop before process creation")
+		dispatcher := &spyHookDispatcher{
+			dispatchSessionPreStopFn: func(
+				ctx context.Context,
+				payload hookspkg.SessionPreStopPayload,
+			) (hookspkg.SessionPreStopPayload, error) {
+				payload.AgentName = "reviewer"
+				// Release the launch before the manager applies the patch.
+				select {
+				case preStop <- struct{}{}:
+					return payload, nil
+				case <-ctx.Done():
+					return payload, ctx.Err()
+				}
+			},
+			dispatchAgentPreStartFn: func(
+				_ context.Context,
+				payload hookspkg.AgentPreStartPayload,
+			) (hookspkg.AgentPreStartPayload, error) {
+				return payload, blockLaunch
+			},
+		}
+		h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+		active := createUnboundSession(t, h)
+		ctx := t.Context()
+		plan, err := h.manager.preparePromptRuntimePlan(ctx, active,
+			RuntimeSelection{Provider: "codex", Model: "gpt-6.1-sol"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		stopDone := make(chan error, 1)
+		go func() {
+			stopDone <- h.manager.StopWithCause(ctx, active.ID, CauseShutdown, "daemon shutdown")
+		}()
+		testutil.Receive(t, "pre-stop hook", 5*time.Second, preStop)
+		_, launchErr := h.manager.launchPromptRuntimeCandidate(ctx, active, plan, &plan.runtime, nil)
+		if err := testutil.Receive(t, "daemon stop", 5*time.Second, stopDone); err != nil {
+			t.Fatal(err)
+		}
+		if !errors.Is(launchErr, blockLaunch) {
+			t.Fatalf("runtime launch error = %v, want pre-start hook rejection", launchErr)
+		}
+		if info := active.IdentityInfo(); info.State != StateStopped || info.AgentName != "reviewer" {
+			t.Fatalf("session after stop = (%s, %q), want stopped reviewer", info.State, info.AgentName)
+		}
+	})
+
 	t.Run("Should preserve stop hooks around a fatal prompt failure", func(t *testing.T) {
 		t.Parallel()
 
