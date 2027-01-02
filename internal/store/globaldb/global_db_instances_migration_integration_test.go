@@ -4,9 +4,13 @@ package globaldb
 
 import (
 	"context"
+	"fmt"
+	"math/big"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -291,6 +295,74 @@ func TestInstanceMoveInventory(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("The inventory did not find the agent table.")
+		}
+	})
+}
+
+// IT-018. One generation replaces the carry. Receipts still belong to the computer that paid.
+func TestInstanceMoveBudget(t *testing.T) {
+	t.Run("Should carry the exact day and month across repeated moves and midnight", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		a, b := openTestGlobalDB(t), openTestGlobalDB(t)
+		at := time.Date(2027, 1, 5, 12, 0, 0, 0, time.Local)
+		const profile = store.DefaultProfileID
+		const id = "travel"
+		for _, db := range []*GlobalDB{a, b} {
+			if _, err := db.db.ExecContext(ctx, `INSERT INTO agent_instances
+ (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+ VALUES (?,?,?,'active','human','','2027-01-01','2027-01-01')`, id, profile, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		charge := func(db *GlobalDB, n int64) {
+			t.Helper()
+			if _, err := db.db.ExecContext(ctx, `INSERT INTO token_usage_receipts
+ (profile_id,session_id,turn_id,instance_id,day,total_tokens,usd_amount,cost_status,created_at)
+ VALUES (?,'main',?,?,?, ?,?,'estimated',?)`, profile, fmt.Sprint(n), id, store.LocalDay(at), n, fmt.Sprint(n), store.FormatTimestamp(at)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		move := func(from, to *GlobalDB, generation, want, local int64) {
+			t.Helper()
+			u, err := readMoveUsage(ctx, sqlcgen.New(from.db), profile, id, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q := sqlcgen.New(to.db)
+			for range 2 {
+				if err := applyMoveUsage(ctx, q, profile, id, generation, &u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			total, err := readMoveUsage(ctx, q, profile, id, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared, err := readMonthlyUsage(ctx, q, profile, agentinstance.GlobalBudgetScope, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range []agentinstance.DailyBudgetUsage{total.Daily, total.Monthly} {
+				if v.Tokens != want || v.USD == nil || v.USD.Cmp(big.NewRat(want, 1)) != 0 {
+					t.Fatalf("agent total = %+v, want %d", v, want)
+				}
+			}
+			if shared.Tokens != local ||
+				(local > 0 && (shared.USD == nil || shared.USD.Cmp(big.NewRat(local, 1)) != 0)) ||
+				(local == 0 && shared.USD != nil && shared.USD.Sign() != 0) {
+				t.Fatalf("profile total = %+v, want %d", shared, local)
+			}
+		}
+		charge(a, 4)
+		move(a, b, 2, 4, 0)
+		charge(b, 2)
+		move(b, a, 3, 6, 4)
+		charge(a, 1)
+		move(a, b, 4, 7, 2)
+		next, err := readMoveUsage(ctx, sqlcgen.New(b.db), profile, id, at.AddDate(0, 0, 1))
+		if err != nil || next.Daily.Tokens != 0 || next.Monthly.Tokens != 7 {
+			t.Fatalf("new day = %+v, error = %v", next, err)
 		}
 	})
 }

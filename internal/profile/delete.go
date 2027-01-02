@@ -141,6 +141,8 @@ func deleteProfileOwnedRows(
 		{label: "linked Goals", statement: `DELETE FROM agent_instance_goals WHERE instance_id IN
             (SELECT id FROM agent_instances WHERE profile_id = ? AND archived_at IS NOT NULL)`},
 		{label: "agent moves", statement: `DELETE FROM agent_instance_moves WHERE profile_id = ?`},
+		{label: "carried agent usage", statement: `DELETE FROM agent_instance_carried_usage WHERE instance_id IN
+            (SELECT id FROM agent_instances WHERE profile_id = ? AND archived_at IS NOT NULL)`},
 		{label: "archived agent instances", statement: `DELETE FROM agent_instances WHERE profile_id = ? AND archived_at IS NOT NULL`},
 		{label: "command palette usage", statement: `DELETE FROM cmd_palette_usage WHERE profile_lens_id = ?`},
 		{label: "command palette query hits", statement: `DELETE FROM cmd_palette_query_hits WHERE profile_lens_id = ?`},
