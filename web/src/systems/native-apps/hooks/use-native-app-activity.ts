@@ -3,6 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useAgentIdentityByOwner } from "@/systems/agent/hooks/use-agent-identity";
 import { isArchived, useProfileReadScope, useProfiles } from "@/systems/profiles";
 
+import { nativeAppName } from "../lib/app-name";
 import { nativeAppStatusOptions } from "../lib/query-options";
 
 /** The agent that uses an app now. The daemon permits one at a time, in the profiles on screen. */
@@ -24,7 +25,7 @@ export function useNativeAppActivity() {
   if (!activity) return null;
   return {
     agent: identityOf(activity.agent_name, owner),
-    app: activity.display_name || activity.app_id,
+    app: nativeAppName(activity),
     sessionId: activity.session_id,
     waiting: activity.waiting,
   };

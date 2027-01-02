@@ -5,6 +5,7 @@ import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import { agentsListOptions } from "@/systems/agent";
 import { useSelectedWorkspaceId, workspacesListOptions } from "@/systems/workspace";
 
+import { nativeAppName } from "../lib/app-name";
 import type { InstalledNativeApp, NativeAppHolder } from "../types";
 
 /** One agent of one project, and the installed apps that match the search. */
@@ -29,7 +30,7 @@ export function useNativeAppPicker(
   const holder: NativeAppHolder | null = agent ? { agentName: agent.name, workspaceId } : null;
 
   const wanted = foldSearchText(query.trim());
-  const found = apps.filter(app => searchTextIncludes(app.display_name || app.app_id, wanted));
+  const found = apps.filter(app => searchTextIncludes(nativeAppName(app), wanted));
 
   return {
     projects,
