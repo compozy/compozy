@@ -329,7 +329,7 @@ func asComputerToolError(id toolspkg.ToolID, err error) error {
 	}
 	if fault, ok := errors.AsType[*remotehost.Failure](err); ok {
 		failure := nativeComputerToolError(id, toolspkg.ErrorCode(fault.Code), fault.Message, fault.Status, err)
-		failure.Retryable = fault.Details["retryable"] == "true"
+		failure.Retryable = fault.Details["retryable"] == boundaryTrueKey
 		return failure
 	}
 	if fault, ok := errors.AsType[*cloudclient.Failure](err); ok {

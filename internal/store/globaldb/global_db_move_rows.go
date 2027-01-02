@@ -171,36 +171,7 @@ func (s moveScope) importRows(ctx context.Context, tx globalSQLExecutor, data mo
 func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveTable, rows []jsontext.Value) error {
 	var values []string
 	for col := range strings.SplitSeq(t.columns, ",") {
-		expr := "json_extract(?9,'$." + col + "')"
-		switch col {
-		case "attempt":
-			// Earlier exports of automation receipts predate attempt tracking.
-			expr = "coalesce(" + expr + ",1)"
-		case moveInstanceIDColumn:
-			expr = "?1"
-		case "profile_id":
-			expr = "?2"
-		case moveOriginColumn:
-			if t.filter == moveMemory {
-				expr = "?5"
-			}
-		case moveWorkspaceIDColumn:
-			expr = "?4"
-			if t.name == moveDeliverySources {
-				expr = "nullif(?4,'')"
-			}
-		case "target_session_id":
-			if t.name == movePicks {
-				expr = "''"
-			}
-		case "routing_json":
-			expr = localDiscardRoute
-		case movePayloadColumn:
-			if t.name == moveDiscards {
-				expr = "unhex(" + expr + ")"
-			}
-		}
-		values = append(values, expr)
+		values = append(values, moveColumnValue(&t, col))
 	}
 	// dynamic-sql: bind each value from the payload. Never interpret a payload key as an identifier.
 	query := "INSERT INTO " + t.name + " (" + t.columns + ") VALUES (" + strings.Join(values, ",") + ")"
@@ -230,4 +201,38 @@ func (s moveScope) insertRows(ctx context.Context, tx globalSQLExecutor, t moveT
 		}
 	}
 	return nil
+}
+
+// moveColumnValue keeps the identity and the place of the destination, and reads the other values from the payload.
+func moveColumnValue(t *moveTable, col string) string {
+	expr := "json_extract(?9,'$." + col + "')"
+	switch col {
+	case "attempt":
+		// Earlier exports of automation receipts predate attempt tracking.
+		expr = "coalesce(" + expr + ",1)"
+	case moveInstanceIDColumn:
+		expr = "?1"
+	case "profile_id":
+		expr = "?2"
+	case moveOriginColumn:
+		if t.filter == moveMemory {
+			expr = "?5"
+		}
+	case moveWorkspaceIDColumn:
+		expr = "?4"
+		if t.name == moveDeliverySources {
+			expr = "nullif(?4,'')"
+		}
+	case "target_session_id":
+		if t.name == movePicks {
+			expr = "''"
+		}
+	case "routing_json":
+		expr = localDiscardRoute
+	case movePayloadColumn:
+		if t.name == moveDiscards {
+			expr = "unhex(" + expr + ")"
+		}
+	}
+	return expr
 }

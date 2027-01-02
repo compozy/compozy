@@ -3409,7 +3409,7 @@ func testBriefingDay(t *testing.T) {
 	for _, key := range []string{"first", "held"} {
 		report, err := reports.AppendReport(ctx, id, agentinstance.ReportInput{
 			SourceKey: "occ:" + key, Kind: "proposal",
-			Payload: []byte(fmt.Sprintf(`{"proposals":[{"title":"%s","body":"Review","item_keys":["%s"]}]}`, key, key)),
+			Payload: []byte(fmt.Sprintf(`{"proposals":[{"title":%q,"body":"Review","item_keys":[%q]}]}`, key, key)),
 		})
 		if err != nil {
 			t.Fatal(err)

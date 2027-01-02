@@ -414,8 +414,8 @@ func TestNoticeDelivery(t *testing.T) { // UT-023
 	t.Run("Should save only missing phones and retry the same summary after a lost answer", func(t *testing.T) {
 		t.Parallel()
 		f := newPushFixture()
-		f.phones.recipients = append(f.phones.recipients, mobilepush.Recipient{DeviceID: "other"})
-		f.phones.recipients = append(f.phones.recipients, mobilepush.Recipient{DeviceID: "uncertain"})
+		f.phones.recipients = append(f.phones.recipients,
+			mobilepush.Recipient{DeviceID: "other"}, mobilepush.Recipient{DeviceID: "uncertain"})
 		q := new(noticeQueue)
 		q.add("a", now)
 		q.add("b", now)

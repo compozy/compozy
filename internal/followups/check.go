@@ -145,7 +145,7 @@ func (i Item) ambiguousFile(file attachment, open []Item) bool {
 }
 
 // Settle returns the new state and whether the same transaction must persist a nudge.
-func (c Check) Settle(now time.Time, open []Item) (Item, bool) {
+func (c *Check) Settle(now time.Time, open []Item) (Item, bool) {
 	i := c.Item
 	if !i.Due(now) {
 		return i, false

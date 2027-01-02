@@ -42,7 +42,7 @@ func TestFollowUpAnswerScore(t *testing.T) {
 				}
 				message := followups.Proof{ID: "message", Received: true, Timestamp: at, Text: raw,
 					Person: item.Person, Account: item.SourceAccount, ThreadID: item.SourceRef}
-				got, _ := (followups.Check{Item: item, Messages: []followups.Proof{message}}).Settle(at, nil)
+				got, _ := (&followups.Check{Item: item, Messages: []followups.Proof{message}}).Settle(at, nil)
 				if batch.approval {
 					report.TrueApprovals++
 					if got.State == "done" {

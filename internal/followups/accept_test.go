@@ -185,14 +185,14 @@ func TestFollowUpEvidence(t *testing.T) {
 		for _, at := range []time.Time{{}, i.EvidenceAfter.Add(-time.Hour), *i.EvidenceAfter} {
 			old := proof
 			old.ID, old.Timestamp = "previous", at
-			if got, nudge := (Check{Item: i, Messages: []Proof{old}}).Settle(
+			if got, nudge := (&Check{Item: i, Messages: []Proof{old}}).Settle(
 				now,
 				nil,
 			); got.State != stateOpen ||
 				!nudge {
 				t.Fatal(got)
 			}
-			if got, nudge := (Check{Item: i, Messages: []Proof{old, proof}}).Settle(
+			if got, nudge := (&Check{Item: i, Messages: []Proof{old, proof}}).Settle(
 				now,
 				nil,
 			); got.ClosedReason != "message:m" ||
@@ -205,7 +205,7 @@ func TestFollowUpEvidence(t *testing.T) {
 		for _, modify := range []func(*Proof){func(p *Proof) { p.Person = "Bruno Alves" }, func(p *Proof) { p.ThreadID = "other" }, func(p *Proof) { p.Account = "personal" }, func(p *Proof) { p.Received = false }} {
 			p := proof
 			modify(&p)
-			if got, nudge := (Check{Item: i, Messages: []Proof{p}}).Settle(now, nil); got.State != "open" || !nudge {
+			if got, nudge := (&Check{Item: i, Messages: []Proof{p}}).Settle(now, nil); got.State != "open" || !nudge {
 				t.Fatal(got)
 			}
 		}
@@ -219,27 +219,27 @@ func TestFollowUpEvidence(t *testing.T) {
 		sent.Sent, sent.Received = true, false
 		open := []Item{contract, proposal}
 		for _, item := range open {
-			got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open)
+			got, nudge := (&Check{Item: item, Messages: []Proof{sent}}).Settle(now, open)
 			if got.State != stateOpen || !nudge {
 				t.Fatalf("unrelated message closed %s: %+v", item.ID, got)
 			}
 		}
 		sent.Attachments = []byte(`[{"filename":"contract.pdf"}]`)
-		if got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, open); nudge ||
+		if got, nudge := (&Check{Item: contract, Messages: []Proof{sent}}).Settle(now, open); nudge ||
 			got.ClosedReason != "message:m" {
 			t.Fatal(got)
 		}
 		review := contract
 		review.Title = "Review the contract"
 		for _, item := range []Item{proposal, review} {
-			if got, nudge := (Check{Item: item, Messages: []Proof{sent}}).Settle(now, open); !nudge ||
+			if got, nudge := (&Check{Item: item, Messages: []Proof{sent}}).Settle(now, open); !nudge ||
 				got.State != stateOpen {
 				t.Fatal(got)
 			}
 		}
 		other := contract
 		other.ID, other.State, other.Subject = "c", stateSnoozed, "Contract.pdf"
-		got, nudge := (Check{Item: contract, Messages: []Proof{sent}}).Settle(now, []Item{contract, other})
+		got, nudge := (&Check{Item: contract, Messages: []Proof{sent}}).Settle(now, []Item{contract, other})
 		if got.State != stateOpen || !nudge {
 			t.Fatalf("ambiguous attachment: %+v", got)
 		}
@@ -262,11 +262,11 @@ func TestFollowUpEvidence(t *testing.T) {
 		}
 	})
 	t.Run("Should verify a snoozed item before another nudge [UT-011]", func(t *testing.T) {
-		item, first := (Check{Item: i}).Settle(now, nil)
+		item, first := (&Check{Item: i}).Settle(now, nil)
 		if !first {
 			t.Fatal("missing first nudge")
 		}
-		if _, again := (Check{Item: item}).Settle(now, nil); again {
+		if _, again := (&Check{Item: item}).Settle(now, nil); again {
 			t.Fatal("duplicate nudge")
 		}
 		later := now.Add(time.Hour)
@@ -274,14 +274,14 @@ func TestFollowUpEvidence(t *testing.T) {
 		if err != nil || snoozed.Due(now) {
 			t.Fatal(err)
 		}
-		if got, nudge := (Check{Item: snoozed, Messages: []Proof{proof}}).Settle(
+		if got, nudge := (&Check{Item: snoozed, Messages: []Proof{proof}}).Settle(
 			later,
 			nil,
 		); got.ClosedReason != "message:m" ||
 			nudge {
 			t.Fatal(got)
 		}
-		if got, nudge := (Check{Item: item, Error: "tool_error"}).Settle(
+		if got, nudge := (&Check{Item: item, Error: "tool_error"}).Settle(
 			later,
 			nil,
 		); got.LastCheckError != "tool_error" ||
@@ -292,7 +292,7 @@ func TestFollowUpEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, nudge := (Check{Item: next}).Settle(later, nil); !nudge || got.NudgedGeneration != 2 {
+		if got, nudge := (&Check{Item: next}).Settle(later, nil); !nudge || got.NudgedGeneration != 2 {
 			t.Fatal(got)
 		}
 		for _, state := range []string{"dismissed", "done"} {
@@ -340,7 +340,7 @@ func TestExpectedAnswer(t *testing.T) {
 		t.Run("Should classify "+tc.text[:min(len(tc.text), 40)]+" [UT-001]", func(t *testing.T) {
 			t.Parallel()
 			p := proof(t, "msg", tc.text)
-			got, nudge := (Check{Item: item, Messages: []Proof{p}}).Settle(at, nil)
+			got, nudge := (&Check{Item: item, Messages: []Proof{p}}).Settle(at, nil)
 			if got.AnswerVerdict != tc.verdict || got.AnswerMessageID != "msg" || len(got.AnswerText) > 500 ||
 				(got.State == stateDone) != (tc.verdict == accepted) || nudge == (tc.verdict == accepted) {
 				t.Fatal(got)
@@ -357,7 +357,7 @@ func TestExpectedAnswer(t *testing.T) {
 		} {
 			p := proof(t, "x", "Approved")
 			alter(&p)
-			if got, nudge := (Check{Item: item, Messages: []Proof{p}}).Settle(
+			if got, nudge := (&Check{Item: item, Messages: []Proof{p}}).Settle(
 				at,
 				nil,
 			); got.State != stateOpen ||
@@ -370,7 +370,7 @@ func TestExpectedAnswer(t *testing.T) {
 		t.Parallel()
 		secret := "private-example-key"
 		text := "Authorization: Bearer " + secret + "\n" + strings.Repeat("á", 500)
-		got, _ := (Check{Item: item, Messages: []Proof{proof(t, "x", text)}}).Settle(at, nil)
+		got, _ := (&Check{Item: item, Messages: []Proof{proof(t, "x", text)}}).Settle(at, nil)
 		if strings.Contains(got.AnswerText, secret) || got.AnswerText == "" || len(got.AnswerText) > 500 {
 			t.Fatal(got.AnswerText)
 		}
@@ -378,13 +378,13 @@ func TestExpectedAnswer(t *testing.T) {
 	t.Run("Should keep the last decision in message order [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		yes, no, ack := proof(t, "a", "Approved"), proof(t, "b", "I withdraw my approval"), proof(t, "c", "Recebi")
-		got, _ := (Check{Item: item, Messages: []Proof{no, yes, yes}}).Settle(at, nil)
+		got, _ := (&Check{Item: item, Messages: []Proof{no, yes, yes}}).Settle(at, nil)
 		if got.State != stateOpen || got.AnswerVerdict != refused || got.AnswerMessageID != "b" {
 			t.Fatal(got)
 		}
 		yes.Timestamp = at.Add(time.Minute)
 		ack.Timestamp = at.Add(2 * time.Minute)
-		got, _ = (Check{Item: item, Messages: []Proof{ack, yes, no}}).Settle(ack.Timestamp, nil)
+		got, _ = (&Check{Item: item, Messages: []Proof{ack, yes, no}}).Settle(ack.Timestamp, nil)
 		if got.State != stateDone || got.AnswerMessageID != "a" {
 			t.Fatal(got)
 		}
@@ -401,7 +401,7 @@ func TestExpectedAnswer(t *testing.T) {
 		} {
 			yes, no := proof(t, "first", tc.approval), proof(t, "last", tc.reply)
 			no.Timestamp = at.Add(time.Minute)
-			got, _ := (Check{Item: item, Messages: []Proof{no, yes}}).Settle(no.Timestamp, nil)
+			got, _ := (&Check{Item: item, Messages: []Proof{no, yes}}).Settle(no.Timestamp, nil)
 			if got.State != stateOpen || got.AnswerVerdict != refused || got.AnswerMessageID != no.ID {
 				t.Fatalf("%q: %+v", tc.reply, got)
 			}
@@ -414,7 +414,7 @@ func TestExpectedAnswer(t *testing.T) {
 			`They wrote "I withdraw my approval."`, "‘Not approved’", "'I withdraw my approval'",
 			"Recebi «Retiro minha aprovação»", "Thanks\n> I withdraw my approval", "On Monday Ana wrote:\nStop",
 		} {
-			got, _ := (Check{Item: item, Messages: []Proof{yes, proof(t, "b", text)}}).Settle(at, nil)
+			got, _ := (&Check{Item: item, Messages: []Proof{yes, proof(t, "b", text)}}).Settle(at, nil)
 			if got.State != stateDone || got.AnswerMessageID != yes.ID {
 				t.Fatalf("%q: %+v", text, got)
 			}
@@ -422,7 +422,7 @@ func TestExpectedAnswer(t *testing.T) {
 		partial := proof(t, "b", "I withdraw my approval")
 		partial.Truncated = []byte("true")
 		for _, no := range []Proof{partial, proof(t, "b", strings.Repeat(" ", 8192)+"Stop")} {
-			got, _ := (Check{Item: item, Messages: []Proof{yes, no}}).Settle(at, nil)
+			got, _ := (&Check{Item: item, Messages: []Proof{yes, no}}).Settle(at, nil)
 			if got.State != stateOpen || got.AnswerVerdict != unclear || got.AnswerMessageID != no.ID {
 				t.Fatal(got)
 			}
@@ -467,26 +467,26 @@ func TestExpectedAnswer(t *testing.T) {
 		}{
 			{"Approved", false}, {"Contract approved", false}, {"Budget approved", true},
 		} {
-			got, _ := (Check{Item: item, Messages: []Proof{proof(t, "x", tc.text)}}).Settle(at, []Item{item, other})
+			got, _ := (&Check{Item: item, Messages: []Proof{proof(t, "x", tc.text)}}).Settle(at, []Item{item, other})
 			if (got.State == stateDone) != tc.done {
 				t.Fatal(got)
 			}
 		}
 		named := proof(t, "a", "Budget approved")
 		otherRefusal := proof(t, "b", "Contract not approved")
-		separate, _ := (Check{Item: item, Messages: []Proof{named, otherRefusal}}).Settle(at, []Item{item, other})
+		separate, _ := (&Check{Item: item, Messages: []Proof{named, otherRefusal}}).Settle(at, []Item{item, other})
 		if separate.State != stateDone || separate.AnswerMessageID != "a" {
 			t.Fatal(separate)
 		}
 		protected := item
 		protected.NameRequiredUntil = &at
 		p := proof(t, "x", "Approved")
-		got, _ := (Check{Item: protected, Messages: []Proof{p}}).Settle(at, nil)
+		got, _ := (&Check{Item: protected, Messages: []Proof{p}}).Settle(at, nil)
 		if got.State != stateOpen {
 			t.Fatal(got)
 		}
 		p.ID, p.Timestamp = "y", at.Add(time.Second)
-		got, _ = (Check{Item: got, Messages: []Proof{p}}).Settle(p.Timestamp, nil)
+		got, _ = (&Check{Item: got, Messages: []Proof{p}}).Settle(p.Timestamp, nil)
 		if got.State != stateDone {
 			t.Fatal(got)
 		}
@@ -528,7 +528,7 @@ func TestExpectedAnswer(t *testing.T) {
 		} {
 			reminder := item
 			mutate(&reminder)
-			got, nudge := (Check{Item: reminder, Messages: []Proof{proof(t, "x", "Approved")}}).Settle(at, nil)
+			got, nudge := (&Check{Item: reminder, Messages: []Proof{proof(t, "x", "Approved")}}).Settle(at, nil)
 			if got.State != stateOpen || !nudge || got.Bound() {
 				t.Fatal(got)
 			}

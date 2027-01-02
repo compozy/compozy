@@ -134,23 +134,17 @@ func followUpIdentity(item *followups.Item) (id, prefix string, err error) {
 	return fmt.Sprintf("%s%x", prefix, digest[:16]), prefix, nil
 }
 
-func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) (followups.Item, bool, error) {
-	id, prefix, err := followUpIdentity(&item)
-	if err != nil {
-		return followups.Item{}, false, err
-	}
+func newFollowUpRow(id string, item *followups.Item) sqlcgen.InsertFollowUpParams {
 	text := func(s string) sql.NullString { return sql.NullString{Valid: s != "", String: s} }
-	args := sqlcgen.InsertFollowUpParams{
-		ID:         id,
-		Expects:    item.Expects,
-		InstanceID: item.InstanceID,
-		Origin:     item.Origin,
-		Kind:       item.Kind,
-		Owner:      item.Owner,
-		Title:      item.Title,
-		Quote: text(
-			item.Quote,
-		),
+	return sqlcgen.InsertFollowUpParams{
+		ID:              id,
+		Expects:         item.Expects,
+		InstanceID:      item.InstanceID,
+		Origin:          item.Origin,
+		Kind:            item.Kind,
+		Owner:           item.Owner,
+		Title:           item.Title,
+		Quote:           text(item.Quote),
 		QuoteDigest:     text(item.QuoteDigest),
 		DueAt:           followTime(item.DueAt),
 		DueDateOnly:     boolInt64(item.DueDateOnly),
@@ -165,6 +159,14 @@ func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) 
 		SourceAnchor:    item.SourceAnchor,
 		EvidenceAfter:   followTime(item.EvidenceAfter),
 	}
+}
+
+func (r *InstanceRepo) InsertFollowUp(ctx context.Context, item followups.Item) (followups.Item, bool, error) {
+	id, prefix, err := followUpIdentity(&item)
+	if err != nil {
+		return followups.Item{}, false, err
+	}
+	args := newFollowUpRow(id, &item)
 	var saved sqlcgen.AgentFollowUp
 	var created bool
 	err = r.executeWriteQuery(ctx, "record follow-up", func(ctx context.Context, q *sqlcgen.Queries) error {

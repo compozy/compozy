@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -444,63 +443,7 @@ Read the summary.`)
 			t.Fatal(err)
 		}
 	})
-	for _, scenario := range []string{"no edit", "edit", "rollback failure"} {
-		t.Run("Should preserve local work during a second publication with "+scenario, func(t *testing.T) {
-			t.Parallel()
-			root := tempHome(t)
-			fixture(t, root, agentsFile, "Review changes.")
-			s, first := previewSource(t, hermes{override: root})
-			if _, _, err := s.Apply(t.Context(), "profile", first.ID, selection(&first), nil, nil); err != nil {
-				t.Fatal(err)
-			}
-			fixture(t, root, soulFile, "List the results.")
-			next, err := s.Preview(t.Context(), "profile", PlanRequest{SourceID: first.Source.ID})
-			if err != nil {
-				t.Fatal(err)
-			}
-			live := filepath.Join(s.agents, first.Agent)
-			const edited = "Local edit."
-			var displaced string
-			s.exchange = func(stage, destination string) error {
-				if displaced == "" {
-					displaced = stage
-					if scenario != "no edit" {
-						fixture(t, destination, config.AgentDefinitionFileName, edited)
-					}
-				} else if scenario == "rollback failure" {
-					return os.ErrPermission
-				}
-				return exchange(stage, destination)
-			}
-			_, _, err = s.Apply(t.Context(), "profile", next.ID, selection(&next), nil, nil)
-			atomic := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
-			if displaced == "" {
-				t.Fatal("the second import did not reach publication")
-			}
-			if scenario == "no edit" && atomic {
-				if err != nil {
-					t.Fatal(err)
-				}
-			} else if !errors.Is(err, ErrConflict) {
-				t.Fatalf("expected a conflict, got %v", err)
-			}
-			if scenario == "rollback failure" && atomic {
-				live = displaced
-			} else if _, err := os.Stat(displaced); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("unexpected staging directory: %v", err)
-			}
-			data, err := os.ReadFile(filepath.Join(live, config.AgentDefinitionFileName))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if scenario != "no edit" && string(data) != edited {
-				t.Fatal("publication lost the local edit")
-			}
-			if scenario == "no edit" && strings.Contains(string(data), "List the results.") != atomic {
-				t.Fatal("unexpected change to the live definition")
-			}
-		})
-	}
+	testImportPublication(t)
 	t.Run("Should keep the complete agent after a job fails and preserve local edits on repeat", func(t *testing.T) {
 		t.Parallel()
 		dir := tempHome(t)
@@ -549,42 +492,4 @@ Read the summary.`)
 			t.Fatal("memory changed")
 		}
 	})
-	t.Run(
-		"Should preserve an unrelated agent and roll back pending memory on a publication failure",
-		func(t *testing.T) {
-			t.Parallel()
-			dir := tempHome(t)
-			fixture(t, dir, "AGENTS.md", "Review changes.")
-			fixture(t, dir, "memories/MEMORY.md", "Monday")
-			s, p := previewSource(t, hermes{override: dir})
-			target, err := s.target(new(s.plans[p.ID]))
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := fixture(t, s.agents, p.Agent+"/AGENT.md", "Local edit.")
-			if _, _, err := s.Apply(
-				t.Context(),
-				"profile",
-				p.ID,
-				selection(&p),
-				nil,
-				nil,
-			); !errors.Is(
-				err,
-				ErrConflict,
-			) {
-				t.Fatal(err)
-			}
-			if err := s.publish(t.Context(), new(s.plans[p.ID]), &target, p.Items[:2]); err == nil {
-				t.Fatal("colliding publication succeeded")
-			}
-			if data, err := os.ReadFile(path); err != nil || string(data) != "Local edit." {
-				t.Fatal("existing definition changed")
-			}
-			doc, err := s.memory.Read(agentmemory.Key{Agent: p.Agent, ProfileID: "profile", Origin: "user"})
-			if err != nil || doc.Content != "" {
-				t.Fatal("memory escaped failed publication")
-			}
-		},
-	)
 }

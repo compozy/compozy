@@ -141,14 +141,8 @@ func TestDirectoryRejectsWindowsEscapingChildNames(t *testing.T) {
 
 func TestDirectoryOpensNormalWindowsChildDirectoriesAndRejectsWrongTypes(t *testing.T) {
 	t.Parallel()
-
-	t.Run("Should open a normal direct child directory", func(t *testing.T) {
-		t.Parallel()
-
-		root := t.TempDir()
-		if err := os.Mkdir(filepath.Join(root, "child"), 0o700); err != nil {
-			t.Fatalf("os.Mkdir(child) error = %v", err)
-		}
+	openRoot := func(t *testing.T, root string) *Directory {
+		t.Helper()
 		directory, err := OpenDirectory(root)
 		if err != nil {
 			t.Fatalf("OpenDirectory(root) error = %v", err)
@@ -158,7 +152,46 @@ func TestDirectoryOpensNormalWindowsChildDirectoriesAndRejectsWrongTypes(t *test
 				t.Errorf("Directory.Close(root) error = %v", closeErr)
 			}
 		})
+		return directory
+	}
 
+	// UT-019. The exclusive handle blocks data access but permits attribute queries.
+	t.Run("Should reject a hard link before requesting data access", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		directory := openRoot(t, root)
+		path := filepath.Join(root, "private.txt")
+		if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(path, filepath.Join(root, "alias")); err != nil {
+			t.Fatal(err)
+		}
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		handle, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := windows.CloseHandle(handle); err != nil {
+				t.Error(err)
+			}
+		})
+		requireAliasError(t, directory.OpenRegularFile, windows.ERROR_SHARING_VIOLATION)
+		requireAliasError(t, directory.OpenSingleLinkFile, ErrNotRegular)
+	})
+
+	t.Run("Should open a normal direct child directory", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "child"), 0o700); err != nil {
+			t.Fatalf("os.Mkdir(child) error = %v", err)
+		}
+		directory := openRoot(t, root)
 		child, err := directory.OpenDirectory("child")
 		if err != nil {
 			t.Fatalf("Directory.OpenDirectory(child) error = %v", err)
@@ -177,18 +210,8 @@ func TestDirectoryOpensNormalWindowsChildDirectoriesAndRejectsWrongTypes(t *test
 		if err := os.WriteFile(filepath.Join(root, "regular.txt"), []byte("regular"), 0o600); err != nil {
 			t.Fatalf("os.WriteFile(regular file) error = %v", err)
 		}
-		directory, err := OpenDirectory(root)
-		if err != nil {
-			t.Fatalf("OpenDirectory(root) error = %v", err)
-		}
-		t.Cleanup(func() {
-			if closeErr := directory.Close(); closeErr != nil {
-				t.Errorf("Directory.Close(root) error = %v", closeErr)
-			}
-		})
-
-		_, err = directory.OpenDirectory("regular.txt")
-		if !errors.Is(err, ErrNotDirectory) {
+		directory := openRoot(t, root)
+		if _, err := directory.OpenDirectory("regular.txt"); !errors.Is(err, ErrNotDirectory) {
 			t.Fatalf("Directory.OpenDirectory(regular.txt) error = %v, want ErrNotDirectory", err)
 		}
 	})
@@ -217,6 +240,17 @@ func TestDirectoryOpensNormalWindowsChildDirectoriesAndRejectsWrongTypes(t *test
 			t.Fatalf("published contents = %q, want published", contents)
 		}
 	})
+}
+
+func requireAliasError(t *testing.T, open func(string) (*os.File, error), want error) {
+	t.Helper()
+	file, err := open("alias")
+	if file != nil {
+		t.Fatalf("unexpected data access: %v", closeFileWithError(file, err))
+	}
+	if !errors.Is(err, want) {
+		t.Fatalf("open alias: got %v, want %v", err, want)
+	}
 }
 
 func TestDirectoryRejectsWindowsReparsePointChildren(t *testing.T) {
