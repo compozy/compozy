@@ -328,6 +328,15 @@ The weekly limit is one false new item per agent. Do not average across agents.
 3. Edit the deadline. Repeat the original request through `compozy__follow_up_add`. Expect the same ID and the edited deadline.
 4. Change the subject and repeat the POST with the same ID. Expect HTTP 409 and no second approval.
 
+## Change a follow-up while another window changes it
+
+Not walked.
+
+1. Open **Change** on a wait for an approval in two windows. In the first window, save **File**. In the second, change only the deadline and save. Expect the new deadline, and **File** as the answer.
+2. Repeat, but select **Reply** in the second window before the first one saves. Expect the second window to show **File**, a text about the change, and **Save** disabled until you choose again.
+3. Add an item in the panel and drop the response. Expect the dialog to stay open and to say that the result is not known. Select **Add** again. Expect one item in the list.
+4. Open the panel of an agent on a computer with a version from before the answer types. Expect no **Approval** or **File**, and a text that asks for the update. Change a deadline there. Expect it to save.
+
 ## Read the day in the companion panel (always-on-parity S26)
 
 Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).

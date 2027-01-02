@@ -594,7 +594,8 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-032).
 3. Select **Go to the card** on the last line of a long conversation. Expect the conversation to move to the card.
 4. Repeat an equal check. Expect a line that says "Nothing new on the card." and no change of the count.
 5. Make one source fail. Expect the line to name the source. Expect only its section to say that the last check was incomplete, with its items.
-6. Leave the conversation and return. Expect no **New** mark on the items that you saw.
+6. Keep the card on the screen and click in the conversation. Expect **New** to stay while you read. Leave and return. Expect no **New** mark on that card.
+   Repeat with the card above the visible part of the conversation. Expect **New** to stay after you return. Repeat with an agent of another profile.
 7. Open **Earlier versions**. Expect each loaded check of the day, the newest first, with its words, its evidence and its tool calls.
 8. Reload a conversation where the first report of the day is on an older page. Expect the card at the first loaded report of that day. Load older messages and expect one card only.
 9. Return after an absence with many checks. Expect the away digest to keep the day card visible and not to repeat its checks.
