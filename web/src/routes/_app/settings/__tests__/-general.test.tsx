@@ -290,6 +290,16 @@ vi.mock("@/systems/settings", async importOriginal => {
   };
 });
 
+// The report reads its own restarts and opens sessions through the OS shell. Its suite is
+// restart-report-section.test.tsx; this page owns only its place and the restart of a notice.
+vi.mock("@/systems/settings/components/restart-report-section", () => ({
+  RestartReportSection: ({ target }: { target?: { restartId?: string } }) =>
+    createElement("div", {
+      "data-testid": "settings-restart-report",
+      "data-restart": target?.restartId,
+    }),
+}));
+
 // The remembered-decisions section owns its own workspace-scoped query/mutation; the
 // page harness has no QueryClientProvider, so stub it to a marker and assert composition.
 vi.mock("@/systems/tool-approvals", () => ({
@@ -980,6 +990,20 @@ describe("GeneralSettingsPage — Updates section", () => {
       "https://github.com/compozy/compozy/releases/tag/v0.5.1"
     );
     expect(apply()).toHaveTextContent("Update");
+  });
+
+  it.each([
+    { name: "at rest", status: settingsUpdateStatusFixture },
+    { name: "with an update", status: settingsUpdateBothAvailableFixture },
+  ])("Should show the restart report directly after Updates $name", ({ status }) => {
+    pageState.update.data = status;
+    render(<GeneralSettingsPage restartTarget={{ restartId: "rst-9f2c10", visit: "notice-1" }} />);
+
+    const report = screen.getByTestId("settings-restart-report");
+    expect(report.previousElementSibling).toContainElement(
+      screen.getByTestId("settings-page-general-updates")
+    );
+    expect(report).toHaveAttribute("data-restart", "rst-9f2c10");
   });
 
   it("UT-041: Should never name the runtime or app parts of the product", () => {

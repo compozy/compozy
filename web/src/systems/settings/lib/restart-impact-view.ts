@@ -58,7 +58,16 @@ export function restartItemKey(item: RestartImpactItem): string {
   return `${item.kind}:${id}`;
 }
 
-export function restartItemLabel(item: RestartImpactItem, locale: Locale): string {
+/** The facts that name an item, in the dialog and in the report. */
+type NamedRestartItem = Pick<
+  RestartImpactItem,
+  "kind" | "label" | "session_name" | "workspace_name"
+>;
+
+export function restartItemLabel(
+  item: Pick<NamedRestartItem, "kind" | "label">,
+  locale: Locale
+): string {
   if (item.label) return item.label;
   switch (item.kind) {
     case "turn":
@@ -71,6 +80,8 @@ export function restartItemLabel(item: RestartImpactItem, locale: Locale): strin
       return m.restart_kind_permission({}, { locale });
     case "monitor":
       return m.restart_kind_monitor({}, { locale });
+    case "process":
+      return m.restart_kind_process({}, { locale });
     case "input":
       return m.restart_kind_input({}, { locale });
     case "subagent":
@@ -85,7 +96,7 @@ export function restartItemLabel(item: RestartImpactItem, locale: Locale): strin
 }
 
 /** The session and the project that own an item. A turn is its session, so it names the project. */
-export function restartItemPlace(item: RestartImpactItem): string | null {
+export function restartItemPlace(item: Omit<NamedRestartItem, "kind">): string | null {
   const session = item.session_name === item.label ? undefined : item.session_name;
   const parts = [session, item.workspace_name].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
