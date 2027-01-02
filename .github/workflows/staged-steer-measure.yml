@@ -46,7 +46,7 @@ jobs:
           # Concurrent pump and cancellation paths may overlap. Each span is inclusive.
           probe = """
           package steerprobe
-          import ("encoding/json"; "sync"; "sync/atomic"; "time")
+          import ("encoding/json"; "strings"; "sync"; "sync/atomic"; "time")
 
           type trace struct {
               mu sync.Mutex
@@ -54,6 +54,14 @@ jobs:
           }
           var current atomic.Pointer[trace]
           func Begin() { current.Store(&trace{spans: make(map[string][]int64)}) }
+          func SQL(phase, query string) func() {
+              if current.Load() == nil { return func() {} }
+              label := "other"
+              if text, ok := strings.CutPrefix(query, "-- name: "); ok {
+                  label, _, _ = strings.Cut(text, " ")
+              }
+              return Span(phase+"."+label)
+          }
           func Span(name string) func() {
               t := current.Load()
               if t == nil { return func() {} }
@@ -93,6 +101,17 @@ jobs:
               folder = root / "steerprobe"
               folder.mkdir()
               (folder / "probe.go").write_text(probe)
+              cache = root / "store/sqlite_stmt_cache.go"
+              text = cache.read_text().replace("package store\n", 'package store\nimport "github.com/compozy/compozy/internal/steerprobe"\n', 1)
+              for phase, sql, statement in [
+                  ("prepare", "key", "stmt, err := c.preparer.PrepareContext(ctx, key)"),
+                  ("execute", "entry.key", "res, err := c.execSingle(ctx, stmtExec, args)"),
+                  ("query", "entry.key", "rows, err := stmtQuery.QueryContext(ctx, args)"),
+              ]:
+                  if text.count(statement) != 1:
+                      raise RuntimeError(f"Expected one driver operation: {statement}")
+                  text = text.replace(statement, f'finishProbe := steerprobe.SQL("{phase}", {sql})\n{statement}\nfinishProbe()')
+              cache.write_text(text)
               for package in ("session", "store/globaldb", "store/globaldb/sqlcgen"):
                   for file in (root / package).glob("*.go"):
                       if file.name.endswith("_test.go"):
