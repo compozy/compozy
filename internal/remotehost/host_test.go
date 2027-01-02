@@ -19,11 +19,41 @@ import (
 	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 )
+
+func TestAgentMoveCloudRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"Should refuse a Cloud without move routes", http.StatusNotFound, instancemove.Unsupported},
+		{"Should recognize an unknown move on a supported Cloud", http.StatusUnauthorized, instancemove.ErrMissing.Error()},
+		{"Should preserve an outage as an unavailable decision", http.StatusServiceUnavailable, instancemove.Unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/agent-instance-moves/read" {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				w.WriteHeader(tc.status)
+			}))
+			t.Cleanup(server.Close)
+			client, err := cloudclient.New(cloudclient.WithBaseURL(server.URL))
+			remoteOK(t, err)
+			cloud := remotehost.AgentMoveCloud{Client: client}
+			_, err = cloud.ReadAgentMove(t.Context(), remoteproto.AgentMoveRef{MoveID: "im_probe"})
+			remoteEqual(t, tc.want, instancemove.Code(err))
+		})
+	}
+}
 
 func TestRemoteHostListeners(t *testing.T) {
 	t.Run("Should require a linked identity and close the listener when disabled", func(t *testing.T) {

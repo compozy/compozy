@@ -39,9 +39,6 @@ func (a PickAdmission) checkCorrectionOwner(ctx context.Context, q *sqlcgen.Quer
 }
 
 func correctionProofRefusal(pick *sqlcgen.AgentInstanceProposalPick, proof pickProof) string {
-	if proof.AuthorityDigest == "" {
-		return pickReasonUnapproved
-	}
 	if pick.EventID != "" && (proof.Schedule == nil || proof.Schedule.EventID != pick.EventID ||
 		proof.Schedule.ActionID != pick.ActionID.String) {
 		return pickReasonChanged

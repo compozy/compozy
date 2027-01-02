@@ -83,6 +83,16 @@ type noticeRequest struct {
 
 // ReserveNotice runs inside the producer's immediate transaction. The same writer owns the daily count and insert.
 func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (string, error) {
+	prior, err := q.GetNoticeReservation(ctx, n.id)
+	if err == nil {
+		if prior.InstanceID != n.instance || prior.Producer != n.producer {
+			return "", agentinstance.ErrScopeMismatch
+		}
+		return prior.Decision, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	if n.day == "" {
 		n.day, n.zone = n.at.In(time.Local).Format(time.DateOnly), time.Local.String()
 	}
@@ -109,7 +119,7 @@ func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (s
 			decision, counted = agentinstance.NoticeSent, true
 		}
 	}
-	err := q.InsertAgentNotice(ctx, sqlcgen.InsertAgentNoticeParams{
+	err = q.InsertAgentNotice(ctx, sqlcgen.InsertAgentNoticeParams{
 		NoticeID: n.id, InstanceID: n.instance, Producer: n.producer, Day: n.day,
 		Decision: decision, Counted: int64(boolToInt(counted)), At: n.at.UnixMicro(),
 	})
@@ -289,9 +299,6 @@ func addQuietNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) e
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
-	}
-	if card.AnchorReportID == "" && n.producer == noticeProducerReport {
-		card.AnchorReportID = strings.TrimPrefix(n.id, "report:")
 	}
 	section := agentinstance.DayCardSection{JobID: "_notices"}
 	for _, s := range card.Sections {

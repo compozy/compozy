@@ -291,7 +291,7 @@ func (c *Coordinator) targetOperation(ctx context.Context, j *Journal, m *Messag
 }
 
 func (c *Coordinator) abortArrival(ctx context.Context, j *Journal) (Reply, error) {
-	if j.Phase == Canceled {
+	if j.Phase == Canceled || j.Phase == Superseded {
 		return receipt(j), nil
 	}
 	if j.Phase != Arriving && j.Phase != Prepared {

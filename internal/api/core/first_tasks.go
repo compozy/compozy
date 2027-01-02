@@ -86,7 +86,7 @@ func (h *BaseHandlers) firstTaskRuntime(
 		return false
 	}
 	scope.Agent = agent
-	supported := providerexec.IsClaudeAgentBridge(agent.Command)
+	supported := providerexec.IsDirectClaudeAgentBridge(agent.Command)
 	if catalog == nil {
 		if !supported {
 			firstTaskError(c, firsttask.ErrUnsupported)
@@ -105,7 +105,7 @@ func (h *BaseHandlers) firstTaskRuntime(
 			continue
 		}
 		candidate, err := cfg.ResolveSessionAgent(def, name)
-		if err == nil && candidate.Model != "" && providerexec.IsClaudeAgentBridge(candidate.Command) {
+		if err == nil && candidate.Model != "" && providerexec.IsDirectClaudeAgentBridge(candidate.Command) {
 			catalog.AlternateProviders = append(catalog.AlternateProviders, name)
 		}
 	}
