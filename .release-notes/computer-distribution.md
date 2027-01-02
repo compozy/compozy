@@ -35,16 +35,17 @@ Turn on both to distribute worktree subagents when the agent omits the computer.
 
 **Before a downgrade**
 
-Version 0.8.23 rejects either new key in `config.toml`, even with the default value.
-Settings saves the subagent switch on the controller and each automatic limit on the computer it applies to.
-On each computer you plan to downgrade, record the values you need. Use the current CLI to remove each saved key.
+The first start of this release upgrades the global database. Version 0.8.23 cannot open the upgraded database.
+Make a complete copy of `COMPOZY_HOME` before the upgrade. To go back, restore that copy on each computer.
+Follow [Upgrade and roll back](https://compozy.com/docs/operations/upgrade-and-rollback).
+
+An older release also rejects `computers.automatic_limit` and `computers.distribute_subagents` in `config.toml`, even with the default values.
+A copy from before the upgrade does not contain them. If you keep a newer `config.toml`, remove both keys with this release first:
 
 ```bash
 compozy config unset computers.automatic_limit --scope user
 compozy config unset computers.distribute_subagents --scope user
 ```
-
-Both settings have user scope only. If you manually added either key to a workspace or profile file, remove it there with an editor.
 
 See [Automatic placement](https://compozy.com/docs/computers/controller#place-new-sessions-automatically) and
 [Remote subagents](https://compozy.com/docs/sessions/subagents#run-a-subagent-on-another-computer).

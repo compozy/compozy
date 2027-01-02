@@ -9,7 +9,7 @@
   Existing preferences stay unchanged. New linked computers start at Manual only. No layout migration.
 - **Config.** Live user settings `computers.automatic_limit` (0 calculates the limit) and `computers.distribute_subagents` (false).
   Automatic subagent selection also requires `computers.load_balancing` (false). Git transfers reuse the session move limits.
-  The release note gives the commands to remove both new keys before a downgrade.
+  v0.8.23 rejects both keys and the upgraded global database. The release note requires a complete home copy for a rollback.
 - **Public surfaces.** HTTP and UDS expose host resources, limits, capacity and reservations, placement preview, session creation,
   local computer settings, project addition and subagent return retries. CLI commands include `computer placement`,
   `computer add-project`, `session new --computer auto` and `session subagents return`. OpenAPI, Go and TypeScript clients and web mocks follow.

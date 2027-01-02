@@ -37,7 +37,7 @@ CI coverage: Go integration `TestDaemonComputerAgentCreator`, `TestDaemonCompute
 
 ## Evidence and limits — 2027-01-01
 
-The computer distribution baseline (`qa/s0-link-walk.md`) used v0.8.23 on two connected Macs.
+The computer distribution baseline used v0.8.23 on two connected Macs.
 Both computers listed each other. A managed user session had Full access.
 This walk did not cover a one-way link, an always-on session or the new distribution features.
 
