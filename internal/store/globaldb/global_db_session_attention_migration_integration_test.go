@@ -18,6 +18,74 @@ import (
 func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should index existing interruptions and pending quota waits on upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00296_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const stamp = "2026-12-01T00:00:00Z"
+		func() {
+			defer func() {
+				if err := prior.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := bindGlobalMigrationFixtureTelemetry(ctx, prior, path); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prior.ExecContext(ctx, `INSERT INTO sessions
+ (id,profile_id,agent_name,scope,workspace_id,state,stop_reason,input_generation,created_at,updated_at)
+ VALUES ('restart',?,'coder','global','','stopped','shutdown',2,?,?)`, store.DefaultProfileID, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prior.ExecContext(ctx, `INSERT INTO session_interruptions
+ (id,session_id,turn_id,workspace_id,profile_id,interrupted_at,state,updated_at)
+ VALUES ('interrupted','restart','turn','',?,?,'needs_you',?)`, store.DefaultProfileID, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := prior.ExecContext(ctx, `INSERT INTO session_input_queue
+ (id,session_id,status,mode,text,session_generation,enqueued_at,updated_at,quota_wait_json)
+ VALUES ('a','restart','queued','queue','old',1,?1,?1,json_object('attempt',?2)),
+        ('b','restart','dispatching','queue','resume',2,?1,?1,json_object('attempt',?3)),
+        ('c','restart','queued','queue','later',2,?1,?1,json_object('attempt',?2))`,
+				stamp, store.SessionQuotaRefusalLimit, store.SessionQuotaRefusalLimit-1); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if err := db.Close(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		var phase, updated, badge string
+		var waiting bool
+		err = db.db.QueryRowContext(ctx, "SELECT open_interruption_state,quota_wait_active,updated_at,"+
+			sessionCatalogBadgeExpression+" FROM sessions WHERE id='restart'").Scan(&phase, &waiting, &updated, &badge)
+		if err != nil || phase != store.InterruptionNeedsYou || !waiting || updated != stamp || badge != "waiting" {
+			t.Fatalf("upgraded projection = %q, %t, %q, %q, %v", phase, waiting, updated, badge, err)
+		}
+		if _, err := db.db.ExecContext(ctx, "DELETE FROM session_input_queue WHERE id='b'"); err != nil {
+			t.Fatal(err)
+		}
+		err = db.db.QueryRowContext(ctx, "SELECT "+sessionCatalogBadgeExpression+" FROM sessions WHERE id='restart'").
+			Scan(&badge)
+		if err != nil || badge != "needs-attention" {
+			t.Fatalf("badge after quota release = %q, %v", badge, err)
+		}
+	})
+
 	t.Run("Should preserve pending requests and allow large forms only for clarification records", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
