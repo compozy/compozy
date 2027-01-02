@@ -133,18 +133,24 @@ func TestInstanceSkillAutoApproveIntegration(t *testing.T) {
 
 		t.Run("Should manage one follow-up across HTTP, UDS and native tools", func(t *testing.T) {
 			followPath := instancePath + "/follow-ups"
-			status, raw := call(
-				http.DefaultClient,
-				httpBase,
-				http.MethodPost,
-				followPath,
-				`{"title":"Call the bank","kind":"commitment","owner":"person"}`,
-			)
+			const draft = `{"title":"Call the bank","kind":"commitment","owner":"person","request_id":"add-bank"}`
+			status, raw := call(http.DefaultClient, httpBase, http.MethodPost, followPath, draft)
 			var created contract.FollowUpResponse
 			if status != http.StatusCreated || json.Unmarshal(raw, &created) != nil ||
 				created.FollowUp.InstanceID != instance.ID ||
 				created.FollowUp.ID == "" {
 				t.Fatalf("add follow-up = %d %s", status, raw)
+			}
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath, draft)
+			var replay contract.FollowUpResponse
+			if status != http.StatusCreated || json.Unmarshal(raw, &replay) != nil ||
+				replay.FollowUp.ID != created.FollowUp.ID {
+				t.Fatalf("retry = %d %s", status, raw)
+			}
+			status, raw = call(uds, "http://unix", http.MethodPost, followPath,
+				`{"title":"Another task","request_id":"add-bank"}`)
+			if status != http.StatusConflict || len(raw) == 0 {
+				t.Fatalf("key conflict = %d %s", status, raw)
 			}
 			status, raw = call(uds, "http://unix", http.MethodGet, followPath, "")
 			var listed contract.FollowUpsResponse

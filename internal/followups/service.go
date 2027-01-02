@@ -33,6 +33,7 @@ var (
 )
 
 type Item struct {
+	RequestID         string     `json:"-"`
 	Expects           string     `json:"expects"`
 	AnswerMessageID   string     `json:"answer_message_id,omitempty"`
 	AnswerText        string     `json:"answer_text,omitempty"`
@@ -72,6 +73,7 @@ type Item struct {
 
 type Filter struct{ InstanceID, State string }
 type CreateInput struct {
+	RequestID                                                                                       string
 	Expects                                                                                         string
 	InstanceID, Title, Kind, Owner, Timezone, Person, Subject, SourceTool, SourceAccount, SourceRef string
 	DueAt                                                                                           *time.Time
@@ -118,6 +120,9 @@ func (s *Service) GetByID(ctx context.Context, id string) (Item, error) {
 }
 
 func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
+	if in.RequestID != "" && strings.TrimSpace(in.RequestID) == "" {
+		return Item{}, ErrInvalid
+	}
 	if in.Kind == "" {
 		in.Kind = kindCommitment
 	}
@@ -127,6 +132,7 @@ func (s *Service) Add(ctx context.Context, in CreateInput) (Item, error) {
 	return s.insert(
 		ctx,
 		Item{
+			RequestID:     in.RequestID,
 			InstanceID:    in.InstanceID,
 			Origin:        "manual",
 			EvidenceAfter: new(s.Now()),

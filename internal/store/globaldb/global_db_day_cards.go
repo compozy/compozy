@@ -7,6 +7,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -40,32 +42,61 @@ func (r *InstanceRepo) ListDayCards(ctx context.Context, id string, limit int) (
 	if err != nil {
 		return nil, err
 	}
-	seen, err := r.LastSeen(ctx, id, agentinstance.LocalOperator)
-	if err != nil {
-		return nil, err
-	}
 	cards := make([]agentinstance.DayCard, 0, len(rows))
 	for _, row := range rows {
 		card, err := dayCardFromRow(row)
 		if err != nil {
 			return nil, err
 		}
-		if seen != nil {
-			clearSeenItems(&card, *seen)
-		}
 		cards = append(cards, card)
 	}
 	return cards, nil
 }
 
-func clearSeenItems(card *agentinstance.DayCard, seen time.Time) {
+// A report receipt cancels a phone alert. Only a visible card identifies the items the operator saw.
+func markDayCardSeen(ctx context.Context, q *sqlcgen.Queries, sessionID, noticeID string) error {
+	key, ok := strings.CutPrefix(noticeID, "card:")
+	if !ok {
+		return nil
+	}
+	anchor, number, ok := strings.CutLast(key, ":")
+	revision, err := strconv.ParseInt(number, 10, 64)
+	if !ok || anchor == "" || err != nil || revision < 1 || strconv.FormatInt(revision, 10) != number {
+		return nil
+	}
+	row, err := q.GetDayCardForReceipt(ctx, sqlcgen.GetDayCardForReceiptParams{
+		SessionID: sessionID, AnchorReportID: anchor,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if revision > row.Revision {
+		return nil
+	}
+	card, err := dayCardFromRow(row)
+	if err != nil {
+		return err
+	}
+	changed := false
 	for _, section := range card.Sections {
-		for i, item := range section.Items {
-			if !item.NewAt.After(seen) {
-				section.Items[i].NewAt = time.Time{}
+		for i := range section.Items {
+			item := &section.Items[i]
+			// Older cards have no item revision. Only their current revision proves visibility.
+			if item.NewAt.IsZero() || item.NewRevision > revision ||
+				(item.NewRevision == 0 && revision != card.Revision) {
+				continue
 			}
+			item.NewAt, item.NewRevision = time.Time{}, 0
+			changed = true
 		}
 	}
+	if !changed {
+		return nil
+	}
+	return saveDayCard(ctx, q, &card, nil)
 }
 
 func (r *InstanceRepo) DayCardItems(ctx context.Context, id, day, job string) ([]agentinstance.DayCardItem, error) {

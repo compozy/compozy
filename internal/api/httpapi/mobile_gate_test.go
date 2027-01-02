@@ -29,8 +29,12 @@ func (r *phoneDayCards) Get(_ context.Context, id string) (agentinstance.Instanc
 	return agentinstance.Instance{ID: id, ProfileID: r.profileID}, nil
 }
 
+func (*phoneDayCards) CurrentDay(context.Context, string) (string, error) {
+	return "2027-01-02", nil
+}
+
 func (r *phoneDayCards) ListDayCards(_ context.Context, id string, _ int) ([]agentinstance.DayCard, error) {
-	return []agentinstance.DayCard{{InstanceID: id, Day: "2027-01-01", Revision: r.revision}}, nil
+	return []agentinstance.DayCard{{InstanceID: id, Day: "2027-01-01", TimeZone: "Local", Revision: r.revision}}, nil
 }
 
 func testMobileOperationGate(t *testing.T) {
@@ -139,6 +143,7 @@ func testMobileOperationGate(t *testing.T) {
 			var result contract.AgentInstanceDayCardsResponse
 			err := json.Unmarshal(res.Body.Bytes(), &result)
 			if err != nil || res.Code != http.StatusOK || len(result.DayCards) != 1 ||
+				result.Today != "2027-01-02" || result.DayCards[0].TimeZone != "Local" ||
 				result.DayCards[0].Revision != revision || result.DayCards[0].InstanceID != "a" {
 				t.Fatalf("day card %d: %d %s (%v)", revision, res.Code, res.Body, err)
 			}
