@@ -1669,17 +1669,18 @@ func TestAgentInstanceCommands(t *testing.T) {
 				}
 				args := []string{"agent", "instance", "follow-ups", "reschedule", "fup_12", "--json"}
 				out, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client), append(args, tc.flags...)...)
-				if tc.want == nil {
+				switch {
+				case tc.want == nil:
 					if err == nil || patches.Load() != 0 {
 						t.Fatalf("empty change: patches=%d error=%v", patches.Load(), err)
 					}
-				} else if tc.wantError != "" {
+				case tc.wantError != "":
 					assertErrorContains(t, err, tc.wantError)
 					assertErrorContains(t, err, "approval")
 					if patches.Load() != 1 || out != "" {
 						t.Fatalf("unconfirmed change: patches=%d output=%q", patches.Load(), out)
 					}
-				} else if err != nil || patches.Load() != 1 {
+				case err != nil || patches.Load() != 1:
 					t.Fatalf("reschedule: patches=%d error=%v", patches.Load(), err)
 				}
 			})

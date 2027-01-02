@@ -473,7 +473,8 @@ func TestDeliveryChecks(t *testing.T) {
 			if err != nil || row.State != receiptQueued || calls.Load() != 1 {
 				t.Fatalf("queued correction = %+v, %v", row, err)
 			}
-			if tc.swept {
+			switch {
+			case tc.swept:
 				// Simulate the earlier delivery of the proposal, then run the real retention sweep.
 				now := m.now()
 				if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instance_reports
@@ -484,7 +485,7 @@ func TestDeliveryChecks(t *testing.T) {
 				if err != nil || n != 1 {
 					t.Fatalf("swept proposals = %d, %v", n, err)
 				}
-			} else if tc.edit {
+			case tc.edit:
 				target.Policy.Frontmatter.Actions[0].Instructions = "Send the file."
 				digest, err := heartbeat.AuthorityDigest(heartbeat.CheckInsPolicy{},
 					heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions))
@@ -496,7 +497,7 @@ func TestDeliveryChecks(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if !tc.approved {
+			case !tc.approved:
 				if err := db.Instances().
 					RevokeAuthority(ctx, store.DefaultProfileID, target.DefinitionDir); err != nil {
 					t.Fatal(err)

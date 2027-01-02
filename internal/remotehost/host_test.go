@@ -78,7 +78,7 @@ func TestAgentMoveCloudNewLink(t *testing.T) {
 	remoteOK(t, err)
 	cloud := remotehost.AgentMoveCloud{Client: client, Host: host}
 	req := remoteproto.AgentMoveRequest{
-		AgentMoveRef:     remoteproto.AgentMoveRef{AccountID: "acc_fixture", OriginID: "agent", MoveID: "first"},
+		AccountID: "acc_fixture", OriginID: "agent", MoveID: "first",
 		SourceComputerID: "cmp_1", TargetComputerID: "target", OwnerGeneration: 1,
 	}
 	_, err = cloud.Change(ctx, remoteproto.AgentMovePreflight, req)
