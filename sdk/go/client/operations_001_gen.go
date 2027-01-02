@@ -11,6 +11,22 @@ import (
 	"strings"
 )
 
+// AbortPeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type AbortPeerAgentInstanceMoveParams struct {
+	ID string `url:"id"`
+}
+
+// AbortPeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) AbortPeerAgentInstanceMove(ctx context.Context, params AbortPeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/abort"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AbortPeerComputerMoveParams carries the path, query, and header parameters.
 type AbortPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -97,6 +113,22 @@ func (c *Client) AcknowledgeAttentionNotifications(ctx context.Context, params A
 		path += "?" + query.Encode()
 	}
 	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
+// ActivatePeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type ActivatePeerAgentInstanceMoveParams struct {
+	ID string `url:"id"`
+}
+
+// ActivatePeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) ActivatePeerAgentInstanceMove(ctx context.Context, params ActivatePeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/activate"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // ActivatePeerComputerMoveParams carries the path, query, and header parameters.
@@ -372,6 +404,22 @@ func (c *Client) AdmitCmdPaletteViewSessionEvent(ctx context.Context, params Adm
 	return &out, nil
 }
 
+// AdmitPeerAgentInstanceMoveParams carries the path, query, and header parameters.
+type AdmitPeerAgentInstanceMoveParams struct {
+	ID string `url:"id"`
+}
+
+// AdmitPeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
+func (c *Client) AdmitPeerAgentInstanceMove(ctx context.Context, params AdmitPeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
+	path := "/api/agent-instance-moves/peer/{id}/admit"
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	var out AgentInstanceMoveReply
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AdmitPeerComputerMoveParams carries the path, query, and header parameters.
 type AdmitPeerComputerMoveParams struct {
 	MoveID string `url:"move_id"`
@@ -395,54 +443,4 @@ type AdmitSessionComponentLiveEventParams struct {
 	Profile           *string `url:"profile"`
 	ViewSession       string  `url:"view_session"`
 	XCompozyLiveToken string  `url:"X-Compozy-Live-Token"`
-}
-
-// AdmitSessionComponentLiveEvent Dispatch a live component handler Experimental: pin the exact SDK version.
-func (c *Client) AdmitSessionComponentLiveEvent(ctx context.Context, params AdmitSessionComponentLiveEventParams, body SessionComponentLiveEventRequest) (*SessionComponentLiveEventResponse, error) {
-	path := "/api/sessions/{session_id}/components/{block_id}/live/{view_session}/events"
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	path = strings.ReplaceAll(path, "{block_id}", url.PathEscape(params.BlockID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	path = strings.ReplaceAll(path, "{view_session}", url.PathEscape(params.ViewSession))
-	headers := http.Header{}
-	headers.Set("X-Compozy-Live-Token", params.XCompozyLiveToken)
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionComponentLiveEventResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AdoptAgentInstanceParams carries the path, query, and header parameters.
-type AdoptAgentInstanceParams struct {
-	Profile *string `url:"profile"`
-}
-
-// AdoptAgentInstance Adopt a root session as an instance
-func (c *Client) AdoptAgentInstance(ctx context.Context, params AdoptAgentInstanceParams, body AgentInstanceAdoptRequest) (*AgentInstanceResponse, error) {
-	path := "/api/agent-instances/adopt"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out AgentInstanceResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AdoptWorktreeParams carries the path, query, and header parameters.
-type AdoptWorktreeParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

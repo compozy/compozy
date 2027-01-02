@@ -92,9 +92,9 @@ func (r *InstanceRepo) Adopt(
 }
 
 func validateInstanceAdoption(ctx context.Context, q *sqlcgen.Queries, input *agentinstance.Instance, limit int) error {
-	_, err := q.FindLiveAgentInstance(
+	_, err := availableInstance(
 		ctx,
-		sqlcgen.FindLiveAgentInstanceParams{
+		q, sqlcgen.FindOccupiedAgentInstanceParams{
 			ProfileID:   input.ProfileID,
 			AgentName:   input.AgentName,
 			WorkspaceID: input.WorkspaceID,

@@ -136,6 +136,8 @@ const (
 	CodeRoleResolutionFailed                = diagnosticcontract.CodeRoleResolutionFailed
 	CodeRoleUnknown                         = diagnosticcontract.CodeRoleUnknown
 	CodeRetryChainTooDeep                   = diagnosticcontract.CodeRetryChainTooDeep
+	CodeAutomationPrecheckFailed            = diagnosticcontract.CodeAutomationPrecheckFailed
+	CodeNativeAppPermission                 = diagnosticcontract.CodeNativeAppPermission
 	CodeSchedulerReady                      = diagnosticcontract.CodeSchedulerReady
 	CodeSchedulerPaused                     = diagnosticcontract.CodeSchedulerPaused
 	CodeSecretsPermsWrong                   = diagnosticcontract.CodeSecretsPermsWrong

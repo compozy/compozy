@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/instancemove"
+
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -22,6 +24,7 @@ import (
 )
 
 type AgentInstanceAPI struct {
+	Moves                 *instancemove.Coordinator
 	Diagnostics           InstanceDiagnostics
 	Operations            OperationStore
 	RoutineModel          func(context.Context, agentinstance.Instance) *contract.RoutineModel

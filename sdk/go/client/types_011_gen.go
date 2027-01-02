@@ -4,6 +4,104 @@ package client
 
 import "time"
 
+// CredentialSigningContextResponse is a daemon API value.
+type CredentialSigningContextResponse struct {
+	AuthorityID     string                 `json:"authority_id"`
+	DeviceID        string                 `json:"device_id"`
+	ComputerName    string                 `json:"computer_name"`
+	Admission       string                 `json:"admission"`
+	ActiveApprovers int                    `json:"active_approvers"`
+	ServerTime      int64                  `json:"server_time"`
+	MaxGrantSeconds int64                  `json:"max_grant_seconds"`
+	ThisDevice      []CredentialSigningKey `json:"this_device"`
+}
+
+// CredentialSigningKey is a daemon API value.
+type CredentialSigningKey struct {
+	KeyID        string `json:"key_id"`
+	Kind         string `json:"kind"`
+	Origin       string `json:"origin"`
+	RPID         string `json:"rp_id"`
+	State        string `json:"state"`
+	CredentialID string `json:"credential_id"`
+}
+
+// CredentialSource is a daemon API value.
+type CredentialSource struct {
+	Revision      string            `json:"revision"`
+	Kind          string            `json:"kind"`
+	Vaults        []CredentialVault `json:"vaults"`
+	ConnectedAt   time.Time         `json:"connected_at"`
+	CheckedAt     time.Time         `json:"checked_at"`
+	LastReadAt    *time.Time        `json:"last_read_at"`
+	LastErrorCode string            `json:"last_error_code"`
+}
+
+// CredentialSourceResponse is a daemon API value.
+type CredentialSourceResponse struct {
+	Source          *CredentialSource `json:"source"`
+	Admission       string            `json:"admission"`
+	ActiveApprovers int               `json:"active_approvers"`
+}
+
+// CredentialUse is a daemon API value.
+type CredentialUse struct {
+	UseID       string                 `json:"use_id"`
+	GrantID     string                 `json:"grant_id"`
+	SessionID   string                 `json:"session_id"`
+	Fields      []CredentialGrantField `json:"fields"`
+	Destination string                 `json:"destination"`
+	ApprovedBy  CredentialDecider      `json:"approved_by"`
+	Result      string                 `json:"result"`
+	ErrorCode   string                 `json:"error_code"`
+	UsedAt      time.Time              `json:"used_at"`
+}
+
+// CredentialUsesResponse is a daemon API value.
+type CredentialUsesResponse struct {
+	Uses       []CredentialUse `json:"uses"`
+	NextCursor string          `json:"next_cursor"`
+}
+
+// CredentialVault is a daemon API value.
+type CredentialVault struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Items int    `json:"items"`
+}
+
+// CriterionType is a daemon API value.
+type CriterionType string
+
+// CursorPagePayload is a daemon API value.
+type CursorPagePayload struct {
+	NextCursor string `json:"next_cursor,omitempty"`
+	HasMore    bool   `json:"has_more"`
+	Limit      int    `json:"limit"`
+}
+
+// DaemonIdentityPayload is a daemon API value.
+type DaemonIdentityPayload struct {
+	PID         int                     `json:"pid"`
+	StartedAt   time.Time               `json:"started_at"`
+	HTTPHost    string                  `json:"http_host"`
+	HTTPPort    int                     `json:"http_port"`
+	UserHomeDir string                  `json:"user_home_dir"`
+	OS          string                  `json:"os,omitempty"`
+	Version     string                  `json:"version"`
+	Readiness   *DaemonReadinessPayload `json:"readiness,omitzero"`
+}
+
+// DaemonReadinessPayload is a daemon API value.
+type DaemonReadinessPayload struct {
+	Phase DaemonReadinessPhase `json:"phase"`
+	Step  string               `json:"step,omitempty"`
+	Since time.Time            `json:"since"`
+}
+
+// DaemonReadinessPhase is a daemon API value.
+type DaemonReadinessPhase string
+
 // DaemonStatusPayload is a daemon API value.
 type DaemonStatusPayload struct {
 	KeepAwakeActive *bool                   `json:"keep_awake_active,omitempty"`
@@ -348,103 +446,4 @@ type DoctorPayload struct {
 type DoctorSummaryPayload struct {
 	Total            int            `json:"total"`
 	CountsBySeverity map[string]int `json:"counts_by_severity"`
-}
-
-// DownloadInfo is a daemon API value.
-type DownloadInfo struct {
-	DownloadID string `json:"download_id"`
-	Filename   string `json:"filename"`
-	Size       int64  `json:"size"`
-	State      string `json:"state"`
-}
-
-// DownloadList is a daemon API value.
-type DownloadList struct {
-	Downloads []DownloadInfo `json:"downloads"`
-}
-
-// DraftAgentInstructionsRequest is a daemon API value.
-type DraftAgentInstructionsRequest struct {
-	Goal    string            `json:"goal"`
-	Runtime AgentDraftRuntime `json:"runtime"`
-}
-
-// DraftAgentInstructionsResponse is a daemon API value.
-type DraftAgentInstructionsResponse struct {
-	Instructions string `json:"instructions"`
-}
-
-// DragAwayPolicy is a daemon API value.
-type DragAwayPolicy string
-
-// DrainState is a daemon API value.
-type DrainState string
-
-// DrainStatusResponse is a daemon API value.
-type DrainStatusResponse struct {
-	State                      DrainState `json:"state"`
-	AdmissionClosed            bool       `json:"admission_closed"`
-	ActiveSessionExecutions    int        `json:"active_session_executions"`
-	ActiveTaskClaims           int        `json:"active_task_claims"`
-	AuthoritativeClaimsSettled bool       `json:"authoritative_claims_settled"`
-	SessionExecutionSettled    bool       `json:"session_execution_settled"`
-	SafeToStop                 bool       `json:"safe_to_stop"`
-}
-
-// DslInput is a daemon API value.
-type DslInput struct {
-	Type        InputType `json:"type"`
-	Required    bool      `json:"required,omitzero"`
-	Description string    `json:"description,omitempty"`
-	Ref         *InputRef `json:"ref,omitzero"`
-	Enum        []string  `json:"enum,omitempty"`
-	Default     any       `json:"default,omitempty"`
-}
-
-// DslNode is a daemon API value.
-type DslNode struct {
-	ID             NodeID              `json:"id"`
-	Class          NodeClass           `json:"class"`
-	Kind           string              `json:"kind"`
-	Session        *SessionSpec        `json:"session,omitzero"`
-	Timeout        string              `json:"timeout,omitempty"`
-	Retry          *RetrySpec          `json:"retry,omitzero"`
-	Review         *ReviewSpec         `json:"review,omitzero"`
-	Deadline       string              `json:"deadline,omitempty"`
-	ResultContract *ResultContract     `json:"result_contract,omitzero"`
-	OnError        *ErrorPolicy        `json:"on_error,omitzero"`
-	OnRetry        []EffectSpec        `json:"on_retry,omitempty"`
-	OnSuccess      []EffectSpec        `json:"on_success,omitempty"`
-	OnPause        []EffectSpec        `json:"on_pause,omitempty"`
-	OnTimeout      []EffectSpec        `json:"on_timeout,omitempty"`
-	OnCancel       []EffectSpec        `json:"on_cancel,omitempty"`
-	OnQuarantine   []EffectSpec        `json:"on_quarantine,omitempty"`
-	OnParentClose  ParentClosePolicy   `json:"on_parent_close,omitempty"`
-	Harvest        *HarvestSpec        `json:"harvest,omitzero"`
-	Produces       map[string]any      `json:"produces,omitempty"`
-	Params         map[string]any      `json:"params,omitempty"`
-	Collection     string              `json:"collection,omitempty"`
-	Filter         string              `json:"filter,omitempty"`
-	BatchSize      int                 `json:"batch_size,omitzero"`
-	MaxParallel    int                 `json:"max_parallel,omitzero"`
-	MaxFanOut      int                 `json:"max_fan_out,omitzero"`
-	Strategy       *StrategySpec       `json:"strategy,omitzero"`
-	BindAs         string              `json:"bind_as,omitempty"`
-	IndexAs        string              `json:"index_as,omitempty"`
-	Condition      string              `json:"condition,omitempty"`
-	OnEvalError    EvalErrorPolicy     `json:"on_eval_error,omitempty"`
-	Routes         []RouteSpec         `json:"routes,omitempty"`
-	Default        NodeID              `json:"default,omitempty"`
-	Criteria       []GateCriterion     `json:"criteria,omitempty"`
-	VerdictPolicy  VerdictPolicy       `json:"verdict_policy,omitempty"`
-	OnResult       map[string]any      `json:"on_result,omitempty"`
-	MaxRevisions   int                 `json:"max_revisions,omitzero"`
-	Expires        *WaitExpiry         `json:"expires,omitzero"`
-	Body           *Graph              `json:"body,omitzero"`
-	Contract       *Contract           `json:"contract,omitzero"`
-	InputRef       string              `json:"input_ref,omitempty"`
-	Pattern        string              `json:"pattern,omitempty"`
-	Parse          FileParseKind       `json:"parse,omitempty"`
-	WatchSpec      map[string]any      `json:"watch,omitempty"`
-	Events         []EventSubscription `json:"events,omitempty"`
 }

@@ -10,7 +10,7 @@ WITH RECURSIVE authorized AS (
  SELECT parent.instance_id, s.id, parent.profile_id FROM lineage parent
  JOIN sessions s ON s.parent_session_id = parent.session_id AND s.profile_id = parent.profile_id
 )
-SELECT i.id, i.profile_id, i.workspace_id, i.agent_name,
+SELECT i.id, i.profile_id, i.workspace_id, i.agent_name, i.moved_to_computer_id, i.moved_to_computer_name,
  CAST(CASE WHEN i.archived_at IS NOT NULL THEN 'archived' ELSE i.state END AS TEXT) AS state, i.pause_reason, i.checks_enabled,
  CAST(COALESCE(i.main_session_id, '') AS TEXT) AS main_id,
  CAST(COALESCE(w.occurrence_id, '') <> '' AS INTEGER) AS checking,

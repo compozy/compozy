@@ -113,6 +113,8 @@ func instanceCatalogSummary(row sqlcgen.ReadInstanceCatalogRow) (store.SessionIn
 		return store.SessionInstanceSummary{}, err
 	}
 	return store.SessionInstanceSummary{
+		MovedToComputerID:        row.MovedToComputerID,
+		MovedToComputerName:      row.MovedToComputerName,
 		InstanceID:               row.ID,
 		State:                    row.State,
 		PauseReason:              row.PauseReason,
