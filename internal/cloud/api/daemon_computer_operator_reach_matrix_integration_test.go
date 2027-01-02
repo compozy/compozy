@@ -572,7 +572,7 @@ func testNativeAutoSession(t *testing.T) {
 	b.controller.uds(t, http.MethodPatch, contract.ComputersPath+"/local", contract.PatchLocalComputerRequest{
 		LoadBalancing: new(true), LoadBalancingWeight: new(50),
 	}).expect(t, http.StatusOK, "load_balancing")
-	b.controller.uds(t, http.MethodPatch, computerAPI(b.computer), contract.PatchComputerRequest{Weight: new(90)}).
+	b.controller.uds(t, http.MethodPatch, computerAPI(b.computer), contract.PatchComputerRequest{Weight: new(100)}).
 		expect(t, http.StatusOK, "load_balancing_weight")
 	setLimit := func(limit int) {
 		t.Helper()
