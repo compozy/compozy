@@ -248,7 +248,10 @@ func projectMoveFixture(
 	catalog := newResourceCatalog(cloneAgentDef)
 	catalog.Replace(1, []resources.Record[config.AgentDef]{{
 		Scope: resources.ResourceScope{Kind: resources.ResourceScopeKindUser},
-		Spec:  config.AgentDef{Name: "reviewer", Kind: config.AgentKindAlwaysOn, Provider: "claude", Prompt: "Review work."}}})
+		Spec: config.AgentDef{
+			Name: "reviewer", Kind: config.AgentKindAlwaysOn, Provider: "claude", Prompt: "Review work.",
+		},
+	}})
 	for _, id := range []string{"source-main", "another-session"} {
 		if err := db.RegisterSession(ctx, &store.SessionInfo{ID: id, ProfileID: store.DefaultProfileID, AgentName: "reviewer",
 			Provider: "claude", RuntimeStatus: store.SessionRuntimeUnbound, WorkspaceID: project, State: "active",

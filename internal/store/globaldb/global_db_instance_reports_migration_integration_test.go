@@ -147,7 +147,8 @@ func TestInstanceMoveRecovery(t *testing.T) {
 				f.exec(t, f.a, `UPDATE sessions SET parent_session_id='source-main',agent_name='swarm-member' WHERE id=?`, member)
 			}
 			plan, err := repo.MovePlan(ctx, &f.x, &res)
-			if err != nil || len(plan.Blockers) != 1 || plan.Blockers[0].Code != "swarm" || plan.Blockers[0].SessionID != "source-main" {
+			if err != nil || len(plan.Blockers) != 1 ||
+				plan.Blockers[0].Code != "swarm" || plan.Blockers[0].SessionID != "source-main" {
 				t.Fatalf("Swarm with %d members: %+v, %v", i, plan.Blockers, err)
 			}
 		}
