@@ -178,6 +178,15 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		if ctx.Err() != nil || errors.Is(err, store.ErrDelegationConflict) {
 			return err
 		}
+		if e.contact != "" {
+			// An earlier part answered, but that does not prove that the computer is still connected.
+			next := e.row
+			next.LastContactAt, e.contact = e.contact, ""
+			heard := facts(func(f *RemoteFacts) { f.LastContact = next.LastContactAt })
+			if saved := s.save(ctx, e, &next, heard); saved != nil {
+				return saved
+			}
+		}
 		if errors.Is(err, errPeerUnavailable) && e.req.Wire.Choice == Named {
 			return errors.Join(err, s.recordContact(ctx, e, err))
 		}
@@ -185,9 +194,6 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		if r, ok := errors.AsType[*Refusal](err); ok {
 			e.contact = timestamp(s.Now())
 			reason = failure{code: r.Code, name: r.Name}
-		} else {
-			// An earlier part does not prove that the computer is still connected.
-			e.contact = ""
 		}
 		if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 			reason = failure{code: tooLarge, large: large}

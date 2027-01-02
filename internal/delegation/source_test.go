@@ -1460,11 +1460,14 @@ func lostTransferConnection(t *testing.T) {
 	t.Parallel()
 	s, db, _ := retrySource(t, Named, "target")
 	lost := errPeerUnavailable
+	now := time.Now().UTC().Add(time.Minute)
+	s.Now = func() time.Time { return now }
 	s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
 		switch {
 		case op == prepare:
 			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
 		case op == payload && c.Part.Kind == filesPart:
+			now = now.Add(time.Second)
 			return Answer{}, lost
 		case op == cancelOp:
 			return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
@@ -1491,14 +1494,20 @@ func lostTransferConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	lost = computers.ErrOffline
+	bundleReply := timestamp(now)
 	if err := s.Dispatch(ctx, "sub"); err != nil {
 		t.Fatal(err)
 	}
 	r, err := db.GetSubagentByID(ctx, "sub")
 	var f RemoteFacts
 	if err != nil || r.Status != store.SubagentStatusFailed || decode(r.RemoteJSON, &f) != nil ||
-		f.Failure == nil || f.Failure.Code != transferFailed || f.Connection != offline {
+		f.Failure == nil || f.Failure.Code != transferFailed || f.Connection != offline ||
+		f.LastContact != bundleReply {
 		t.Fatalf("lost transfer: %+v %+v %v", r, f, err)
+	}
+	row, err = db.SourceDelegation(ctx, "first")
+	if err != nil || row.LastContactAt != bundleReply {
+		t.Fatalf("last contact = %q, want %q: %v", row.LastContactAt, bundleReply, err)
 	}
 }
 
