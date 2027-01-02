@@ -591,7 +591,24 @@ func TestNativeInstanceAuthority(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceClearMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDayCards, toolspkg.ToolIDAgentInstanceGoals, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceAway, toolspkg.ToolIDAgentInstanceSeen, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDAgentInstancePause,
+		toolspkg.ToolIDAgentInstanceResume,
+		toolspkg.ToolIDAgentInstanceUnarchive,
+		toolspkg.ToolIDAgentInstanceArchive,
+		toolspkg.ToolIDAgentInstanceEnsureMain,
+		toolspkg.ToolIDAgentInstanceClearMain,
+		toolspkg.ToolIDAgentInstanceReports,
+		toolspkg.ToolIDAgentInstanceDayCards,
+		toolspkg.ToolIDAgentInstanceGoals,
+		toolspkg.ToolIDAgentInstanceDecisions,
+		toolspkg.ToolIDAgentInstanceAlwaysAsk,
+		toolspkg.ToolIDAgentInstanceProposalKinds,
+		toolspkg.ToolIDAgentInstanceGet,
+		toolspkg.ToolIDAgentInstanceAway,
+		toolspkg.ToolIDAgentInstanceSeen,
+		toolspkg.ToolIDAgentInstanceCheckIns,
+	} {
 		t.Run("Should deny another instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			api := &core.AgentInstanceAPI{
@@ -811,7 +828,21 @@ func TestNativeDayCardLimits(t *testing.T) {
 }
 
 func TestNativeInstanceWorkspaceAuthority(t *testing.T) {
-	for _, id := range []toolspkg.ToolID{toolspkg.ToolIDAgentInstancePause, toolspkg.ToolIDAgentInstanceResume, toolspkg.ToolIDAgentInstanceUnarchive, toolspkg.ToolIDAgentInstanceArchive, toolspkg.ToolIDAgentInstanceEnsureMain, toolspkg.ToolIDAgentInstanceReports, toolspkg.ToolIDAgentInstanceDayCards, toolspkg.ToolIDAgentInstanceGoals, toolspkg.ToolIDAgentInstanceDecisions, toolspkg.ToolIDAgentInstanceAlwaysAsk, toolspkg.ToolIDAgentInstanceProposalKinds, toolspkg.ToolIDAgentInstanceGet, toolspkg.ToolIDAgentInstanceCheckIns} {
+	for _, id := range []toolspkg.ToolID{
+		toolspkg.ToolIDAgentInstancePause,
+		toolspkg.ToolIDAgentInstanceResume,
+		toolspkg.ToolIDAgentInstanceUnarchive,
+		toolspkg.ToolIDAgentInstanceArchive,
+		toolspkg.ToolIDAgentInstanceEnsureMain,
+		toolspkg.ToolIDAgentInstanceReports,
+		toolspkg.ToolIDAgentInstanceDayCards,
+		toolspkg.ToolIDAgentInstanceGoals,
+		toolspkg.ToolIDAgentInstanceDecisions,
+		toolspkg.ToolIDAgentInstanceAlwaysAsk,
+		toolspkg.ToolIDAgentInstanceProposalKinds,
+		toolspkg.ToolIDAgentInstanceGet,
+		toolspkg.ToolIDAgentInstanceCheckIns,
+	} {
 		t.Run("Should deny an unreachable owned instance through "+id.String(), func(t *testing.T) {
 			t.Parallel()
 			// This suite owns the workspace boundary. Use an agent-resumable

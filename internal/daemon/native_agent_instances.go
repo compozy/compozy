@@ -153,20 +153,28 @@ func (n *daemonNativeTools) agentInstanceCall(
 			errors.New("ensure_main does not support dry_run; use agent_instance_get to inspect the instance"))
 	}
 	if action == nativeInstanceActionGoals {
-		reader, ok := n.loopService().(core.InstanceGoalReader)
-		if !ok {
-			return toolspkg.ToolResult{}, errors.New("the Goal service is unavailable")
-		}
-		page, err := core.InstanceGoalPage(ctx, reader, instance.ID, input.Limit, input.Offset)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		return structuredResult(page, "Instance Goals")
+		return n.nativeInstanceGoals(ctx, instance.ID, input.Limit, input.Offset)
 	}
 	if action == nativeInstanceActionClearMain {
 		return n.clearNativeInstanceMain(ctx, api, req, instance, input)
 	}
 	return executeNativeInstanceAction(ctx, api, actor, instance, input, action, req.View)
+}
+
+func (n *daemonNativeTools) nativeInstanceGoals(
+	ctx context.Context,
+	id string,
+	limit, offset int,
+) (toolspkg.ToolResult, error) {
+	reader, ok := n.loopService().(core.InstanceGoalReader)
+	if !ok {
+		return toolspkg.ToolResult{}, errors.New("the Goal service is unavailable")
+	}
+	page, err := core.InstanceGoalPage(ctx, reader, id, limit, offset)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	return structuredResult(page, "Instance Goals")
 }
 
 func (input *nativeInstanceInput) applyScope(scope toolspkg.Scope, id toolspkg.ToolID) error {
