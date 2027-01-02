@@ -10,10 +10,6 @@ import {
   AgentStartingInstructions,
   AgentWhatItDoesEditor,
   AgentWhereItWorks,
-  isAgentReadOnly,
-  useAgentMovedPlace,
-  useAgentProfile,
-  useAgentWindowScope,
   type AgentEditorPage,
   type AgentEditorProps,
   type AgentPayload,
@@ -24,12 +20,8 @@ import { AgentNotFound } from "./agent-detail-location";
 import { AGENT_PAGE_SCROLL_CLASS } from "./agent-page-frame";
 import { useAgentDetail, type UseAgentDetailResult } from "./use-agent-detail";
 import { useAgentPageTitle } from "../../hooks/use-agent-page-title";
-import { useOpenFileInEditor } from "../../hooks/use-open-file-in-editor";
 import { useAgentDetailTopbar } from "./use-agent-detail-topbar";
-
-function noPanel() {
-  return undefined;
-}
+import { useAgentPage } from "./use-agent-page";
 
 /** The pages that write a file of the agent. A move locks them for the project of the window. */
 function pageEditor(
@@ -69,24 +61,7 @@ function PageBody({
   page: AgentEditorPage;
   detail: UseAgentDetailResult;
 }) {
-  const { workspace } = useAgentWindowScope();
-  const profile = useAgentProfile({
-    agent,
-    panel: null,
-    setPanel: noPanel,
-    active: detail.active,
-    memorySummary: "",
-  });
-  const moved = useAgentMovedPlace(agent, workspace);
-  const onOpenScript = useOpenFileInEditor();
-  const props = {
-    agent,
-    onAddToProject: profile.onOpenWhere,
-    onOpenScript,
-    readOnly: isAgentReadOnly(agent) || moved !== null,
-    state: profile.state,
-    workspace,
-  };
+  const { profile, moved, editor: props } = useAgentPage(agent, detail.active);
   useAgentDetailTopbar(detail, agent.name, useAgentPageTitle(page), {
     actions:
       page === "where" ? (
