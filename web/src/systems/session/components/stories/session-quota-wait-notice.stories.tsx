@@ -27,7 +27,7 @@ const meta: Meta<typeof SessionQuotaWaitNotice> = {
     docs: {
       description: {
         component:
-          "Notice in the session window while the provider has no quota. It takes the place of the error of the refused turn, says when the session continues, and offers the two ways out of the wait.",
+          "Notice in the session window while the provider has no quota. It takes the place of the error of the refused turn, says when the session continues, and offers the ways out of the wait.",
       },
     },
   },
@@ -79,3 +79,11 @@ export const AttemptsEnded: Story = {
 
 /** The request to stop the wait is on the wire. */
 export const Canceling: Story = { args: { wait: wait(), isCanceling: true } };
+
+/** The agent has no reserve model, so the notice opens the place to add one. */
+export const WithoutReserveModel: Story = { args: { wait: wait(), onAddReserveModel: fn() } };
+
+/** Each model of the list is at its limit. */
+export const AllModelsLimited: Story = {
+  args: { wait: wait({ all_limited: true, next_selection_at: at(95) }) },
+};

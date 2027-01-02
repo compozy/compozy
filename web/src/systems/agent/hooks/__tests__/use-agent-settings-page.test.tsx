@@ -547,7 +547,7 @@ describe("useAgentRuntimeEditor", () => {
     server.agent = workspaceAgent({ definition_digest: "fresh-digest" });
     await act(async () => saves[0]!.reject(new AgentDigestConflictError("stale")));
     expect(result.current.editor.conflictMessage).toBe(
-      "This agent changed somewhere else. Pick the model again."
+      "This agent changed somewhere else. Make your change again."
     );
     await waitFor(() => expect(result.current.editor.isPending).toBe(false));
 
@@ -587,6 +587,55 @@ describe("useAgentRuntimeEditor", () => {
       result.current.editor.onChange({ provider: "claude", model: "opus", reasoning_effort: "" })
     );
     expect(savedParams(1).params).toMatchObject({ expected_digest: "fresh-digest" });
+  });
+
+  it("Should save reserve models in order, and keep a model choice made at the same time", async () => {
+    const claude = {
+      provider: "claude",
+      model: "opus",
+      command: "my-claude",
+      session_env: { TEAM_TOKEN: { ref: "vault:team-token", required: true } },
+    };
+    const codex = { provider: "codex", model: "gpt-6", reasoning_effort: "high" };
+    const agent = workspaceAgent({ fallback_chain: [{ ...claude, command_fingerprint: "abc" }] });
+    const { result } = renderEditor(agent);
+    expect(result.current.reserve.routes).toEqual([claude]);
+
+    act(() => result.current.reserve.onChange([codex, claude] as never));
+    expect(savedParams(0).params).toMatchObject({
+      expected_digest: primaryAgentFixture.definition_digest,
+      agent: { fallback_chain: [codex, claude] },
+    });
+    expect(result.current.overridden).toBe(false);
+
+    act(() =>
+      result.current.onChange({ provider: "claude", model: "sonnet", reasoning_effort: "" })
+    );
+    expect(result.current.reserve.routes).toEqual([codex, claude]);
+    await act(async () =>
+      saves[0]!.resolve({ ...agent, fallback_chain: [codex, claude], definition_digest: "s1" })
+    );
+    expect(savedParams(1).params).toMatchObject({
+      expected_digest: "s1",
+      agent: { model: "sonnet", fallback_chain: [codex, claude] },
+    });
+  });
+
+  it("Should show the reserve models of the configuration file as fixed", () => {
+    const { result } = renderEditor(
+      workspaceAgent({
+        fallback_chain: [{ provider: "claude", model: "opus" }],
+        effective_runtime: {
+          provider: "claude",
+          fallback_chain: [{ provider: "codex", model: "gpt-6" }],
+          sources: { provider: "agent", fallback_chain: "config_override" },
+        },
+      })
+    );
+    expect(result.current.reserve).toMatchObject({
+      fixedByConfig: true,
+      routes: [{ provider: "codex", model: "gpt-6" }],
+    });
   });
 
   it("Should restore server truth and show the error when a save fails", async () => {

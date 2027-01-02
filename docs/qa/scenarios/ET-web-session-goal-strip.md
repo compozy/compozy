@@ -37,3 +37,15 @@ reason from the snapshot, with its recovery guidance, including after refresh.
 At 320px, expand the goal, read the objective, contract and verdict, then open verification sessions. Tab through the run and verification links and confirm focus and the full session name remain visible.
 
 Compare the end of the goal controls with the step count. Check that expanded and collapsed alerts share the same margins.
+
+## Linked Goal in the main chat of an always-on agent (pending)
+
+1. Send `/goal Write the release notes` in the main chat. Confirm the starting state, then the place: own worktree and branch.
+2. Send a message in the main chat while the Goal runs. Confirm that the agent answers and the strip stays.
+3. Use **Open conversation**, **Pause goal**, **Resume goal** and **Stop goal** from the main chat.
+4. Send a second `/goal`. Compare **Replace** and **Keep the open Goal**. Confirm that the first keeps the old conversation.
+5. Finish a Goal. Confirm one report card with its result, last verdict, open issues and branch.
+6. Repeat outside Git. Confirm the shared folder text. Repeat with a paused agent and with an exhausted daily limit.
+7. Repeat at 390 px in Brazilian Portuguese with the keyboard only. Confirm that no text or control is cut.
+
+E2E-004 in `web/e2e/__tests__/agents.spec.ts` covers steps 1 to 3 with the ACP test provider.

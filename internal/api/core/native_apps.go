@@ -140,7 +140,7 @@ func (h *BaseHandlers) nativeAppAgentCall(c *gin.Context, op string) {
 	ws := c.Query(workspaceIDKey)
 	if err != nil || h.Tools == nil || run.SessionID != a.ID || run.ProfileID != a.ProfileID ||
 		run.WorkspaceID != a.WorkspaceID ||
-		ws != "" && ws != a.WorkspaceID && !(ws == userScopeWorkspaceRef && a.WorkspaceID == "") ||
+		ws != "" && ws != a.WorkspaceID && (ws != userScopeWorkspaceRef || a.WorkspaceID != "") ||
 		c.Query(agentNameKey) != "" && c.Query(agentNameKey) != a.AgentName {
 		nativeAppFailure(c, nativeapps.Denied())
 		return

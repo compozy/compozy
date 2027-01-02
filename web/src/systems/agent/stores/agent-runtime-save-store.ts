@@ -4,18 +4,22 @@ import { createStoreLogic } from "@xstate/store";
 import { toast } from "@compozy/ui";
 
 import { isAgentDigestConflict } from "../adapters/agent-api";
-import type { AgentSettingsDraft } from "../lib/agent-settings-draft";
+import type { AgentSettingsDraft, AgentSettingsFallbackRoute } from "../lib/agent-settings-draft";
 import type { AgentPayload } from "../types";
 import type { RuntimeSpeed } from "@/lib/api-contract";
 import type { RuntimeSelectorValue } from "@/systems/runtime";
 
-/** The latest choice, shown while it saves. `value: null` is a pending return to the default. */
+/**
+ * The latest choices, shown while they save. `value: null` is a pending return to the default, and
+ * an absent field has no pending choice.
+ */
 export interface RuntimeIntended {
-  value: RuntimeSelectorValue | null;
-  speed: RuntimeSpeed;
+  value?: RuntimeSelectorValue | null;
+  speed?: RuntimeSpeed;
+  reserve?: AgentSettingsFallbackRoute[];
 }
 
-export type RuntimeSaveNotice = "model" | "fastOn" | "fastOff" | "default";
+export type RuntimeSaveNotice = "model" | "fastOn" | "fastOff" | "default" | "reserve";
 export interface RuntimeSaveFeedback {
   failure?: { cause: unknown };
   conflict?: true;
@@ -131,7 +135,13 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
     chosen: (context, event, enqueue) => {
       const entry = entryOf(context, event.owner);
       if (runtimeSaveBlocked(entry)) return;
-      const next = { ...entry, intended: event.intended, notice: event.notice, io: event.io };
+      const next = {
+        ...entry,
+        // A model choice and a reserve choice can wait for the same save.
+        intended: { ...entry.intended, ...event.intended },
+        notice: event.notice,
+        io: event.io,
+      };
       if (entry.saving) {
         return put(context, event.owner, { ...next, queued: { ...entry.queued, ...event.patch } });
       }
@@ -154,7 +164,9 @@ export const agentRuntimeSaveLogic = createStoreLogic<RuntimeSaveContext, Runtim
               ? m.agent_fast_turned_off({}, { locale })
               : entry.notice === "default"
                 ? m.agent_back_to_your_default({}, { locale })
-                : m.agent_model_updated({}, { locale });
+                : entry.notice === "reserve"
+                  ? m.agent_reserve_models_updated({}, { locale })
+                  : m.agent_model_updated({}, { locale });
         toast.success(notice);
       });
       return put(context, event.owner, { ...entry, saving: false, intended: null, notice: null });

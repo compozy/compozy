@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -12,7 +12,7 @@ import {
   setGlobalScope,
 } from "../fixtures/os-navigation";
 import type { BrowserRuntime } from "../fixtures/runtime";
-import { sessionLifecycleSelectors } from "../fixtures/selectors";
+import { sessionLifecycleSelectors, sessionWindowSelectors } from "../fixtures/selectors";
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures/test";
@@ -29,6 +29,12 @@ const browserLifecycleFixture = path.resolve(
   "acpmock",
   "testdata",
   "browser_session_lifecycle_fixture.json"
+);
+const linkedGoalFixture = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "fixtures",
+  "linked-goal.fixture.json"
 );
 const mockAgentProvider = "acpmock";
 const reasoningCatalogModel = "qa-browser-model-alt";
@@ -439,6 +445,70 @@ async function seedReviewerHistory(runtime: BrowserRuntime, instance: CompanionI
     db.close();
   }
 }
+
+test.describe("always-on agent Goal", () => {
+  const agent = "release-writer";
+  test.use({
+    runtimeOptions: {
+      seed: {
+        mockAgents: [
+          {
+            fixturePath: linkedGoalFixture,
+            fixtureAgent: "linked-goal-agent",
+            agentName: agent,
+            kind: "always_on",
+          },
+        ],
+      },
+    },
+  });
+
+  test("always-on parity E2E-004: a person starts a Goal in the main chat, talks, pauses and resumes it", async ({
+    appPage,
+    runtime,
+  }) => {
+    if (runtime.mode !== "launch" || !runtime.paths)
+      throw new Error("The Goal needs an isolated workspace for its judge model.");
+    const configDir = path.join(runtime.paths.workspaceDir, ".compozy");
+    await mkdir(configDir, { recursive: true });
+    await writeFile(
+      path.join(configDir, "config.toml"),
+      `[loops.defaults.delivery.runtime_defaults.judge]\nmodel = "${reasoningCatalogModel}"\n`,
+      "utf8"
+    );
+    const instance = await startCompanionInstance(appPage, runtime, agent);
+    const mainId = instance.main_session_id;
+    await appPage.goto(runtime.url(`/agents/${agent}/sessions/${mainId}`), {
+      waitUntil: "domcontentloaded",
+    });
+    const win = sessionWindow(appPage, mainId);
+    const ui = sessionWindowSelectors(win);
+    const goal = win.getByTestId("session-goal-strip");
+
+    await ui.composerTextarea.fill("/goal Write the release notes");
+    await ui.composerTextarea.press("Enter");
+    await expect(goal).toHaveAttribute("data-state", "active", { timeout: 20_000 });
+    await expect(goal).toContainText("Write the release notes");
+    await expect(goal.getByTestId("goal-control-state")).toHaveText("Working");
+    await expect(goal.getByTestId("goal-open-conversation")).toBeVisible();
+
+    // The Goal holds its own turn open, so an answer here proves that the main chat is free.
+    await ui.composerTextarea.fill("Can we talk while the Goal works?");
+    await ui.composerTextarea.press("Enter");
+    await expect(ui.chatView).toContainText("Yes. The Goal works in its own conversation.", {
+      timeout: 20_000,
+    });
+    await expect(goal).toHaveAttribute("data-state", "active");
+
+    await goal.getByTestId("goal-control-pause").click();
+    await expect(goal).toHaveAttribute("data-state", "paused", { timeout: 20_000 });
+    await expect(goal.getByTestId("goal-control-state")).toHaveText("Paused");
+
+    await goal.getByTestId("goal-control-resume").click();
+    await expect(goal).toHaveAttribute("data-state", "active", { timeout: 20_000 });
+    await expect(goal.getByTestId("goal-control-pause")).toBeEnabled();
+  });
+});
 
 test.describe("always-on agent vocabulary", () => {
   // The seed registers the acpmock provider and its catalog models for the create screen.

@@ -15,7 +15,7 @@ const editor = "com.apple.TextEdit"
 type testStore struct{ Store }
 
 func (testStore) NativeAppGrants(context.Context, Scope, string) ([]Grant, error) {
-	return []Grant{{App: App{AppID: editor, Access: "control"}}}, nil
+	return []Grant{{AppID: editor, Access: "control"}}, nil
 }
 
 type testDriver struct {
@@ -83,7 +83,7 @@ func TestDesktopInput(t *testing.T) {
 		t.Run("Should reject a changed target for "+reason, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
-			svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+			svc, a, in := inputFixture(t, func(context.Context, Command) (Result, error) {
 				calls++
 				return Result{Error: &Error{Code: Stale, Reason: reason}}, nil
 			})
@@ -110,7 +110,7 @@ func TestDesktopInput(t *testing.T) {
 		t.Run("Should stop "+name, func(t *testing.T) {
 			t.Parallel()
 			var service *Service
-			svc, a, in := inputFixture(t, func(_ context.Context, c Command) (Result, error) {
+			svc, a, in := inputFixture(t, func(context.Context, Command) (Result, error) {
 				service.PhysicalInput()
 				return Result{Error: interrupted(sent, false)}, nil
 			})
@@ -282,7 +282,7 @@ func TestDesktopInput(t *testing.T) {
 		t.Parallel()
 		svc := new(Service)
 		a := Scope{}
-		cmd := Command{Op: "snapshot", Input: Input{AppID: editor}}
+		cmd := Command{Op: "snapshot", AppID: editor}
 		r := Result{
 			Snapshot: &Snapshot{
 				AppID:            editor,

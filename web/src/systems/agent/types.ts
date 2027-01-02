@@ -145,6 +145,8 @@ export interface AgentInstancePayload {
     "listAgentInstances",
     200
   >["instances"][number]["global_monthly_budget"];
+  /** The Swarm that the agent leads; absent without an open one. */
+  team?: OperationResponse<"listAgentInstances", 200>["instances"][number]["team"];
   daily_budget?: { tokens?: number; usd?: number };
   daily_budget_usage?: {
     day: string;
@@ -291,8 +293,16 @@ type AgentDayCardRef = NonNullable<
   OperationResponse<"listAgentInstanceReports", 200>["reports"][number]["day_card_ref"]
 >;
 
+type AgentInstanceReportWire = OperationResponse<
+  "listAgentInstanceReports",
+  200
+>["reports"][number];
+
 export interface AgentInstanceReport {
   delivery_state?: string;
+  /** What the delivery check found missing, and the next step that it names. */
+  gap?: AgentInstanceReportWire["gap"];
+  next_action?: AgentInstanceReportWire["next_action"];
   request_id?: string;
   origin_session_id?: string;
   id: string;

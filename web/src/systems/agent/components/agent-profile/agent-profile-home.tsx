@@ -160,6 +160,7 @@ export function AgentProfileHome({ page }: { page: UseAgentProfile }) {
           <AgentRecentWork items={page.work} onOpen={page.onOpenSession} />
           {page.fresh ? null : <AgentPlanCard provider={identity.provider} />}
           <AgentProfileSetup
+            key={identity.name}
             addPlace={
               canAddAnother ? (
                 <AgentAddAnotherProjectRow
