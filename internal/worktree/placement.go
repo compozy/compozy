@@ -11,10 +11,36 @@ func (s *Service) PlacementBase(ctx context.Context, workspaceID, profileID stri
 	if err != nil {
 		return "", false, err
 	}
-	answer, err := s.CheckMovePrerequisites(ctx, ws, nil)
+	git, err := s.moveGit(ws.Root)
 	if err != nil {
 		return "", false, err
 	}
+	fetch, args, err := s.originFetch(ctx, git)
+	if err != nil {
+		return "", false, err
+	}
+	// Fetch the advertised HEAD directly. Its private ref also preserves the last
+	// successful result offline without changing origin/HEAD or the user's branches.
+	const cachedHead = "refs/compozy/placement/origin-head"
+	args = append([]string{"-c", "remote.origin.followRemoteHEAD=never"}, args...)
+	args = append(
+		args,
+		"--no-tags",
+		"--no-prune",
+		"--no-write-fetch-head",
+		"--refmap=",
+		originRemote,
+		"+HEAD:"+cachedHead,
+	)
+	fetchErr := fetch.command(ctx, args...)
+	if ctx.Err() != nil {
+		return "", false, ctx.Err()
+	}
+	sha, err := s.ResolveCommit(ctx, ws.Root, cachedHead)
+	if fetchErr == nil || !errors.Is(err, ErrBaseRefNotFound) {
+		return sha, fetchErr != nil, err
+	}
+	// Before the first successful Auto fetch, use the existing remote-tracking refs.
 	remote, known, err := RemoteDefaultBranch(ctx, ReadGitWith(s.runner, ws.Root))
 	if err != nil {
 		return "", false, err
@@ -28,7 +54,7 @@ func (s *Service) PlacementBase(ctx context.Context, workspaceID, profileID stri
 		ref := RemoteBranch{Remote: originRemote, Branch: name}
 		sha, err := s.ResolveCommit(ctx, ws.Root, ref.Ref())
 		if !errors.Is(err, ErrBaseRefNotFound) {
-			return sha, answer.Fetch == "failed", err
+			return sha, true, err
 		}
 	}
 	return "", false, ErrBaseRefNotFound

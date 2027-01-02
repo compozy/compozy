@@ -808,6 +808,32 @@ func TestMoveBundlePrerequisites(t *testing.T) {
 
 func TestPlacementBase(t *testing.T) {
 	t.Parallel()
+	t.Run("Should fetch the advertised HEAD without changing the old default ref [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "main")
+		f.git(f.source, "branch", "-m", "develop")
+		f.git(f.source, "commit", "--allow-empty", "-m", "new default")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		remote := filepath.Join(f.root, "origin.git")
+		f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+		f.git(remote, "update-server-info")
+		server := httptest.NewServer(http.FileServer(http.Dir(remote)))
+		t.Cleanup(server.Close)
+		f.git(f.target, "remote", "set-url", "origin", server.URL)
+		f.git(f.target, "config", "remote.origin.followRemoteHEAD", "never")
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		for _, offline := range []bool{false, true} {
+			if offline {
+				server.Close()
+			}
+			sha, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+			if err != nil || sha != want || warning != offline {
+				t.Fatalf("offline %t: commit %s, warning %t, error %v", offline, sha, warning, err)
+			}
+			checkMoveEqual(t, f.git(f.target, "symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main")
+		}
+	})
 	t.Run("Should pin the latest default branch and retain it after a failed fetch [IT-003]", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)
