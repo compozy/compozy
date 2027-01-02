@@ -92,7 +92,9 @@ export function credentialRequestFixture(
 }
 
 /** Two fields of one item, asked for by a subagent of the same session. */
-export function databaseRequestFixture(): CredentialRequest {
+export function databaseRequestFixture(
+  subject: Partial<CredentialRequestSubject> = {}
+): CredentialRequest {
   const field = {
     vault_id: "vault-agents",
     item_id: "item-db",
@@ -125,6 +127,7 @@ export function databaseRequestFixture(): CredentialRequest {
       },
       purpose: "Compare the schema with the migration",
       asked_seconds: 14_400,
+      ...subject,
     }
   );
 }

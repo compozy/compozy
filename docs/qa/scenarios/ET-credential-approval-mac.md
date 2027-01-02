@@ -43,6 +43,9 @@ Use a disposable profile, a test vault and synthetic values. Keep values and tok
 10. Open a read-only view of the session. Check that it has no **Approve** and no **Deny**.
 11. Change the language to Brazilian Portuguese. Repeat the setup and one approval. Check the text with a screen reader.
 12. Select **4 hours** in an open request. Set `credentials.max_grant` to `1h`. Check that the card changes to **Once** and offers no time above **1 hour**.
+13. Restart CompozyOS while an agent terminal runs a command with a 1Password reference. Revoke its access. Select **Run again** on the ended terminal.
+    Check that the request says **You clicked Run again for a saved command.** and has no text of the agent.
+    Open the request from the parent session of a subagent. Check that it says **Asked by you**. Repeat in Brazilian Portuguese.
 
 ## Request list failures
 

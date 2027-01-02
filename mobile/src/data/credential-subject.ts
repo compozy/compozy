@@ -35,6 +35,8 @@ export interface RequestSubject {
   project: string;
   session: { id: string; name: string };
   agent: string;
+  /** The operator asked, and not the agent. An unknown marker counts as the agent. */
+  askedByOperator: boolean;
   fields: SubjectField[];
   use: SubjectUse;
   purpose: string;
@@ -153,6 +155,7 @@ export function parseRequestSubject(bytes: Uint8Array): RequestSubject | null {
       project: text(object(subject.workspace).name),
       session: { id: text(session.id), name: text(session.name) },
       agent: text(subject.agent),
+      askedByOperator: subject.requested_by === "operator",
       fields,
       use: subjectUse(subject.use),
       purpose: text(subject.purpose),

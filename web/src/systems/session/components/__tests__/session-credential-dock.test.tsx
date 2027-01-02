@@ -190,6 +190,48 @@ describe("SessionCredentialDock", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    {
+      name: "the operator when the subject has the operator marker",
+      marker: { requested_by: "operator" as const },
+      line: "asked by you",
+      asker: "Asked by you",
+      why: "You clicked Run again for a saved command.",
+      agentTexts: 0,
+    },
+    {
+      name: "the agent when the subject has no marker",
+      marker: {},
+      line: "asked by Reviewer",
+      asker: "Asked by Reviewer",
+      why: 'The agent says: "Compare the schema with the migration"',
+      agentTexts: 1,
+    },
+    {
+      name: "the agent when this version does not know the marker",
+      marker: { requested_by: "schedule" as never },
+      line: "asked by Reviewer",
+      asker: "Asked by Reviewer",
+      why: 'The agent says: "Compare the schema with the migration"',
+      agentTexts: 1,
+    },
+  ])("Should name $name", async ({ marker, line, asker, why, agentTexts }) => {
+    const other = databaseRequestFixture(marker);
+    daemonHolds([aws, other]);
+    const { user } = renderDock();
+    expect(
+      await screen.findByTestId(`session-credential-line-${other.request_id}`)
+    ).toHaveTextContent(line);
+
+    passGuard();
+    await user.click(screen.getByRole("button", { name: "Review Prod DB" }));
+
+    const open = await request(other);
+    expect(open.getByText(asker)).toBeInTheDocument();
+    expect(open.getByText(why)).toBeInTheDocument();
+    expect(open.queryAllByText(/the agent says/i)).toHaveLength(agentTexts);
+  });
+
   it("Should fold to one line and open again for a new request", async () => {
     const { changed, user } = renderDock();
     await user.click(await screen.findByRole("button", { name: "Hide the requests" }));

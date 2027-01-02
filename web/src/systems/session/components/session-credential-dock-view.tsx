@@ -189,12 +189,16 @@ function OtherRequests({
         const { request, subject } = item;
         const agent = visibleText(subject?.value.agent ?? request.agent);
         const what = itemText(item, locale);
+        const asker =
+          subject?.value.requested_by === "operator"
+            ? m.credentials_asked_by_you_inline({}, { locale })
+            : m.credentials_asked_by({ agent }, { locale });
         const parts = [
           ...(subject ? [what] : []),
           ...(subject
             ? [subject.value.fields.map(field => credentialFieldText(field, locale)).join(", ")]
             : []),
-          request.session_id === sessionId ? null : m.credentials_asked_by({ agent }, { locale }),
+          request.session_id === sessionId ? null : asker,
         ].filter(part => part !== null);
         return (
           <li

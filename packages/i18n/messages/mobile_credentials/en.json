@@ -15,6 +15,7 @@
     "mobile_credentials_in_terminal": "in terminal {terminal} on {computer}",
     "mobile_credentials_agent_says": "The agent says",
     "mobile_credentials_quoted": "“{text}”",
+    "mobile_credentials_you_ran_again": "You clicked Run again for a saved command.",
     "mobile_credentials_asked_for": "Asked for {duration}.",
     "mobile_credentials_scope": "How long the approval lasts",
     "mobile_credentials_scope_once": "Once",

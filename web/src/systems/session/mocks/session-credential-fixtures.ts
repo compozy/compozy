@@ -65,6 +65,9 @@ export const SESSION_CREDENTIAL_STATES = {
   one: () => [credentialItem()],
   two: () => [credentialItem(), credentialItem(databaseRequestFixture())],
   database: () => [credentialItem(databaseRequestFixture())],
+  runAgain: () => [
+    credentialItem(databaseRequestFixture({ requested_by: "operator", asked_seconds: 0 })),
+  ],
   prompt: () => [credentialItem(promptRequestFixture())],
   checking: () => [credentialItem(undefined, { kind: "checking" })],
   sending: () => [credentialItem(undefined, { kind: "sending", decision: "approve" })],

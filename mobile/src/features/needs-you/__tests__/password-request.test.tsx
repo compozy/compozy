@@ -188,6 +188,29 @@ describe("UT-010: the password request card", () => {
     ).toBeOnTheScreen();
   });
 
+  it("Should say that the operator asked only for the operator marker", async () => {
+    const sentence = "You clicked Run again for a saved command.";
+    const marked = credentialRequest("marked", { requested_by: "operator" }, { at });
+    await renderQueue(marked);
+    expect(screen.getByText(sentence)).toBeOnTheScreen();
+    expect(screen.queryByText("The agent says")).toBeNull();
+    expect(screen.queryByText("“Log in to AWS for the deploy”")).toBeNull();
+    // The agent still names the session that gets the value.
+    expect(screen.getByText(/^claude-code · infra/)).toBeOnTheScreen();
+    await screen.unmount();
+
+    for (const ordinary of [
+      aws,
+      credentialRequest("newer", { requested_by: "schedule" }, { at }),
+    ]) {
+      await renderQueue(ordinary);
+      expect(screen.getByText("The agent says")).toBeOnTheScreen();
+      expect(screen.getByText("“Log in to AWS for the deploy”")).toBeOnTheScreen();
+      expect(screen.queryByText(sentence)).toBeNull();
+      await screen.unmount();
+    }
+  });
+
   it("Should show a hidden prompt without a command", async () => {
     await renderQueue(sudo);
     for (const text of [
