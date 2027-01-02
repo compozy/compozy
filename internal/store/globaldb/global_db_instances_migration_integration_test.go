@@ -256,3 +256,41 @@ func TestInstanceWakeMigration(t *testing.T) {
 		}
 	})
 }
+
+// IT-018. New ownership keys require a deliberate move rule, including keys on local records.
+func TestInstanceMoveInventory(t *testing.T) {
+	t.Run("Should classify every table with an agent key", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		rows, err := db.db.QueryContext(t.Context(), `SELECT DISTINCT s.name
+			FROM sqlite_schema AS s JOIN pragma_table_info(s.name) AS c
+			WHERE s.type='table' AND (c.name IN ('instance_id','agent_name','agent_id','default_agent','runtime_agent')
+			OR c.name GLOB '*_instance_id' OR c.name GLOB '*_agent_name' OR c.name GLOB '*_agent_id'
+			OR EXISTS (SELECT 1 FROM pragma_foreign_key_list(s.name) f WHERE f."table"='agent_instances'))`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		found := false
+		for rows.Next() {
+			var table string
+			if err := rows.Scan(&table); err != nil {
+				t.Fatal(err)
+			}
+			if table == "agent_instances" {
+				found = true
+			}
+			switch moveInventory[table] {
+			case moveCopy, moveBlock, moveStay, moveRebuild:
+			default:
+				t.Errorf("Missing move rule for %s", table)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			t.Fatal("The inventory did not find the agent table.")
+		}
+	})
+}
