@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // A detached local queue still needs the pin until its checkout exists.
@@ -95,6 +96,15 @@ func (s *Source) recoverReturnStage(ctx context.Context, id string) error {
 	case err != nil:
 		return err
 	case row.Attached != 0 && row.Phase == returning:
+		if !validID.MatchString(row.SubagentID) {
+			return errInvalid
+		}
+		if err := worktree.DiscardPackStages(
+			filepath.Join(s.Home, "subagents", row.SubagentID),
+			filesPart,
+		); err != nil {
+			return err
+		}
 		var r receipt
 		if err := decode(row.ReturnJSON, &r); err != nil {
 			return err
@@ -223,6 +233,10 @@ func (t *Target) discardInterruptedUploads(e *entry) error {
 		return errInvalid
 	}
 	dir := t.directory(e)
+	if err := errors.Join(worktree.DiscardPackStages(dir, filesPart),
+		worktree.DiscardPackStages(filepath.Join(dir, outputDir), collectedDir)); err != nil {
+		return err
+	}
 	files, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

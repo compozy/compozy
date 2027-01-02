@@ -280,7 +280,54 @@ func peerCallerFailures(t *testing.T) {
 	}
 }
 
+func interruptedPackStage(t *testing.T, dir, base, first string) string {
+	t.Helper()
+	stage := filepath.Join(dir, ".compozy-pack-"+base+"-"+strings.Repeat("a", 32))
+	path := filepath.Join(stage, "data", first)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return stage
+}
+
+func peerInterruptedPack(t *testing.T) {
+	t.Parallel()
+	link, client := newPeerLink(t)
+	digest := func(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+	call := link.seed(t, "first", []worktree.PackedFile{
+		{Path: "notes/a", Size: 3, Digest: digest("one")},
+		{Path: "notes/b", Size: 3, Digest: digest("two")},
+	})
+	dir := filepath.Join(link.target.Home, "delegations", "source", call.ID)
+	stage := interruptedPackStage(t, dir, "files", "notes/a")
+	if err := link.target.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stage); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted input: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(path, []byte("onetwo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call.Part = &delegation.Part{Kind: "files", Size: 6, Digest: digest("onetwo")}
+	reply, err := client.Send(t.Context(), "target", "payload", call, path)
+	if err != nil || reply.State == nil || reply.State.Phase != "received" {
+		t.Fatalf("replay: %+v %v", reply, err)
+	}
+	for name, want := range map[string]string{"a": "one", "b": "two"} {
+		if data, err := os.ReadFile(filepath.Join(dir, "files", "notes", name)); err != nil || string(data) != want {
+			t.Fatalf("file %s: %q %v", name, data, err)
+		}
+	}
+}
+
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should replay a pack after the first file write (UT-046)", peerInterruptedPack)
+	t.Run("Should recover a partial report on both computers (UT-046)", peerInterruptedReport)
 	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
 	t.Run("Should distribute six isolated requests and arbitrate the last local slot (IT-010)", peerDistribution)
 	t.Run("Should return the report and commit from automatic placement (IT-017)", peerAutomaticReturn)
