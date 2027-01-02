@@ -2,6 +2,7 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
 
+import type { SubagentView } from "../components/subagents/types";
 import { sessionKeys } from "./query-keys";
 import { patchCachedQuery } from "./session-catalog-patch";
 
@@ -18,6 +19,8 @@ export interface CachedSubagent {
   attention_dismissible?: boolean;
   attention_acknowledgeable?: boolean;
   attention_acknowledged?: boolean;
+  code_return?: SubagentView["code_return"];
+  file_return?: SubagentView["file_return"];
 }
 
 /** `branch` is true for the pages of a row's open branch. They leave the archived rows out. */

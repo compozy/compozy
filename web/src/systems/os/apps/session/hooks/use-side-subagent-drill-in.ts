@@ -2,14 +2,13 @@ import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import {
   isSubagentStoppable,
-  subagentNavigationTarget,
   type SubagentNavigation,
   type SubagentView,
   useSessionSubagents,
   useSubagentStop,
+  useSubagentTarget,
 } from "@/systems/session";
 
 export interface SessionSideSubagentViewProps {
@@ -40,7 +39,7 @@ export function useSideSubagentDrillIn({
   readOnly,
 }: SessionSideSubagentViewProps) {
   const locale = useLocale();
-  const computerId = useCurrentComputerId();
+  const targetOf = useSubagentTarget();
   const roster = useSessionSubagents(workspaceId, sideId);
   const listed = roster.subagents.find(row => row.id === opened.id);
   const subagent = listed ?? opened;
@@ -50,9 +49,10 @@ export function useSideSubagentDrillIn({
   const confirmedAbsentId = listed === undefined ? opened.id : null;
   if (roster.confirmed && absentId !== confirmedAbsentId) setAbsentId(confirmedAbsentId);
   const removed = roster.confirmed ? listed === undefined : absentId === opened.id;
-  const delegated = subagent.origin === "delegated" && Boolean(subagent.child_session_id);
+  const delegated =
+    subagent.origin === "delegated" && Boolean(subagent.child_session_id || subagent.computer);
   const controllable = delegated && !removed;
-  const target = controllable ? subagentNavigationTarget(subagent, workspaceId, computerId) : null;
+  const target = controllable ? targetOf(subagent, workspaceId) : null;
   const stoppable = controllable && !readOnly && isSubagentStoppable(subagent);
   const stop = useSubagentStop(
     stoppable ? () => roster.stop(subagent) : undefined,

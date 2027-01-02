@@ -2,6 +2,8 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { StateGlyphState } from "@compozy/ui";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
+
 import { sessionBadgeSignal } from "./session-badge";
 import { sessionOriginKind } from "./session-origin";
 import { hasActivePrompt } from "./session-running";
@@ -71,21 +73,56 @@ export function sessionListParentId(session: SessionPayload): string {
   return sessionTreeParentId(session);
 }
 
+/** The parent of a subagent that a session on another computer started. */
+export interface RemoteSubagentParent {
+  /** The account ID of the parent's computer. */
+  computerId: string;
+  sessionId: string;
+}
+
+/** True for a subagent of a session on another computer. Its own computer has no parent row for it. */
+export function isRemoteSubagentSession(session: SessionPayload): boolean {
+  if (!isSubagentSession(session) || session.lineage?.parent_session_id?.trim()) return false;
+  return session.started_by?.hidden === true || session.started_by?.kind === "computer";
+}
+
+/** `null` for every other session, and for a parent that this reader cannot see. */
+export function remoteSubagentParent(session: SessionPayload): RemoteSubagentParent | null {
+  if (!isRemoteSubagentSession(session)) return null;
+  const computerId = session.started_by?.computer_id?.trim() ?? "";
+  const sessionId = session.started_by?.session_id?.trim() ?? "";
+  return computerId && sessionId ? { computerId, sessionId } : null;
+}
+
+/**
+ * The row key of a session's list parent, or `""`. A session and its parent share a computer, but a
+ * remote subagent names the computer of its parent by account ID. Rows of this computer have no
+ * account ID, so the bare session ID finds a parent here.
+ */
+export function sessionListParentKey(
+  session: SessionPayload,
+  listed: { has: (rowKey: string) => boolean }
+): string {
+  const computerId = sessionComputerOf(session);
+  const parentId = sessionListParentId(session);
+  if (parentId !== "") return sessionRowKey({ computerId, sessionId: parentId });
+  const parent = remoteSubagentParent(session);
+  if (!parent) return "";
+  const remoteKey = sessionRowKey(parent);
+  return listed.has(remoteKey) || !isRemoteComputerId(computerId) ? remoteKey : parent.sessionId;
+}
+
 /**
  * Nest every session whose list parent is present in the same page under that
  * parent. Missing parents and cycle participants stay roots so nothing
  * silently vanishes behind pagination or malformed lineage.
  */
 export function buildSessionTree(sessions: readonly SessionPayload[]): SessionListTree {
+  const listed = new Set(sessions.map(session => sessionRowKeyFor(session)));
   const parentById = new Map(
-    sessions.map(session => {
-      const parentId = sessionListParentId(session);
-      const parentKey =
-        parentId !== ""
-          ? sessionRowKey({ computerId: sessionComputerOf(session), sessionId: parentId })
-          : "";
-      return [sessionRowKeyFor(session), parentKey] as const;
-    })
+    sessions.map(
+      session => [sessionRowKeyFor(session), sessionListParentKey(session, listed)] as const
+    )
   );
   const cycleParticipants = findCycleParticipants(parentById);
   const roots: SessionPayload[] = [];

@@ -1990,6 +1990,33 @@ describe("SessionList subagents", () => {
     );
   });
 
+  // computer-distribution S6: a list without the parent names it, also while its computer is away.
+  it("Should name the parent of a subagent that a session on another computer started", () => {
+    const child = (id: string, started_by: SessionPayload["started_by"]) =>
+      row(id, {
+        lineage: { ...lineage(id, "subagent"), parent_session_id: undefined },
+        started_by,
+      });
+    renderList({
+      sessions: [
+        child("far", {
+          kind: "computer",
+          computer_id: "cmp_laptop",
+          computer_name: "laptop",
+          session_id: "lead",
+          title: "Ship the release",
+        }),
+        child("hidden", { hidden: true }),
+      ],
+    });
+    expect(screen.getByTestId("session-sidebar-session-far")).toHaveTextContent(
+      "Subagent of Ship the release on laptop"
+    );
+    expect(screen.getByTestId("session-sidebar-session-hidden")).toHaveTextContent(
+      "Subagent of another session"
+    );
+  });
+
   it("reads no subagent cache for a folded branch across list re-renders", () => {
     const parent = row("parent", summary(1, 2));
     const { queryClient, update } = renderList({ sessions: [parent] });

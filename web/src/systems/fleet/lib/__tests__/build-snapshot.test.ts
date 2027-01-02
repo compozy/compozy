@@ -21,7 +21,7 @@ import { buildScene } from "../../stage/build-scene";
 import { seatLabel } from "../../stage/describe";
 import { buildFleetSnapshot } from "../build-snapshot";
 import { parseFleetKey } from "../fleet-keys";
-import { needsYou, originOf, sessionById } from "../selectors";
+import { childrenOf, needsYou, originOf, sessionById, stateCounts } from "../selectors";
 import type { FleetComputerRead, FleetSnapshotInput } from "../snapshot-input";
 
 const NOW = Date.parse("2026-12-28T17:00:00Z");
@@ -157,6 +157,34 @@ describe("fleet snapshot", () => {
         kind: "here",
         parent: { id: far },
       });
+    });
+
+    it("Should show a subagent on another computer one time below its parent and in the counts (UT-029)", () => {
+      const snapshot = build([
+        row("lead"),
+        onStudio("far", {
+          lineage: {
+            root_session_id: "far",
+            kind: "spawn",
+            spawn_role: "subagent",
+            spawn_depth: 1,
+            auto_stop_on_parent: true,
+            notify_creator: true,
+            spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+            permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+          },
+          started_by: {
+            kind: "computer",
+            computer_id: LOCAL_ACCOUNT_ID,
+            computer_name: "MacBook Pro",
+            session_id: "lead",
+          },
+        }),
+      ]);
+      const far = `${STUDIO_ID}/far`;
+      expect(childrenOf(snapshot, "lead").map(({ id }) => id)).toEqual([far]);
+      expect(snapshot.sessions.filter(({ id }) => id === far)).toHaveLength(1);
+      expect(stateCounts(snapshot).total).toBe(2);
     });
 
     it("Should keep two sessions with one id apart when they are on two computers", () => {

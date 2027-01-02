@@ -420,6 +420,27 @@ While a live remote row has `code_return`, the results are in transit.
 The parent receives one result after both returns finish. A synchronous wait that reads the result gets no extra wake.
 See [returned commits and files](/docs/sessions/isolated-subagents#receive-remote-results).
 
+### Follow it in the app
+
+The card, the roster and the session list put the computer name before the state of a remote subagent.
+
+| State                         | What it means                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------- |
+| **Sending to lab**            | The request is on its way. The subagent opens after the computer confirms it. |
+| **Start not confirmed**       | The computer did not answer. The subagent can already be running.             |
+| **Queued on lab**             | The subagent waits for a free slot there.                                     |
+| **Needs you**                 | The subagent waits for an approval or an answer. Open it and answer there.    |
+| **Offline · last contact …**  | The link dropped. This is not a failure, and the work can continue there.     |
+| **Stopping when lab is back** | You requested a stop while the computer was offline.                          |
+| **Returning results**         | The work ended. Its commits and files are on their way.                       |
+| **lab is no longer linked**   | The link was removed, so no result can arrive.                                |
+
+Open the row in the subagents panel to see **Computer**, **Account**, **Placed** and the tools that the computer does not have.
+**Code** and **Files** show what came back.
+
+With the session list in **Together**, a remote subagent is below its parent when both are in the same list.
+In **Separate**, its row is under its own computer and reads "Subagent of Billing release on laptop".
+
 ## Send ignored files
 
 With `isolation: "worktree"`, use `files` for ignored inputs and `return_files` for output paths relative to the new worktree.

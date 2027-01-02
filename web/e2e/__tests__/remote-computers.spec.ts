@@ -1,5 +1,4 @@
 import { access, writeFile } from "node:fs/promises";
-import http from "node:http";
 import { join } from "node:path";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
@@ -11,7 +10,11 @@ import {
   cliOnboardingComplete,
   cliSessionPrompt,
   expect,
+  hostUdsJson,
+  reconnectComputer,
+  setHostRemoteEnabled,
   test,
+  waitForComputerStatus,
 } from "../fixtures/remote-computers";
 
 async function openSettings(page: Page, section: "computers" | "account"): Promise<Locator> {
@@ -57,99 +60,6 @@ async function installStripeCheckout(context: BrowserContext, stripeURL?: string
     });
     await route.fulfill({ response });
   });
-}
-
-async function hostUdsJson<T>(
-  socketPath: string,
-  method: "GET" | "PATCH" | "POST",
-  reqPath: string,
-  body?: unknown
-): Promise<{ status: number; data: T }> {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  return await new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        socketPath,
-        path: reqPath,
-        method,
-        headers: {
-          Accept: "application/json",
-          ...(payload
-            ? {
-                "Content-Type": "application/json",
-                "Content-Length": Buffer.byteLength(payload),
-              }
-            : {}),
-        },
-      },
-      res => {
-        const chunks: Buffer[] = [];
-        res.on("data", chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-        res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          try {
-            resolve({
-              status: res.statusCode ?? 0,
-              data: (text ? JSON.parse(text) : {}) as T,
-            });
-          } catch (err) {
-            reject(new Error(`Invalid JSON from host UDS ${reqPath} (${res.statusCode}): ${err}`));
-          }
-        });
-      }
-    );
-    req.on("error", reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
-}
-
-async function setHostRemoteEnabled(socketPath: string, enabled: boolean): Promise<void> {
-  const res = await hostUdsJson<{ enabled?: boolean }>(socketPath, "PATCH", "/api/remote", {
-    enabled,
-  });
-  expect(res.status).toBeGreaterThanOrEqual(200);
-  expect(res.status).toBeLessThan(300);
-  expect(res.data.enabled).toBe(enabled);
-}
-
-async function reconnectComputer(
-  page: Page,
-  hostSocket: string,
-  computerId: string
-): Promise<void> {
-  await setHostRemoteEnabled(hostSocket, true);
-  await waitForComputerStatus(page, computerId, "connected");
-}
-
-async function waitForComputerStatus(
-  page: Page,
-  computerId: string,
-  expected: "connected" | "offline"
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get("/api/computers");
-        if (!res.ok()) return `http_${res.status()}`;
-        const body = (await res.json()) as {
-          computers?: Array<{
-            id: string;
-            status: string;
-            enabled?: boolean;
-            diagnosis?: { code?: string };
-          }>;
-        };
-        const peer = body.computers?.find(item => item.id === computerId);
-        if (!peer) return "missing";
-        if (peer.status === expected) return expected;
-        return `${peer.status}(enabled=${String(peer.enabled)},diag=${peer.diagnosis?.code ?? "none"})`;
-      },
-      // Re-enabling a host with ephemeral listener (`127.0.0.1:0`) publishes a new direct port;
-      // the controller's `watchScope` refreshes cloud routes on `betterRouteInterval` (60s).
-      { timeout: expected === "connected" ? 75_000 : 25_000, intervals: [250, 500, 1_000] }
-    )
-    .toBe(expected);
 }
 
 async function readControllerDeviceScopes(

@@ -3,7 +3,8 @@
 // forked sessions and continuations of top-level sessions are top-level, while a
 // continuation takes its predecessor's place under the catalog-resolved tree parent),
 // thread collection flattens descendants in list order, and collapsed-thread
-// signals surface the most urgent child state. Only a subagent whose named parent has no
+// signals surface the most urgent child state. A subagent of a session on another computer nests
+// under that session when the list has it, and stays a root when it does not. Only a subagent whose named parent has no
 // catalog title reads as orphaned: a parent outside the page keeps its title.
 // Owning layer: unit (systems/session/lib)
 import { describe, expect, it } from "vitest";
@@ -18,6 +19,7 @@ import {
   isOrphanedSubagentSession,
 } from "../session-hierarchy";
 import { sessionCatalogPageRows } from "../session-catalog-ancestors";
+import { sessionRowKeyFor } from "../session-row-ref";
 import { subagentContextRequests, withSubagentContext } from "../session-subagent-context";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -90,6 +92,39 @@ describe("buildSessionTree", () => {
     expect(tree.childrenByParent.get("sess-root")?.map(session => session.id)).toEqual([
       "sess-child",
     ]);
+  });
+
+  it("Should nest a subagent under its parent on another computer", () => {
+    const remoteChild = (id: string, parentComputer: string, computerId?: string) => {
+      const session = treeSession(id, { parent: "unused", kind: "spawn" });
+      return {
+        ...session,
+        ...(computerId ? { computerId } : {}),
+        lineage: {
+          ...session.lineage!,
+          parent_session_id: undefined,
+          root_session_id: id,
+          spawn_role: "subagent",
+        },
+        started_by: {
+          kind: "computer",
+          computer_id: parentComputer,
+          session_id: "sess-lead",
+        },
+      } satisfies SessionPayload;
+    };
+    const local = treeSession("sess-lead");
+    const remoteLead = { ...local, computerId: "cmp_studio" };
+    // This computer has no account ID in its rows.
+    const childThere = remoteChild("sess-there", "cmp_here", "cmp_studio");
+    const childHere = remoteChild("sess-here", "cmp_studio");
+
+    const tree = buildSessionTree([local, remoteLead, childThere, childHere]);
+    expect(tree.roots).toEqual([local, remoteLead]);
+    expect(tree.childrenByParent.get(sessionRowKeyFor(local))).toEqual([childThere]);
+    expect(tree.childrenByParent.get(sessionRowKeyFor(remoteLead))).toEqual([childHere]);
+
+    expect(buildSessionTree([childThere, childHere]).roots).toEqual([childThere, childHere]);
   });
 
   it("Should nest a system Goal under its loaded origin session", () => {

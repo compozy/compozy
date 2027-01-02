@@ -18,6 +18,7 @@ import {
   childSessionSignalState,
   childSessionSummary,
   isOrphanedSubagentSession,
+  isRemoteSubagentSession,
 } from "../../lib/session-hierarchy";
 import { subagentStaysOpen } from "../../lib/session-list-threads";
 import { hasRunningDescendant } from "../../lib/session-running";
@@ -36,6 +37,7 @@ import { SESSION_BRANCH_FRAME, SESSION_BRANCH_NODE_FRAME } from "./session-list-
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
 import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";
+import { SessionListRemoteSubagentRow } from "./session-list-remote-subagent-row";
 import { SessionListRow, type SessionListRowProps } from "./session-list-row";
 import { SessionListSubagentBranch } from "./session-list-subagent-branch";
 import type { SessionSubagentFolds, SessionThreadFoldSet } from "../../lib/session-sidebar-scope";
@@ -173,6 +175,8 @@ function SessionListThreadView({
       />
     );
   };
+  // A remote subagent that leads its thread has no parent row above it, so it names the parent.
+  const RootRow = isRemoteSubagentSession(session) ? SessionListRemoteSubagentRow : SessionListRow;
   const branch = (
     <SessionListBranchRow
       shownRowKeys={shownRowKeys}
@@ -186,7 +190,7 @@ function SessionListThreadView({
       onSelectSession={onSelectSession}
       testIdPrefix={testIdPrefix}
       row={(controls, group) => (
-        <SessionListRow
+        <RootRow
           {...layoutFor?.(session)}
           session={session}
           // Context rules make a subagent a root only when its ancestry was deleted.

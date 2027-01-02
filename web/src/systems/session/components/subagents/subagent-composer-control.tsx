@@ -14,12 +14,9 @@ import {
   cn,
 } from "@compozy/ui";
 
-import {
-  subagentComposerSignal,
-  type SubagentComposerSignal,
-  type SubagentCounts,
-} from "./subagent-format";
-import { SubagentPanel } from "./subagent-panel";
+import { subagentComposerSignal, type SubagentComposerSignal } from "./subagent-activity-signal";
+import type { SubagentCounts } from "./subagent-format";
+import { SubagentPanel, type SubagentPanelProps } from "./subagent-panel";
 import type { SubagentRosterProps } from "./subagent-roster";
 import { SubagentRosterSkeleton } from "./subagent-roster-skeleton";
 import type { SubagentView } from "./types";
@@ -38,6 +35,7 @@ export interface SubagentComposerControlProps {
   onRetry?: () => void;
   onOpen?: SubagentRosterProps["onOpen"];
   onStop?: SubagentRosterProps["onStop"];
+  onReturn?: SubagentPanelProps["onReturn"];
   /** The popover opened or closed; the owner reads the roster while it is open. */
   onOpenChange?: (open: boolean) => void;
   /** The opened subagent's activity; the host owns its transcript. */
@@ -125,6 +123,7 @@ export function SubagentComposerControl({
   onRetry,
   onOpen,
   onStop,
+  onReturn,
   onOpenChange,
   renderContent,
   stale = false,
@@ -199,6 +198,7 @@ export function SubagentComposerControl({
           }
           onSelect={setSelectedId}
           onStop={onStop}
+          onReturn={onReturn}
           placeholder={
             hasRows && !failed ? null : failed ? (
               <SubagentComposerFailure onRetry={onRetry} />

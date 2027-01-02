@@ -125,6 +125,10 @@ The command shows the accepted parts as `pending`. Use `show` again to see the r
 For oversized code, increase `session.move.max_bundle_bytes` on both computers first.
 Oversized files stay in the remote worktree and cannot be retried.
 
+In the app, open the subagent from the subagents panel. **Code** shows the commits, the changed files and the ref to copy.
+It also reads **Merges cleanly** or **Conflicts with this checkout**. **Files** shows the returned folder and each skipped file with its reason.
+When a part can be sent again, **Try again** is beside the last day for the retry. A subagent on this computer can also have **Files**.
+
 For a corrective round with a remote prior, omit `base_ref` to use the returned commit.
 If no commit arrived, the call returns `prior_code_not_returned`. An explicit `base_ref` takes precedence.
 

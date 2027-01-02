@@ -728,5 +728,8 @@
     "computers_project_missing_agent": "{computer} não tem o agente {name}.",
     "computers_project_missing_item": "{name} não está disponível em {computer}.",
     "computers_project_update_to_check": "Atualize o CompozyOS em {computer} para ver o que falta.",
-    "computers_project_manual_only": "O modo Automático não usa este computador."
+    "computers_project_manual_only": "O modo Automático não usa este computador.",
+    "computers_placement_local_available_plain": "Este computador tem espaço.",
+    "computers_placement_local_full_plain": "Este computador atingiu o limite automático.",
+    "computers_placement_source_full_plain": "{computer} estava no limite automático."
 }

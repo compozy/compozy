@@ -107,6 +107,10 @@ O comando mostra as partes aceitas como `pending`. Use `show` novamente para ver
 Se o código exceder o limite, aumente `session.move.max_bundle_bytes` nos dois computadores antes da nova tentativa.
 Arquivos acima do limite ficam na worktree remota e não permitem nova tentativa.
 
+No app, abra o subagente pelo painel de subagentes. **Código** mostra os commits, os arquivos alterados e a ref para copiar.
+O grupo também mostra **Merge sem conflitos** ou **Tem conflitos com este checkout**. **Arquivos** mostra a pasta recebida e o motivo de cada arquivo ignorado.
+Quando uma parte permite nova tentativa, **Tentar novamente** aparece ao lado do prazo. Um subagente deste computador também pode ter **Arquivos**.
+
 Em uma rodada de correção com um subagente anterior remoto, omita `base_ref` para usar o commit recebido.
 Sem commit recebido, a chamada retorna `prior_code_not_returned`. Um `base_ref` explícito tem prioridade.
 

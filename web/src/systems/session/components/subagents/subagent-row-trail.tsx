@@ -5,6 +5,7 @@ import { ArrowUpRight } from "@compozy/ui/icons";
 import { Icon, StateGlyph, cn } from "@compozy/ui";
 
 import { useSubagentDisplay } from "../../hooks/use-subagent-display";
+import { SubagentComputerTag } from "./subagent-computer-tag";
 import { SubagentElapsed } from "./subagent-elapsed";
 import type { SubagentDisplayTone } from "./subagent-format";
 import {
@@ -78,12 +79,14 @@ const WORD_TONE: Record<SubagentDisplayTone, string> = {
   attention: "text-fg",
   destructive: "text-destructive",
   settled: "text-subtle",
+  unconfirmed: "text-subtle",
 };
 
 /**
- * A row's status trail (sidebar, roster, card): the status word, then the
- * elapsed clock while Working (ticking) or once Done (frozen, faint). `glyph`
- * leads with the `StateGlyph` where the row has no mark column of its own.
+ * A row's status trail (sidebar, roster, card): the other computer that runs
+ * it, the status word, then the elapsed clock while Working (ticking) or once
+ * Done (frozen, faint). `glyph` puts the `StateGlyph` before the word where the
+ * row has no mark column of its own.
  */
 export function SubagentRowTrail({
   subagent,
@@ -102,12 +105,15 @@ export function SubagentRowTrail({
       data-slot="subagent-status"
       data-state={display.glyph}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap",
+        "inline-flex max-w-full shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap",
         className
       )}
     >
-      {glyph ? <StateGlyph size="sm" state={display.glyph} still={stale} /> : null}
-      <span className={WORD_TONE[display.tone]}>{display.word}</span>
+      <SubagentComputerTag className="max-w-32 text-transcript-caption" subagent={subagent} />
+      {glyph ? <StateGlyph size="sm" state={display.glyph} still={display.still} /> : null}
+      <span className={cn("min-w-0 truncate", WORD_TONE[display.tone])} title={display.word}>
+        {display.word}
+      </span>
       <SubagentElapsed clock={display.clock} />
     </span>
   );

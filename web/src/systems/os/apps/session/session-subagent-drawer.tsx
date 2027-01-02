@@ -19,7 +19,9 @@ import {
   SubagentRuntimeMeta,
   SubagentRowTrail,
   useSessionSubagents,
+  useSubagentTarget,
 } from "@/systems/session";
+import { useComputers } from "@/systems/computers";
 import { SubagentContent } from "./session-subagent-transcript";
 
 /** A new selection requires its own cold-read confirmation before absence closes it. */
@@ -69,10 +71,8 @@ function SubagentDrawerSelection({
   const subagent = selected
     ? (roster.subagents.find(row => row.id === selected.subagent.id) ?? selected.subagent)
     : null;
-  const target =
-    selected && subagent
-      ? subagentNavigationTarget(subagent, selected.workspaceId, selected.computerId)
-      : null;
+  const targetOf = useSubagentTarget(normalizeComputerId(selected?.computerId));
+  const target = selected && subagent ? targetOf(subagent, selected.workspaceId) : null;
   return (
     <ResizableDrawer
       open={selected !== null}
@@ -137,6 +137,8 @@ function SubagentDrawerSelection({
               subagent={subagent}
               workspaceId={selected.workspaceId}
               navigation={navigation}
+              // The question of a child on another computer is not in the lists of this one.
+              decisions={subagent.computer != null}
             />
           </ComputerScopeContext>
         ) : null
@@ -164,6 +166,7 @@ export function SessionSubagentDrawer({
   const store = sharedStore ?? ownStore;
   const state = useSelector(store, snapshot => snapshot.context);
   const windowComputerId = useCurrentComputerId();
+  const registry = useComputers({ passive: true });
   return (
     <SubagentDrawerContext
       value={{
@@ -185,7 +188,7 @@ export function SessionSubagentDrawer({
           </div>
         ),
         open: (subagent, options, workspaceId, computerId = windowComputerId) => {
-          const target = subagentNavigationTarget(subagent, workspaceId, computerId);
+          const target = subagentNavigationTarget(subagent, workspaceId, computerId, registry);
           if (options.newWindow && subagent.origin !== "provider_native") {
             if (target) {
               store.trigger.closed();

@@ -6,7 +6,7 @@ import type { SubagentOpenOptions } from "../components/subagents/subagent-card"
 import { SubagentSeenAction } from "../components/subagents/subagent-seen-action";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "./subagent-drawer-context";
-import { subagentNavigationTarget } from "../lib/subagent-navigation";
+import { useSubagentTarget } from "../hooks/use-subagent-target";
 import {
   SessionSubagentsContext,
   SubagentNavigationContext,
@@ -32,6 +32,7 @@ export function SessionSubagentsProvider({
   const drawer = use(SubagentDrawerContext);
   const computerId = useCurrentComputerId();
   const remote = isRemoteComputerId(computerId);
+  const targetOf = useSubagentTarget();
   const onOpen = drawer
     ? (subagent: SubagentView, options: SubagentOpenOptions) =>
         drawer.open(
@@ -42,7 +43,7 @@ export function SessionSubagentsProvider({
         )
     : navigation
       ? (subagent: SubagentView, { newWindow }: SubagentOpenOptions) => {
-          const target = subagentNavigationTarget(subagent, workspaceId, computerId);
+          const target = targetOf(subagent, workspaceId);
           if (target) navigation.openSession(target, { newWindow });
         }
       : undefined;

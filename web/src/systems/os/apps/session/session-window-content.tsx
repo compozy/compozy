@@ -1,12 +1,11 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
-import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import {
   SessionClearContext,
   SessionDeriveHost,
   SessionOriginContext,
-  subagentNavigationTarget,
   useSessionWindowRewind,
   withRewindCommandCatalog,
   type SessionEnvironmentControlHandle,
@@ -31,18 +30,6 @@ import {
 import { sessionWindowThreadAccess } from "./session-window-thread-access";
 import { SessionWindowThreadPane } from "./session-window-thread-pane";
 import type { useSessionWindowController } from "./use-session-window-controller";
-
-/** Drill-in from a subagent row (S1 rule): this window, or a new one with ⌘/Ctrl. */
-function subagentOpener(
-  openSession: ReturnType<typeof useSessionWindowController>["sidebar"]["openSession"],
-  workspaceId: string,
-  computerId: ComputerId
-): NonNullable<SessionInspectorProps["onOpenSubagent"]> {
-  return (subagent, options) => {
-    const target = subagentNavigationTarget(subagent, workspaceId, computerId);
-    if (target) openSession(target, options);
-  };
-}
 
 function sessionPanelLinks(
   openSession: ReturnType<typeof useSessionWindowController>["sidebar"]["openSession"],
@@ -122,7 +109,7 @@ export function SessionWindowContent({
     sideChat,
     submitInterceptor: commandInterceptor,
   } = useSessionWindowDerivedSessions({ windowId, session, workspaceId, agentName });
-  const { computerId, panels, page } = useSessionWindowPage({
+  const { computerId, openSubagent, panels, page } = useSessionWindowPage({
     windowId,
     sessionId,
     session,
@@ -158,7 +145,6 @@ export function SessionWindowContent({
     canPrompt: controls.canPrompt,
   });
   const environmentControl = useRef<SessionEnvironmentControlHandle>(null);
-  const openSubagent = subagentOpener(sidebar.openSession, workspaceId, computerId);
   const {
     deadSession,
     agentSwitch,

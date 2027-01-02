@@ -3,14 +3,14 @@ import { useLocale } from "@compozy/i18n/react";
 import { use, type MouseEvent } from "react";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, useComputers } from "@/systems/computers";
-import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
 import { Button, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
 import { useSubagentBranchVerbs } from "../../hooks/use-subagent-branch-verbs";
-import { subagentNavigationTarget } from "../../lib/subagent-navigation";
+import { useSubagentTarget } from "../../hooks/use-subagent-target";
+import { canOpenSubagent, subagentSessionRowKey } from "../../lib/subagent-navigation";
 import { SUBAGENT_BRANCH_PAGE_SIZE } from "../../lib/subagent-query-options";
 import type { SessionListTarget } from "../../types";
 import type { SubagentView } from "../subagents/types";
@@ -62,6 +62,7 @@ export function SessionListSubagentBranch({
   const locale = useLocale();
 
   const drawer = use(SubagentDrawerContext);
+  const targetOf = useSubagentTarget(normalizeComputerId(computerId));
   const remote = isRemoteComputerId(computerId);
   const { computers } = useComputers({ enabled: remote, passive: true });
   const computer = computers.find(row => row.id === computerId);
@@ -78,11 +79,10 @@ export function SessionListSubagentBranch({
   );
   // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
   const rows = shownRowKeys?.size
-    ? branch.rows.filter(
-        subagent =>
-          subagent.child_session_id === null ||
-          !shownRowKeys.has(sessionRowKeyFor({ id: subagent.child_session_id, computerId }))
-      )
+    ? branch.rows.filter(subagent => {
+        const rowKey = subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId);
+        return rowKey === null || !shownRowKeys.has(rowKey);
+      })
     : branch.rows;
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch. Selection reaches only the rows the
@@ -108,12 +108,12 @@ export function SessionListSubagentBranch({
       );
       return;
     }
-    const target = subagentNavigationTarget(subagent, workspaceId, computerId);
+    const target = targetOf(subagent, workspaceId);
     if (!target) return;
     onSelectSession({
       id: target.sessionId,
       agent_name: target.agentName,
-      workspace_id: workspaceId,
+      workspace_id: target.workspaceId,
       ...(target.computerId ? { computerId: target.computerId } : {}),
       ...(target.subagentId ? { subagentId: target.subagentId } : {}),
     });
@@ -138,11 +138,11 @@ export function SessionListSubagentBranch({
             verbs={verbsOf(subagent)}
             bulk={bulkOf(subagent)}
             current={
-              subagent.child_session_id !== null &&
-              sessionRowKeyFor({ id: subagent.child_session_id, computerId }) === currentSessionId
+              subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId) ===
+              (currentSessionId ?? "")
             }
             onOpen={
-              drawer || subagentNavigationTarget(subagent, workspaceId)
+              canOpenSubagent(subagent, targetOf(subagent, workspaceId), drawer !== null)
                 ? event => open(subagent, event)
                 : undefined
             }

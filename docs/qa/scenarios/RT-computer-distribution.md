@@ -42,3 +42,11 @@ overlaps: RT-computers-operator
 23. Set both hard limits to one. Delegate in both directions with `mode: "wait"`. End both parent turns after the calls return.
 24. Confirm both children run and each parent wakes once. In a separate synchronous run, read the final result and expect no wake.
 25. Delete a parent and restart the source. Confirm that its private refs and returned folders have gone.
+
+26. Open the parent session of step 12 in the Web UI on A. Expect B's name before the state in the card, the roster and the session list.
+27. Open the subagent before B confirms the start, then after it. Expect no transcript first, then the transcript from B.
+28. Repeat steps 16 and 17. Expect "Needs you", then "Offline · last contact", then "Stopping when B is back". Answer with the keyboard only.
+29. Open the detail after step 20. Check Computer, Account, Placed, the merge result, the ref and the skipped files. Select Try again and expect a pending part.
+30. Delegate on A with `return_files`. Expect a Files group and no Computer row.
+31. Group the session list by None. In Together, expect the remote subagent one time, below its parent. In Separate, expect "Subagent of {title} on {computer}" under B.
+32. Open the fleet map. Expect the remote subagent below its parent and one time in the counts. Repeat steps 26 to 31 in Portuguese, in light and dark.
