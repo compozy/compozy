@@ -10,6 +10,7 @@ import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/c
 
 import type {
   AutomationJob,
+  AutomationPrecheck,
   AutomationTrigger,
   CreateAutomationJobRequest,
   CreateAutomationTriggerRequest,
@@ -53,6 +54,7 @@ import {
   retainValidConditions,
   type AutomationCondition,
 } from "./automation-form-conditions";
+import type { AutomationCheckChoice } from "./automation-precheck";
 import type { EventDef } from "./trigger-catalog";
 import { localInputToDate, toRfc3339 } from "./cron-engine";
 
@@ -93,6 +95,10 @@ export type AutomationFormDraft = CreateAutomationJobRequest &
     unconfirmedAction?: string;
     /** Target computer that owns and runs a scheduled job (`_uiux.md` U4, UT-094). */
     computerId?: ComputerId;
+    /** The check of each kind that the person left. The save does not send it. */
+    keptChecks?: Partial<Record<AutomationCheckChoice, AutomationPrecheck>>;
+    /** The kinds that lost a secret or a confirmation with a change of the computer. */
+    clearedChecks?: readonly AutomationCheckChoice[];
   };
 
 export interface CreateAutomationFormDraftOptions {
@@ -131,22 +137,6 @@ export function createAutomationFormDraft(
       }
     : draft;
   return setAutomationFormStart(seeded, start, locale);
-}
-
-/** Switches the computer a new scheduled job will live on, clearing computer-local project selection. */
-export function setAutomationFormComputer(
-  draft: AutomationFormDraft,
-  computerId: ComputerId
-): AutomationFormDraft {
-  const nextComputerId = normalizeComputerId(computerId);
-  if (normalizeComputerId(draft.computerId) === nextComputerId) return draft;
-  return {
-    ...draft,
-    computerId: nextComputerId,
-    scope: "global",
-    workspace_id: undefined,
-    action_id: undefined,
-  };
 }
 
 /** Edit draft for a persisted job. */

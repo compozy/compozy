@@ -36,12 +36,18 @@ interface CheckFieldsProps {
   onChange: (check: AutomationPrecheck) => void;
 }
 
+interface ComputerCheckFieldsProps extends CheckFieldsProps {
+  /** A change of the computer removed the secret or the confirmation. */
+  cleared: boolean;
+}
+
 /** A public HTTPS address, and a secret of the Vault that goes with the request. */
 export function CheckAddressFields({
   check,
+  cleared,
   secrets,
   onChange,
-}: CheckFieldsProps & { secrets: CheckSecrets }) {
+}: ComputerCheckFieldsProps & { secrets: CheckSecrets }) {
   const locale = useLocale();
   const address = checkText(check, "url");
   const secret = checkText(check, "vault_ref");
@@ -79,6 +85,7 @@ export function CheckAddressFields({
           {m.automation_check_secret({}, { locale })}
         </FieldLabel>
         <NativeSelect
+          aria-describedby={cleared ? "automation-check-secret-cleared" : undefined}
           className="w-full"
           data-testid="automation-check-secret"
           id="automation-check-secret"
@@ -96,6 +103,11 @@ export function CheckAddressFields({
             </NativeSelectOption>
           ))}
         </NativeSelect>
+        {cleared ? (
+          <FieldDescription id="automation-check-secret-cleared" role="status">
+            {m.automation_check_secret_cleared({}, { locale })}
+          </FieldDescription>
+        ) : null}
         {secrets.isError ? (
           <FieldError>{m.automation_check_secrets_unread({}, { locale })}</FieldError>
         ) : null}
@@ -123,8 +135,9 @@ export function CheckFileFields({ check, onChange }: CheckFieldsProps) {
 export function CheckToolFields({
   check,
   choices,
+  cleared,
   onChange,
-}: CheckFieldsProps & {
+}: ComputerCheckFieldsProps & {
   /** The tools that the person can pick. Without one, they write the ID. */
   choices: readonly CheckTool[];
 }) {
@@ -205,7 +218,11 @@ export function CheckToolFields({
       </Field>
       <CheckSwitchLine
         checked={params.read_only === true}
-        hint={m.automation_check_read_only_hint({}, { locale })}
+        hint={
+          cleared
+            ? m.automation_check_read_only_cleared({}, { locale })
+            : m.automation_check_read_only_hint({}, { locale })
+        }
         id="automation-check-read-only"
         label={m.automation_check_read_only({}, { locale })}
         onChange={readOnly => onChange(patchCheckParams(check, { read_only: readOnly }))}

@@ -15,7 +15,6 @@ import {
   automationFormScope,
   automationFormEventDef,
   automationFormSentenceDraft,
-  setAutomationFormComputer,
   setAutomationFormDoes,
   setAutomationFormEvent,
   patchAutomationFormTemplate,
@@ -24,6 +23,12 @@ import {
   type AutomationCondition,
   type AutomationFormDraft,
 } from "../lib/automation-form-draft";
+import {
+  setAutomationFormCheck,
+  setAutomationFormCheckKind,
+  setAutomationFormComputer,
+} from "../lib/automation-form-computer";
+import type { AutomationCheckChoice } from "../lib/automation-precheck";
 import { editorEventIdFor, type EditorEventCardId } from "../lib/automation-form-events";
 import {
   automationFormReady,
@@ -343,8 +348,9 @@ export function useAutomationForm({
     onTemplateConfig: (config: Readonly<Record<string, unknown>>) =>
       onChange(patchAutomationFormTemplate(draft, config)),
     onRulesChange: (rules: FilterRuleRow[]) => patch({ rules }),
-    /** `null` removes the check. A new automation then sends no check. */
-    onCheckChange: (precheck: AutomationPrecheck | null) => patch({ precheck }),
+    onCheckChange: (precheck: AutomationPrecheck) =>
+      onChange(setAutomationFormCheck(draft, precheck)),
+    onCheckKind: (kind: AutomationCheckChoice) => onChange(setAutomationFormCheckKind(draft, kind)),
 
     onAgentChange: (agent_name: string) => {
       setAgentTouched(true);
