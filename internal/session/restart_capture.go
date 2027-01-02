@@ -72,7 +72,8 @@ func (m *Manager) captureStoppedSession(ctx context.Context, id string) error {
 	if !isDaemonShutdownStop(stop, meta.StopActor, meta.StopDetail) {
 		return nil
 	}
-	if err := m.reconcileRestartDispatch(ctx, &meta); err != nil {
+	awaitingRetry, err := m.reconcileRestartDispatch(ctx, &meta)
+	if err != nil || awaitingRetry {
 		return err
 	}
 	// A pause prevents dispatch, but the report must include a checkpoint that survived a crash.

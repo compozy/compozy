@@ -146,7 +146,9 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
 8. Repeat after the new input event and before its sent receipt. Verify that the first report shows one continuation.
 9. Verify one interruption in the new report. Only the second turn can continue automatically.
 10. Interrupt a refusal after the event write. Restart and verify the saved reason. A concurrent claim must keep its input.
-11. Fail delivery after the daemon saves the input. Select Continue. Verify one delivery. Repeat with provider output. Verify no retry.
+11. Fail delivery after the daemon saves the input. Repeat with a planned restart before Continue and with a saved answer.
+    Verify one open interruption in the latest report and no automatic retry. Select Continue. Verify one delivery.
+    Repeat with provider output. Verify no retry of the original interruption.
 
 ## First restart after an upgrade
 
