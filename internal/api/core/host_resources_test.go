@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -317,6 +318,7 @@ func TestPlacementProtocol(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		entry.targetUntil = h.nowUTC().Add(sessionCreateTTL(true))
 		entry.reservationID = "ended"
 		finish()
 		var sends int
@@ -344,6 +346,66 @@ func TestPlacementProtocol(t *testing.T) {
 		in.reach = func(id remoteproto.ComputerID) bool { return id == target.ComputerID }
 		if err := h.placeAutoSession(t.Context(), key, in, "default", send); err != nil || sends != 2 {
 			t.Fatalf("retry: %v, sends %d", err, sends)
+		}
+	})
+	t.Run("Should extend the target window only after confirmed delivery [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		controllerNow := time.Unix(8000, 0)
+		targetNow := time.Unix(1000, 0)
+		h := BaseHandlers{
+			SessionCreateRegistry: &SessionCreateRegistry{},
+			Now:                   func() time.Time { return controllerNow },
+		}
+		key := sessionCreateKey{id: "lost"}
+		input := autoSessionRequest{request: contract.CreateSessionRequest{IdempotencyKey: key.id}}
+		entry, finish, err := h.placements.claim(t.Context(), key, input.request, h.nowUTC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry.decision.Chosen = computers.PlacementCandidate{ComputerID: "peer", Name: "peer"}
+		entry.targetUntil = controllerNow.Add(sessionCreateTTL(true))
+		finish()
+		target := BaseHandlers{
+			SessionCreateRegistry: &SessionCreateRegistry{}, Now: func() time.Time { return targetNow },
+			Sessions: sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+				return &session.Info{ID: id}, nil
+			}},
+		}
+		_, _, settle, err := target.claimCreateResult(t.Context(), key, input.request, sessionCreateTTL(true), true)
+		if err != nil || settle == nil {
+			t.Fatalf("first target claim: %v", err)
+		}
+		settle(&session.Info{ID: "first"}, "")
+		sends := 0
+		send := func(computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt {
+			sends++
+			if sends == 1 {
+				info, _, create, err := target.claimCreateResult(
+					t.Context(),
+					key,
+					input.request,
+					sessionCreateTTL(true),
+					true,
+				)
+				if err != nil || create != nil || info == nil || info.ID != "first" {
+					t.Fatalf("target replay: session %+v, error %v", info, err)
+				}
+				return placementAttempt{outcome: placementAccepted}
+			}
+			return placementAttempt{outcome: placementUnconfirmed}
+		}
+		for i, delta := range []time.Duration{8 * time.Minute, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
+			controllerNow = controllerNow.Add(delta)
+			targetNow = targetNow.Add(delta)
+			err := h.placeAutoSession(t.Context(), key, input, "default", send)
+			if i < 3 && err != nil {
+				t.Fatal(err)
+			}
+			if i == 3 {
+				if _, ok := errors.AsType[*placementReplayExpired](err); !ok || sends != 3 {
+					t.Fatalf("expired replay: sends %d, error %v", sends, err)
+				}
+			}
 		}
 	})
 	t.Run("Should preserve a confirmed session through a lost worktree response [IT-002]", func(t *testing.T) {

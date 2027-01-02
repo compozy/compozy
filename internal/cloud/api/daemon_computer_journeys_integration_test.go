@@ -706,6 +706,62 @@ func TestHostSlotOwnership(t *testing.T) {
 
 func TestAutomaticSessionDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop offline retries before an expired target key can create twice [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		options := placementLabOptions()
+		options.independentClock = true
+		var offline atomic.Bool
+		var sends atomic.Int32
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != controllerSessions {
+					next.ServeHTTP(w, r)
+					return
+				}
+				sends.Add(1)
+				if offline.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				var created contract.SessionResponse
+				if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated ||
+					created.Session.Placement == nil || (created.Session.Placement.Reason == "all_full") != (sends.Load() == 2) {
+					t.Errorf("target create %d = %d, %s", sends.Load(), rec.Code, rec.Body)
+				}
+				w.WriteHeader(http.StatusCreated) // Lose the answer after acceptance.
+			})
+		}, options)
+		preferPlacementTarget(t, &lab)
+		lab.source.uds(t, http.MethodPatch, contract.ComputersPath+"/local",
+			contract.PatchLocalComputerRequest{RunAgents: new(false)}).expect(t, 200, "run_agents")
+		lab.target.uds(t, http.MethodPatch, contract.HostLimitsPath,
+			contract.PatchHostLimitsRequest{AutomaticLimit: new(1)}).expect(t, 200, "configured")
+		requests := []contract.CreateSessionRequest{
+			{
+				Workspace:      lab.sourceWorkspace,
+				AgentName:      computerFixtureAgent,
+				Computer:       "auto",
+				IdempotencyKey: "reserved",
+			},
+			{Workspace: lab.sourceWorkspace, AgentName: computerFixtureAgent, Computer: "auto", IdempotencyKey: "full"},
+		}
+		for _, delta := range []time.Duration{0, 8 * time.Minute, 8 * time.Minute, 6 * time.Minute} {
+			lab.clock.Advance(delta)
+			offline.Store(delta == 8*time.Minute)
+			for _, req := range requests {
+				reply := lab.source.uds(t, http.MethodPost, controllerSessions, req)
+				reply.expect(t, http.StatusServiceUnavailable, "session_create_unconfirmed")
+				if got := authJSON[contract.ErrorPayload](t, reply); got.Retryable != (delta != 6*time.Minute) {
+					t.Fatalf("retry after %v: %+v", delta, got)
+				}
+			}
+		}
+		if sends.Load() != 6 {
+			t.Fatalf("got %d sends, want two creates and four disconnected attempts", sends.Load())
+		}
+	})
 	t.Run("Should keep the target across lost replies and a change of transport [IT-002]", func(t *testing.T) {
 		t.Parallel()
 		var drop, offline, reject atomic.Bool
