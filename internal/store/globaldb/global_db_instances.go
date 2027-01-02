@@ -38,14 +38,16 @@ func (r *InstanceRepo) Get(ctx context.Context, id string) (agentinstance.Instan
 	if err := r.checkReady(ctx, "get instance"); err != nil {
 		return agentinstance.Instance{}, err
 	}
-	row, err := r.readQueries.GetAgentInstance(ctx, id)
+	row, err := r.readQueries.GetAgentInstanceWithMove(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return agentinstance.Instance{}, agentinstance.ErrNotFound
 	}
 	if err != nil {
 		return agentinstance.Instance{}, err
 	}
-	return instanceFromRow(row)
+	instance, err := instanceFromRow(row.AgentInstance)
+	instance.MoveID = row.MoveID
+	return instance, err
 }
 
 // AdmitCreate serializes identity lookup, cap accounting and insertion in one immediate transaction.
@@ -138,15 +140,18 @@ func instanceFromRow(row sqlcgen.AgentInstance) (agentinstance.Instance, error) 
 		return agentinstance.Instance{}, err
 	}
 	result := agentinstance.Instance{
-		ID:                row.ID,
-		ProfileID:         row.ProfileID,
-		AgentName:         row.AgentName,
-		WorkspaceID:       row.WorkspaceID,
-		State:             row.State,
-		PauseReason:       row.PauseReason,
-		MainSessionID:     row.MainSessionID.String,
-		GrantCeiling:      row.GrantCeiling,
-		PermissionCeiling: row.PermissionCeiling, CreatorLimits: row.CreatorLimits,
+		OwnerGeneration:     row.OwnerGeneration,
+		MovedToComputerID:   row.MovedToComputerID,
+		MovedToComputerName: row.MovedToComputerName,
+		ID:                  row.ID,
+		ProfileID:           row.ProfileID,
+		AgentName:           row.AgentName,
+		WorkspaceID:         row.WorkspaceID,
+		State:               row.State,
+		PauseReason:         row.PauseReason,
+		MainSessionID:       row.MainSessionID.String,
+		GrantCeiling:        row.GrantCeiling,
+		PermissionCeiling:   row.PermissionCeiling, CreatorLimits: row.CreatorLimits,
 		ChecksEnabled:     row.ChecksEnabled != 0,
 		SkillAutoApprove:  row.SkillAutoApprove != 0,
 		FollowUpsEnabled:  row.FollowUpsEnabled != 0,

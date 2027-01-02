@@ -264,6 +264,7 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1settings~1automation", automationSettingsInputs},
 	{"#/components/schemas/SettingsAutomationConfigPayload", automationSettingsInputs},
 	// Session catalog pages can include an authorized main session summary.
+	{"#/components/schemas/SessionInstanceSummary", []string{"moved_to_computer_id", "moved_to_computer_name"}},
 	{"#/components/schemas/SessionPayload", []string{"instance_summary"}},
 	// #2192: source replacement and profile provider detail are optional additions.
 	{"#/components/schemas/ContinueSessionRequest", []string{"replace_source"}},

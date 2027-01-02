@@ -28,6 +28,8 @@ func (signals SessionInstanceSignals) Match(id, instance, profile, workspace, ag
 }
 
 type SessionInstanceSummary struct {
+	MovedToComputerID        string     `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName      string     `json:"moved_to_computer_name,omitempty"`
 	InstanceID               string     `json:"instance_id"`
 	State                    string     `json:"state"`
 	PauseReason              string     `json:"pause_reason"`
