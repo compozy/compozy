@@ -223,6 +223,29 @@ func (q *Queries) ReadInstanceMove(ctx context.Context, moveID string) (AgentIns
 	return i, err
 }
 
+const readInstanceMoveSnapshot = `-- name: ReadInstanceMoveSnapshot :one
+SELECT previous_state_json, held_automation_json FROM agent_instance_moves
+WHERE move_id = ? AND instance_id = ? AND role = ?
+`
+
+type ReadInstanceMoveSnapshotParams struct {
+	MoveID     string `json:"move_id"`
+	InstanceID string `json:"instance_id"`
+	Role       string `json:"role"`
+}
+
+type ReadInstanceMoveSnapshotRow struct {
+	PreviousStateJson  string `json:"previous_state_json"`
+	HeldAutomationJson string `json:"held_automation_json"`
+}
+
+func (q *Queries) ReadInstanceMoveSnapshot(ctx context.Context, arg ReadInstanceMoveSnapshotParams) (ReadInstanceMoveSnapshotRow, error) {
+	row := q.db.QueryRowContext(ctx, readInstanceMoveSnapshot, arg.MoveID, arg.InstanceID, arg.Role)
+	var i ReadInstanceMoveSnapshotRow
+	err := row.Scan(&i.PreviousStateJson, &i.HeldAutomationJson)
+	return i, err
+}
+
 const saveInstanceMove = `-- name: SaveInstanceMove :execrows
 UPDATE agent_instance_moves SET phase = ?, generation = ?, attempt = ?, deadline = ?,
  payload_digest = ?, receipts_json = ?, error_code = ?, updated_at = ?
@@ -254,6 +277,31 @@ func (q *Queries) SaveInstanceMove(ctx context.Context, arg SaveInstanceMovePara
 		arg.UpdatedAt,
 		arg.MoveID,
 		arg.DecisionToken,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const saveInstanceMoveSnapshot = `-- name: SaveInstanceMoveSnapshot :execrows
+UPDATE agent_instance_moves SET previous_state_json = ?, held_automation_json = ?
+WHERE move_id = ? AND instance_id = ?
+`
+
+type SaveInstanceMoveSnapshotParams struct {
+	PreviousStateJson  string `json:"previous_state_json"`
+	HeldAutomationJson string `json:"held_automation_json"`
+	MoveID             string `json:"move_id"`
+	InstanceID         string `json:"instance_id"`
+}
+
+func (q *Queries) SaveInstanceMoveSnapshot(ctx context.Context, arg SaveInstanceMoveSnapshotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, saveInstanceMoveSnapshot,
+		arg.PreviousStateJson,
+		arg.HeldAutomationJson,
+		arg.MoveID,
+		arg.InstanceID,
 	)
 	if err != nil {
 		return 0, err

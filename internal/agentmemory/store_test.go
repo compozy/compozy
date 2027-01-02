@@ -1177,6 +1177,30 @@ func TestMemoryChangeUndo(t *testing.T) {
 			t.Fatalf("restored rule = %q, %v", restored.Content, err)
 		}
 	})
+	for _, tc := range []struct{ name, old, next string }{
+		{"Should restore the order after an edit that also moves lines", "A\nB\nC\n", "C\nA\nD\n"},
+		{"Should restore the order of repeated lines", "X\nA\nX\n", "A\nX\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewStore(t.TempDir())
+			s.BindLedger(&learningLedger{removed: map[[2]string]bool{}})
+			doc, err := s.Write(key, tc.old, digest(""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Write(key, tc.next, doc.Digest); err != nil {
+				t.Fatal(err)
+			}
+			history, err := s.Changes(key)
+			if err != nil || len(history) != 2 || !history[0].CanUndo {
+				t.Fatalf("history = %+v, %v", history, err)
+			}
+			if doc, err = s.Undo(key, history[0].ID); err != nil || doc.Content != tc.old {
+				t.Fatalf("restored memory = %q, %v, want %q", doc.Content, err, tc.old)
+			}
+		})
+	}
 	t.Run("Should distinguish questions and exclamations from statements without a model", func(t *testing.T) {
 		t.Parallel()
 		plan := equalNotes(candidates("Ship on Friday?\nShip on Friday!\nShip on Friday.\nShip on Friday\n"))

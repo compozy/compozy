@@ -122,9 +122,39 @@ func delta(old, next string) Delta {
 // Compute positions and digests from the original bytes. Only the journal copy hides secrets.
 func journalDelta(old, next string) Delta {
 	d := delta(old, next)
+	d.addMoves(lines(old), lines(next))
 	redactFragments(d.Before, old)
 	redactFragments(d.After, next)
 	return d
+}
+
+// addMoves records the kept lines that changed order. An undo needs their original positions.
+func (d *Delta) addMoves(old, next []string) {
+	before, after := unchanged(old, d.Before), unchanged(next, d.After)
+	totals := counts(next)
+	for i := range before {
+		if before[i].Text == after[i].Text {
+			continue
+		}
+		before[i].Remaining, after[i].Remaining = totals[before[i].Text], totals[after[i].Text]
+		d.Before, d.After = append(d.Before, before[i]), append(d.After, after[i])
+	}
+	byPosition := func(a, b Fragment) int { return a.At - b.At }
+	slices.SortFunc(d.Before, byPosition)
+	slices.SortFunc(d.After, byPosition)
+}
+
+// unchanged returns the rows that are absent from changed, which is in position order.
+func unchanged(rows []string, changed []Fragment) []Fragment {
+	kept := make([]Fragment, 0, len(rows)-len(changed))
+	for i, line := range rows {
+		if len(changed) > 0 && changed[0].At == i {
+			changed = changed[1:]
+			continue
+		}
+		kept = append(kept, Fragment{At: i, Text: line})
+	}
+	return kept
 }
 
 func redactFragments(items []Fragment, content string) {

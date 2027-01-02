@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"path/filepath"
@@ -55,7 +56,7 @@ func changedOutputPaths(checkpoint *store.SessionCheckpoint) (map[string]bool, e
 	var changes []sessioncheckpoint.FileChange
 	if checkpoint.ChangedFilesJSON != "" {
 		if err := json.Unmarshal([]byte(checkpoint.ChangedFilesJSON), &changes); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", errTurnContent, err)
 		}
 	}
 	changed := make(map[string]bool, len(changes))
@@ -194,6 +195,10 @@ func (m *Manager) scanDeliverySession(ctx context.Context, index agentoutput.Ind
 				return ctx.Err()
 			}
 			if err != nil {
+				// Keep the cursor before this turn. The next scan reads it again.
+				if !errors.Is(err, errTurnContent) {
+					return err
+				}
 				m.logger.WarnContext(ctx, "Cannot read the delivery evidence",
 					sessionIDFieldKey, pos.SessionID, turnIDFieldKey, e.TurnID, errorFieldKey, err)
 				root, files = "", nil

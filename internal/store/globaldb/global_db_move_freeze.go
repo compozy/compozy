@@ -42,11 +42,12 @@ func readMoveSnapshot(
 	x *instancemove.Transfer,
 	role string,
 ) (instancemove.Snapshot, error) {
-	var snap instancemove.Snapshot
-	row := tx.QueryRowContext(ctx, `SELECT previous_state_json,held_automation_json FROM agent_instance_moves
- WHERE move_id=? AND instance_id=? AND role=?`, x.MoveID, x.InstanceID, role)
-	err := row.Scan(&snap.PreviousStateJSON, &snap.HeldAutomationJSON)
-	return snap, err
+	row, err := sqlcgen.New(tx).ReadInstanceMoveSnapshot(ctx, sqlcgen.ReadInstanceMoveSnapshotParams{
+		MoveID: x.MoveID, InstanceID: x.InstanceID, Role: role,
+	})
+	return instancemove.Snapshot{
+		PreviousStateJSON: row.PreviousStateJson, HeldAutomationJSON: row.HeldAutomationJson,
+	}, err
 }
 
 func saveMoveSnapshot(
@@ -55,9 +56,14 @@ func saveMoveSnapshot(
 	x *instancemove.Transfer,
 	snap instancemove.Snapshot,
 ) error {
-	result, err := tx.ExecContext(ctx, `UPDATE agent_instance_moves SET previous_state_json=?,held_automation_json=?
- WHERE move_id=? AND instance_id=?`, snap.PreviousStateJSON, snap.HeldAutomationJSON, x.MoveID, x.InstanceID)
-	return requireMoveRow(result, err)
+	n, err := sqlcgen.New(tx).SaveInstanceMoveSnapshot(ctx, sqlcgen.SaveInstanceMoveSnapshotParams{
+		PreviousStateJson: snap.PreviousStateJSON, HeldAutomationJson: snap.HeldAutomationJSON,
+		MoveID: x.MoveID, InstanceID: x.InstanceID,
+	})
+	if err == nil && n != 1 {
+		return errMoveScope
+	}
+	return err
 }
 
 func requireMoveRow(result sql.Result, err error) error {

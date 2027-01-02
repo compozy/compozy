@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/toolmeta"
 )
 
@@ -1038,4 +1039,66 @@ func TestDeliveryScanAfterUnreadableTurn(t *testing.T) {
 			t.Fatal(positions, err)
 		}
 	})
+	t.Run("Should read a turn again after its checkpoint read fails", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db), WithEventLedger(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		s := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, s)
+		t.Cleanup(func() {
+			if _, live := h.manager.Get(s.ID); live {
+				reportSessionStop(t, h, s.ID)
+			}
+		})
+		if err := os.WriteFile(filepath.Join(h.workspace, "report.md"), []byte("ready"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recordReplyEvent(t, h, s, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "I saved report.md.",
+		})
+		recordReplyEvent(t, h, s, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "turn"})
+		if err := h.manager.Stop(ctx, s.ID); err != nil {
+			t.Fatal(err)
+		}
+		unavailable := errors.New("checkpoint unavailable")
+		open := h.manager.openQueryStore
+		h.manager.openQueryStore = func(
+			ctx context.Context, owner store.SessionDBOwner, path string,
+		) (EventReadCloser, error) {
+			reader, err := open(ctx, owner, path)
+			if stored, ok := reader.(*sessiondb.ReadOnlySessionDB); ok && err == nil {
+				return &failedCheckpointRead{stored, unavailable}, nil
+			}
+			return reader, err
+		}
+		pos := agentoutput.Position{SessionID: s.ID}
+		if err := h.manager.scanDeliverySession(ctx, db, pos); !errors.Is(err, unavailable) {
+			t.Fatalf("failed scan = %v, want %v", err, unavailable)
+		}
+		positions, err := db.DeliveryPositions(ctx, s.ID, "")
+		if err != nil || len(positions) != 1 || positions[0].Sequence != 0 {
+			t.Fatalf("cursor after the failed scan = %+v, %v", positions, err)
+		}
+		h.manager.openQueryStore = open
+		if err := h.manager.scanDeliverySession(ctx, db, pos); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.Instances().ListAgentDeliveries(ctx, agentoutput.Query{
+			Agent: "coder", ProfileID: store.DefaultProfileID, WorkspaceIDs: []string{h.workspaceID},
+		})
+		if err != nil || len(page.Items) != 1 || page.Items[0].Ref != "report.md" {
+			t.Fatalf("deliveries after the retry = %+v, %v", page, err)
+		}
+	})
+}
+
+type failedCheckpointRead struct {
+	*sessiondb.ReadOnlySessionDB
+	err error
+}
+
+func (r *failedCheckpointRead) CheckpointForTurn(context.Context, string) (store.SessionCheckpoint, bool, error) {
+	return store.SessionCheckpoint{}, false, r.err
 }

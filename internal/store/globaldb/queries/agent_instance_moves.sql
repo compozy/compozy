@@ -14,6 +14,14 @@ WHERE move_id = ? AND decision_token = ?;
 -- name: ReadInstanceMove :one
 SELECT * FROM agent_instance_moves WHERE move_id = ?;
 
+-- name: ReadInstanceMoveSnapshot :one
+SELECT previous_state_json, held_automation_json FROM agent_instance_moves
+WHERE move_id = ? AND instance_id = ? AND role = ?;
+
+-- name: SaveInstanceMoveSnapshot :execrows
+UPDATE agent_instance_moves SET previous_state_json = ?, held_automation_json = ?
+WHERE move_id = ? AND instance_id = ?;
+
 -- name: PendingInstanceMove :one
 SELECT * FROM agent_instance_moves WHERE instance_id = ?
  AND phase NOT IN ('completed','failed','canceled','superseded');
