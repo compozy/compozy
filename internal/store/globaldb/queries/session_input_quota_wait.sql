@@ -55,6 +55,18 @@ WHERE session_id = sqlc.arg(session_id)
   AND status IN ('queued', 'dispatching')
 RETURNING *;
 
+-- name: HasQueuedQuotaWaitOrFollowers :one
+SELECT EXISTS (
+    SELECT 1 FROM session_input_queue
+    WHERE session_id = sqlc.arg(session_id)
+      AND status = 'queued'
+      AND (
+        (quota_wait_json IS NOT NULL AND message_id = sqlc.arg(message_id))
+        OR (quota_wait_json IS NULL AND quota_restored_turn_id = sqlc.arg(source_turn_id)
+            AND quota_restored_turn_id <> '')
+      )
+);
+
 -- name: CancelQuotaWaitBySourceTurn :execrows
 UPDATE session_input_queue
 SET status = 'canceled', dispatchable = 0, canceled_at = sqlc.arg(now), updated_at = sqlc.arg(now)
