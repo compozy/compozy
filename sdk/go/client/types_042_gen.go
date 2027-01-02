@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// TraceTurn is a daemon API value.
+type TraceTurn struct {
+	TurnID          string      `json:"turn_id"`
+	Sequence        int64       `json:"sequence"`
+	ChangedSequence int64       `json:"changed_sequence"`
+	StartedAt       time.Time   `json:"started_at"`
+	EndedAt         *time.Time  `json:"ended_at,omitzero"`
+	EndReason       string      `json:"end_reason,omitempty"`
+	Tokens          *int64      `json:"tokens,omitzero"`
+	Calls           []TraceCall `json:"calls"`
+}
+
+// TranscriptDeltaPayload is a daemon API value.
+type TranscriptDeltaPayload struct {
+	SessionID     string  `json:"session_id"`
+	WorkspaceID   string  `json:"workspace_id,omitempty"`
+	WorkspacePath string  `json:"workspace_path,omitempty"`
+	Epoch         int64   `json:"epoch"`
+	Generation    int64   `json:"generation"`
+	Entries       []Entry `json:"entries"`
+	Cursor        int64   `json:"cursor"`
+	MaxSequence   int64   `json:"max_sequence"`
+	HasMore       bool    `json:"has_more"`
+}
+
+// TranscriptMarkerPayload is a daemon API value.
+type TranscriptMarkerPayload struct {
+	Kind       string          `json:"kind"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	Summary    string          `json:"summary"`
+	Evidence   map[string]any  `json:"evidence,omitempty"`
+	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
+}
+
 // TranscriptSnapshotPayload is a daemon API value.
 type TranscriptSnapshotPayload struct {
 	SessionID          string  `json:"session_id"`
@@ -404,34 +438,3 @@ type ViewBadge struct {
 	Label string `json:"label"`
 	Tone  string `json:"tone"`
 }
-
-// ViewChrome is a daemon API value.
-type ViewChrome struct {
-	IsLoading   bool        `json:"is_loading,omitempty"`
-	SearchText  *string     `json:"search_text,omitempty"`
-	EventCount  int64       `json:"event_count,omitempty"`
-	Placeholder string      `json:"search_placeholder,omitempty"`
-	ThrottleMs  int         `json:"throttle_ms,omitempty"`
-	Filtering   *bool       `json:"filtering,omitempty"`
-	Complete    bool        `json:"complete,omitempty"`
-	ActiveChip  string      `json:"active_chip,omitempty"`
-	Columns     int         `json:"columns,omitempty"`
-	Pagination  *Pagination `json:"pagination,omitempty"`
-	OnSearch    string      `json:"on_search,omitempty"`
-	OnChip      string      `json:"on_chip,omitempty"`
-	OnSelection string      `json:"on_selection,omitempty"`
-	OnLoadMore  string      `json:"on_load_more,omitempty"`
-}
-
-// ViewCollection is a daemon API value.
-type ViewCollection struct {
-	From     string            `json:"from"`
-	Block    string            `json:"block"`
-	Op       ViewCollectionOp  `json:"op"`
-	Items    []json.RawMessage `json:"items"`
-	FirstSeq *int64            `json:"first_seq,omitempty"`
-	LastSeq  *int64            `json:"last_seq,omitempty"`
-}
-
-// ViewCollectionOp is a daemon API value.
-type ViewCollectionOp string

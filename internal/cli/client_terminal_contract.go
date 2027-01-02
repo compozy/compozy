@@ -12,6 +12,7 @@ import (
 
 func terminalExecRequestContract(request TerminalExecRequest) contract.TerminalExecRequest {
 	return contract.TerminalExecRequest{
+		Restartable: request.Restartable, Ready: (*contract.TerminalReadyCheck)(request.Ready),
 		Credentials: slices.Clone(request.Credentials),
 		Worktree:    strings.TrimSpace(request.Worktree),
 		Command:     request.Command,

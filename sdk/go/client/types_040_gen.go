@@ -33,6 +33,8 @@ type TerminalEndedPayload struct {
 
 // TerminalExecRequest is a daemon API value.
 type TerminalExecRequest struct {
+	Restartable bool                `json:"restartable,omitzero"`
+	Ready       *TerminalReadyCheck `json:"ready,omitzero"`
 	Credentials []CredentialBinding `json:"credentials,omitempty"`
 	Worktree    string              `json:"worktree,omitempty"`
 	Command     string              `json:"command"`
@@ -94,6 +96,7 @@ type TerminalIdleRevision string
 // TerminalInfoPayload is a daemon API value.
 type TerminalInfoPayload struct {
 	Run          int                         `json:"run,omitzero"`
+	Relaunch     *TerminalRelaunchInfo       `json:"relaunch,omitzero"`
 	Restartable  *bool                       `json:"restartable,omitzero"`
 	Ended        *TerminalEndedPayload       `json:"ended,omitzero"`
 	ID           TerminalID                  `json:"id"`
@@ -215,6 +218,12 @@ type TerminalReadResponse struct {
 	InputPending bool                  `json:"input_pending,omitzero"`
 }
 
+// TerminalReadyCheck is a daemon API value.
+type TerminalReadyCheck struct {
+	Port    int    `json:"port,omitzero"`
+	Pattern string `json:"pattern,omitempty"`
+}
+
 // TerminalRecordingAction is a daemon API value.
 type TerminalRecordingAction string
 
@@ -249,6 +258,14 @@ type TerminalRejectInputRequest struct {
 	Reason string `json:"reason"`
 }
 
+// TerminalRelaunchInfo is a daemon API value.
+type TerminalRelaunchInfo struct {
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	Port    int    `json:"port,omitzero"`
+	Process string `json:"process,omitempty"`
+}
+
 // TerminalRemoteOwnerPayload is a daemon API value.
 type TerminalRemoteOwnerPayload struct {
 	ComputerID   string `json:"computer_id,omitempty"`
@@ -278,6 +295,12 @@ type TerminalResolvedInputRequest struct {
 // TerminalResponse is a daemon API value.
 type TerminalResponse struct {
 	Terminal TerminalInfoPayload `json:"terminal"`
+}
+
+// TerminalRestartableRequest is a daemon API value.
+type TerminalRestartableRequest struct {
+	Run         int  `json:"run"`
+	Restartable bool `json:"restartable"`
 }
 
 // TerminalRunAgainRequest is a daemon API value.
@@ -422,28 +445,4 @@ type TokenUsagePayload struct {
 type ToolApprovalGrantListResponse struct {
 	Grants []ToolApprovalGrantPayload `json:"grants"`
 	Total  int                        `json:"total"`
-}
-
-// ToolApprovalGrantPayload is a daemon API value.
-type ToolApprovalGrantPayload struct {
-	ID              string                `json:"id"`
-	ProfileID       string                `json:"profile_id"`
-	ProfileName     string                `json:"profile_name"`
-	ProfileColor    string                `json:"profile_color"`
-	ProfileIcon     string                `json:"profile_icon,omitempty"`
-	ProfileEmoji    string                `json:"profile_emoji,omitempty"`
-	ProfileArchived bool                  `json:"profile_archived"`
-	WorkspaceID     string                `json:"workspace_id"`
-	AgentName       string                `json:"agent_name,omitempty"`
-	ToolID          ToolID                `json:"tool_id"`
-	InputDigest     string                `json:"input_digest,omitempty"`
-	AccessScope     string                `json:"access_scope,omitempty"`
-	Decision        ApprovalGrantDecision `json:"decision"`
-	CreatedAt       time.Time             `json:"created_at"`
-	LastUsedAt      time.Time             `json:"last_used_at"`
-}
-
-// ToolApprovalGrantResponse is a daemon API value.
-type ToolApprovalGrantResponse struct {
-	Grant ToolApprovalGrantPayload `json:"grant"`
 }

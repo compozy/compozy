@@ -160,6 +160,36 @@ lists, reads and catalog streams, and send the current `run` with each action. A
 An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry. A read without
 `run` selects the current run. To read saved output, send the number of the earlier run.
 
+## Start a server again automatically
+
+Use `--restartable` only for a server or watcher that you can safely start again.
+Never use it for a migration, deployment, build or test.
+
+```sh
+compozy terminal exec --restartable --ready-port 5173 -- bun dev
+compozy terminal restartable <terminal-id> --off
+```
+
+The first command checks that the new run accepts TCP connections on port 5173.
+For a watcher, use `--ready-pattern 'Watching'` instead. This option matches a regular expression in the output.
+After 60 seconds without a match, the command continues with readiness unconfirmed.
+Without either check, the process must run for five seconds.
+
+After a restart, crash or reboot, CompozyOS can start the command again within 24 hours.
+The terminal keeps its ID. The session does not start a model turn.
+An explicit daemon stop or a crash-loop pause prevents automatic starts.
+Only a matching request with unchanged policy can reuse approval. Automatic starts never ask for approval.
+
+CompozyOS checks the previous process before each start.
+It can stop a listener only if the recorded identity proves that it belongs to the previous run.
+If another process owns the port or the identity is uncertain, inspect the terminal before you select **Run again**.
+
+If the command exits before readiness, CompozyOS retries after 5 seconds and then after 30 seconds.
+Three failures in 10 minutes stop the attempts. **Run again** resets the counter.
+Use `--off` to remove the mark or `--on` to restore it.
+To disable all automatic starts, set `relaunch = false` under `[terminal]`.
+A missing `restartable` field means nobody marked the command. A value of `false` means the operator disabled the mark.
+
 ## Choose a path
 
 | Goal                                                | Start here                                                      |

@@ -127,6 +127,36 @@ O CompozyOS remove os segredos que detecta e salva até 64 KiB da saída mais re
 
 Cada nova execução mantém o ID do terminal e incrementa `run`. Clientes HTTP e UDS solicitam esse número com `include_run=true` em listas, leituras e streams do catálogo, e enviam o `run` atual em cada ação. Uma ação sem `run` seleciona a execução 1. Uma ação para uma execução antiga retorna `terminal_run_changed`. Leia o terminal de novo antes de repetir a ação. Uma leitura sem `run` seleciona a execução atual. Para ler a saída salva, envie o número da execução anterior.
 
+## Reiniciar um servidor automaticamente
+
+Use `--restartable` apenas para um servidor ou watcher que pode iniciar de novo com segurança.
+Nunca use essa opção em migrações, deploys, builds ou testes.
+
+```sh
+compozy terminal exec --restartable --ready-port 5173 -- bun dev
+compozy terminal restartable <terminal-id> --off
+```
+
+O primeiro comando verifica se a nova execução aceita conexões TCP na porta 5173.
+Para um watcher, use `--ready-pattern 'Watching'` no lugar da porta. Essa opção procura uma expressão regular na saída.
+Após 60 segundos sem confirmação, o processo continua em execução.
+Sem essas opções, o processo precisa continuar em execução por cinco segundos.
+
+Depois de uma reinicialização ou falha, o CompozyOS pode iniciar o comando novamente em até 24 horas.
+O terminal mantém o ID. A sessão não inicia um turno do modelo.
+Uma parada explícita do daemon ou uma pausa por falhas consecutivas impede o início automático.
+O CompozyOS só reutiliza a aprovação se a solicitação e a política permanecerem iguais. O início automático nunca solicita aprovação.
+
+O CompozyOS verifica o processo anterior antes de cada tentativa.
+Ele só encerra um processo na porta se a identidade registrada comprovar que ele pertence à execução anterior.
+Se outro processo ocupar a porta ou houver dúvida sobre a identidade, examine o terminal antes de selecionar **Executar de novo**.
+
+Se o comando terminar antes da confirmação, o CompozyOS tenta novamente após 5 segundos e depois de 30 segundos.
+Três falhas em 10 minutos encerram as tentativas. **Executar de novo** zera o contador.
+Use `--off` para remover a marca ou `--on` para restaurá-la.
+Para desativar todo início automático, defina `relaunch = false` em `[terminal]`.
+A ausência de `restartable` indica que ninguém marcou o comando. O valor `false` indica que o operador desativou a marca.
+
 ## Escolha por onde começar
 
 | Objetivo                                                          | Comece aqui                                                 |

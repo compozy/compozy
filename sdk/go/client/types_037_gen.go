@@ -134,6 +134,7 @@ type SettingsTerminalAppearancePayload struct {
 type SettingsTerminalPayload struct {
 	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
 	SaveOutput             *bool                              `json:"save_output,omitempty"`
+	Relaunch               *bool                              `json:"relaunch,omitempty"`
 	DefaultShell           string                             `json:"default_shell"`
 	ShellIntegration       bool                               `json:"shell_integration"`
 	ScrollbackBytes        int                                `json:"scrollback_bytes"`
@@ -440,11 +441,3 @@ type SkillDiagnosticPayload struct {
 
 // SkillDiagnosticState is a daemon API value.
 type SkillDiagnosticState string
-
-// SkillExposeResponse is a daemon API value.
-type SkillExposeResponse struct {
-	Name        string                             `json:"name"`
-	WorkspaceID string                             `json:"workspace_id,omitempty"`
-	Results     []SkillExposureTargetResultPayload `json:"results"`
-	RolledBack  bool                               `json:"rolled_back"`
-}

@@ -27,7 +27,11 @@ func newTerminalCommand(deps commandDeps) *cobra.Command {
 	}
 	command.AddCommand(newTerminalOpenCommand(deps))
 	command.AddCommand(newTerminalListCommand(deps))
-	command.AddCommand(newTerminalGetCommand(deps), newTerminalRunAgainCommand(deps))
+	command.AddCommand(
+		newTerminalGetCommand(deps),
+		newTerminalRestartableCommand(deps),
+		newTerminalRunAgainCommand(deps),
+	)
 	command.AddCommand(newTerminalAttachCommand(deps))
 	command.AddCommand(newTerminalKillCommand(deps))
 	command.AddCommand(newTerminalExecCommand(deps))

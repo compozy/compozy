@@ -11153,7 +11153,8 @@ export interface paths {
     delete: operations["deleteTerminal"];
     options?: never;
     head?: never;
-    patch?: never;
+    /** Set automatic restart for a terminal command */
+    patch: operations["setTerminalRestartable"];
     trace?: never;
   };
   "/api/workspaces/{workspace_id}/terminals/{id}/activity": {
@@ -22520,6 +22521,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -27442,6 +27445,7 @@ export interface components {
       max_subscribers: number;
       recording: boolean;
       recording_retention_days: number;
+      relaunch?: boolean | null;
       save_output?: boolean | null;
       scrollback_bytes: number;
       shell_integration: boolean;
@@ -28612,6 +28616,8 @@ export interface components {
         [key: string]: string;
       };
       output?: components["schemas"]["TerminalOutputShape"];
+      ready?: components["schemas"]["TerminalReadyCheck"] | null;
+      restartable?: boolean;
       visible?: boolean;
       worktree?: string;
       yield_ms?: number;
@@ -28667,6 +28673,7 @@ export interface components {
       owner?: components["schemas"]["TerminalOwnerPayload"] | null;
       profile_id: string;
       profile_name: string;
+      relaunch?: components["schemas"]["TerminalRelaunchInfo"] | null;
       restartable?: boolean | null;
       run?: number;
       shell: string;
@@ -28749,6 +28756,10 @@ export interface components {
       truncated: boolean;
       untrusted: boolean;
     };
+    TerminalReadyCheck: {
+      pattern?: string;
+      port?: number;
+    };
     TerminalRecordingPayload: {
       /** Format: int64 */
       bytes: number;
@@ -28774,6 +28785,12 @@ export interface components {
     };
     TerminalRejectInputRequest: {
       reason: string;
+    };
+    TerminalRelaunchInfo: {
+      port?: number;
+      process?: string;
+      reason?: string;
+      state: string;
     };
     TerminalRemoteOwnerPayload: {
       agent_name?: string;
@@ -28802,6 +28819,10 @@ export interface components {
     };
     TerminalResponse: {
       terminal: components["schemas"]["TerminalInfoPayload"];
+    };
+    TerminalRestartableRequest: {
+      restartable: boolean;
+      run: number;
     };
     TerminalRunAgainRequest: {
       run: number;
@@ -29115,6 +29136,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -29208,6 +29231,8 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
@@ -29316,6 +29341,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -29491,6 +29518,8 @@ export interface components {
         | "recording_not_active"
         | "recording_unavailable"
         | "remote_scope_denied"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "run_again_unavailable"
         | "secret_answer_operator_only"
         | "session_archive_stop_failed"
@@ -29596,6 +29625,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -29735,6 +29766,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -29889,6 +29922,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -30000,6 +30035,8 @@ export interface components {
         | "recording_unavailable"
         | "reserved_conflict"
         | "reserved_namespace"
+        | "restartable_command_has_secret"
+        | "restartable_stdin_credential"
         | "result_budget_exceeded"
         | "result_persistence_failed"
         | "run_again_unavailable"
@@ -94729,6 +94766,102 @@ export interface operations {
       };
       /** @description Terminal expired */
       410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal transport failed */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal service unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+    };
+  };
+  setTerminalRestartable: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Terminal or retained artifact id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TerminalRestartableRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated terminal */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalResponse"];
+        };
+      };
+      /** @description Malformed terminal request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal authentication required */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal operation forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TerminalErrorResponse"];
+        };
+      };
+      /** @description Terminal state or profile conflict */
+      409: {
         headers: {
           [name: string]: unknown;
         };

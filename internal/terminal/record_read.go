@@ -8,9 +8,9 @@ import (
 func (r Record) owner() *Owner {
 	o := &Owner{SessionID: r.SessionID, HomeSessionID: r.HomeSessionID}
 	switch r.OwnerKind {
-	case "session":
+	case sessionOwnerKind:
 		o.OpenedBy = ActorKindAgent
-	case "remote":
+	case remoteOwnerKind:
 		o.OpenedBy = ActorKindRemoteAgent
 		o.senderKey = r.OwnerRef
 	default:
@@ -25,9 +25,9 @@ func (r Record) owner() *Owner {
 // RunAgainReason keeps the saved terminal and the restart report consistent.
 func RunAgainReason(reason string, seqLimit uint64, relaunch string) string {
 	if seqLimit >= SequenceLimit {
-		return "sequence_exhausted"
+		return sequenceExhausted
 	}
-	if relaunch == "pending" || relaunch == "starting" {
+	if relaunch == RelaunchPending || relaunch == RelaunchStarting {
 		return "relaunch_active"
 	}
 	return reason
@@ -43,20 +43,26 @@ func (r Record) info() Info {
 	if output == "none" {
 		output = "off"
 	}
-	reason := RunAgainReason(r.NotRunnableReason, r.SeqLimit, "")
+	relaunch := RelaunchNone
+	if r.Relaunch != nil {
+		relaunch = r.Relaunch.State
+	}
+	reason := RunAgainReason(r.NotRunnableReason, r.SeqLimit, relaunch)
 	return Info{
-		ID:          r.ID,
-		WS:          r.WorkspaceID,
-		ProfileID:   r.ProfileID,
-		Run:         r.Run,
-		Owner:       r.owner(),
-		Title:       r.Title,
-		Shell:       r.Shell,
-		Cwd:         r.Cwd,
-		Mode:        r.Mode,
-		CreatedAt:   r.StartedAt,
-		State:       terminalStateExited,
-		Restartable: r.Restartable,
+		ID:             r.ID,
+		WS:             r.WorkspaceID,
+		ProfileID:      r.ProfileID,
+		Run:            r.Run,
+		Owner:          r.owner(),
+		Title:          r.Title,
+		Shell:          r.Shell,
+		Cwd:            r.Cwd,
+		Mode:           r.Mode,
+		CreatedAt:      r.StartedAt,
+		State:          terminalStateExited,
+		Relaunch:       r.Relaunch,
+		RestartableSet: r.RestartableSet,
+		Restartable:    r.Restartable,
 		Ended: &Ended{
 			Reason:            string(r.EndReason),
 			At:                r.EndedAt,

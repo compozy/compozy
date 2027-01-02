@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// SkillExposeResponse is a daemon API value.
+type SkillExposeResponse struct {
+	Name        string                             `json:"name"`
+	WorkspaceID string                             `json:"workspace_id,omitempty"`
+	Results     []SkillExposureTargetResultPayload `json:"results"`
+	RolledBack  bool                               `json:"rolled_back"`
+}
+
 // SkillExposureErrorPayload is a daemon API value.
 type SkillExposureErrorPayload struct {
 	Code       string `json:"code"`

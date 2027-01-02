@@ -336,6 +336,8 @@
     "daemon_errors_terminal_limit_reached": "This project has the maximum number of terminals.",
     "daemon_errors_terminal_run_changed": "This terminal started again. Read it, then try again.",
     "daemon_errors_terminal_running": "This terminal is still running.",
+    "daemon_errors_restartable_command_has_secret": "The command contains a secret. Use `credentials` with `env`.",
+    "daemon_errors_restartable_stdin_credential": "A restartable command cannot read a credential from stdin.",
     "daemon_errors_run_again_unavailable": "This command cannot run again.",
     "daemon_errors_terminal_exited": "The command of this terminal has ended.",
     "daemon_errors_terminal_expired": "This terminal is no longer available.",

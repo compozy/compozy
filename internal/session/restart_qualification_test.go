@@ -590,6 +590,30 @@ func TestRestartClaimQualification(t *testing.T) {
 
 func TestRestartNoteDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should use the current relaunch state at delivery (UT-024)", func(t *testing.T) {
+		t.Parallel()
+		item := RestartNoteItem{Kind: RestartTerminal, ID: "term-note", Run: 1}
+		for state, want := range map[string]string{"pending": "starts again now", "starting": "starts again now", "ready": "runs again, ready on port 5173", "unconfirmed": "runs again, not confirmed ready", "stopped": "did not start again (port_in_use)"} {
+			current := store.RestartNoteTerminal{
+				Run:            2,
+				State:          "live",
+				Relaunch:       state,
+				ReadyJSON:      `{"port":5173}`,
+				RelaunchReason: "port_in_use",
+			}
+			if state == "pending" || state == "stopped" {
+				current.State = "ended"
+				current.Run = 1
+			}
+			if got := restartTerminalLine(
+				item,
+				current,
+			); !strings.Contains(got, want) ||
+				strings.Contains(got, "terminal_run_again") {
+				t.Errorf("%s: %q, want %q", state, got, want)
+			}
+		}
+	})
 	t.Run("Should retry a canceled note until its turn completes (UT-020)", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

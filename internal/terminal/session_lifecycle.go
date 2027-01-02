@@ -62,6 +62,8 @@ func (s *session) finalize(exit Exit) {
 			subscribers = append(subscribers, subscriber)
 		}
 		s.subscribers = make(map[uint64]*subscription)
+		earlyExit := s.closeReason == "" && s.info.Relaunch != nil && s.info.Relaunch.State == RelaunchStarting &&
+			!s.manager.stopping.Load()
 		reason := s.closeReason
 		if reason == "" {
 			reason = exit.Cause
@@ -72,18 +74,11 @@ func (s *session) finalize(exit Exit) {
 		info := s.infoSnapshotLocked()
 		s.mu.Unlock()
 		s.eventMu.Unlock()
-		s.finishRecord(s.ctx, false)
-		s.recordingMu.Lock()
-		s.recordingSealed = true
-		s.recordingMu.Unlock()
-		s.recordingWG.Wait()
-		recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
-		_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
-		cancelRecording()
-		if recordingErr != nil &&
-			!isRecordingNotActive(recordingErr) {
-			s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", info.ID, "error", recordingErr)
+		s.finishRecord(s.ctx, earlyExit)
+		if earlyExit {
+			info = s.saveAttempt(info)
 		}
+		s.finishRecording(actor, info.ID)
 		journalCtx, cancelJournal := boundedCleanupContext(s.ctx, defaultJournalShutdownTimeout)
 		s.persistCommandBeforeExit(journalCtx, info)
 		if err := s.manager.closeJournalTerminal(journalCtx, s); err != nil {
@@ -124,6 +119,9 @@ func (s *session) finalize(exit Exit) {
 			})
 		}
 		s.releaseWorktree()
+		if earlyExit {
+			s.manager.removeInserted(terminalKey{workspaceID: info.WS, profileID: info.ProfileID, id: info.ID}, s)
+		}
 		close(s.done)
 		s.cancel()
 	})
@@ -220,4 +218,18 @@ func cloneExit(exit *Exit) *Exit {
 		return nil
 	}
 	return new(*exit)
+}
+
+func (s *session) finishRecording(actor Actor, id ID) {
+	s.recordingMu.Lock()
+	s.recordingSealed = true
+	s.recordingMu.Unlock()
+	s.recordingWG.Wait()
+	recordingCtx, cancelRecording := boundedCleanupContext(s.ctx, recordingPersistenceTimeout)
+	_, recordingErr := s.stopRecordingForFinalization(recordingCtx, actor, "terminal_closed")
+	cancelRecording()
+	if recordingErr != nil &&
+		!isRecordingNotActive(recordingErr) {
+		s.manager.logger.Warn("terminal: stop recording on exit", "terminal_id", id, "error", recordingErr)
+	}
 }

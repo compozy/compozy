@@ -3661,6 +3661,7 @@ func TestTerminalConfigSetPathsMatchPublicSurface(t *testing.T) {
 		"terminal.default_shell":                     configSetString,
 		"terminal.shell_integration":                 configSetBool,
 		"terminal.save_output":                       configSetBool,
+		"terminal.relaunch":                          configSetBool,
 		"terminal.scrollback_bytes":                  configSetInt,
 		"terminal.detached_ttl":                      configSetDuration,
 		"terminal.exit_retention":                    configSetDuration,
