@@ -34,7 +34,6 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 	state.deps.DelegationPeer = &delegation.Peer{
 		Target: target,
 		Host:   host,
-		Linked: func(ctx context.Context, id remoteproto.ComputerID) error { _, err := links.Get(ctx, id); return err },
 	}
 	roster, ok := state.subagents.(session.RemoteRoster)
 	if !ok {

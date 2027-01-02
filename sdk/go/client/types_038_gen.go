@@ -327,17 +327,24 @@ type SubagentCodeReturnPayload struct {
 
 // SubagentComputerPayload is a daemon API value.
 type SubagentComputerPayload struct {
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	SessionID     string                 `json:"session_id,omitempty"`
-	WorkspaceID   string                 `json:"workspace_id,omitempty"`
-	Connection    string                 `json:"connection"`
-	Start         string                 `json:"start"`
-	Cancel        string                 `json:"cancel"`
-	WaitingFor    *string                `json:"waiting_for"`
-	AccountLabel  string                 `json:"account_label,omitempty"`
-	LastContactAt string                 `json:"last_contact_at"`
-	Absent        *SubagentAbsentPayload `json:"absent,omitempty"`
+	Failure       *SubagentFailurePayload `json:"failure,omitempty"`
+	ID            string                  `json:"id"`
+	Name          string                  `json:"name"`
+	SessionID     string                  `json:"session_id,omitempty"`
+	WorkspaceID   string                  `json:"workspace_id,omitempty"`
+	Connection    string                  `json:"connection"`
+	Start         string                  `json:"start"`
+	Cancel        string                  `json:"cancel"`
+	WaitingFor    *string                 `json:"waiting_for"`
+	AccountLabel  string                  `json:"account_label,omitempty"`
+	LastContactAt string                  `json:"last_contact_at"`
+	Absent        *SubagentAbsentPayload  `json:"absent,omitempty"`
+}
+
+// SubagentFailurePayload is a daemon API value.
+type SubagentFailurePayload struct {
+	Code string `json:"code"`
+	Name string `json:"name,omitempty"`
 }
 
 // SubagentFileReturnPayload is a daemon API value.
@@ -435,10 +442,4 @@ type SubagentRuntimePayload struct {
 	Model           string `json:"model"`
 	ReasoningEffort string `json:"reasoning_effort"`
 	Speed           string `json:"speed"`
-}
-
-// SubagentSkippedFilePayload is a daemon API value.
-type SubagentSkippedFilePayload struct {
-	Path   string `json:"path"`
-	Reason string `json:"reason"`
 }

@@ -172,6 +172,8 @@ compozy session list --subagents exclude
   If waiting parents occupy every slot, the last caller receives `queued` even in wait mode. The result wakes the parent.
   The daemon reports a failed start if the queue is full. A restart interrupts local requests that have no child session yet.
   For a remote start, check `computer.start` before you send another request. The two computers keep a record across restarts.
+- **Remote failures.** Read `error` for the message. In HTTP, native tool results and CLI JSON, use `computer.failure.code` to identify the cause.
+  When available, `computer.failure.name` identifies the missing skill, agent, model or MCP server. If there is no code, the result omits `failure`.
 - **CPU load.** With [load monitoring](/docs/configuration/config-toml#daemonload), delegated starts also wait when the number of working agents reaches the logical CPU count.
   This threshold has a minimum of two. A smaller [configured limit](/docs/configuration/config-toml#limits) still applies.
   Above the load threshold, starts wait for relief. After `admission_max_wait`, the daemon admits at most one start per sample while capacity permits.

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -39,7 +40,6 @@ type Verifier interface {
 	) (remotehost.VerifiedCaller, error)
 }
 type Peer struct {
-	Linked func(context.Context, remoteproto.ComputerID) error
 	Target *Target
 	Host   Verifier
 }
@@ -72,24 +72,18 @@ func (p *Peer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Get(proofHeader),
 		raw,
 	)
-	if errors.Is(err, remotehost.ErrCallerStale) {
+	switch {
+	case errors.Is(err, remotehost.ErrCallerStale):
 		respond(w, http.StatusConflict, &Answer{Refusal: remotehost.ErrCallerStale.Code})
 		return
-	}
-	if err != nil || caller.Kind != remotehost.CallerComputer || caller.ComputerID == "" {
+	case errors.Is(err, remotehost.ErrCallerUnavailable):
+		respond(w, http.StatusServiceUnavailable, &Answer{})
+		return
+	case err != nil:
 		respond(w, http.StatusForbidden, &Answer{Refusal: remotehost.ErrCallerInvalid.Code})
 		return
-	}
-	if p.Linked == nil {
+	case caller.Kind != remotehost.CallerComputer || caller.ComputerID == "":
 		respond(w, http.StatusForbidden, &Answer{Refusal: notReady})
-		return
-	}
-	if err := p.Linked(r.Context(), caller.ComputerID); err != nil {
-		if errors.Is(err, computers.ErrNotFound) {
-			respond(w, http.StatusForbidden, &Answer{Refusal: notReady})
-		} else {
-			respond(w, http.StatusServiceUnavailable, &Answer{})
-		}
 		return
 	}
 	var call Call
@@ -230,12 +224,17 @@ func closePeerStream(ctx context.Context, stream io.Closer) {
 	}
 }
 
+var errPeerUnavailable = fmt.Errorf("delegation: peer unavailable: %w", computers.ErrRequestFailed)
+
 func readAnswer(resp *http.Response) (Answer, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxControl+1))
 	if err != nil {
 		return Answer{}, err
 	}
 	var answer Answer
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return Answer{}, errPeerUnavailable
+	}
 	if resp.StatusCode >= 500 || len(data) > maxControl ||
 		json.Unmarshal(data, &answer, json.RejectUnknownMembers(true)) != nil {
 		return Answer{}, computers.ErrRequestFailed

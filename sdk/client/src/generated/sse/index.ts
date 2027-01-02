@@ -259,6 +259,7 @@ export type {
   SubagentAbsentPayload,
   SubagentCodeReturnPayload,
   SubagentComputerPayload,
+  SubagentFailurePayload,
   SubagentFileReturnPayload,
   SubagentPayload,
   SubagentPlacementPayload,

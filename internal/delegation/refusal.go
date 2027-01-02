@@ -26,10 +26,14 @@ func NotReady(computer, state string) *Refusal {
 }
 
 func CodeTooLargeMessage(detail *worktree.ErrCodeTooLarge) string {
+	return commitSizeMessage("The commits", detail) + " Nothing was started."
+}
+
+func commitSizeMessage(subject string, detail *worktree.ErrCodeTooLarge) string {
 	mb := func(bytes int64) int64 { return 1 + (bytes-1)/(1<<20) }
 	return fmt.Sprintf(
-		"The commits need %d MB and the limit is %d MB (session.move.max_bundle_bytes). Nothing was started.",
-		mb(detail.Size), mb(detail.Limit),
+		"%s need %d MB and the limit is %d MB (session.move.max_bundle_bytes).",
+		subject, mb(detail.Size), mb(detail.Limit),
 	)
 }
 
@@ -41,7 +45,7 @@ func refusal(err error) Answer {
 		switch r.Code {
 		case "agent_unavailable",
 			"provider_unavailable",
-			"model_unavailable",
+			missingModel,
 			"skill_unavailable",
 			"mcp_server_unavailable",
 			"project_not_found",
@@ -53,7 +57,7 @@ func refusal(err error) Answer {
 	}
 	if f, ok := errors.AsType[*worktree.FileError](err); ok {
 		switch f.Code {
-		case "files_too_large", "file_not_allowed", "file_transfer_failed":
+		case "files_too_large", "file_not_allowed", transferFailed:
 			return Answer{Refusal: f.Code}
 		}
 		return Answer{Refusal: invalidRequest}

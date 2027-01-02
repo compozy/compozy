@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// TerminalForegroundPayload is a daemon API value.
+type TerminalForegroundPayload struct {
+	Command   string    `json:"command"`
+	StartedAt time.Time `json:"started_at"`
+}
+
 // TerminalID is a daemon API value.
 type TerminalID string
 

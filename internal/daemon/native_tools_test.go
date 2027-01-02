@@ -14966,6 +14966,24 @@ func isInvalidSubagentRequest(err error) bool {
 
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
+	t.Run("Should expose the remote failure code and missing item in the native result", func(t *testing.T) {
+		t.Parallel()
+		row := session.Subagent{
+			Status:     store.SubagentStatusFailed,
+			Error:      new("The requested model writer is unavailable on lab."),
+			RemoteJSON: `{"computer_id":"B","name":"lab","failure":{"code":"model_unavailable","name":"writer"}}`,
+		}
+		raw, err := json.Marshal(subagentPayload(&row))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.SubagentPayload
+		if err := json.Unmarshal(raw, &got); err != nil || got.Computer == nil || got.Computer.Failure == nil ||
+			got.Computer.Failure.Code != "model_unavailable" || got.Computer.Failure.Name != "writer" ||
+			got.Error == nil || *got.Error != *row.Error {
+			t.Fatalf("native result %s, error %v", raw, err)
+		}
+	})
 	t.Run("Should keep file selections separate from handoff names UT-034", func(t *testing.T) {
 		t.Parallel()
 		var in nativeSubagentDelegateInput

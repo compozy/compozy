@@ -83,7 +83,7 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 	call := Call{ID: e.row.DelegationID, Admission: &Admission{Request: req, Grant: e.grant}}
 	answer, err := s.Client.Send(ctx, e.row.ComputerID, admit, &call, "")
 	if errors.Is(err, computers.ErrNotFound) {
-		return s.reject(ctx, e, removed, false)
+		return s.reject(ctx, e, failure{code: removed}, false)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -91,7 +91,7 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 		}
 		e.transfer.Unanswered++
 		if req.Choice != Named && e.transfer.Unanswered >= 2 {
-			return s.reject(ctx, e, string(computers.NoAnswer), true)
+			return s.reject(ctx, e, failure{code: string(computers.NoAnswer)}, true)
 		}
 		if persist := s.recordContact(ctx, e, err); persist != nil {
 			return persist
@@ -99,7 +99,7 @@ func (s *Source) admit(ctx context.Context, e *sendEntry) error {
 		return err
 	}
 	if answer.Refusal != "" {
-		return s.reject(ctx, e, answer.Refusal, false)
+		return s.reject(ctx, e, failure{code: answer.Refusal, name: answer.Name}, false)
 	}
 	if answer.State == nil || answer.State.ID != call.ID {
 		return errInvalid
@@ -144,7 +144,7 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 	}
 	if errors.Is(err, errReachLost) {
 		if e.req.Wire.Choice == Automatic {
-			return s.reject(ctx, e, notPermitted, true)
+			return s.reject(ctx, e, failure{code: notPermitted}, true)
 		}
 		err = errDenied
 	}
@@ -154,7 +154,7 @@ func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) 
 		return err
 	}
 	e.attempts = append(e.attempts, attempt{e.row.ComputerID, notPermitted, true})
-	return s.finish(ctx, e, store.SubagentStatusFailed, notPermitted)
+	return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: notPermitted})
 }
 
 func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
@@ -165,16 +165,15 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		if ctx.Err() != nil || errors.Is(err, store.ErrDelegationConflict) {
 			return err
 		}
-		reason := "file_transfer_failed"
+		if errors.Is(err, errPeerUnavailable) && e.req.Wire.Choice == Named {
+			return errors.Join(err, s.recordContact(ctx, e, err))
+		}
+		reason := failure{code: transferFailed}
 		if r, ok := errors.AsType[*Refusal](err); ok {
-			reason = r.Code
+			reason = failure{code: r.Code, name: r.Name}
 		}
 		if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
-			reason = "code_too_large"
-			if e.req.Wire.Choice == Named {
-				e.attempts = append(e.attempts, attempt{e.row.ComputerID, reason, true})
-				return s.finish(ctx, e, store.SubagentStatusFailed, CodeTooLargeMessage(large))
-			}
+			reason = failure{code: tooLarge, large: large}
 		}
 		return s.reject(ctx, e, reason, true)
 	}
@@ -196,26 +195,25 @@ func (s *Source) start(ctx context.Context, e *sendEntry) error {
 		return s.recordContact(ctx, e, err)
 	}
 	if answer.Refusal != "" {
-		e.attempts = append(e.attempts, attempt{e.row.ComputerID, answer.Refusal, true})
-		return s.finish(ctx, e, store.SubagentStatusFailed, answer.Refusal)
+		return s.reject(ctx, e, failure{code: answer.Refusal, name: answer.Name}, true)
 	}
 	return s.apply(ctx, e, answer.State)
 }
 
-func (s *Source) reject(ctx context.Context, e *sendEntry, reason string, pending bool) error {
-	e.attempts = append(e.attempts, attempt{e.row.ComputerID, reason, pending})
+func (s *Source) reject(ctx context.Context, e *sendEntry, reason failure, pending bool) error {
+	e.attempts = append(e.attempts, attempt{e.row.ComputerID, reason.code, pending})
 	if e.req.Wire.Choice == Named || e.row.StartSentAt != "" {
 		return s.finish(ctx, e, store.SubagentStatusFailed, reason)
 	}
 	d := e.transfer.Decision
-	state := computers.CandidateState(reason)
+	state := computers.CandidateState(reason.code)
 	if pending || state != computers.AutomaticLimitReached || d.Reason == computers.AllFull {
 		state = computers.NoAnswer
 	}
 	for {
 		next, err := computers.RetryPlacement(d, state)
 		if err != nil {
-			return s.finish(ctx, e, store.SubagentStatusFailed, "no_eligible_computer")
+			return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: noEligible})
 		}
 		if next.Chosen.ComputerID != computers.LocalID {
 			return s.retarget(ctx, e, &next)
@@ -291,7 +289,7 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Cannot admit the local subagent", "error", err, "subagent_id", e.row.SubagentID)
 		e.attempts = append(e.attempts, attempt{Computer: string(computers.LocalID), Reason: err.Error()})
-		return s.finish(ctx, e, store.SubagentStatusFailed, "no_eligible_computer")
+		return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: noEligible})
 	}
 	return err
 }

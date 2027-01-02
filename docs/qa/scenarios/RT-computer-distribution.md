@@ -28,10 +28,15 @@ overlaps: RT-computers-operator
 10. Use an older B with session move support and no `project-add/1`. Expect HTTP 200 and null values for `created` and `missing`.
 
 11. Use two current daemons. Sign in to the provider on B. Allow the parent to reach B.
+    Keep B on the computer list of A. Leave A off the computer list of B.
     On A, make an unpushed commit with ignore rules for the input and report. Make three uncommitted changes. Record HEAD, index and files.
 12. Delegate from A by B's name with `isolation: "worktree"`, an ignored input in `files` and a report in `return_files`.
 13. Confirm the starting commit on B, the three-file hint on A and the provider account. Repeat with B's ID.
 14. Require a missing MCP server. Expect `computer_not_ready` and no row. Repeat with a setup command below Full access.
+    For a separate run, remove a required MCP server on B after admission and before the final worktree check.
+    Compare the HTTP response, `compozy__subagent_status` and `compozy session subagents show <subagent-id> --json`.
+    Expect `computer.failure.code = mcp_server_unavailable` and the server name in `computer.failure.name`.
+    Expect one English sentence in `error` with both names and no private path. Restore the server on B.
 15. Restore the required tools and remove the setup command. Drop the start response. Expect `computer.start = unknown`. Restart A and B in sequence. Confirm one child and one first prompt.
 16. Request approval and clarification on B. Check `computer.waiting_for` on A. Refuse an unauthorized answer. Answer from the authorized parent.
 17. Disconnect B and cancel from A. Expect a pending stop until reconnection. Repeat between start and child creation.

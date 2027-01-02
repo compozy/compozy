@@ -28029,6 +28029,7 @@ export interface components {
       account_label?: string;
       cancel: string;
       connection: string;
+      failure?: components["schemas"]["SubagentFailurePayload"] | null;
       id: string;
       last_contact_at: string;
       name: string;
@@ -28036,6 +28037,10 @@ export interface components {
       start: string;
       waiting_for: string | null;
       workspace_id?: string;
+    };
+    SubagentFailurePayload: {
+      code: string;
+      name?: string;
     };
     SubagentFileReturnPayload: {
       /** Format: int64 */

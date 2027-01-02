@@ -7015,6 +7015,24 @@ func TestSubagentLanguage(t *testing.T) {
 }
 
 func TestSubagentCommands(t *testing.T) {
+	t.Run("Should preserve a remote failure in JSON output", func(t *testing.T) {
+		t.Parallel()
+		row := subagentCLIRecord()
+		row.Status = "failed"
+		row.Error = new("The requested agent reviewer is unavailable on lab.")
+		row.Computer = &hooks.SubagentComputerPayload{
+			Name: "lab", Failure: &hooks.SubagentFailurePayload{Code: "agent_unavailable", Name: "reviewer"},
+		}
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{}), remote: &row}
+		code, out, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "show", "sub-1", "--json")
+		var got contract.SubagentPayload
+		if err := json.Unmarshal([]byte(out), &got); code != 0 || err != nil || got.Computer == nil ||
+			got.Computer.Failure == nil || *got.Computer.Failure != *row.Computer.Failure ||
+			got.Error == nil || *got.Error != *row.Error {
+			t.Fatalf("exit %d, output %s, stderr %s, error %v", code, out, stderr, err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should render isolated checkout facts and unknown pull request UT-036", func(t *testing.T) {
 		t.Parallel()
