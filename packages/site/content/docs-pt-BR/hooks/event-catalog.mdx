@@ -154,7 +154,8 @@ Se a tarefa voltar para este computador, o hook da origem roda novamente com o `
 
 Se o hook da origem alterar `agent_name` ou `child_permissions.workspace_paths`, a escolha automática mantém a tarefa neste computador.
 Se você especificar outro computador, a mesma alteração resulta em `capability_denied`.
-Para alterar apenas outras permissões, omita `workspace_paths`. A tarefa pode então usar outro computador.
+Para alterar apenas outras permissões, omita `workspace_paths` em cada hook. A tarefa pode então usar outro computador.
+Um hook posterior que omite `workspace_paths` não remove o limite de pastas de um hook anterior.
 
 ### Subagente
 

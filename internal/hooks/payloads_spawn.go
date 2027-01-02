@@ -45,6 +45,8 @@ type SpawnPreCreatePayload struct {
 	ChildPermissions  *PermissionSet `json:"child_permissions"`
 	Denied            bool           `json:"denied,omitempty"`
 	DenyReason        string         `json:"deny_reason,omitempty"`
+	// LimitsFolders stays true after a later hook replaces the permissions without naming folders.
+	LimitsFolders bool `json:"-"`
 }
 
 // SpawnLifecyclePayload is shared by committed spawn lifecycle hooks.

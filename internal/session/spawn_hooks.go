@@ -74,7 +74,8 @@ func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 	opts.AgentName = strings.TrimSpace(result.AgentName)
 	opts.SpawnRole = normalizeSpawnRole(result.SpawnRole)
 	opts.TTL = time.Duration(result.TTLSeconds) * time.Second
-	opts.hookOmitsPaths = result.ChildPermissions == nil || result.ChildPermissions.WorkspacePaths == nil
+	opts.hookOmitsPaths = !result.LimitsFolders &&
+		(result.ChildPermissions == nil || result.ChildPermissions.WorkspacePaths == nil)
 	narrowed := policyFromHookPermissionSet(result.ChildPermissions)
 	if err := ValidatePermissionSubset(childPolicy, narrowed); err != nil {
 		return SpawnOpts{}, nil, false, err

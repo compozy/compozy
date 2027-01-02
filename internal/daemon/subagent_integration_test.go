@@ -2137,10 +2137,12 @@ func subagentPlacementHooks(t *testing.T) {
 	for _, tc := range []struct {
 		name, folders                string
 		remote, named, replace, sent bool
+		later                        bool
 	}{
 		{name: "local winner", replace: true},
 		{name: "return to local", remote: true, sent: true},
 		{name: "folder limit", remote: true, folders: `,"workspace_paths":[]`},
+		{name: "folder limit before a tool limit", remote: true, later: true, folders: `,"workspace_paths":[]`},
 		{name: "remote grant", remote: true, named: true, sent: true},
 		{name: "automatic replacement", remote: true, replace: true},
 		{name: "named replacement", remote: true, named: true, replace: true},
@@ -2161,6 +2163,19 @@ fi
 					Name: "check-placement", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
 					Command: script, Args: []string{capture, fmt.Sprint(tc.replace), spawnReplacement, tc.folders},
 				})
+				if tc.later {
+					// Hooks with the same source and priority run in name order.
+					cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
+						Name: "limit-tools", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
+						Command: writeDaemonHookScript(t, t.TempDir(), "tools.sh", `#!/bin/sh
+if grep -q '"worktree_id"'; then
+    printf '{}\n'
+else
+    printf '{"child_permissions":{"tools":[]}}\n'
+fi
+`),
+					})
+				}
 			}, "", func(d *Daemon) {
 				_, err := acpmock.Register(d.homePaths, acpmock.RegisterOptions{
 					FixturePath:  filepath.Join(d.homePaths.HomeDir, "subagents-fixture.json"),

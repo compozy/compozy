@@ -193,7 +193,8 @@ If the task returns to this computer, the source hook runs again with the local 
 
 If the source hook changes `agent_name` or `child_permissions.workspace_paths`, Auto keeps the task on this computer.
 If you specify another computer, the same change returns `capability_denied`.
-To change only other permissions, omit `workspace_paths`. The task can then use another computer.
+To change only other permissions, omit `workspace_paths` in each hook. The task can then use another computer.
+A later hook that omits `workspace_paths` does not remove the folder limit of an earlier hook.
 
 ### Subagent
 

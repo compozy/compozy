@@ -82,7 +82,7 @@ type SpawnOpts struct {
 	// Only a reserved delegation can outlive the turn that requested it.
 	queuedGrant  *subagentStartGrant
 	subagentSlot *agentStartSlot
-	// The hook result named no workspace_paths field, which differs from an empty list.
+	// No hook named the workspace_paths field, which differs from an empty list.
 	hookOmitsPaths bool
 }
 
