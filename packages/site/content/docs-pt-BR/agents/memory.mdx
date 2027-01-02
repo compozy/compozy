@@ -30,7 +30,8 @@ Ele mantém a linha mais recente e as fontes. Cada execução arquiva até dez l
 
 Com uma instância ativa, o modelo em segundo plano pode sugerir pares de notas semelhantes.
 Ele envia somente IDs. O daemon verifica os fatos antes de juntar as notas.
-Defina `agents.always_on.memory_tidy` como `false` para desativar essa comparação.
+Para desativar essa comparação, abra **Configurações → Automação** e desligue **Juntar notas semelhantes da memória**.
+Você também pode definir `agents.always_on.memory_tidy` como `false`. Notas iguais continuam sendo unidas.
 
 No aplicativo web, abra **Memória** e veja **Mudanças**. Cada mudança mostra o autor, o horário e somente as linhas alteradas.
 

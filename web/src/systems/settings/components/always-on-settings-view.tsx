@@ -265,6 +265,17 @@ function AgentDefaults({ draft, disabled, limitReached, onChange, errors }: Prop
           />
         }
       />
+      <SettingRow
+        label={m.settings_forms_ao_tidy({}, { locale })}
+        description={m.settings_forms_ao_tidy_help({}, { locale })}
+        control={
+          <Switch
+            checked={draft.tidy}
+            disabled={disabled}
+            onCheckedChange={tidy => onChange({ ...draft, tidy })}
+          />
+        }
+      />
     </SettingsGroup>
   );
 }

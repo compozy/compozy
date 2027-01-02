@@ -20,6 +20,7 @@ export interface AlwaysOnDraft {
   expiry: string;
   delivery: boolean;
   suggestions: boolean;
+  tidy: boolean;
 }
 
 // Quote one argument at a time. An argument with whitespace must survive a round trip.
@@ -57,6 +58,7 @@ export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft 
     expiry: c.hold_timeout,
     delivery: c.delivery_check,
     suggestions: c.routine_suggestions,
+    tidy: c.memory_tidy,
   };
 }
 
@@ -133,6 +135,7 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
     config.hold_timeout = draft.expiry;
     config.delivery_check = draft.delivery;
     config.routine_suggestions = draft.suggestions;
+    config.memory_tidy = draft.tidy;
   }
   return { errors, config };
 }

@@ -35,6 +35,8 @@
     "settings_forms_ao_delivery_help": "Check whether the agent delivered the requested result.",
     "settings_forms_ao_suggest": "Routine suggestions",
     "settings_forms_ao_suggest_help": "Suggest schedules for work you repeat.",
+    "settings_forms_ao_tidy": "Join similar memory notes",
+    "settings_forms_ao_tidy_help": "A background model finds them. Equal notes always join.",
     "settings_forms_project_approval_failed": "CompozyOS saved the change but could not approve it. Review it in Project approvals.",
     "settings_forms_project_hook_publication_failed": "CompozyOS saved the approval but could not confirm that the hook is active.",
     "settings_forms_approval_immediate": "You can allow or revoke a project change without restarting CompozyOS.",
