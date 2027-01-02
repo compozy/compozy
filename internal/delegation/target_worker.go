@@ -287,13 +287,12 @@ func (t *Target) fail(ctx context.Context, e *entry, cause error) error {
 			return errors.Join(cause, err)
 		}
 	}
-	e.state.Status = store.SubagentStatusFailed
-	e.state.WaitingFor = ""
-	e.state.Error = refusal(cause).Refusal
-	if e.state.Error == "" {
-		e.state.Error = "delegation_failed"
+	answer := refusal(cause)
+	if answer.Refusal == "" {
+		answer.Refusal = failedDelegation
 	}
-	return t.freeze(ctx, e, Result{Status: e.state.Status, Error: e.state.Error})
+	e.state.Failure = failure{code: answer.Refusal, name: answer.Name}.payload()
+	return t.freeze(ctx, e, Result{Status: store.SubagentStatusFailed})
 }
 func (t *Target) observe(ctx context.Context, e *entry) error {
 	result, err := t.Children.Observe(ctx, e.row.SessionID)

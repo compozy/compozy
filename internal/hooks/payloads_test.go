@@ -708,6 +708,17 @@ func TestInputMentionsFromDomain(t *testing.T) {
 }
 
 func TestSubagentHookPayloads(t *testing.T) {
+	t.Run("Should isolate remote failure details for asynchronous hooks", func(t *testing.T) {
+		t.Parallel()
+		settled := SubagentSettledPayload{Computer: &SubagentComputerPayload{
+			Failure: &SubagentFailurePayload{Code: "agent_unavailable", Name: "reviewer"},
+		}}
+		clone := settled.cloneForAsync()
+		clone.Computer.Failure.Name = "other"
+		if settled.Computer.Failure.Name != "reviewer" {
+			t.Fatal("async clone changed the original remote failure")
+		}
+	})
 	t.Run("Should serialize delegation and settlement payloads", func(t *testing.T) {
 		t.Parallel()
 		pre := SpawnPreCreatePayload{

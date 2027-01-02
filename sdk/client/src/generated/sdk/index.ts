@@ -5391,6 +5391,7 @@ export type {
   SubagentCancelRequest,
   SubagentCodeReturnPayload,
   SubagentComputerPayload,
+  SubagentFailurePayload,
   SubagentFileReturnPayload,
   SubagentListPayload,
   SubagentPayload,

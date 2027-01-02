@@ -65,6 +65,10 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 			"mcp_servers_total": integer,
 		},
 	)
+	components["SubagentFailurePayload"] = map[string]any{
+		"type": "object", "required": []any{"code"},
+		"properties": map[string]any{"code": text, "name": text},
+	}
 	components["SubagentComputerPayload"] = map[string]any{
 		"type":     "object",
 		"required": []any{"cancel", "connection", "id", "last_contact_at", "name", "start", "waiting_for"},
@@ -80,6 +84,7 @@ func addComputerDistributionSchemas(t *testing.T, baseline, current map[string]a
 			"account_label":   text,
 			"last_contact_at": text,
 			"absent":          nullableSwarmComponent("SubagentAbsentPayload"),
+			"failure":         nullableSwarmComponent("SubagentFailurePayload"),
 		},
 	}
 	components["SubagentCodeReturnPayload"] = map[string]any{

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -87,6 +88,9 @@ func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Sou
 		RequestJSON:   "{}",
 	}
 	if request != nil {
+		if err := place(&r, request, &request.Choice); err != nil {
+			t.Fatal(err)
+		}
 		j.RequestJSON, err = encode(request)
 		if err != nil {
 			t.Fatal(err)
@@ -110,6 +114,9 @@ func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Sou
 }
 
 func TestSourceDispatch(t *testing.T) {
+	t.Run("Should preserve remote failure details at each step", sourceFailureDetails)
+	t.Run("Should retry a named transfer when the directory is unavailable", retryNamedTransfer)
+	t.Run("Should keep provider text separate from a remote failure", sourceFailureReceipt)
 	t.Run("Should retry locally with reduced access when reach changes before start (UT-050)", retryReach)
 	t.Run("Should fail a named choice or invalid parent without another choice (UT-022)", rejectInvalidAuthority)
 	t.Run("Should retain the original bytes after a failed transfer (UT-050)", retryTransfer)
@@ -727,7 +734,10 @@ func checkRetryResult(
 			t.Fatal(r)
 		}
 	case "":
-		if r.Error == nil || *r.Error != "no_eligible_computer" || r.Status != store.SubagentStatusFailed {
+		var f RemoteFacts
+		if decode(r.RemoteJSON, &f) != nil || f.Failure == nil || f.Failure.Code != noEligible ||
+			r.Error == nil || !strings.Contains(*r.Error, f.Name) || !strings.Contains(*r.Error, "can run this project") ||
+			r.Status != store.SubagentStatusFailed {
 			t.Fatal(r)
 		}
 	default:
@@ -819,8 +829,10 @@ func rejectInvalidAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			row, err := db.GetSubagentByID(t.Context(), "sub")
+			var f RemoteFacts
 			if err != nil || row.Status != store.SubagentStatusFailed || row.Error == nil ||
-				*row.Error != notPermitted ||
+				*row.Error != "This session cannot run a subagent on peer-0." ||
+				decode(row.RemoteJSON, &f) != nil || f.Failure == nil || f.Failure.Code != notPermitted ||
 				q.calls != 0 {
 				t.Fatal(row, err)
 			}
@@ -941,5 +953,133 @@ func retryTransfer(t *testing.T) {
 	if err != nil || row.Status != store.SubagentStatusRunning || !canceled ||
 		!slices.Equal(sent, []string{"target", "b"}) {
 		t.Fatalf("transfer: %v %v %+v %v", sent, canceled, row, err)
+	}
+}
+
+func sourceFailureDetails(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name the computer and keep the bundle size and limit", func(t *testing.T) {
+		t.Parallel()
+		f := RemoteFacts{Name: "lab"}
+		row := store.SessionSubagent{}
+		failure{code: tooLarge, large: &worktree.ErrCodeTooLarge{Size: 312 << 20, Limit: 200 << 20}}.record(&row, &f)
+		const want = "The commits for lab need 312 MB and the limit is 200 MB (session.move.max_bundle_bytes)."
+		if row.Error == nil || *row.Error != want || f.Failure == nil || f.Failure.Code != tooLarge ||
+			f.Failure.Name != "" {
+			t.Fatalf("row %+v, failure %+v", row, f.Failure)
+		}
+	})
+	for _, tc := range []struct {
+		op, code, name, item string
+	}{
+		{admit, "skill_unavailable", "review", "skill"},
+		{prepare, "agent_unavailable", "reviewer", "agent"},
+		{payload, "model_unavailable", "vendor/model", "model"},
+		{start, "mcp_server_unavailable", "linear", "MCP server"},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			t.Parallel()
+			s, db, _ := retrySource(t, Named, "target")
+			s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+				switch op {
+				case tc.op:
+					return Answer{Refusal: tc.code, Name: tc.name}, nil
+				case cancelOp:
+					return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+				case prepare:
+					return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+				default:
+					return Answer{State: &State{ID: c.ID}}, nil
+				}
+			})
+			if err := s.Dispatch(t.Context(), "sub"); err != nil {
+				t.Fatal(err)
+			}
+			r, err := db.GetSubagentByID(t.Context(), "sub")
+			var f RemoteFacts
+			want := fmt.Sprintf("The requested %s %s is unavailable on peer-0.", tc.item, tc.name)
+			if err != nil || r.Error == nil || *r.Error != want || r.Status != store.SubagentStatusFailed {
+				t.Fatalf("unexpected subagent %+v, error %v", r, err)
+			}
+			if decode(r.RemoteJSON, &f) != nil || f.Failure == nil ||
+				f.Failure.Code != tc.code || f.Failure.Name != tc.name {
+				t.Fatalf("row %+v, failure %+v, error %v", r, f.Failure, err)
+			}
+		})
+	}
+}
+
+func retryNamedTransfer(t *testing.T) {
+	t.Parallel()
+	s, db, _ := retrySource(t, Named, "target")
+	unavailable := true
+	s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+		switch op {
+		case prepare:
+			if unavailable {
+				return Answer{}, errPeerUnavailable
+			}
+			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+		case start:
+			return Answer{State: &State{ID: c.ID, Phase: running, Revision: 1}}, nil
+		default:
+			return Answer{State: &State{ID: c.ID}}, nil
+		}
+	})
+	ctx := t.Context()
+	if err := s.Dispatch(ctx, "sub"); !errors.Is(err, computers.ErrRequestFailed) {
+		t.Fatal(err)
+	}
+	r, err := db.GetSubagentByID(ctx, "sub")
+	if err != nil || r.SettledAt != nil || r.Error != nil || r.Status != store.SubagentStatusQueued {
+		t.Fatal(r, err)
+	}
+	unavailable = false
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	r, err = db.GetSubagentByID(ctx, "sub")
+	var f RemoteFacts
+	if err != nil || r.Status != store.SubagentStatusRunning || decode(r.RemoteJSON, &f) != nil || f.Failure != nil {
+		t.Fatal(r, err)
+	}
+}
+
+func sourceFailureReceipt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code, name, message string
+	}{
+		{"", "", "The provider stopped."},
+		{"agent_unavailable", "writer", "The requested agent writer is unavailable on peer-0."},
+		{"skill_unavailable", "/private/workspace", "The requested skill is unavailable on peer-0."},
+		{notReady, "dial tcp: private", "peer-0 is not ready to run this subagent."},
+		{failedDelegation, "", "peer-0 could not run this subagent."},
+	} {
+		t.Run(tc.message, func(t *testing.T) {
+			t.Parallel()
+			s, db, _ := retrySource(t, Named, "target")
+			ctx := t.Context()
+			row, err := db.AttachedDelegation(ctx, "sub")
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, err := loadSend(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := receipt{Result: &Result{Status: store.SubagentStatusFailed, Error: "The provider stopped."}}
+			r.Failure = failure{code: tc.code, name: tc.name}.payload()
+			if err := s.settleReturn(ctx, e, &r); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.GetSubagentByID(ctx, "sub")
+			var f RemoteFacts
+			if err != nil || got.Error == nil || *got.Error != tc.message || decode(got.RemoteJSON, &f) != nil ||
+				(f.Failure == nil) != (tc.code == "") || f.Failure != nil && f.Failure.Code != tc.code ||
+				strings.Contains(got.RemoteJSON, "private") {
+				t.Fatalf("row %+v, failure %+v, error %v", got, f.Failure, err)
+			}
+		})
 	}
 }

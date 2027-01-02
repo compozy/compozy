@@ -160,6 +160,9 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 		if c.WaitingFor != nil {
 			c.WaitingFor = new(*c.WaitingFor)
 		}
+		if c.Failure != nil {
+			c.Failure = new(*c.Failure)
+		}
 		if c.Absent != nil {
 			a := *c.Absent
 			a.Skills = slices.Clone(a.Skills)

@@ -6709,6 +6709,11 @@ export interface SubagentPlacementPayload {
   message: string;
 }
 
+export interface SubagentFailurePayload {
+  code: string;
+  name?: string;
+}
+
 export interface SubagentAbsentPayload {
   skills: string[];
   skills_total: number;
@@ -6717,6 +6722,7 @@ export interface SubagentAbsentPayload {
 }
 
 export interface SubagentComputerPayload {
+  failure?: SubagentFailurePayload;
   id: string;
   name: string;
   session_id?: string;

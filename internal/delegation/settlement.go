@@ -65,6 +65,9 @@ func (s *Source) settleReturn(ctx context.Context, e *sendEntry, r *receipt) err
 			row.Delivery = store.SubagentDeliveryPending
 		}
 		return facts(func(f *RemoteFacts) {
+			if r.Failure != nil {
+				failure{code: r.Failure.Code, name: r.Failure.Name}.record(row, f)
+			}
 			f.WaitingFor = ""
 			f.Stop = ""
 		})(row)
@@ -113,6 +116,6 @@ func (s *Source) returnFailure(ctx context.Context, e *sendEntry, r *receipt, er
 		r.Files.ExpiresAt = nil
 	}
 	r.Result.Status = store.SubagentStatusInterrupted
-	r.Result.Error = r.Lost
+	r.Failure = failure{code: r.Lost}.payload()
 	return s.settleReturn(ctx, e, r)
 }

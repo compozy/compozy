@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// SubagentSkippedFilePayload is a daemon API value.
+type SubagentSkippedFilePayload struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
 // SubagentSummaryPayload is a daemon API value.
 type SubagentSummaryPayload struct {
 	Live       int    `json:"live"`
@@ -439,10 +445,4 @@ type TerminalExitPayload struct {
 // TerminalExitResponse is a daemon API value.
 type TerminalExitResponse struct {
 	Exit *TerminalExitPayload `json:"exit"`
-}
-
-// TerminalForegroundPayload is a daemon API value.
-type TerminalForegroundPayload struct {
-	Command   string    `json:"command"`
-	StartedAt time.Time `json:"started_at"`
 }

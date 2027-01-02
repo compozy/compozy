@@ -1538,6 +1538,7 @@ export type SubagentComputerPayload = {
   account_label?: string;
   cancel: string;
   connection: string;
+  failure?: SubagentFailurePayload | null;
   id: string;
   last_contact_at: string;
   name: string;
@@ -1545,6 +1546,11 @@ export type SubagentComputerPayload = {
   start: string;
   waiting_for: string | null;
   workspace_id?: string;
+};
+
+export type SubagentFailurePayload = {
+  code: string;
+  name?: string;
 };
 
 export type SubagentFileReturnPayload = {
