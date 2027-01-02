@@ -98,6 +98,7 @@ var expectedCompozyReferences = []string{
 	"references/tools-and-skills-skills.md",
 	"references/tools-and-skills.md",
 	"references/window-management.md",
+	"references/worktrees-shared-files.md",
 	"references/worktrees.md",
 }
 

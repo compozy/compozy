@@ -85,6 +85,7 @@ type Service struct {
 	trash               *trashCollector
 	renameCheckout      func(string, string) error
 	cloneFile           fileCloner
+	hashClone           func(context.Context, *os.File, int64) ([]byte, error)
 	renameIndex         func(string, string) error
 
 	allowMoveLoopbackHTTP bool
@@ -103,7 +104,7 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 		catalog: newCatalogBroadcaster(), creates: make(map[string]*createOperation),
 		exits: make(map[string]*exitOperationControl),
 		trash: newTrashCollector(), renameCheckout: os.Rename,
-		cloneFile: cloneFile, renameIndex: os.Rename,
+		cloneFile: cloneFile, hashClone: hashClone, renameIndex: os.Rename,
 	}
 	for _, opt := range opts {
 		opt(s)

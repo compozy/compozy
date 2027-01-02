@@ -20,6 +20,9 @@ var userScopeMigrationInventory = []string{
 	"agent_heartbeat_wake_state",
 	"native_app_grants",
 	"agent_instances",
+	// Agent moves and phone notices are created after the User-scope migration and keep workspace provenance.
+	"agent_instance_moves",
+	"notice_pushes",
 	"agent_skill_reviews",
 	"agent_soul_revisions",
 	"agent_soul_snapshots",

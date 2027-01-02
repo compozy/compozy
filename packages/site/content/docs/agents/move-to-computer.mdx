@@ -5,6 +5,9 @@ description: "Review what moves, continue work on a linked computer and recover 
 
 Use this procedure to keep an [always-on agent](/docs/agents/always-on) working when you close your laptop.
 You need a Pro account and two computers linked to that account. Update both computers before you start.
+The link must permit sessions, settings and file changes.
+
+For a project agent, add the same project on the destination first. Both copies must have the same `origin` Git remote.
 
 ## Review the plan
 
@@ -12,22 +15,26 @@ You need a Pro account and two computers linked to that account. Update both com
 2. Select the destination. In this example, the agent is `assistant` and the destination is `studio`.
 3. Review the four groups before you confirm.
 
-| Group | What to check |
-| --- | --- |
-| **Moves** | The agent keeps its memory, schedules, pending work, reports and next check. Daily and monthly usage still count against its limits. |
-| **Connect again** | Identify the logins and vault entries that the destination needs. The plan shows names only. |
-| **Stays** | The old conversation, approvals, app permissions, webhook addresses and schedules from files or packages stay on the source. |
-| **Must finish first** | Open each blocker. Resolve pending approvals, finish active work and commit and push your changes. |
+| Group                 | What to check                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Moves**             | The agent keeps its memory, schedules, pending work, reports and next check. Daily and monthly usage still count against its limits.                                                       |
+| **Connect again**     | Identify the logins and vault entries that the destination needs. The plan shows names only.                                                                                               |
+| **Stays**             | The old conversation, approvals, app permissions, webhook triggers and schedules from files or packages stay on the source. After the move, these triggers and schedules do not run there. |
+| **Must finish first** | Open each blocker. Resolve pending approvals, finish active work and commit and push your changes.                                                                                         |
 
 If the same agent name has different instructions, compare the files in the plan.
 Make the definitions identical or rename the agent on the destination. Select **Check again**.
+
+If the destination does not have the agent, the move copies its instructions and skills.
+It does not copy MCP servers, hooks, permissions, environment variables or a custom command from the definition. Add them on the destination.
 
 ## Move and reconnect
 
 1. Select **Move to studio**. The source stops checks and schedules before the destination can start.
 2. You can close the dialog. Select **Show the move** to see progress.
 3. Select **Open there** after the move. The old conversation remains readable on the source.
-4. Sign in again, save required secrets on the destination and update webhook senders with the new addresses.
+4. Sign in again and save required secrets on the destination.
+5. Create the webhook triggers again on the destination. Give the new addresses to the services that send events.
 
 A paused agent or schedule stays paused. A check due during the move runs once when the agent can work again.
 The destination starts a new main session for an active agent.

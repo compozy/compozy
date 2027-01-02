@@ -115,6 +115,39 @@ Use an isolated lab with two managed worktrees and a user that is not root.
 5. Remove all permissions from one folder of `$COMPOZY_HOME/browser/profiles-v2` and restart. Expect a ready
    daemon, one WARN event `Cannot clean all Chromium profile locks.` and a browser that opens in another profile.
 
+## Interrupted creation with shared files
+
+QA impact 2027-01-01 (`worktree-cow-checkouts`, QA-001): every new worktree can share files, so a stop can interrupt an
+ordinary creation after shared files exist. The steps below **passed** on 2027-01-01. The front matter stays `untested`,
+because the other sections of this file have no new result.
+
+Use macOS with APFS, an isolated lab and a repository with at least 25,000 tracked files. Leave
+`worktrees.clone_checkouts` at `true`.
+
+1. Record `git worktree list --porcelain`, the branches and the `git status --porcelain` of each checkout.
+2. Run `compozy worktree create`. Wait until the new folder shows `locked initializing` and contains files.
+3. Record the worktree ID, the lock and the private size of some files. Expect a private size near zero. Do not use `du`.
+4. Kill the lab daemon process. If the creation completed first, repeat with a new name. To keep the folder stable for
+   step 3, a script can pause the lab daemon process with `SIGSTOP` when the folder has some hundred files.
+5. Read the log. Expect no `worktree checkout ready` event for this ID.
+6. Restart the lab daemon. Expect the folder, the new branch and the Git registration to be gone.
+7. Repeat step 1. Expect no change in the other checkouts and branches.
+
+This policy is for ordinary worktrees. An extension child keeps changed files, as the next section describes.
+
+### Result 2027-01-01
+
+The walk ran at head `72103db49c` in an isolated lab. Setup: macOS 27.3.1, Git 2.56.0, an APFS disk image and a
+repository with 33,092 tracked files. All 7 steps passed.
+
+- The daemon was killed in two creations. The locked folders had 1,123 and 1,262 files. The measured files had a private
+  size of 0.
+- After each kill, the folder, the lock and the branch were still there. No ready event had the worktree ID.
+- After each restart, the folder, the branch and the Git registration were gone. The record was `failed`, with the error
+  `creation interrupted by daemon restart`.
+- In the second creation, the 13 other checkouts had the same commit, branch and empty status before and after. In the
+  first one, a script error left no status to compare, so that comparison does not count.
+
 ## Interrupted shared child checkout
 
 The 2026-12-21 result describes the earlier rollback policy. The current recovery steps require a new walk.
