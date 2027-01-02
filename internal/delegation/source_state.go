@@ -1,0 +1,222 @@
+package delegation
+
+import (
+	"context"
+	"errors"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/store"
+)
+
+type RemoteFacts struct {
+	ComputerID       string   `json:"computer_id"`
+	Name             string   `json:"name"`
+	SessionID        string   `json:"session_id,omitempty"`
+	WorkspaceID      string   `json:"workspace_id,omitempty"`
+	Start            string   `json:"start,omitempty"`
+	Connection       string   `json:"connection"`
+	Stop             string   `json:"stop,omitempty"`
+	WaitingFor       string   `json:"waiting_for,omitempty"`
+	AccountLabel     string   `json:"account_label,omitempty"`
+	AbsentSkills     []string `json:"absent_skills,omitempty"`
+	AbsentMCPServers []string `json:"absent_mcp_servers,omitempty"`
+	LastContact      string   `json:"last_contact_at"`
+	Uncommitted      int      `json:"uncommitted_files"`
+}
+
+func place(row *store.SessionSubagent, req *sourceRequest, d *computers.PlacementDecision) error {
+	local := d.Local()
+	p := store.ComputerPlacement{
+		Reason:         string(d.Reason),
+		Cause:          d.Cause(),
+		Occupied:       local.Occupied,
+		Limit:          local.Limit,
+		StartingCommit: req.Wire.Head,
+		Computer:       d.Chosen.Name,
+	}
+	var err error
+	row.PlacementJSON, err = encode(&p)
+	if err != nil {
+		return err
+	}
+	row.RemoteJSON = ""
+	if d.Chosen.ComputerID != computers.LocalID {
+		row.RemoteJSON, err = encode(
+			&RemoteFacts{
+				ComputerID:  string(d.Chosen.ComputerID),
+				Name:        d.Chosen.Name,
+				Uncommitted: req.Dirty,
+				Connection:  connected,
+				LastContact: timestamp(row.CreatedAt),
+			},
+		)
+	}
+	return err
+}
+
+func facts(change func(*RemoteFacts)) func(*store.SessionSubagent) error {
+	return func(r *store.SessionSubagent) error {
+		var f RemoteFacts
+		if err := decode(r.RemoteJSON, &f); err != nil {
+			return err
+		}
+		change(&f)
+		var err error
+		r.RemoteJSON, err = encode(&f)
+		return err
+	}
+}
+
+func (s *Source) save(
+	ctx context.Context,
+	e *sendEntry,
+	next *store.SourceDelegation,
+	apply func(*store.SessionSubagent) error,
+) error {
+	var err error
+	next.UpdatedAt = timestamp(s.Now())
+	next.BundleJson, err = encode(&e.transfer)
+	if err != nil {
+		return err
+	}
+	next.AttemptsJson, err = encode(e.attempts)
+	if err != nil {
+		return err
+	}
+	next.GrantJson, err = encode(&e.grant)
+	if err != nil {
+		return err
+	}
+	var changed *store.SessionSubagent
+	if apply != nil && e.transfer.Decision.Chosen.ComputerID != computers.LocalID && s.Roster != nil {
+		update := apply
+		apply = func(row *store.SessionSubagent) error {
+			changed = row
+			return update(row)
+		}
+	}
+	if err := s.DB.SaveSourceDelegation(ctx, &e.row, next, apply); err != nil {
+		return err
+	}
+	e.row = *next
+	if changed != nil {
+		s.Roster.RemoteChanged(ctx, changed)
+	}
+	return nil
+}
+
+func (s *Source) finish(ctx context.Context, e *sendEntry, status, reason string) error {
+	now := s.Now().UTC()
+	next := e.row
+	next.Phase = closed
+	if e.pending() {
+		next.Attached = 0
+		next.Phase = admitting
+	}
+	return s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+		r.Status = status
+		r.SettledAt = &now
+		r.WorkState = store.SubagentWorkStateResultAvailable
+		if reason != "" {
+			r.Error = &reason
+		}
+		if r.Delivery == store.SubagentDeliveryNone {
+			r.Delivery = store.SubagentDeliveryPending
+		}
+		return facts(func(f *RemoteFacts) {
+			if reason == removed {
+				f.Connection = removed
+			}
+			if status == store.SubagentStatusCanceled {
+				f.Stop = "confirmed"
+			}
+			f.WaitingFor = ""
+		})(r)
+	})
+}
+
+func (e *sendEntry) pending() bool {
+	for _, a := range e.attempts {
+		if a.Pending {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Source) apply(ctx context.Context, e *sendEntry, state *State) error {
+	if state == nil || state.ID != e.row.DelegationID || e.row.Attached == 0 {
+		return errInvalid
+	}
+	if state.Phase == "missing" {
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, missingRecord)
+	}
+	if state.Revision <= e.row.Revision {
+		return nil
+	}
+	if state.Phase == closed {
+		return s.finish(ctx, e, store.SubagentStatusCanceled, "")
+	}
+	if state.Phase != running && state.Phase != starting && state.Phase != settled {
+		return errInvalid
+	}
+	now := s.Now().UTC()
+	next := e.row
+	next.Revision = state.Revision
+	next.LastContactAt = timestamp(now)
+	next.Phase = running
+	if state.Phase == settled {
+		next.Phase = returning
+		var err error
+		next.ReturnJson, err = encode(state)
+		if err != nil {
+			return err
+		}
+	}
+	return s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+		r.Status = store.SubagentStatusRunning
+		if state.Status == store.SubagentStatusWaiting {
+			r.Status = state.Status
+		}
+		if r.StartedAt == nil {
+			r.StartedAt = &now
+		}
+		return facts(func(f *RemoteFacts) {
+			f.Start = "confirmed"
+			f.Connection = connected
+			f.LastContact = next.LastContactAt
+			f.SessionID = state.SessionID
+			f.WorkspaceID = state.WorkspaceID
+			f.AccountLabel = state.AccountLabel
+			f.AbsentSkills = state.AbsentSkills
+			f.AbsentMCPServers = state.AbsentMCPServers
+			f.WaitingFor = state.WaitingFor
+			if state.Phase == settled {
+				f.WaitingFor = returning
+			}
+			if state.Status == store.SubagentStatusCanceled {
+				f.Stop = "confirmed"
+			}
+		})(r)
+	})
+}
+
+func (s *Source) recordContact(ctx context.Context, e *sendEntry, err error) error {
+	if errors.Is(err, computers.ErrNotFound) {
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, removed)
+	}
+	if errors.Is(err, store.ErrDelegationNotFound) {
+		return s.finish(ctx, e, store.SubagentStatusInterrupted, missingRecord)
+	}
+	next := e.row
+	if err == nil {
+		next.LastContactAt = timestamp(s.Now())
+	}
+	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) {
+		f.LastContact = next.LastContactAt
+		f.Connection = connected
+		if err != nil {
+			f.Connection = offline
+		}
+	}))
+}

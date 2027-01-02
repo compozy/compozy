@@ -12,6 +12,7 @@ import (
 
 func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error) {
 	out := store.SessionSubagent{
+		PlacementJSON: row.PlacementJson, RemoteJSON: row.RemoteJson,
 		FilesJSON: row.FilesJson, FileReturnJSON: row.FileReturnJson,
 		NativeResumeSeq:    row.NativeResumeSeq,
 		ID:                 row.ID,
@@ -177,6 +178,7 @@ func subagentWakeFromSQL(row sqlcgen.SessionSubagentWake) (store.SessionSubagent
 }
 func subagentInsertParams(row *store.SessionSubagent) sqlcgen.ReserveSubagentParams {
 	return sqlcgen.ReserveSubagentParams{
+		PlacementJson: row.PlacementJSON, RemoteJson: row.RemoteJSON,
 		FilesJson: row.FilesJSON, FileReturnJson: row.FileReturnJSON,
 		ID:                     row.ID,
 		Isolation:              row.Isolation,

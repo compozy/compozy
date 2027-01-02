@@ -1,0 +1,551 @@
+package delegation
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+func testTarget(t *testing.T) (*Target, remotehost.VerifiedCaller, *Call) {
+	t.Helper()
+	home := t.TempDir()
+	db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(home, globaldb.GlobalDatabaseName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := db.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	target := &Target{
+		DB:   db,
+		Now:  time.Now,
+		Home: home,
+		Check: func(context.Context, *Admission, string) (Check, error) {
+			return Check{WorkspaceID: "project", ProfileID: "default", Limit: 2}, nil
+		},
+	}
+	caller := remotehost.VerifiedCaller{Kind: remotehost.CallerComputer, ComputerID: "source"}
+	call := &Call{ID: "first", Admission: &Admission{
+		Grant: Grant{
+			SessionID:   "parent",
+			WorkspaceID: "source-project",
+			ProfileID:   "default",
+			Agent:       "coder",
+			Depth:       1,
+			Level:       config.PermissionModeApproveAll,
+			Approvals:   "any",
+			Tools:       Bound{Mode: store.PermissionList},
+			Skills: Bound{
+				Mode: store.PermissionInherit,
+			},
+			MCPServers: Bound{Mode: store.PermissionInherit, Names: []string{"linear"}},
+		},
+		Request: Request{
+			Task:          "Inspect",
+			Choice:        Named,
+			Head:          "head",
+			RepositoryKey: "repository",
+			Pack:          worktree.FilePack{Commit: "head"},
+		},
+	}}
+	return target, caller, call
+}
+
+func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCaller, call *Call) *entry {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := target.Handle(ctx, caller, admit, call, nil); err != nil {
+		t.Fatal(err)
+	}
+	e, err := target.load(ctx, string(caller.ComputerID), call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.row.PreparedJson = "{}"
+	if err := target.save(ctx, e, reserved, false); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestTargetProtocol(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse a late admission after cancel and isolate the verified owner (UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		ctx := t.Context()
+		for range 2 {
+			answer, err := target.Handle(ctx, owner, cancelOp, call, nil)
+			if err != nil || answer.State.Phase != closed {
+				t.Fatalf("cancel: %+v %v", answer, err)
+			}
+		}
+		if _, err := target.Handle(ctx, owner, admit, call, nil); !errors.Is(err, errCanceled) {
+			t.Fatalf("late admission: %v", err)
+		}
+		owner.ComputerID = "other"
+		if _, err := target.Handle(ctx, owner, admit, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		owner.Kind = remotehost.CallerDevice
+		if _, err := target.Handle(ctx, owner, admit, call, nil); !errors.Is(err, errDenied) {
+			t.Fatal(err)
+		}
+	})
+	t.Run(
+		"Should refuse setup with reduced access and persist only a narrower grant (UT-022, UT-044)",
+		func(t *testing.T) {
+			t.Parallel()
+			target, owner, call := testTarget(t)
+			preparedEntry(t, target, owner, call)
+			ctx := t.Context()
+			grant := call.Admission.Grant
+			grant.Level = config.PermissionModeDenyAll
+			grant.MCPServers.Names = nil
+			grant.Tools.Names = []string{"additional"}
+			call.Grant = &grant
+			check := target.Check
+			target.Check = func(context.Context, *Admission, string) (Check, error) {
+				return Check{WorkspaceID: "project", ProfileID: "default", Setup: true}, nil
+			}
+			if _, err := target.Handle(ctx, owner, start, call, nil); !errors.Is(err, errDenied) {
+				t.Fatal(err)
+			}
+			target.Check = check
+			for range 2 {
+				if _, err := target.Handle(ctx, owner, start, call, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e, err := target.load(ctx, "source", call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := e.admission.Grant
+			if e.row.Phase != starting || len(g.Tools.Names) != 0 || g.Level != grant.Level ||
+				len(g.MCPServers.Names) != 0 {
+				t.Fatalf("grant changed: %+v", g)
+			}
+			grant.Tools.Names = []string{"*"}
+			if grant.valid() {
+				t.Fatal("wildcard in a signed bound")
+			}
+		},
+	)
+	t.Run("Should stage a required file once and retain the original preparation (UT-047)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		body := []byte("content")
+		pack := &call.Admission.Request.Pack
+		pack.Listed = []string{"notes"}
+		pack.Files = []worktree.PackedFile{{Path: "notes", Size: int64(len(body)), Digest: digest(body)}}
+		preparedEntry(t, target, owner, call)
+		ctx := t.Context()
+		call.Grant = &call.Admission.Grant
+		if _, err := target.Handle(ctx, owner, start, call, nil); !errors.Is(err, errMissing) {
+			t.Fatal(err)
+		}
+		call.Part = &Part{Kind: filesPart, Digest: digest(body), Size: int64(len(body))}
+		if _, err := target.Handle(ctx, owner, payload, call, io.LimitReader(bytes.NewReader(body), 2)); err == nil {
+			t.Fatal("partial upload")
+		}
+		for range 2 {
+			if _, err := target.Handle(ctx, owner, payload, call, bytes.NewReader(body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		call.Part.Digest = "changed"
+		if _, err := target.Handle(ctx, owner, payload, call, nil); !errors.Is(err, errInvalid) {
+			t.Fatal(err)
+		}
+		answer, err := target.Handle(ctx, owner, prepare, call, nil)
+		if err != nil || answer.Prepared == nil || answer.Prepared.NeedsBundle {
+			t.Fatalf("prepare: %+v %v", answer, err)
+		}
+		if _, err := target.Handle(ctx, owner, start, call, nil); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should compare each cursor independently (UT-045)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		ctx := t.Context()
+		for id, revision := range map[string]int64{"first": 9, "second": 2} {
+			call.ID = id
+			e := preparedEntry(t, target, owner, call)
+			e.state.Revision = revision
+			next := e.row
+			next.Revision = revision
+			raw, err := encode(&e.state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			next.StateJson = raw
+			if err := target.DB.SaveTargetDelegation(ctx, &e.row, &next); err != nil {
+				t.Fatal(err)
+			}
+		}
+		call.Cursors = map[string]int64{"first": 8, "second": 1}
+		answer, err := target.Handle(ctx, owner, follow, call, nil)
+		if err != nil || len(answer.Changes) != 2 {
+			t.Fatalf("follow: %+v %v", answer, err)
+		}
+		revisions := []int64{answer.Changes[0].Revision, answer.Changes[1].Revision}
+		slices.Sort(revisions)
+		if !slices.Equal(revisions, []int64{2, 9}) {
+			t.Fatal(revisions)
+		}
+	})
+	t.Run("Should reject a disabled skill before child creation (UT-057)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		e.progress.Files = true
+		e.progress.Path = "checkout"
+		ctx := t.Context()
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		target.Check = func(_ context.Context, _ *Admission, path string) (Check, error) {
+			if path != "checkout" {
+				t.Fatalf("unexpected path %s", path)
+			}
+			return Check{}, errDenied
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.state.Status != store.SubagentStatusFailed || got.progress.Child {
+			t.Fatalf("state: %+v %v", got, err)
+		}
+	})
+}
+
+type childRecorder struct {
+	creates, prompts, stops int
+	result                  Result
+}
+
+func (r *childRecorder) Create(context.Context, *Child) error            { r.creates++; return nil }
+func (r *childRecorder) Prompt(context.Context, *Child) error            { r.prompts++; return nil }
+func (r *childRecorder) Observe(context.Context, string) (Result, error) { return r.result, nil }
+func (r *childRecorder) Stop(context.Context, string) error              { r.stops++; return nil }
+func (r *childRecorder) Resume(context.Context, string) error            { return nil }
+
+type directSlots struct{ Slots }
+
+func (directSlots) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}
+
+func TestTargetRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should serialize start and cancel between child creation and prompt admission (UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{}
+		target.Children = child
+		target.Slots = directSlots{}
+		ctx := t.Context()
+		e.progress.Files = true
+		e.progress.Checked = true
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.step(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if child.creates != 1 || child.prompts != 0 || child.stops != 1 {
+			t.Fatalf("unexpected work: %+v", child)
+		}
+	})
+	t.Run("Should reuse the saved identifiers across each target restart (UT-018, UT-046)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		target.Slots = directSlots{}
+		ctx := t.Context()
+		e.progress.Files = true
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			if err := target.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := target.step(ctx, "source", call.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.row.Phase != running || got.row.SessionID != e.row.SessionID ||
+			got.progress.MessageID != e.progress.MessageID ||
+			child.creates != 1 ||
+			child.prompts != 1 {
+			t.Fatalf("restart: %+v %v", child, err)
+		}
+	})
+	t.Run("Should stop only at the 24 hour boundary and retain the session (UT-031)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		now := time.Now().UTC()
+		target.Now = func() time.Time { return now }
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		e.progress.Child = true
+		e.progress.Prompt = true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24*time.Hour - time.Minute)
+		if err := target.advance(ctx, "source", call.ID); err != nil || child.stops != 0 {
+			t.Fatalf("premature stop: %v", err)
+		}
+		now = now.Add(time.Minute)
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || child.stops != 1 || got.row.SessionID != e.row.SessionID ||
+			got.state.Status != store.SubagentStatusCanceled {
+			t.Fatalf("expiry: %+v %v", got, err)
+		}
+	})
+	t.Run("Should retain an earlier result across a stop and restart (UT-020)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusCompleted, Text: "original"}}
+		target.Children = child
+		e.progress.Prompt = true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+				t.Fatal(err)
+			}
+			child.result.Text = "another"
+			if err := target.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result Result
+		if err := decode(row.ResultJson, &result); err != nil || result.Text != "original" || child.stops != 0 {
+			t.Fatalf("result: %+v %v", result, err)
+		}
+	})
+}
+
+func TestTargetRecoveryIsolation(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	bad := preparedEntry(t, target, owner, call)
+	broken := bad.row
+	broken.ProgressJson = "{"
+	if err := target.DB.SaveTargetDelegation(ctx, &bad.row, &broken); err != nil {
+		t.Fatal(err)
+	}
+	call.ID = "second"
+	good := preparedEntry(t, target, owner, call)
+	good.progress.Installing = true
+	good.progress.SetupRuns = 2
+	if err := target.save(ctx, good, starting, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := target.load(ctx, "source", call.ID)
+	if err != nil || got.state.Status != store.SubagentStatusFailed {
+		t.Fatalf("lost recovery after corrupt row: %v %v", got, err)
+	}
+	unlock, err := target.locks.acquire(ctx, "source/"+call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	state, err := target.current(bounded, "source", call.ID, true)
+	if err != nil || state.Revision != got.row.Revision {
+		t.Fatalf("contact blocked by unrelated work: %+v %v", state, err)
+	}
+}
+
+func TestPeerRefusals(t *testing.T) {
+	t.Parallel()
+	if answer := refusal(errors.New("cannot write /private/workspace")); answer.Refusal != "" || answer.Name != "" {
+		t.Fatalf("leaked local error: %+v", answer)
+	}
+	missing := &Refusal{Code: "agent_unavailable", Name: "reviewer"}
+	if answer := refusal(missing); answer.Refusal != missing.Code || answer.Name != missing.Name {
+		t.Fatalf("wrong refusal: %+v", answer)
+	}
+}
+
+type missingChild struct{ childRecorder }
+
+func (*missingChild) Resume(context.Context, string) error { return session.ErrSessionNotFound }
+
+func TestRemovedRemoteChild(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	e := preparedEntry(t, target, owner, call)
+	target.Children = &missingChild{}
+	e.progress.Child = true
+	e.progress.Prompt = true
+	ctx := t.Context()
+	if err := target.save(ctx, e, running, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := target.load(ctx, "source", call.ID)
+	if err != nil || got.row.Phase != settled || got.state.Status != store.SubagentStatusFailed ||
+		got.state.Error == "" {
+		t.Fatalf("missing child: %+v %v", got, err)
+	}
+}
+
+type fullSlots struct{ Slots }
+
+func (fullSlots) TryDelegationSlot(context.Context, string, string, int) (context.Context, func(), error) {
+	return nil, nil, session.ErrAutomaticLimit
+}
+
+func TestTargetSlotWait(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	preparedEntry(t, target, owner, call)
+	call.Grant = &call.Admission.Grant
+	answer, err := target.Handle(ctx, owner, start, call, nil)
+	if err != nil || answer.State == nil || answer.State.WaitingFor != "" {
+		t.Fatalf("premature wait: %+v %v", answer, err)
+	}
+	e, err := target.load(ctx, "source", call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.progress.Files = true
+	e.progress.Checked = true
+	if err := target.save(ctx, e, starting, false); err != nil {
+		t.Fatal(err)
+	}
+	target.Slots = fullSlots{}
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err := target.current(ctx, "source", call.ID, false)
+	if err != nil || state.WaitingFor != "slot" || state.SessionID != "" {
+		t.Fatalf("slot wait: %+v %v", state, err)
+	}
+	target.Slots = directSlots{}
+	child := &childRecorder{}
+	target.Children = child
+	if err := target.advance(ctx, "source", call.ID); err != nil {
+		t.Fatal(err)
+	}
+	state, err = target.current(ctx, "source", call.ID, false)
+	if err != nil || state.WaitingFor != "" || state.Phase != running || child.creates != 1 {
+		t.Fatalf("slot acquired: %+v %v", state, err)
+	}
+}
+
+func TestTargetRetention(t *testing.T) {
+	t.Parallel()
+	target, owner, call := testTarget(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	target.Now = func() time.Time { return now }
+	e := preparedEntry(t, target, owner, call)
+	if err := target.freeze(ctx, e, Result{Status: store.SubagentStatusCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	dir := target.directory(e)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".incoming-1", "files.part"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("data"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := target.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".incoming-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted upload: %v", err)
+	}
+	now = now.Add(30 * 24 * time.Hour)
+	target.AccountLink = func(context.Context, string) error { return computers.ErrOffline }
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || row.SourceUnlinkedAt != "" {
+		t.Fatalf("offline: %+v %v", row, err)
+	}
+	target.AccountLink = func(context.Context, string) error { return computers.ErrNotFound }
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(14*24*time.Hour - time.Second)
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "files.part")); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Second)
+	if err := target.retention(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.DB.TargetDelegation(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
+		t.Fatalf("expired row: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired parts: %v", err)
+	}
+}

@@ -37,6 +37,13 @@ func AuthorizeSessionApproval(
 	if err != nil {
 		return err
 	}
+	bound, err := delegatedApprovalLimit(ctx, actorID, lookup)
+	if err != nil {
+		return err
+	}
+	if bound == "none" {
+		return ErrApprovalOutsideLineage
+	}
 	alwaysOn, err := IsAlwaysOnLineage(ctx, actorID, lookup)
 	if err != nil {
 		return err
@@ -98,6 +105,10 @@ func IsAlwaysOnLineage(
 		}
 		if current == nil {
 			return false, ErrSessionNotFound
+		}
+		if current.Lineage.RemoteSubagentRoot(current.ID) &&
+			current.Lineage.PermissionPolicy.Thaw().DelegationApprovals != "any" {
+			return true, nil
 		}
 		if current.InstanceID != "" {
 			return true, nil
@@ -195,4 +206,41 @@ func authorizeWorkspaceApproval(ctx context.Context, actor, target *Info, access
 		return nil
 	}
 	return ErrApprovalOutsideLineage
+}
+
+// Keep the grant on the remote root even when a local descendant has its own policy.
+func delegatedApprovalLimit(
+	ctx context.Context,
+	id string,
+	lookup func(context.Context, string) (*Info, error),
+) (string, error) {
+	seen := map[string]bool{}
+	for id != "" {
+		if seen[id] {
+			return "", ErrApprovalOutsideLineage
+		}
+		seen[id] = true
+		current, err := lookup(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if current == nil {
+			return "", ErrSessionNotFound
+		}
+		if current.Lineage == nil {
+			break
+		}
+		if current.Lineage.RemoteSubagentRoot(current.ID) {
+			switch current.Lineage.PermissionPolicy.Thaw().DelegationApprovals {
+			case "any":
+				return "any", nil
+			case "once":
+				return "once", nil
+			default:
+				return "none", nil
+			}
+		}
+		id = current.Lineage.ParentSessionID
+	}
+	return "", nil
 }

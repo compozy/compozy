@@ -36,7 +36,7 @@ func FreezePermissionPolicy(policy SessionPermissionPolicy) *FrozenPermissionPol
 
 // An empty list denies access. Keep it separate from inheritance and from an explicit ancestor ceiling.
 func freezeCanonicalPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
-	if policy.AncestorMCPCeiling == nil &&
+	if policy.DelegationApprovals == "" && policy.AncestorMCPCeiling == nil &&
 		!policy.MaterializedTools && !policy.MaterializedMCPServers &&
 		len(policy.Tools) == 0 && len(policy.Skills) == 0 &&
 		len(policy.MCPServers) == 0 && len(policy.WorkspacePaths) == 0 {
@@ -54,7 +54,7 @@ func freezeCanonicalPolicy(policy SessionPermissionPolicy) *FrozenPermissionPoli
 }
 
 func encodeFrozenPolicy(policy SessionPermissionPolicy) *FrozenPermissionPolicy {
-	encoded, err := json.Marshal(policy)
+	encoded, err := marshalStoredPolicy(policy)
 	return &FrozenPermissionPolicy{policy: policy, encoded: string(encoded), err: err}
 }
 
@@ -140,12 +140,15 @@ func (l SessionLineage) MarshalJSON() ([]byte, error) {
 func (l *SessionLineage) UnmarshalJSON(raw []byte) error {
 	var decoded struct {
 		lineageJSON
-		Policy SessionPermissionPolicy `json:"permission_policy"`
+		Policy storedPolicy `json:"permission_policy"`
 	}
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return err
 	}
 	*l = SessionLineage(decoded.lineageJSON)
-	l.PermissionPolicy = freezeCanonicalPolicy(normalizeSessionPermissionPolicyInPlace(decoded.Policy))
+	decoded.Policy.DelegationApprovals = decoded.Policy.Approvals
+	l.PermissionPolicy = freezeCanonicalPolicy(
+		normalizeSessionPermissionPolicyInPlace(decoded.Policy.SessionPermissionPolicy),
+	)
 	return nil
 }

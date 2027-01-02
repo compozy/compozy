@@ -1,0 +1,273 @@
+package delegation
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/compozy/compozy/internal/computers"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/worktree"
+)
+
+func (s *Source) Dispatch(ctx context.Context, id string) error {
+	row, err := s.DB.AttachedDelegation(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.dispatch(ctx, row.DelegationID)
+}
+
+func (s *Source) dispatch(ctx context.Context, id string) error {
+	unlock, err := s.locks.acquire(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	for ctx.Err() == nil {
+		row, err := s.DB.SourceDelegation(ctx, id)
+		if err != nil {
+			return err
+		}
+		if row.Phase == closed {
+			return nil
+		}
+		e, err := loadSend(row)
+		if err != nil {
+			return err
+		}
+		if err := s.retireAttempts(ctx, e); err != nil {
+			return err
+		}
+		if row.Attached == 0 || row.CancelRequestedAt != "" && row.Phase != returning {
+			return s.sendCancel(ctx, e)
+		}
+		switch row.Phase {
+		case admitting:
+			err = s.admit(ctx, e)
+		case sending:
+			err = s.transferAttempt(ctx, e)
+		case starting:
+			return s.start(ctx, e)
+		case running, returning:
+			if e.pending() {
+				return computers.ErrRequestFailed
+			}
+			return nil
+		default:
+			return errInvalid
+		}
+		if errors.Is(err, store.ErrDelegationConflict) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+func (s *Source) admit(ctx context.Context, e *sendEntry) error {
+	g, _, err := s.currentGrant(ctx, e.grant.SessionID, e.row.ComputerID)
+	if err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
+	if err := e.grant.narrow(&g); err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
+	req := e.req.Wire
+	req.Attempt = int(e.row.Attempt)
+	if req.Choice == Automatic && e.transfer.Decision.Reason == computers.AllFull {
+		req.Choice = AllFull
+	}
+	call := Call{ID: e.row.DelegationID, Admission: &Admission{Request: req, Grant: e.grant}}
+	answer, err := s.Client.Send(ctx, e.row.ComputerID, admit, &call, "")
+	if errors.Is(err, computers.ErrNotFound) {
+		return s.reject(ctx, e, removed, false)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		e.transfer.Unanswered++
+		if req.Choice != Named && e.transfer.Unanswered >= 2 {
+			return s.reject(ctx, e, string(computers.NoAnswer), true)
+		}
+		if persist := s.recordContact(ctx, e, err); persist != nil {
+			return persist
+		}
+		return err
+	}
+	if answer.Refusal != "" {
+		return s.reject(ctx, e, answer.Refusal, false)
+	}
+	if answer.State == nil || answer.State.ID != call.ID {
+		return errInvalid
+	}
+	next := e.row
+	next.Phase = sending
+	next.LastContactAt = timestamp(s.Now())
+	return s.save(
+		ctx,
+		e,
+		&next,
+		facts(func(f *RemoteFacts) { f.Connection = connected; f.LastContact = next.LastContactAt }),
+	)
+}
+
+func (s *Source) authorityFailure(ctx context.Context, e *sendEntry, err error) error {
+	if !errors.Is(err, errDenied) && !errors.Is(err, session.ErrSessionNotFound) &&
+		!errors.Is(err, session.ErrSubagentParentNotActive) &&
+		!errors.Is(err, session.ErrSpawnLimitExceeded) {
+		return err
+	}
+	e.attempts = append(e.attempts, attempt{e.row.ComputerID, "not_permitted", true})
+	return s.finish(ctx, e, store.SubagentStatusFailed, "not_permitted")
+}
+
+func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
+	if err := s.sendParts(ctx, e); err != nil {
+		if ctx.Err() != nil || errors.Is(err, store.ErrDelegationConflict) {
+			return err
+		}
+		reason := "file_transfer_failed"
+		if r, ok := errors.AsType[*Refusal](err); ok {
+			reason = r.Code
+		}
+		if _, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
+			reason = "code_too_large"
+		}
+		return s.reject(ctx, e, reason, true)
+	}
+	g, _, err := s.currentGrant(ctx, e.grant.SessionID, e.row.ComputerID)
+	if err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
+	if err := e.grant.narrow(&g); err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
+	next := e.row
+	next.StartSentAt = timestamp(s.Now())
+	next.Phase = starting
+	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) { f.Start = unknown }))
+}
+
+func (s *Source) start(ctx context.Context, e *sendEntry) error {
+	if e.row.StartSentAt == "" {
+		return errInvalid
+	}
+	answer, err := s.Client.Send(ctx, e.row.ComputerID, start, &Call{ID: e.row.DelegationID, Grant: &e.grant}, "")
+	if err != nil {
+		return s.recordContact(ctx, e, err)
+	}
+	if answer.Refusal != "" {
+		e.attempts = append(e.attempts, attempt{e.row.ComputerID, answer.Refusal, true})
+		return s.finish(ctx, e, store.SubagentStatusFailed, answer.Refusal)
+	}
+	return s.apply(ctx, e, answer.State)
+}
+
+func (s *Source) reject(ctx context.Context, e *sendEntry, reason string, pending bool) error {
+	e.attempts = append(e.attempts, attempt{e.row.ComputerID, reason, pending})
+	if e.req.Wire.Choice == Named || e.row.StartSentAt != "" {
+		return s.finish(ctx, e, store.SubagentStatusFailed, reason)
+	}
+	d := e.transfer.Decision
+	state := computers.CandidateState(reason)
+	if pending || state != computers.AutomaticLimitReached || d.Reason == computers.AllFull {
+		state = computers.NoAnswer
+	}
+	for {
+		next, err := computers.RetryPlacement(d, state)
+		if err != nil {
+			return s.finish(ctx, e, store.SubagentStatusFailed, "no_eligible_computer")
+		}
+		if next.Chosen.ComputerID != computers.LocalID {
+			return s.retarget(ctx, e, &next)
+		}
+		err = s.local(ctx, e, &next)
+		if !errors.Is(err, session.ErrAutomaticLimit) {
+			return err
+		}
+		d = next
+		state = computers.AutomaticLimitReached
+	}
+}
+
+func (s *Source) retarget(ctx context.Context, e *sendEntry, d *computers.PlacementDecision) error {
+	next := e.row
+	next.Attempt++
+	next.ComputerID = string(d.Chosen.ComputerID)
+	next.Phase = admitting
+	e.transfer = transfer{Decision: *d, Files: e.transfer.Files}
+	return s.save(ctx, e, &next, func(r *store.SessionSubagent) error { return place(r, &e.req, d) })
+}
+
+func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.PlacementDecision) error {
+	next := e.row
+	next.Attached = 0
+	next.Phase = admitting
+	if !e.pending() {
+		next.Phase = closed
+	}
+	if d.Chosen.State == computers.Available {
+		slot, err := s.Slots.ReserveSlot(
+			session.SlotRequest{Owner: "local", RequestID: next.DelegationID, Attempt: int(next.Attempt) + 1},
+			d.Chosen.Limit,
+		)
+		if err != nil {
+			return err
+		}
+		ctx = session.WithSubagentSlot(ctx, slot, d.Chosen.Limit)
+		defer func() {
+			if e.row.Attached != 0 {
+				_ = s.Slots.ReleaseSlot(slot.Owner, slot.ID)
+			}
+		}()
+	}
+	g := &e.grant
+	req := session.SubagentRequest{
+		Caller:         e.req.Local,
+		Target:         e.req.Wire.Runtime,
+		Isolation:      session.SubagentIsolationWorktree,
+		BaseRef:        e.req.Wire.Head,
+		PermissionMode: g.Level,
+		Narrowing: &session.SubagentPermissionNarrowing{
+			Tools: slices.Clone(
+				g.Tools.Names,
+			),
+			Skills:     slices.Clone(g.Skills.Names),
+			MCPServers: slices.Clone(g.MCPServers.Names),
+		},
+	}
+	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() error {
+		e.transfer.Decision = *d
+		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error { return place(r, &e.req, d) })
+	})
+	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
+		return s.finish(ctx, e, store.SubagentStatusFailed, "local_admission_failed")
+	}
+	return err
+}
+
+// Register before the reread so a concurrent stop either cancels the transfer or prevents it.
+func (s *Source) transferAttempt(ctx context.Context, e *sendEntry) error {
+	transferCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	id := e.row.DelegationID
+	s.transfers.Store(id, cancel)
+	defer s.transfers.Delete(id)
+	current, err := s.DB.SourceDelegation(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.UpdatedAt != e.row.UpdatedAt || current.CancelRequestedAt != "" || current.Attached == 0 {
+		return store.ErrDelegationConflict
+	}
+	err = s.transferAndCommit(transferCtx, e)
+	if transferCtx.Err() != nil && ctx.Err() == nil {
+		return store.ErrDelegationConflict
+	}
+	return err
+}

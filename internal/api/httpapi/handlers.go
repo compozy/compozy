@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
@@ -138,6 +139,7 @@ type handlerConfig struct {
 
 // Handlers expose request/response and SSE endpoints for the Compozy API.
 type Handlers struct {
+	delegationPeer http.Handler
 	*core.BaseHandlers
 	staticFS        fs.FS
 	hostedCloudMeta []byte

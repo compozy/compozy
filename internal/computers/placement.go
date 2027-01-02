@@ -47,6 +47,13 @@ type PlacementDecision struct {
 	Candidates []PlacementCandidate
 }
 
+func (d PlacementDecision) Cause() string {
+	if d.Reason == "local_pressure" {
+		return string(d.Local().State)
+	}
+	return ""
+}
+
 func (d PlacementDecision) Local() PlacementCandidate {
 	for _, c := range d.Candidates {
 		if c.ComputerID == LocalID {
@@ -351,4 +358,9 @@ func ProbeState(status int, err error) CandidateState {
 	default:
 		return ""
 	}
+}
+
+// RetryPlacement selects again without acquiring a second slot before peer admission.
+func RetryPlacement(previous PlacementDecision, state CandidateState) (PlacementDecision, error) {
+	return refuse(PlacementRequest{}, previous, state)
 }

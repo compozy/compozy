@@ -1,0 +1,156 @@
+package delegation
+
+import (
+	"context"
+	"errors"
+	"os"
+	"time"
+
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+)
+
+func (t *Target) follow(ctx context.Context, source string, cursors map[string]int64) (Answer, error) {
+	if len(cursors) == 0 || len(cursors) > 256 {
+		return Answer{}, errInvalid
+	}
+	wait := time.NewTimer(25 * time.Second)
+	defer wait.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	first := true
+	for {
+		var answer Answer
+		for id, revision := range cursors {
+			if revision < 0 || !validID.MatchString(id) {
+				return Answer{}, errInvalid
+			}
+			state, err := t.current(ctx, source, id, first)
+			if errors.Is(err, store.ErrDelegationNotFound) {
+				answer.Changes = append(answer.Changes, State{ID: id, Phase: "missing"})
+				continue
+			}
+			if err != nil {
+				return Answer{}, err
+			}
+			if state.Revision > revision {
+				answer.Changes = append(answer.Changes, state)
+			}
+		}
+		if len(answer.Changes) > 0 {
+			return answer, nil
+		}
+		first = false
+		select {
+		case <-ctx.Done():
+			return Answer{}, ctx.Err()
+		case <-wait.C:
+			return answer, nil
+		case <-tick.C:
+		}
+	}
+}
+
+func (t *Target) current(ctx context.Context, source, id string, contact bool) (State, error) {
+	if contact {
+		if err := t.DB.TouchTargetDelegation(ctx, source, id, timestamp(t.Now())); err != nil {
+			return State{}, err
+		}
+	}
+	row, err := t.DB.TargetDelegation(ctx, source, id)
+	if err != nil {
+		return State{}, err
+	}
+	var state State
+	err = decode(row.StateJson, &state)
+	return state, err
+}
+
+func (t *Target) tombstone(ctx context.Context, source, id string) (Answer, error) {
+	now := timestamp(t.Now())
+	state := State{ID: id, Phase: closed, Revision: 1, Status: store.SubagentStatusCanceled}
+	raw, err := encode(&state)
+	if err != nil {
+		return Answer{}, err
+	}
+	row := store.TargetDelegation{SourceComputerID: source, DelegationID: id, Phase: closed, StateJson: raw,
+		Revision: 1, CancelRequestedAt: now, LastSeenAt: now, CreatedAt: now, UpdatedAt: now}
+	return Answer{State: &state}, t.DB.InsertTargetDelegation(ctx, &row)
+}
+func (t *Target) stop(ctx context.Context, e *entry) (Answer, error) {
+	if e.row.Phase == closed || e.row.Phase == settled {
+		return Answer{State: &e.state}, nil
+	}
+	if e.row.CancelRequestedAt == "" {
+		row := e.row
+		row.CancelRequestedAt = timestamp(t.Now())
+		row.UpdatedAt = row.CancelRequestedAt
+		if err := t.DB.SaveTargetDelegation(ctx, &e.row, &row); err != nil {
+			return Answer{}, err
+		}
+		e.row = row
+	}
+	if err := t.release(e); err != nil {
+		return Answer{}, err
+	}
+	if e.row.Phase == reserved || e.row.Phase == received {
+		if err := t.removeParts(ctx, e); err != nil {
+			return Answer{}, err
+		}
+		e.state.Status = store.SubagentStatusCanceled
+		return Answer{State: &e.state}, t.save(ctx, e, closed, false)
+	}
+	if e.row.Phase == starting && !e.progress.Child && e.progress.Checked {
+		if reader, ok := t.Children.(interface {
+			Exists(context.Context, *Child) (bool, error)
+		}); ok {
+			exists, err := reader.Exists(ctx, e.child())
+			if err != nil {
+				return Answer{}, err
+			}
+			e.progress.Child = exists
+		}
+	}
+	if e.row.Phase == starting && !e.progress.Child && !e.progress.Prompt {
+		if _, active := t.materializing.Load(e.row.SourceComputerID + "/" + e.row.DelegationID); active {
+			return Answer{State: &e.state}, nil
+		}
+		if e.progress.Checkout || t.Trees != nil {
+			if err := t.rollback(ctx, e); err != nil {
+				return Answer{}, err
+			}
+		}
+		if err := t.removeParts(ctx, e); err != nil {
+			return Answer{}, err
+		}
+		return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
+	}
+	if e.progress.Prompt {
+		result, err := t.Children.Observe(ctx, e.row.SessionID)
+		if errors.Is(err, session.ErrSessionNotFound) {
+			return Answer{State: &e.state}, t.childError(ctx, e, err)
+		}
+		if err != nil {
+			return Answer{}, err
+		}
+		if store.IsSubagentStatusTerminal(result.Status) {
+			return Answer{State: &e.state}, t.freeze(ctx, e, result)
+		}
+	}
+	if err := t.Children.Stop(ctx, e.row.SessionID); err != nil {
+		return Answer{}, err
+	}
+	return Answer{State: &e.state}, t.freeze(ctx, e, Result{Status: store.SubagentStatusCanceled})
+}
+func (t *Target) removeParts(ctx context.Context, e *entry) error {
+	if e.progress.MessageID != "" && t.Trees != nil && (e.prepared.NeedsBundle || len(e.prepared.KnownCommits) > 0) {
+		ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+		if err != nil {
+			return err
+		}
+		if err := t.Trees.DropSubagentPins(ctx, ws.Root, e.progress.MessageID); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(t.directory(e))
+}

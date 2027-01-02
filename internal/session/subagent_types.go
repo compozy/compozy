@@ -92,8 +92,10 @@ type SubagentHandoff struct {
 
 // SubagentRequest is one delegation request.
 type SubagentRequest struct {
-	Files        []string `json:",omitzero"`
-	ReturnFiles  []string `json:",omitzero"`
+	Remote       *RemoteTarget `json:"-"`
+	Computer     string        `json:",omitzero"`
+	Files        []string      `json:",omitzero"`
+	ReturnFiles  []string      `json:",omitzero"`
 	fileManifest string
 
 	SignalKeys []string `json:"-"`

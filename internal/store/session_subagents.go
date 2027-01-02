@@ -160,6 +160,8 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
+	PlacementJSON  string `json:"-"`
+	RemoteJSON     string `json:"-"`
 	FilesJSON      string `json:"-"`
 	FileReturnJSON string `json:"-"`
 	// PriorSubagentID is admission-only provenance; repair cannot reconstruct it.

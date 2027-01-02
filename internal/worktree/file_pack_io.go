@@ -259,8 +259,8 @@ func (s *Service) loadPack(
 		if err != nil {
 			return nil, installPathError(name, err)
 		}
-		if int64(len(data)) != pack.Files[i].Size || fmt.Sprintf("%x", sha256.Sum256(data)) != pack.Files[i].Digest {
-			return nil, fmt.Errorf("worktree: packed file %s changed", name)
+		if err := verifyPackEntry(pack.Files[i], data); err != nil {
+			return nil, err
 		}
 		contents[i] = data
 		total += int64(len(data))

@@ -1,0 +1,121 @@
+package worktree
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
+)
+
+type delegationSetupKey struct{}
+type delegationSetup struct {
+	fullAccess bool
+	pack       *FilePack
+}
+
+func (s *Service) RunDelegationSetup(ctx context.Context, workspace, id string, fullAccess bool, pack *FilePack) error {
+	ctx = context.WithValue(ctx, delegationSetupKey{}, delegationSetup{fullAccess, pack})
+	state, detail, err := s.RunDeferredSetup(ctx, workspace, id)
+	if err != nil {
+		return err
+	}
+	if state == SetupFailed {
+		return fmt.Errorf("worktree: setup failed: %s", detail)
+	}
+	return nil
+}
+
+func (s *Service) DelegationWorkspace(ctx context.Context, workspace, profile string) (Workspace, error) {
+	return s.resolveProfileWorkspace(ctx, workspace, profile)
+}
+
+// The signed manifest supplies all names and lengths. The stream contains only file bytes.
+func PackSize(pack *FilePack) (int64, error) {
+	if err := validateFilePack(pack); err != nil {
+		return 0, err
+	}
+	if len(pack.ReturnFiles) > MaxPackPaths {
+		return 0, fileLimit(int64(len(pack.ReturnFiles)), MaxPackPaths, packPathUnit)
+	}
+	for _, name := range pack.ReturnFiles {
+		if !safePackName(name) {
+			return 0, fileDenied(name, packOutside)
+		}
+	}
+	var size int64
+	for _, entry := range pack.Files {
+		if entry.Size < 0 || entry.Size > MaxPackBytes-size {
+			return 0, fileLimit(size+entry.Size, MaxPackBytes, packByteUnit)
+		}
+		size += entry.Size
+	}
+	return size, nil
+}
+
+func WritePack(ctx context.Context, out io.Writer, pack *FilePack) (err error) {
+	if _, err := PackSize(pack); err != nil {
+		return err
+	}
+	root, err := fileutil.OpenDirectory(pack.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	var used int64
+	for _, entry := range pack.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		data, err := readPackFile(root, entry.Path, used)
+		if err != nil {
+			return err
+		}
+		if err := verifyPackEntry(entry, data); err != nil {
+			return err
+		}
+		if _, err := out.Write(data); err != nil {
+			return err
+		}
+		used += entry.Size
+	}
+	return nil
+}
+
+func verifyPackEntry(entry PackedFile, data []byte) error {
+	if int64(len(data)) != entry.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != entry.Digest {
+		return fmt.Errorf("worktree: packed file %s changed", entry.Path)
+	}
+	return nil
+}
+
+func ReadPack(ctx context.Context, in io.Reader, pack *FilePack) error {
+	if _, err := PackSize(pack); err != nil {
+		return err
+	}
+	contents := make([][]byte, len(pack.Files))
+	for i, entry := range pack.Files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		contents[i] = make([]byte, entry.Size)
+		if _, err := io.ReadFull(in, contents[i]); err != nil {
+			return err
+		}
+		if err := verifyPackEntry(entry, contents[i]); err != nil {
+			return err
+		}
+	}
+	if n, err := io.Copy(io.Discard, io.LimitReader(in, 1)); err != nil || n != 0 {
+		return errors.Join(err, errors.New("worktree: unexpected file data"))
+	}
+	return writeFilePack(ctx, pack, contents, true)
+}
+
+func delegationSetupAllowed(ctx context.Context, command string) bool {
+	opts, ok := ctx.Value(delegationSetupKey{}).(delegationSetup)
+	return !ok || opts.fullAccess || strings.TrimSpace(command) == ""
+}

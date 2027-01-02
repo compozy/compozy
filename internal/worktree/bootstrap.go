@@ -234,6 +234,9 @@ func (s *Service) runSetup(
 ) (SetupState, string) {
 	settings, root := s.worktreeSettings(workspace)
 	command := strings.TrimSpace(settings.SetupCommand)
+	if !delegationSetupAllowed(ctx, command) {
+		return SetupFailed, "The setup command requires full access."
+	}
 	if command == "" {
 		return SetupNone, ""
 	}

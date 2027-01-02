@@ -3869,7 +3869,7 @@ func assertPreserveNativeSubagentMigration(parentCtx context.Context, t *testing
 	row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
 	want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
 	if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
-		row.FilesJSON != "" || row.FileReturnJSON != "" ||
+		row.PlacementJSON != "" || row.RemoteJSON != "" || row.FilesJSON != "" || row.FileReturnJSON != "" ||
 		row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
 		t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
 	}
@@ -5259,6 +5259,14 @@ func TestGlobalDBProjectDeclarationMigration(t *testing.T) {
 		if rows, err := db.ListProjectApprovals(ctx, other, ws); err != nil || len(rows) != 0 {
 			t.Fatalf("revoked=%v, %v", rows, err)
 		}
+	})
+}
+
+func TestGlobalDBDelegationMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve local subagents and their identity without a remote owner (IT-021)", func(t *testing.T) {
+		t.Parallel()
+		assertPreserveNativeSubagentMigration(t.Context(), t, "00297_schema.sql")
 	})
 }
 

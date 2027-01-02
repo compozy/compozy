@@ -50,6 +50,9 @@ func resolveSpawnGovernance(parent *Info, lookup spawnGovernanceLookup) (spawnGo
 		depth++
 		lineage := store.NormalizeSessionLineage(current.ID, current.Lineage)
 		parentID := strings.TrimSpace(lineage.ParentSessionID)
+		if lineage.RemoteSubagentRoot(currentID) {
+			depth += lineage.SpawnDepth - 1
+		}
 		if parentID == "" {
 			return spawnGovernance{depth: depth, rootID: currentID}, nil
 		}

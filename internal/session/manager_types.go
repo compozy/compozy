@@ -29,6 +29,7 @@ import (
 
 // CreateOpts defines the inputs required to create a new session.
 type CreateOpts struct {
+	remoteDelegation  bool
 	ComputerPlacement store.ComputerPlacement `json:"-"`
 	Creator           Creator                 `json:"-"`
 	// InstanceID is supplied only by the daemon's instance service.

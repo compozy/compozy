@@ -162,6 +162,10 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.replay(ctx, &row)
 	}
+	if req.Remote != nil {
+		unlock()
+		return s.acceptRemote(ctx, &req, &row)
+	}
 	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
 	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
 	unlock()
@@ -405,6 +409,12 @@ func (s *subagentService) wait(
 		if err != nil {
 			return Subagent{}, err
 		}
+		if remoteSlotWait(&current) {
+			if err := s.UpgradeWakePolicy(ctx, row.ID); err != nil {
+				return Subagent{}, err
+			}
+			return s.Get(ctx, row.WorkspaceID, row.ID)
+		}
 		if store.IsSubagentStatusTerminal(current.Status) || current.Delivery == store.SubagentDeliveryDisposed ||
 			current.Delivery == "held" {
 			if current.Status == store.SubagentStatusInterrupted && current.ChildSessionID == nil &&
@@ -462,6 +472,17 @@ func (s *subagentService) reserveDelegation(
 		RuntimeEffort: target.ReasoningEffort, RuntimeSpeed: target.Speed, Depth: depth + 1,
 		Status: store.SubagentStatusQueued, WorkState: store.SubagentWorkStateWorking,
 		WakePolicy: policyName, Delivery: store.SubagentDeliveryNone, CreatedAt: now, UpdatedAt: now,
+	}
+	if req.Remote != nil {
+		if s.remote == nil {
+			return store.SessionSubagent{}, false, ErrSubagentTargetUnavailable
+		}
+		to := *req.Remote
+		req.Remote = nil
+		req.Target = target
+		to.Request = req
+		to.Prompt = s.firstPrompt(ctx, &row, req.Task)
+		return s.remote.Begin(ctx, &row, to)
 	}
 	return s.store.ReserveSubagent(ctx, &row)
 }

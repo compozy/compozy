@@ -17,6 +17,10 @@ import (
 	"github.com/compozy/compozy/internal/tools/builtin"
 )
 
+func WithDelegationPeer(peer http.Handler) Option {
+	return func(s *Server) { s.delegationPeer = peer }
+}
+
 func WithRemoteHost(service core.RemoteHostService) Option {
 	return func(server *Server) { server.remote = service }
 }
@@ -45,6 +49,15 @@ func (r *RemoteRoutes) Group(path string, scope remoteproto.Scope, middleware ..
 	return group
 }
 
+// DelegationHandlers resolves capacity with the same catalogs and profile as the peer router.
+func DelegationHandlers(opts ...Option) *core.BaseHandlers {
+	server := &Server{}
+	applyOptions(server, opts)
+	server.applyDefaults()
+	server.configureAddress()
+	return newHandlers(server.handlerConfig(nil)).BaseHandlers
+}
+
 // NewRemoteOperatorHandler uses the same dependencies as the local HTTP API.
 // The remote host authenticates the request and owns its lifetime before dispatch.
 func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
@@ -53,6 +66,7 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 	server.applyDefaults()
 	server.configureAddress()
 	handlers := newHandlers(server.handlerConfig(nil))
+	handlers.delegationPeer = server.delegationPeer
 	handlers.Browser = server.browser
 	handlers.BrowserLogins = server.browserLogins
 	return newRemoteOperatorRouter(handlers, browser)
@@ -71,6 +85,12 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		registerOperatorRoutes(operator, handlers)
 		registerSignedOutOperatorRoutes(operator, handlers)
 		if !browser {
+			if handlers.delegationPeer != nil {
+				peer := operator.group("/remote/delegations", remoteproto.ScopeSessions)
+				for _, operation := range []string{"admit", "prepare", "payload", "start", "follow", "cancel"} {
+					peer.POST("/"+operation, RequireScope(remoteproto.ScopeFilesW), gin.WrapH(handlers.delegationPeer))
+				}
+			}
 			operator.group("", remoteproto.ScopeSessions).POST(core.MonitorSessionsPath, handlers.RemoteMonitorSessions)
 			operator.group("", remoteproto.ScopeTerminal).
 				POST(core.MonitorTerminalsPath, handlers.RemoteMonitorTerminals)

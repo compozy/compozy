@@ -48,7 +48,8 @@ func (s *Service) runDeferredSetup(ctx context.Context, workspace Workspace, com
 	if err := s.setPending(ctx, item, PhaseSetup); err != nil {
 		return err
 	}
-	if err := s.completeBootstrap(ctx, workspace, item, true, true, nil); err != nil {
+	opts, _ := ctx.Value(delegationSetupKey{}).(delegationSetup)
+	if err := s.completeBootstrap(ctx, workspace, item, true, true, opts.pack); err != nil {
 		return err
 	}
 	s.invalidateDiscovery(workspace.ID)

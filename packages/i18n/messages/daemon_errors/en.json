@@ -1,4 +1,6 @@
 {
+    "daemon_errors_computer_requires_worktree": "A subagent on another computer needs its own worktree. Set isolation to \"worktree\".",
+    "daemon_errors_computer_not_transitive": "A subagent on another computer can delegate only on that computer.",
     "daemon_errors_project_no_origin": "Add a Git remote named origin to this project first.",
     "daemon_errors_computer_not_ready": "Enable local agents on the other computer first.",
     "daemon_errors_session_create_unconfirmed": "The computer did not confirm the new session. Check its sessions before you try again.",

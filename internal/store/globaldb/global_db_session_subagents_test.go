@@ -2518,3 +2518,161 @@ func TestSubagentFailureAttention(t *testing.T) {
 		}
 	})
 }
+
+func TestRemoteSubagentOwnership(t *testing.T) {
+	t.Parallel()
+	t.Run("Should fence concurrent writes and keep settled facts during return retries (UT-054)", func(t *testing.T) {
+		t.Parallel()
+		db, ws, parent, now := subagentFixture(t)
+		ctx := t.Context()
+		at := store.FormatTimestamp(now)
+		row := store.SessionSubagent{ID: "remote", WorkspaceID: ws, ParentSessionID: parent, ParentTurnID: "turn",
+			Depth: 1, Origin: store.SubagentOriginDelegated, WakePolicy: store.SubagentWakePolicySettledOnly,
+			RequestFingerprint: "original", IdempotencyKey: "same", PendingTask: new("task")}
+		old := store.SourceDelegation{DelegationID: "first", Attached: 1, ComputerID: "target", SubagentID: row.ID,
+			Phase: "admitting", CreatedAt: at, UpdatedAt: at, LastContactAt: at, RequestJson: "original"}
+		if _, _, err := db.ReserveRemoteSubagent(ctx, &row, &old); err != nil {
+			t.Fatal(err)
+		}
+		next := old
+		next.RequestJson = "different"
+		if err := db.SaveSourceDelegation(ctx, &old, &next, nil); !errors.Is(err, store.ErrDelegationConflict) {
+			t.Fatal(err)
+		}
+		next = old
+		if err := db.SaveSourceDelegation(ctx, &old, &next, func(r *store.SessionSubagent) error {
+			r.Status = store.SubagentStatusCompleted
+			r.SettledAt = &now
+			r.Result = new("final")
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		stale := old
+		if err := db.SaveSourceDelegation(ctx, &old, &stale, nil); !errors.Is(err, store.ErrDelegationConflict) {
+			t.Fatal(err)
+		}
+		retry := next
+		if err := db.SaveSourceDelegation(ctx, &next, &retry, func(r *store.SessionSubagent) error {
+			r.Status = store.SubagentStatusRunning
+			r.Result = nil
+			r.RemoteJSON = "{}"
+			r.FileReturnJSON = "[]"
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := db.GetSubagent(ctx, ws, row.ID)
+		if err != nil || got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "final" ||
+			got.PendingTask != nil || got.RemoteJSON != "{}" || got.FileReturnJSON != "[]" {
+			t.Fatalf("retry: %+v %v", got, err)
+		}
+		detached := retry
+		detached.Attached = 0
+		if err := db.SaveSourceDelegation(ctx, &retry, &detached, nil); err != nil {
+			t.Fatal(err)
+		}
+		sent := detached
+		sent.StartSentAt = at
+		if err := db.SaveSourceDelegation(ctx, &detached, &sent, nil); !errors.Is(err, store.ErrDelegationConflict) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should keep accepted target facts immutable (UT-054)", func(t *testing.T) {
+		t.Parallel()
+		db, _, _, now := subagentFixture(t)
+		at := store.FormatTimestamp(now)
+		old := store.TargetDelegation{
+			SourceComputerID: "source",
+			DelegationID:     "id",
+			Phase:            "settled",
+			RequestJson:      "request",
+			PreparedJson:     "prepared",
+			ResultJson:       "result",
+			CreatedAt:        at,
+			UpdatedAt:        at,
+			LastSeenAt:       at,
+		}
+		ctx := t.Context()
+		if err := db.InsertTargetDelegation(ctx, &old); err != nil {
+			t.Fatal(err)
+		}
+		for _, change := range []func(*store.TargetDelegation){
+			func(r *store.TargetDelegation) { r.RequestJson = "new" },
+			func(r *store.TargetDelegation) { r.PreparedJson = "new" },
+			func(r *store.TargetDelegation) { r.ResultJson = "new" },
+		} {
+			next := old
+			change(&next)
+			if err := db.SaveTargetDelegation(ctx, &old, &next); !errors.Is(err, store.ErrDelegationConflict) {
+				t.Fatal(err)
+			}
+		}
+		next := old
+		if err := db.SaveTargetDelegation(ctx, &old, &next); err != nil {
+			t.Fatal(err)
+		}
+		stale := old
+		if err := db.SaveTargetDelegation(ctx, &old, &stale); !errors.Is(err, store.ErrDelegationConflict) {
+			t.Fatal(err)
+		}
+	})
+	t.Run(
+		"Should reject a late write after deletion and a new admission with the same key (UT-054)",
+		func(t *testing.T) {
+			t.Parallel()
+			db, ws, parent, now := subagentFixture(t)
+			ctx := t.Context()
+			row := store.SessionSubagent{
+				ID:                 "remote",
+				WorkspaceID:        ws,
+				ParentSessionID:    parent,
+				ParentTurnID:       "turn",
+				Depth:              1,
+				Origin:             store.SubagentOriginDelegated,
+				WakePolicy:         store.SubagentWakePolicySettledOnly,
+				RequestFingerprint: "original",
+				IdempotencyKey:     "same",
+			}
+			at := store.FormatTimestamp(now)
+			first := store.SourceDelegation{
+				DelegationID:  "first",
+				Attached:      1,
+				ComputerID:    "target",
+				SubagentID:    row.ID,
+				Phase:         "admitting",
+				CreatedAt:     at,
+				UpdatedAt:     at,
+				LastContactAt: at,
+			}
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &first); err != nil || !created {
+				t.Fatalf("reserve: %v %v", created, err)
+			}
+			second := first
+			second.DelegationID = "second"
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &second); err != nil || created {
+				t.Fatalf("replay: %v %v", created, err)
+			}
+			if err := db.DeleteSubagent(ctx, ws, row.ID); err != nil {
+				t.Fatal(err)
+			}
+			old, err := db.SourceDelegation(ctx, first.DelegationID)
+			if err != nil || old.Attached != 0 || old.CancelRequestedAt == "" {
+				t.Fatalf("pending stop: %+v %v", old, err)
+			}
+			if _, created, err := db.ReserveRemoteSubagent(ctx, &row, &second); err != nil || !created {
+				t.Fatalf("new admission: %v %v", created, err)
+			}
+			if err := db.SaveSourceDelegation(ctx, &first, &first, func(*store.SessionSubagent) error {
+				t.Fatal("late reply reached new admission")
+				return nil
+			}); !errors.Is(err, store.ErrDelegationConflict) {
+				t.Fatalf("late reply: %v", err)
+			}
+			owner, err := db.AttachedDelegation(ctx, row.ID)
+			if err != nil || owner.DelegationID != second.DelegationID {
+				t.Fatalf("owner: %+v %v", owner, err)
+			}
+		},
+	)
+}

@@ -22773,3 +22773,41 @@ func TestNativePlacementReach(t *testing.T) {
 		}
 	})
 }
+
+type subagentAuthoritySessions struct {
+	*apitest.StubSessionManager
+	policy store.SessionPermissionPolicy
+}
+
+func (s *subagentAuthoritySessions) EffectiveMCPAuthority(
+	context.Context,
+	string,
+) (store.SessionPermissionPolicy, error) {
+	p := s.policy
+	p.MCPServers = store.BoundMCPServers(p, []string{"linear"})
+	return p, nil
+}
+
+func TestNativeSubagentInheritedServers(t *testing.T) {
+	t.Parallel()
+	sessions := &subagentAuthoritySessions{
+		StubSessionManager: &apitest.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+			return &session.Info{ID: "parent", EffectivePermissions: "approve-reads"}, nil
+		}},
+	}
+	n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+	req := session.SubagentRequest{Narrowing: &session.SubagentPermissionNarrowing{MCPServers: []string{"linear"}}}
+	sessions.policy.MCPServersMode = store.PermissionInherit
+	if err := n.validateSubagentPermissions(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	sessions.policy.MCPServersMode = store.PermissionList
+	if err := n.validateSubagentPermissions(t.Context(), req); err == nil {
+		t.Fatal("UT-052: explicit empty list permitted a server")
+	}
+	sessions.policy.MCPServersMode = store.PermissionInherit
+	sessions.policy.AncestorMCPCeiling = new([]string{})
+	if err := n.validateSubagentPermissions(t.Context(), req); err == nil {
+		t.Fatal("UT-052: empty ancestor ceiling permitted a server")
+	}
+}

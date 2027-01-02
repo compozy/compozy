@@ -179,6 +179,9 @@ func requestBodyLimitMiddlewareWithUploadLimits(maxBytes int64, uploadLimits map
 			// Maximum configured bundle and transcript, plus the bounded multipart envelope.
 			limit = (2 << 30) + (64 << 20) + (4 << 20)
 		}
+		if c.Request.Method == http.MethodPost && c.FullPath() == "/api/remote/delegations/payload" {
+			limit = 2 << 30
+		}
 		if c.Request.ContentLength > limit {
 			core.RespondError(c, http.StatusRequestEntityTooLarge, errRequestBodyTooLarge, false)
 			c.Abort()

@@ -229,7 +229,7 @@ func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 }
 
 func httpRemoteAccessOptions(deps *RuntimeDeps) []httpapi.Option {
-	options := []httpapi.Option{}
+	options := []httpapi.Option{httpapi.WithDelegationPeer(deps.DelegationPeer)}
 	options = append(options, httpapi.WithMigrationNoticeStore(deps.MigrationNotices))
 	if deps.Ingress != nil {
 		options = append(options, httpapi.WithIngressService(deps.Ingress))
