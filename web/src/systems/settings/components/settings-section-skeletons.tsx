@@ -308,6 +308,17 @@ function ComputersSkeleton() {
   );
 }
 
+function DesktopAppsSkeleton() {
+  return (
+    <SettingsPageSkeleton testId={pageTestId("desktop-apps")}>
+      <SettingsGroupSkeleton rows={[{ id: "enabled", control: "switch" }]} />
+      <SettingsGroupSkeleton>
+        <EmptyPanelSkeleton descriptionLines={1} />
+      </SettingsGroupSkeleton>
+    </SettingsPageSkeleton>
+  );
+}
+
 function PaletteSkeleton() {
   return (
     <SettingsPageSkeleton testId={pageTestId("palette")}>
@@ -446,6 +457,7 @@ const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   mcp: McpSkeleton,
   automation: AutomationSkeleton,
   computers: ComputersSkeleton,
+  "desktop-apps": DesktopAppsSkeleton,
   gateway: ComputersSkeleton,
   attention: AttentionSkeleton,
   observability: ObservabilitySkeleton,

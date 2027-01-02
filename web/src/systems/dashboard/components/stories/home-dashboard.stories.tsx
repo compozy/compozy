@@ -228,13 +228,19 @@ export const WorkingNowPartial: Story = {
   args: { workingNowStatus: "partial" },
 };
 
-/** Fresh install: the overview reports no work at all, so the seven zones give way to one start. */
+/** Fresh install: the overview reports no work at all, so the seven zones give way to one small task. */
 export const FirstRun: Story = {
   render: () => (
     <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
       <div className="mx-auto flex w-full max-w-[1240px] flex-col px-9 pt-6 pb-20">
         <HomePageMeta today={new Date(STORY_NOW)} workspaceName="launch-hq" />
-        <HomeFirstRun workspaceName="launch-hq" />
+        <HomeFirstRun
+          target={{
+            scope: { profile: "default", workspace: "ws-launch-hq" },
+            projectName: "launch-hq",
+          }}
+          workspaceName="launch-hq"
+        />
       </div>
     </SessionCreateProvider>
   ),

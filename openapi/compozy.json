@@ -2760,6 +2760,19 @@
           "last_wake_at": {
             "type": "string"
           },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "main_session_id": {
             "type": "string"
           },
@@ -10569,6 +10582,7 @@
               "/settings/browser",
               "/settings/computers",
               "/settings/defaults",
+              "/settings/desktop-apps",
               "/settings/extensions",
               "/settings/gateway",
               "/settings/general",
@@ -14536,6 +14550,9 @@
       },
       "CreateJobRequest": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
           "agent_name": {
             "maxLength": 106,
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
@@ -14773,6 +14790,9 @@
       },
       "CreateTriggerRequest": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
           "agent_name": {
             "maxLength": 106,
             "pattern": "^(?:|[a-z][a-z0-9_-]{0,105})$",
@@ -24254,6 +24274,12 @@
       },
       "JobPayload": {
         "properties": {
+          "action_id": {
+            "type": "string"
+          },
+          "action_linked_by": {
+            "type": "string"
+          },
           "agent_name": {
             "type": "string"
           },
@@ -24781,6 +24807,45 @@
           "extension",
           "kind",
           "title"
+        ],
+        "type": "object"
+      },
+      "LimitFallbackPayload": {
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/LimitFallbackRoute"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/LimitFallbackRoute"
+          },
+          "until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "reason",
+          "to"
+        ],
+        "type": "object"
+      },
+      "LimitFallbackRoute": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
         ],
         "type": "object"
       },
@@ -48854,6 +48919,19 @@
               }
             ]
           },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "lineage": {
             "oneOf": [
               {
@@ -49957,11 +50035,19 @@
       },
       "SessionQuotaWaitPayload": {
         "properties": {
+          "all_limited": {
+            "type": "boolean"
+          },
           "attempt": {
             "type": "integer"
           },
           "message_waiting": {
             "type": "boolean"
+          },
+          "next_selection_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           },
           "provider": {
             "type": "string"
@@ -51326,6 +51412,19 @@
               "stopped"
             ],
             "type": "string"
+          },
+          "limit_fallback": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LimitFallbackPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "lineage": {
             "oneOf": [
@@ -65477,6 +65576,10 @@
       },
       "UpdateJobRequest": {
         "properties": {
+          "action_id": {
+            "nullable": true,
+            "type": "string"
+          },
           "clear_expires_at": {
             "type": "boolean"
           },
@@ -65932,6 +66035,10 @@
       },
       "UpdateTriggerRequest": {
         "properties": {
+          "action_id": {
+            "nullable": true,
+            "type": "string"
+          },
           "delivery_mode": {
             "nullable": true,
             "type": "string"

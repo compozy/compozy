@@ -30,6 +30,7 @@ export const PRODUCT_METHOD_VALUES = [
   "files.open_with",
   "attention.set_badge",
   "attention.reveal",
+  "native_apps.open_permission",
 ] as const;
 export type ProductMethod = (typeof PRODUCT_METHOD_VALUES)[number];
 export const PRODUCT_METHODS = new Set<string>(PRODUCT_METHOD_VALUES);
@@ -53,6 +54,19 @@ const THEME_PREFERENCES = new Set<string>(THEME_PREFERENCE_VALUES);
 
 export function isThemePreference(value: unknown): value is ThemePreference {
   return typeof value === "string" && THEME_PREFERENCES.has(value);
+}
+
+/** The macOS permissions that desktop apps need. Each name has one fixed settings page. */
+export const NATIVE_APP_PERMISSION_VALUES = [
+  "accessibility",
+  "screen_recording",
+  "input_monitoring",
+] as const;
+export type NativeAppPermission = (typeof NATIVE_APP_PERMISSION_VALUES)[number];
+const NATIVE_APP_PERMISSIONS = new Set<string>(NATIVE_APP_PERMISSION_VALUES);
+
+export function isNativeAppPermission(value: unknown): value is NativeAppPermission {
+  return typeof value === "string" && NATIVE_APP_PERMISSIONS.has(value);
 }
 
 export interface LocaleParams {
@@ -165,6 +179,9 @@ export function validProductParams(method: ProductMethod, value: unknown): boole
   if (method === "files.open_in_editor") return validOpenInEditorParams(value);
   if (method === "global_shortcuts.status") return Object.keys(value).length === 0;
   if (method === "attention.reveal") return Object.keys(value).length === 0;
+  if (method === "native_apps.open_permission") {
+    return Object.keys(value).length === 1 && isNativeAppPermission(value.permission);
+  }
   if (method === "attention.set_badge") {
     return (
       Object.keys(value).every(
@@ -205,6 +222,7 @@ export interface ProductResponses {
   "files.list_open_targets": OpenTarget[];
   "attention.set_badge": AttentionBadgeParams;
   "attention.reveal": null;
+  "native_apps.open_permission": null;
 }
 
 export function validProductResponse<M extends ProductMethod>(
@@ -219,7 +237,9 @@ export function validProductResponse<M extends ProductMethod>(
     );
   }
   if (method === "files.list_open_targets") return validOpenTargets(value);
-  if (method === "attention.reveal") return value === null;
+  if (method === "attention.reveal" || method === "native_apps.open_permission") {
+    return value === null;
+  }
   if (method === "attention.set_badge") {
     return isRecord(value) && Object.keys(value).length === 1 && isAttentionBadgeCount(value.count);
   }

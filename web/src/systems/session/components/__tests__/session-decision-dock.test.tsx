@@ -29,6 +29,8 @@ vi.mock("../../adapters/session-clarification-api", async importOriginal => ({
   answerSessionClarification: vi.fn(),
 }));
 
+import { nativeAppGrantsOptions } from "@/systems/native-apps/lib/query-options";
+import { nativeAppGrantFixtures } from "@/systems/native-apps/mocks";
 import { approveSession, SessionApiError } from "../../adapters/session-api";
 import {
   answerSessionClarification,
@@ -40,6 +42,8 @@ import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-c
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
 import * as heldApi from "../../adapters/held-actions-api";
+import { sessionScopedDetailOptions } from "../../lib/query-options";
+import { primarySessionFixture } from "../../mocks/fixtures";
 import { heldMail } from "../../mocks/held-actions";
 import { SessionDecisionDock } from "../session-decision-dock";
 
@@ -97,6 +101,8 @@ interface RenderDockOptions {
   enabled?: boolean;
   expiredInteractions?: ReadonlyMap<string, SessionInteractionRecord>;
   workspaceId?: string;
+  /** Fills the cache that the app holds when the dock appears. */
+  seed?: (client: QueryClient) => void;
 }
 
 function renderDock({
@@ -107,6 +113,7 @@ function renderDock({
   enabled = true,
   expiredInteractions,
   workspaceId = WORKSPACE_ID,
+  seed,
 }: RenderDockOptions = {}) {
   if (clarificationError) {
     vi.mocked(fetchSessionClarifications).mockRejectedValue(clarificationError);
@@ -114,6 +121,7 @@ function renderDock({
     vi.mocked(fetchSessionClarifications).mockResolvedValue(clarifications);
   }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  seed?.(queryClient);
   const dock = (
     <SessionTranscriptThreadProvider
       liveMessages={liveMessages}
@@ -519,6 +527,35 @@ describe("SessionDecisionDock", () => {
     });
     expect(screen.getByTestId("permission-dock-title")).toHaveTextContent("write file?");
     expect(screen.queryByTestId("permission-dock-count")).not.toBeInTheDocument();
+  });
+
+  // Two apps can wait for the same agent, so the question itself names the app.
+  it.each([
+    { tool: "compozy__native_app_open", app: "com.apple.TextEdit", action: "open TextEdit" },
+    { tool: "compozy__native_app_act", app: "com.apple.TextEdit", action: "control TextEdit" },
+    {
+      tool: "compozy__native_app_snapshot",
+      app: "com.example.New",
+      action: "read the windows of com.example.New",
+    },
+  ])("Should name the desktop app of $tool in the question", ({ tool, app, action }) => {
+    renderDock({
+      messages: [
+        permissionMessage("desktop-app", {
+          title: tool,
+          resource: "",
+          raw: { tool_id: tool, tool_input: { app_id: app } },
+        }),
+      ],
+      seed: client => {
+        client.setQueryData(
+          sessionScopedDetailOptions(SESSION_ID, { profile: "default" }).queryKey,
+          { ...primarySessionFixture, id: SESSION_ID, profile_name: "default" }
+        );
+        client.setQueryData(nativeAppGrantsOptions("default").queryKey, nativeAppGrantFixtures);
+      },
+    });
+    expect(screen.getByTestId("permission-dock-title")).toHaveTextContent(`to ${action}?`);
   });
 
   it("Should not dock a permission the transcript already resolved", () => {

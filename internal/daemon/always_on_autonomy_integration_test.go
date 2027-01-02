@@ -721,3 +721,97 @@ func testEditedMail(t *testing.T) {
 		t.Fatalf("edited approval wake: %+v", wakes)
 	}
 }
+
+func TestLinkedActionHistory(t *testing.T) {
+	for _, state := range []string{"queued", "skipped", "refused"} {
+		t.Run("Should retain "+state+" on a closed Check run [IT-006]", func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			target := h.actionPolicy(t)
+			job := h.actionJob(t, true)
+			run := h.actionEvent(t, &job)
+			h.finishAction(t, &target, &run, state)
+			reopened, err := globaldb.OpenGlobalDB(t.Context(), h.db.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := reopened.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			saved, err := reopened.GetRun(t.Context(), run.ID)
+			if err != nil || saved.Status != automation.RunCompleted || saved.EndedAt == nil || run.EndedAt == nil ||
+				!saved.EndedAt.Equal(*run.EndedAt) || saved.Metadata["action_state"] != state ||
+				saved.Metadata["action_id"] != "report" || saved.Metadata["action_revision"] == nil ||
+				saved.Metadata["act_revision"] != nil {
+				t.Fatalf("history=%+v %v", saved, err)
+			}
+		})
+	}
+	for _, mode := range []string{"before", "after", "changed"} {
+		t.Run("Should recover a Check run "+mode+" [IT-006]", func(t *testing.T) {
+			h := newHeartbeatSourceRuntime(t, true, false)
+			h.actionPolicy(t)
+			job := h.actionJob(t, true)
+			run := h.actionEvent(t, &job)
+			// Simulate the two sides of the atomic handover. The reserved run has no event before the receipt.
+			if mode != "after" {
+				if _, err := h.db.DB().
+					ExecContext(t.Context(), "DELETE FROM agent_instance_events WHERE run_id=?", run.ID); err != nil {
+					t.Fatal(err)
+				}
+				for key := range run.Metadata {
+					if strings.HasPrefix(key, "instance_event_") {
+						delete(run.Metadata, key)
+					}
+				}
+			}
+			run.Status, run.EndedAt = automation.RunScheduled, nil
+			if _, err := h.db.UpdateRun(t.Context(), run); err != nil {
+				t.Fatal(err)
+			}
+			job.Name = "Renamed"
+			if mode == "changed" {
+				job.Prompt = "Read another source."
+			}
+			if _, err := h.db.UpdateJob(t.Context(), job); err != nil {
+				t.Fatal(err)
+			}
+			mgr, err := automation.New(automation.WithStore(h.db), automation.WithSessions(h.manager),
+				automation.WithWorkspaceResolver(h.env.definitions.workspaces), automation.WithManagerNow(h.now),
+				automation.WithDispatcherOptions(automation.WithDispatcherInstanceEvents(&automationInstanceEvents{
+					definitions: h.env.definitions,
+					policies:    h.env.policies,
+					enabled:     true,
+					sink:        h.db.InstanceEvents(time.Minute),
+				})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := mgr.Start(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := mgr.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			saved, err := mgr.GetRun(t.Context(), run.ID)
+			want, events := automation.RunCompleted, 1
+			if mode == "changed" {
+				want, events = automation.RunCancelled, 0
+			}
+			if err != nil || saved.Status != want || saved.Metadata["act_revision"] != nil {
+				t.Fatalf("recovery=%+v %v", saved, err)
+			}
+			var count int
+			err = h.db.DB().QueryRowContext(t.Context(),
+				"SELECT count(*) FROM agent_instance_events WHERE run_id=? AND delivery_mode='check' AND action_id='report'",
+				run.ID).
+				Scan(&count)
+			if err != nil || count != events {
+				t.Fatalf("events=%d err=%v", count, err)
+			}
+		})
+	}
+}

@@ -52,10 +52,12 @@ type AutomationHealthPayload struct {
 type JobPayload struct {
 	Precheck            *automationpkg.Precheck          `json:"precheck,omitempty"`
 	Warning             string                           `json:"warning,omitempty"`
+	ActionLinkedBy      string                           `json:"action_linked_by,omitempty"`
 	AuthoredBy          string                           `json:"authored_by,omitempty"`
 	AuthorLevel         string                           `json:"author_level,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	ActionID            string                           `json:"action_id,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
 	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
@@ -265,6 +267,7 @@ type CreateJobRequest struct {
 	Precheck            *automationpkg.Precheck          `json:"precheck,omitempty"`
 	TargetInstanceScope string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                       `json:"expires_at,omitempty"`
+	ActionID            string                           `json:"action_id,omitempty"`
 	DeliveryMode        string                           `json:"delivery_mode,omitempty"`
 	RequiredReads       []automationpkg.RequiredReadSpec `json:"required_reads,omitempty"`
 	RespectQuietWindow  *bool                            `json:"respect_quiet_window,omitempty"`
@@ -291,6 +294,7 @@ type UpdateJobRequest struct {
 	TargetInstanceScope *string                           `json:"target_instance_scope,omitempty"`
 	ExpiresAt           *time.Time                        `json:"expires_at,omitempty"`
 	ClearExpiresAt      bool                              `json:"clear_expires_at,omitempty"`
+	ActionID            *string                           `json:"action_id,omitzero"`
 	DeliveryMode        *string                           `json:"delivery_mode,omitempty"`
 	RequiredReads       *[]automationpkg.RequiredReadSpec `json:"required_reads,omitzero"`
 	RespectQuietWindow  *bool                             `json:"respect_quiet_window,omitempty"`
@@ -311,7 +315,8 @@ type UpdateJobRequest struct {
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateJobRequest) HasChanges() bool {
 	return r.Precheck != nil || r.ClearPrecheck ||
-		r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt || r.DeliveryMode != nil ||
+		r.TargetInstanceScope != nil || r.ExpiresAt != nil || r.ClearExpiresAt ||
+		r.ActionID != nil || r.DeliveryMode != nil ||
 		r.RequiredReads != nil || r.RespectQuietWindow != nil ||
 		r.Name != nil ||
 		r.Prompt != nil ||
@@ -330,6 +335,7 @@ type CreateTriggerRequest struct {
 	FilterRules         []automationpkg.FilterRule `json:"filter_rules,omitzero"`
 	TemplateID          string                     `json:"template_id,omitempty"`
 	TemplateConfig      jsontext.Value             `json:"template_config,omitzero"`
+	ActionID            string                     `json:"action_id,omitempty"`
 	DeliveryMode        string                     `json:"delivery_mode,omitempty"`
 	TargetInstanceScope string                     `json:"target_instance_scope,omitempty"`
 	Scope               automationpkg.Scope        `json:"scope"`
@@ -355,6 +361,7 @@ type UpdateTriggerRequest struct {
 	FilterRules         *[]automationpkg.FilterRule    `json:"filter_rules,omitzero"`
 	TemplateID          *string                        `json:"template_id,omitempty"`
 	TemplateConfig      jsontext.Value                 `json:"template_config,omitzero"`
+	ActionID            *string                        `json:"action_id,omitzero"`
 	DeliveryMode        *string                        `json:"delivery_mode,omitempty"`
 	TargetInstanceScope *string                        `json:"target_instance_scope,omitempty"`
 	Name                *string                        `json:"name,omitempty"`
@@ -373,7 +380,7 @@ type UpdateTriggerRequest struct {
 // HasChanges reports whether the patch includes any mutable field.
 func (r UpdateTriggerRequest) HasChanges() bool {
 	return r.FilterRules != nil || r.TemplateID != nil || len(r.TemplateConfig) != 0 ||
-		r.DeliveryMode != nil || r.TargetInstanceScope != nil || r.Name != nil ||
+		r.ActionID != nil || r.DeliveryMode != nil || r.TargetInstanceScope != nil || r.Name != nil ||
 		r.Prompt != nil ||
 		r.Event != nil ||
 		r.Filter != nil ||

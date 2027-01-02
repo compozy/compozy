@@ -83,15 +83,19 @@ func (r *nativeToolPolicyResolver) resolveCheckInPolicy(
 		}
 	}
 	r.applyFollowUpReads(policy, info.ID)
+	restrictCheckInWrites(policy)
+	if capturing && instance.MainSessionID != build.mainID {
+		build.mismatch.Store(true)
+	}
+	return r.bindMainCheckInCeiling(ctx, policy, instance.MainSessionID, scope)
+}
+
+func restrictCheckInWrites(policy *toolspkg.CheckInPolicy) {
 	if !policy.AllowsApprovedWrites() {
 		policy.AllowWrites = nil
 		policy.MaxWriteCalls = 0
 		policy.AuthorityApproved = false
 	}
-	if capturing && instance.MainSessionID != build.mainID {
-		build.mismatch.Store(true)
-	}
-	return r.bindMainCheckInCeiling(ctx, policy, instance.MainSessionID, scope)
 }
 
 func (r *nativeToolPolicyResolver) applyFollowUpReads(policy *toolspkg.CheckInPolicy, sessionID string) {

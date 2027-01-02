@@ -16,6 +16,7 @@ const domains = new Set([
   "web_chat",
   "transcript_cards",
   "fleet",
+  "desktop_apps",
 ]);
 const prefix = "virtual:compozy-shell-messages/";
 const generated = /[/\\]packages[/\\]i18n[/\\]generated[/\\]([a-z0-9_]+)\.js$/;
@@ -28,7 +29,7 @@ function shellSource(file: string) {
   return (
     /^(?:routes\/[^/]+$|routes\/_app\/[^/]+$|systems\/os\/(?:lib|hooks|components)\/)/.test(file) ||
     file.includes("/adapters/") ||
-    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice)\.tsx?$/.test(
+    /(?:skeleton|fallback|loop-node-inventory|loop-graph|agent-daily-budget|agent-permissions|tool-part-error|browser-owner|browser-profile-name|session-terminal-tools|reach-place|fleet-notice|native-app-activity-strip|use-stop-native-apps)\.tsx?$/.test(
       file
     )
   );

@@ -1,0 +1,243 @@
+package globaldb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/v2"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+)
+
+// PickAdmission binds the last authorization check to one claimed synthetic entry.
+type PickAdmission struct {
+	Repo               *InstanceRepo
+	SessionID, EntryID string
+	Resolve            func(context.Context, string) (heartbeat.CheckTarget, error)
+	Limit              int
+}
+
+type pickProof struct {
+	Schedule        *agentinstance.PickSchedule `json:"schedule"`
+	AuthorityDigest string                      `json:"authority_digest"`
+}
+
+func (a PickAdmission) AdmitAutoPick(ctx context.Context, reportID string, index int) error {
+	r := a.Repo
+	key := sqlcgen.GetProposalPickParams{ReportID: reportID, ProposalIndex: int64(index)}
+	pick, err := r.readQueries.GetProposalPick(ctx, key)
+	if err != nil {
+		return err
+	}
+	if pick.Actor != pickActorAutoAccept || pick.TargetSessionID != a.SessionID ||
+		pick.QueueEntryID.String != a.EntryID {
+		return agentinstance.ErrScopeMismatch
+	}
+	target, err := a.Resolve(ctx, pick.InstanceID)
+	if err != nil {
+		return err
+	}
+	digest, err := heartbeat.AuthorityDigest(target.Policy.Frontmatter.CheckIns,
+		heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions), target.ReadOnlyTools)
+	if err != nil {
+		return err
+	}
+	var refused bool
+	var trip *store.InstancePauseTrip
+	err = store.ExecuteWriteOperation(
+		ctx,
+		r.db,
+		"admit automatic pick",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			q := sqlcgen.New(tx)
+			now := r.now()
+			owned, proof, err := a.claimedPick(ctx, q, &pick)
+			if err != nil {
+				return err
+			}
+			reason, err := a.refusal(ctx, q, owned, &target, proof, digest, now)
+			if err != nil {
+				return err
+			}
+			trip = nil
+			if reason == "" {
+				reason, trip, err = a.checkLimits(ctx, q, now)
+				if err != nil {
+					return err
+				}
+			}
+			refused = reason != ""
+			if !refused {
+				return nil
+			}
+			return cancelAutoPick(ctx, q, owned, proof.Schedule, reason, now)
+		},
+	)
+	if err != nil {
+		return err
+	}
+	if trip != nil {
+		return errors.Join(agentinstance.ErrAutoPickRefused, &store.DailyBudgetTurnBlockedError{PausedInstance: trip})
+	}
+	if refused {
+		return agentinstance.ErrAutoPickRefused
+	}
+	return nil
+}
+
+func readPickProof(row *sqlcgen.SessionInputQueue) (pickProof, error) {
+	var input struct {
+		Metadata pickProof `json:"metadata"`
+	}
+	err := json.Unmarshal([]byte(row.SyntheticPromptJson.String), &input)
+	return input.Metadata, err
+}
+
+func (a PickAdmission) refusal(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.AgentInstanceProposalPick,
+	target *heartbeat.CheckTarget, proof pickProof, digest string, now time.Time) (string, error) {
+	instance, err := q.GetAgentInstance(ctx, pick.InstanceID)
+	if err != nil {
+		return "", err
+	}
+	if instance.State != instanceStateActive || instance.ArchivedAt.Valid || target.Gate != "" ||
+		!target.Policy.Enabled {
+		return pickReasonInactive, nil
+	}
+	if instance.MainSessionID.String != a.SessionID {
+		return pickReasonNoMain, nil
+	}
+	actions := target.Policy.Frontmatter.Actions
+	index := slices.IndexFunc(
+		actions,
+		func(action heartbeat.ActionDecl) bool { return action.ID == pick.ActionID.String },
+	)
+	if index < 0 {
+		return pickReasonMissing, nil
+	}
+	reason, err := scheduleRefusal(ctx, q, instance, proof.Schedule, actions[index], now)
+	if reason != "" || err != nil {
+		return reason, err
+	}
+	if proof.AuthorityDigest != "" && proof.AuthorityDigest != digest {
+		return pickReasonUnapproved, nil
+	}
+	approved, err := autoPickAuthorityDigest(ctx, q, &heartbeat.FinishRequest{
+		AuthorityDigest: digest, DefinitionDir: target.DefinitionDir,
+	}, instance.ProfileID)
+	if err != nil {
+		return "", err
+	}
+	if digest == "" || approved != digest {
+		return pickReasonUnapproved, nil
+	}
+	return "", nil
+}
+
+func (a PickAdmission) checkLimits(ctx context.Context, q *sqlcgen.Queries, now time.Time,
+) (string, *store.InstancePauseTrip, error) {
+	earlier, err := q.CountEarlierAutoPicks(ctx, sqlcgen.CountEarlierAutoPicksParams{
+		EntryID: a.EntryID, Since: store.FormatTimestamp(now.Add(-24 * time.Hour)),
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if earlier >= int64(a.Limit) {
+		return pickReasonLimit, nil, nil
+	}
+	allowed, trip, err := admitDailyBudgetTurnTx(ctx, q, a.SessionID, now)
+	if err != nil {
+		return "", nil, err
+	}
+	if !allowed {
+		return pickReasonLimit, trip, nil
+	}
+	return "", nil, nil
+}
+
+func cancelAutoPick(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.AgentInstanceProposalPick,
+	schedule *agentinstance.PickSchedule, reason string, now time.Time) error {
+	stamp := store.FormatTimestamp(now)
+	changed, err := q.CancelRefusedAutoPick(ctx, sqlcgen.CancelRefusedAutoPickParams{
+		ID: pick.QueueEntryID.String, UpdatedAt: stamp, CanceledAt: sql.NullString{String: stamp, Valid: true},
+	})
+	if err != nil || changed == 0 {
+		return err
+	}
+	if err := recordActionDecision(ctx, q, schedule, pickStateRefused, reason); err != nil {
+		return err
+	}
+	reportID, err := store.NewID("arpt")
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{
+		"reason": reason, "detail": "The agent cannot run this action.", "action_id": pick.ActionID.String,
+		"report_id": pick.ReportID,
+	})
+	if err != nil {
+		return err
+	}
+	return q.InsertAgentInstanceReport(ctx, sqlcgen.InsertAgentInstanceReportParams{
+		ID: reportID, InstanceID: pick.InstanceID, SourceKey: "turn:" + pick.QueueEntryID.String,
+		Kind: instanceReportKindFailure, Payload: string(payload), CreatedAt: stamp,
+	})
+}
+
+func cancelQueuedAutoPicks(ctx context.Context, q *sqlcgen.Queries, id string, now time.Time) error {
+	picks, err := q.ListQueuedAutoPicks(ctx, id)
+	if err != nil {
+		return err
+	}
+	for i := range picks {
+		if err := refuseQueuedPick(ctx, q, picks[i].QueueEntryID.String, pickReasonInactive, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func refuseQueuedPick(ctx context.Context, q *sqlcgen.Queries, id, reason string, now time.Time) error {
+	pick, err := q.GetAutoPickForEntry(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	row, err := q.GetSessionInputQueueEntryByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	proof, err := readPickProof(&row)
+	if err != nil {
+		return err
+	}
+	return cancelAutoPick(ctx, q, &pick, proof.Schedule, reason, now)
+}
+
+func (a PickAdmission) claimedPick(ctx context.Context, q *sqlcgen.Queries, original *sqlcgen.GetProposalPickRow,
+) (*sqlcgen.AgentInstanceProposalPick, pickProof, error) {
+	owned, err := q.GetAutoPickForEntry(ctx, a.EntryID)
+	if err != nil {
+		return nil, pickProof{}, err
+	}
+	if owned.ReportID != original.ReportID || owned.ProposalIndex != original.ProposalIndex ||
+		owned.InstanceID != original.InstanceID || owned.TargetSessionID != a.SessionID {
+		return nil, pickProof{}, agentinstance.ErrScopeMismatch
+	}
+	row, err := q.GetSessionInputQueueEntryByID(ctx, a.EntryID)
+	if err != nil {
+		return nil, pickProof{}, err
+	}
+	if row.SessionID != a.SessionID || row.OwnerKind.String != store.SessionInputOwnerSynthetic ||
+		row.Status != store.SessionInputQueueStatusDispatching {
+		return nil, pickProof{}, agentinstance.ErrScopeMismatch
+	}
+	proof, err := readPickProof(&row)
+	return &owned, proof, err
+}

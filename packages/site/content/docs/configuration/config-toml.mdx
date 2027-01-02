@@ -57,6 +57,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[limits]`                                                   | Number of agents that can work at the same time before background starts wait.            | no limit                                                                                              |
 | `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.10.0.                            | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
+| `[session.provider_fallback]`                                | Temporary model change after a provider limit.                                            | enabled, 15-minute minimum wait                                                                       |
 | `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                        | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                           | `component_catalog = true`                                                                            |
 | `[session.derive]`                                           | Size bounds of every transcript replay into a new agent session.                          | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
@@ -387,6 +388,10 @@ stop_grace = "10m"
 idle_release_after = "30m"
 # Grace after an explicit prompt-budget cancellation.
 timeout_cancel_grace = "30s"
+
+[session.provider_fallback]
+on_limit = true
+min_wait = "15m"
 
 [session.auth_recovery]
 # Global-only. Wait for a lost provider sign-in and retry the turn: 15s, 30s, then every minute for 10 minutes.
@@ -1565,6 +1570,13 @@ These keys are additive: omitted values receive defaults without rewriting exist
 `auto_continue = false` is preserved. They follow the restart-required settings lifecycle and can be
 managed through CLI, HTTP/UDS, and the native config tools. See [restart recovery](/docs/sessions/resume)
 for eligibility, pending-interaction handling, and external-effect limits.
+
+## `[session.provider_fallback]`
+
+`on_limit` permits the next route in `fallback_chain` when a provider reaches its limit. The default is `true`.
+`min_wait` accepts durations from `1m` through `24h`. The default is `15m`. Only the first refusal must meet this threshold.
+Changes apply to the next refusal and preserve the active route.
+See [Provider limits](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 ## `[session.auth_recovery]`
 
@@ -3091,6 +3103,7 @@ See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always
 | `target_kind`                    | string  | `agent`                                                            | `agent`, `agent_instance`, `loop`                                                   | Execution target.                                                                             |
 | `target_instance_scope`          | string  | inherited                                                          | `global` or the job workspace                                                       | Optional scope for an instance.                                                               |
 | `prompt`                         | string  | required for `agent`                                               | Text                                                                                | For `agent_instance`, `act` requires an instruction.                                          |
+| `action_id`                      | string  | —                                                                  | `agent_instance`, `check`                                                           | ID of an approved action in `HEARTBEAT.md` with `auto_accept: true`. Triage can only read.    |
 | `delivery_mode`                  | string  | `check`                                                            | `act`, `check` or `report_always`                                                   | `act` runs the instruction at the agent's permission level. `report_always` sends a briefing. |
 | `respect_quiet_window`           | boolean | `true`                                                             | `true` or `false`                                                                   | Set to `false` to override inactive weekdays and quiet hours.                                 |
 | `expires_at`                     | string  | none                                                               | RFC3339                                                                             | Stop new fires and pending checks at this time.                                               |
@@ -3664,8 +3677,7 @@ env_allow = []
 
 `[agents.always_on].auto_accept_per_day` limits auto-accepted check-in proposals per
 instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
-Set it to `0` to disable auto picks. An action must still have operator-approved
-`auto_accept: true` authority; the limit grants no tool permissions.
+Set it to `0` to disable auto picks. Only an operator link can omit `auto_accept: true`. The action still needs approval. The limit grants no tool permissions.
 
 ## `[[tools.terminal.inspection]]`
 

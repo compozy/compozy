@@ -126,6 +126,9 @@ const activeWorkspaceState = {
     | { kind: "all" }
     | { kind: "user" }
     | { kind: "project"; workspaceId: string },
+  focus: { kind: "project", workspaceId: "ws-home" },
+  pending: false,
+  rememberedWorkspace: { id: "ws-home", root_dir: "/Users/tester", name: "home" },
   registeredWorkspaces: [
     { id: "ws-home", root_dir: "/Users/tester", name: "home" },
     { id: "ws-proj", root_dir: "/Users/tester/dev/proj", name: "proj" },
@@ -137,6 +140,7 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
   useActiveWorkspace: () => activeWorkspaceState,
 }));
 
+import { firstRunProgressStore, firstRunScopeKey } from "../hooks/first-run-progress-store";
 import { homePrefsStore } from "../hooks/use-home-prefs-store";
 import { useHomeDashboard } from "../hooks/use-home-dashboard";
 import { localDayKey, localTimeZone } from "../lib/home-summaries";
@@ -402,6 +406,27 @@ describe("useHomeDashboard", () => {
       expect(result.current.finishedToday.loading).toBe(false);
     });
     expect(result.current.hasNoWork).toBe(true);
+    expect(result.current.showsFirstRun).toBe(true);
+  });
+
+  // The telemetry counts a first task, and its result must not give way to the zones.
+  it("Should keep the first run while the person has a first task, even when the overview has work", async () => {
+    getHomeOverview.mockResolvedValue(makeHomeOverview());
+    const scopeKey = firstRunScopeKey({ profile: "default", workspace: "ws-home" });
+
+    const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.overviewStatus).toBe("ready"));
+    expect(result.current.firstRunTarget?.scope).toEqual({
+      profile: "default",
+      workspace: "ws-home",
+    });
+    expect(result.current.showsFirstRun).toBe(false);
+
+    act(() => firstRunProgressStore.trigger.runStarted({ scopeKey, run: { id: "first-run-1" } }));
+    expect(result.current.showsFirstRun).toBe(true);
+
+    act(() => firstRunProgressStore.trigger.completed({ scopeKey }));
+    expect(result.current.showsFirstRun).toBe(false);
   });
 
   it.each([

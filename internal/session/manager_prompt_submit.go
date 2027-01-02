@@ -105,7 +105,7 @@ func (m *Manager) submitProfiledPromptRequest(
 		}
 	}()
 	acknowledgeDeriveFirstPrompt(ctx, session.ID, req.idempotencyKey)
-	proc, err = m.prepareReservedPromptSlot(promptExecutionCtx, session, req.runtime, proc)
+	proc, err = m.prepareTurnSlot(promptExecutionCtx, session, &req, proc)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (m *Manager) submitProfiledPromptRequest(
 		}
 		slotReserved = true
 		stateOwned = true
-		proc, err = m.prepareReservedPromptSlot(promptExecutionCtx, session, req.runtime, proc)
+		proc, err = m.prepareTurnSlot(promptExecutionCtx, session, &req, proc)
 		if err != nil {
 			return nil, err
 		}
@@ -174,6 +174,9 @@ func (m *Manager) dispatchReservedPromptRequest(
 		return nil, err
 	}
 	if err := m.admitDeliveryCorrection(ctx, &req); err != nil {
+		return nil, err
+	}
+	if err := m.admitAutoPick(ctx, &req); err != nil {
 		return nil, err
 	}
 	if err := m.admitAutomationAct(ctx, &req); err != nil {

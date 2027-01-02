@@ -30,6 +30,7 @@ describe("settings sections metadata", () => {
       "mcp",
       "automation",
       "computers",
+      "desktop-apps",
       "account",
       "shortcuts",
       "palette",

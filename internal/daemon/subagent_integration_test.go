@@ -7481,14 +7481,14 @@ func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 			ID: "model", Name: "Model", Category: "model", Current: linkedGoalWorkerModel,
 			Values: []acpmock.SessionConfigOptionValueFixture{{Value: linkedGoalWorkerModel}},
 		}}
-		for _, text := range []string{"Work elsewhere", "Another objective", "Audit"} {
-			agent.Turns = append([]acpmock.TurnFixture{{
-				Name: "linked-goal-" + text, Match: acpmock.TurnMatch{RawUserTextContains: text},
-				Steps: []acpmock.Step{{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
-					Action: acpmock.DriverControlBlockUntilCancel,
-				}}},
-			}}, agent.Turns...)
-		}
+		// The approval wake in the main session also contains the objective. Block only the linked worker.
+		agent.Turns = append([]acpmock.TurnFixture{{
+			Name:  "linked-goal-work",
+			Match: acpmock.TurnMatch{Goal: &acpmock.TurnMatchGoal{Kind: acp.GoalPromptKindWork}},
+			Steps: []acpmock.Step{{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+				Action: acpmock.DriverControlBlockUntilCancel,
+			}}},
+		}}, agent.Turns...)
 	})
 }
 

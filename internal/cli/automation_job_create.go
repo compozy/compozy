@@ -74,6 +74,7 @@ func runAutomationJobsCreate(
 		return err
 	}
 	request := AutomationJobCreateRequest{
+		ActionID:            input.ActionID,
 		Precheck:            check,
 		RequiredReads:       reads,
 		TargetInstanceScope: target.InstanceScope, DeliveryMode: input.DeliveryMode, ExpiresAt: expiry,

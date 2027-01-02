@@ -12921,6 +12921,7 @@ export interface components {
       id: string;
       label: string;
       last_wake_at: string;
+      limit_fallback?: components["schemas"]["LimitFallbackPayload"] | null;
       main_session_id: string;
       monthly_budget?: components["schemas"]["AgentInstanceMonthlyBudget"] | null;
       needs_attention: boolean;
@@ -14979,6 +14980,7 @@ export interface components {
         | "/settings/browser"
         | "/settings/computers"
         | "/settings/defaults"
+        | "/settings/desktop-apps"
         | "/settings/extensions"
         | "/settings/gateway"
         | "/settings/general"
@@ -15995,6 +15997,7 @@ export interface components {
       status?: string;
     };
     CreateJobRequest: {
+      action_id?: string;
       agent_name: string;
       delivery_mode?: string;
       enabled?: boolean | null;
@@ -16044,6 +16047,7 @@ export interface components {
       yes: boolean;
     };
     CreateTriggerRequest: {
+      action_id?: string;
       agent_name: string;
       delivery_mode?: string;
       enabled?: boolean | null;
@@ -18815,6 +18819,8 @@ export interface components {
       title: string;
     };
     JobPayload: {
+      action_id?: string;
+      action_linked_by?: string;
       agent_name: string;
       author_level?: string;
       authored_by?: string;
@@ -18936,6 +18942,17 @@ export interface components {
       kind: string;
       params_schema?: unknown;
       title: string;
+    };
+    LimitFallbackPayload: {
+      from: components["schemas"]["LimitFallbackRoute"];
+      reason: string;
+      to: components["schemas"]["LimitFallbackRoute"];
+      /** Format: date-time */
+      until?: string | null;
+    };
+    LimitFallbackRoute: {
+      model: string;
+      provider: string;
     };
     LocalComputer: {
       device_kind?: string;
@@ -25491,6 +25508,7 @@ export interface components {
       label_root_id?: string;
       label_sort_key?: components["schemas"]["SessionLabelSortKey"] | null;
       later?: components["schemas"]["SessionLaterPayload"] | null;
+      limit_fallback?: components["schemas"]["LimitFallbackPayload"] | null;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       linked_work?: components["schemas"]["SessionLinkedWorkSummary"] | null;
       mcp_summary?: components["schemas"]["MCPSummary"] | null;
@@ -25757,8 +25775,11 @@ export interface components {
       session_id: string;
     };
     SessionQuotaWaitPayload: {
+      all_limited?: boolean;
       attempt: number;
       message_waiting: boolean;
+      /** Format: date-time */
+      next_selection_at?: string | null;
       provider: string;
       /** Format: date-time */
       since: string;
@@ -26117,6 +26138,7 @@ export interface components {
         | "session_health_unknown";
       /** @enum {string} */
       lifecycle_state?: "starting" | "active" | "stopping" | "stopped";
+      limit_fallback?: components["schemas"]["LimitFallbackPayload"] | null;
       lineage?: components["schemas"]["SessionLineagePayload"] | null;
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
@@ -30759,6 +30781,7 @@ export interface components {
       timezone?: string;
     };
     UpdateJobRequest: {
+      action_id?: string | null;
       clear_expires_at?: boolean;
       clear_precheck?: boolean;
       delivery_mode?: string | null;
@@ -30867,6 +30890,7 @@ export interface components {
       pinned?: boolean | null;
     };
     UpdateTriggerRequest: {
+      action_id?: string | null;
       delivery_mode?: string | null;
       enabled?: boolean | null;
       endpoint_slug?: string | null;

@@ -29,7 +29,12 @@ UPDATE automation_runs SET
   scheduled_at = sqlc.narg(scheduled_at), started_at = sqlc.narg(started_at),
   ended_at = sqlc.narg(ended_at), error = sqlc.narg(error),
   delivery_error = sqlc.narg(delivery_error), delivery_error_at = sqlc.narg(delivery_error_at),
-	loop_run_id = sqlc.narg(loop_run_id), metadata_json = sqlc.arg(metadata_json)
+	loop_run_id = sqlc.narg(loop_run_id), metadata_json = CASE
+      WHEN json_extract(metadata_json, '$.action_state') IS NOT NULL THEN
+        json_patch(CAST(sqlc.arg(metadata_json) AS TEXT), json_object(
+          'action_state', json_extract(metadata_json, '$.action_state'),
+          'action_reason', json_extract(metadata_json, '$.action_reason')))
+      ELSE sqlc.arg(metadata_json) END
 WHERE id = sqlc.arg(id) AND NOT (status = 'canceled' AND COALESCE(error, '') = 'operator_canceled');
 
 -- name: DeleteAutomationRun :execrows
@@ -77,14 +82,14 @@ DELETE FROM automation_trigger_overlays WHERE trigger_id = sqlc.arg(trigger_id);
 
 -- name: InsertAutomationJob :exec
 INSERT INTO automation_jobs (
- precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
+ action_id, action_linked_by, precheck_json, target_instance_scope, expires_at, delivery_mode, respect_quiet_window, required_reads,
  authored_by, author_level, author_words_json, author_instance_id, failure_limit, grant_ceiling,
   profile_id,
   id, scope, name, agent_name, workspace_id, prompt, schedule, task,
   enabled, retry, fire_limit, source, target_kind, loop_workspace_id,
 	loop_name, loop_inputs, loop_input_mapping, loop_input_command, created_at, updated_at
 ) VALUES (
- sqlc.arg(precheck_json), sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window), sqlc.arg(required_reads),
+ sqlc.arg(action_id), sqlc.arg(action_linked_by), sqlc.arg(precheck_json), sqlc.arg(target_instance_scope), sqlc.narg(expires_at), sqlc.arg(delivery_mode), sqlc.arg(respect_quiet_window), sqlc.arg(required_reads),
  sqlc.arg(authored_by), sqlc.arg(author_level), sqlc.arg(author_words_json), sqlc.arg(author_instance_id), sqlc.arg(failure_limit), sqlc.arg(grant_ceiling),
   sqlc.arg(profile_id),
   sqlc.arg(id), sqlc.arg(scope), sqlc.arg(name), sqlc.arg(agent_name),
@@ -96,6 +101,7 @@ INSERT INTO automation_jobs (
 
 -- name: UpdateAutomationJob :execrows
 UPDATE automation_jobs SET
+ action_id=sqlc.arg(action_id), action_linked_by=sqlc.arg(action_linked_by),
  precheck_json=sqlc.arg(precheck_json), target_instance_scope=sqlc.arg(target_instance_scope), expires_at=sqlc.narg(expires_at), delivery_mode=sqlc.arg(delivery_mode), respect_quiet_window=sqlc.arg(respect_quiet_window), required_reads=sqlc.arg(required_reads),
  authored_by = sqlc.arg(authored_by), author_level = sqlc.arg(author_level), author_words_json = sqlc.arg(author_words_json), author_instance_id = sqlc.arg(author_instance_id),
  failure_limit = sqlc.arg(failure_limit),

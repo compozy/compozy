@@ -249,6 +249,8 @@
     "daemon_errors_invalid_schedule_timezone": "This time zone is not valid.",
     "daemon_errors_invalid_schedule_time": "The time of a one-time schedule must be in the future.",
     "daemon_errors_invalid_expires_at": "This end date is not valid.",
+    "daemon_errors_action_not_found": "The agent has no action with this ID.",
+    "daemon_errors_action_needs_check_mode": "Only a Check schedule for an always-on agent can link an action.",
     "daemon_errors_invalid_required_read_spec": "A required file or command of this automation is not valid.",
     "daemon_errors_ingress_subject_not_found": "This webhook was not found.",
     "daemon_errors_ingress_forbidden": "This webhook belongs to another profile or project.",

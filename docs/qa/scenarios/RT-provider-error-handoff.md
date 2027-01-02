@@ -4,7 +4,7 @@ area: RT
 title: Rate-limited user turns offer handoff while native auth failures retain login recovery
 persona: Rafa
 journey: J-15-operate-session-via-cli-api
-expected: When a session/prompt on a user session fails as rate_limited, the persisted error event carries provider_error.next_action "handoff" with guidance "continue this session with another agent or route: compozy session continue <id> --agent <name>", the transcript marker is recorded, the session stays active, and nothing is created automatically; the same failures on spawned, coordinator, or system sessions keep retry/login, native CLI auth failures retain login guidance and waiting-for-auth recovery in the same session; pre-acceptance refusals keep use_fallback.
+expected: When a user session without automatic continuation receives a rate_limited refusal, the persisted error event carries provider_error.next_action "handoff" with guidance "continue this session with another agent or route: compozy session continue <id> --agent <name>", the transcript marker is recorded, the session stays active, and nothing is created automatically; the same failures on spawned, coordinator, or system sessions keep retry/login, native CLI auth failures retain login guidance and waiting-for-auth recovery in the same session; pre-acceptance refusals keep use_fallback.
 entry_points: compozy session prompt <id> "…"; compozy session events <id> --type error -o json; GET /api/workspaces/{workspace_id}/sessions/{session_id}/events; compozy session continue <id> --agent <name>; compozy session list -o json
 qa_status: pass
 bug_ids: BUG-20260928-handoff-stream-error-says-retry; BUG-20260928-provider-error-notice-live-duplicate
@@ -78,6 +78,12 @@ immediately until a successful turn re-armed recovery. This delta is recorded in
 `docs/qa/reports/2026-11-03-issue-1216-auth-recovery.md`; prior rate-limit evidence above is unchanged.
 
 Native-login recovery (#1481) is owned and re-walked by `RT-provider-auth-recovery`; auth errors no longer force a user-session handoff. Rate-limit handoff behavior is unchanged.
+
+## Direct provider with a reserve (IT-016, pending)
+
+1. Set a direct provider and an enabled reserve. Refuse a turn with `retry_at` 15 minutes ahead.
+2. Confirm one automatic continuation in the same session. Confirm no extra session or duplicated work.
+3. Repeat without a reset time. Confirm that the original handoff guidance remains available.
 
 ## Provider limits with a reset time (planned, not walked)
 

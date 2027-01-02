@@ -1,5 +1,6 @@
 /** The head every editor shares: the agent, large and in its current pose, and what this page is. */
 import type { AgentAvatarState } from "@compozy/ui";
+import { HelpTip } from "@compozy/ui";
 import type { ReactNode } from "react";
 
 import { agentEditorMark } from "../../lib/agent-editor-mark";
@@ -10,12 +11,15 @@ export function EditorHead({
   agent,
   title,
   subtitle,
+  help,
   state = "idle",
   children,
 }: {
   agent: AgentPayload;
   title: string;
   subtitle: ReactNode;
+  /** What the title means, for a term that the page introduces. */
+  help?: { label: string; text: string };
   state?: AgentAvatarState;
   children?: ReactNode;
 }) {
@@ -29,7 +33,10 @@ export function EditorHead({
         state={state}
       />
       <div className="flex min-w-0 flex-1 basis-36 flex-col gap-0.5">
-        <h2 className="text-ui-title-lg font-medium text-fg">{title}</h2>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h2 className="text-ui-title-lg font-medium text-fg">{title}</h2>
+          {help ? <HelpTip label={help.label}>{help.text}</HelpTip> : null}
+        </div>
         <p className="text-pretty wrap-anywhere text-body text-muted-foreground">{subtitle}</p>
       </div>
       {children}

@@ -97,6 +97,9 @@ interface DesktopBrowserBridge {
   toggleDevTools(tabId: string): Promise<void>;
 }
 
+/** A system permission with a settings page that the desktop shell can open. */
+export type NativeAppPermission = "accessibility" | "screen_recording" | "input_monitoring";
+
 export interface CompozyShellBridge {
   readonly browser?: DesktopBrowserBridge;
   readonly locale?: {
@@ -135,6 +138,13 @@ export interface CompozyShellBridge {
     setBadgeCount(count: number, working?: boolean, closeBehavior?: string): Promise<void>;
     /** Restores and raises the app window. Absent on desktop shells that predate it. */
     reveal?(): Promise<void>;
+  };
+  /**
+   * Opens the system settings page of one permission for desktop apps. The shell owns the
+   * address of each page. Absent on desktop shells that predate it.
+   */
+  readonly nativeApps?: {
+    openPermission(permission: NativeAppPermission): Promise<void>;
   };
   /**
    * Native OS dialogs. `pickDirectory` resolves the chosen absolute folder, or

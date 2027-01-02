@@ -18,14 +18,15 @@ type InstanceTarget struct {
 }
 
 type InstanceEvent struct {
-	RequiredReads                           []RequiredReadSpec
-	JobID, AuthorGrantCeiling, DeliveryMode string
-	ExpiresAt                               *time.Time
-	RespectQuietWindow                      bool
-	TriggerName, Event, Instruction         string
-	RunID                                   string
-	TriggerID                               string
-	Summary                                 string
+	ActionID, ActionLinkedBy, ActionRevision string
+	RequiredReads                            []RequiredReadSpec
+	JobID, AuthorGrantCeiling, DeliveryMode  string
+	ExpiresAt                                *time.Time
+	RespectQuietWindow                       bool
+	TriggerName, Event, Instruction          string
+	RunID                                    string
+	TriggerID                                string
+	Summary                                  string
 }
 
 type InstanceEventDelivery struct {

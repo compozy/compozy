@@ -51,8 +51,7 @@ import { resolveDesktopResourcePaths } from "./resources";
 import { AppStatePublisher, watchSessionEnd } from "./state/app-state";
 import { bootstrapFailure, startFailure } from "./boot/desktop-failure";
 import { AttentionBadge } from "./product/attention-badge";
-import { electronDirectoryDialog } from "./product/directory-dialog";
-import { createElectronFileOpener } from "./product/electron-file-opener";
+import { electronProductActions } from "./product/electron-product-actions";
 import { ProductBridgeController } from "./product/product-bridge-controller";
 import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
@@ -227,8 +226,7 @@ async function start(): Promise<void> {
     shortcuts: shortcutPolicy,
     locale,
     theme: windowTheme,
-    directories: electronDirectoryDialog,
-    files: createElectronFileOpener({
+    ...electronProductActions({
       origin: () => product?.current()?.origin ?? null,
       log: (message, fields) => logger.info(message, fields),
     }),

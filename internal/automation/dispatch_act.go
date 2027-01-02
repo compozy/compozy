@@ -2,12 +2,10 @@ package automation
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
 
 	"github.com/compozy/compozy/internal/agentinstance"
+	"github.com/compozy/compozy/internal/automation/model"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -52,20 +50,7 @@ func actRevision(job Job) string {
 	if job.EffectiveDeliveryMode() != DeliveryModeAct {
 		return ""
 	}
-	// Bind authorization and the instruction together. Projection timestamps can change on boot.
-	data, err := json.Marshal(struct {
-		Profile, Workspace, Agent, Author, Level, Grant, Words, Prompt string
-		Reads                                                          any
-		AuthorInstance                                                 string `json:",omitzero"`
-	}{
-		Profile: job.ProfileID, Workspace: job.WorkspaceID, Agent: job.AgentName,
-		Author: job.AuthoredBy, Level: job.AuthorLevel, Grant: job.GrantCeiling,
-		AuthorInstance: job.AuthorInstanceID, Words: job.AuthorWordsJSON, Prompt: job.Prompt, Reads: job.RequiredReads,
-	}, json.Deterministic(true))
-	if err != nil {
-		return ""
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data))
+	return model.ScheduleRevision(&job, nil)
 }
 
 func isActRun(run Run) bool {

@@ -85,6 +85,7 @@ type ReplyWatchPayload struct {
 type SessionInstanceSummary store.SessionInstanceSummary
 
 type SessionPayload struct {
+	LimitFallback   *LimitFallbackPayload      `json:"limit_fallback,omitempty"`
 	StartedBy       *SessionStartedBy          `json:"started_by,omitempty"`
 	InstanceSummary *SessionInstanceSummary    `json:"instance_summary,omitempty"`
 	LabelRootID     string                     `json:"label_root_id,omitempty"`
@@ -193,12 +194,14 @@ type SessionPayload struct {
 
 // SessionQuotaWaitPayload reports a provider-quota wait on a session.
 type SessionQuotaWaitPayload struct {
-	Provider       string                 `json:"provider"`
-	Since          time.Time              `json:"since"`
-	Until          *time.Time             `json:"until,omitempty"`
-	Attempt        int                    `json:"attempt"`
-	State          session.QuotaWaitState `json:"state"`
-	MessageWaiting bool                   `json:"message_waiting"`
+	AllLimited      bool                   `json:"all_limited,omitempty"`
+	NextSelectionAt *time.Time             `json:"next_selection_at,omitempty"`
+	Provider        string                 `json:"provider"`
+	Since           time.Time              `json:"since"`
+	Until           *time.Time             `json:"until,omitempty"`
+	Attempt         int                    `json:"attempt"`
+	State           session.QuotaWaitState `json:"state"`
+	MessageWaiting  bool                   `json:"message_waiting"`
 }
 
 // SessionRuntimePayload reports the current ACP binding and its effective runtime.
@@ -356,4 +359,35 @@ func AgentInstanceTeamFromSession(info *session.Info, ceiling *session.InstanceC
 		team.State, team.Reason = "disabled", "instance_children_disabled"
 	}
 	return team
+}
+
+type LimitFallbackRoute struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+type LimitFallbackPayload struct {
+	From   LimitFallbackRoute `json:"from"`
+	To     LimitFallbackRoute `json:"to"`
+	Reason string             `json:"reason"`
+	Until  *time.Time         `json:"until,omitempty"`
+}
+
+func LimitFallbackFromInfo(info *session.Info) *LimitFallbackPayload {
+	if info == nil || info.LimitFallback == nil {
+		return nil
+	}
+	f := info.LimitFallback
+	if f.Original == nil || f.Selected == nil {
+		return nil
+	}
+	result := &LimitFallbackPayload{
+		From:   LimitFallbackRoute{Provider: f.Original.Provider, Model: f.Original.Model},
+		To:     LimitFallbackRoute{Provider: f.Selected.Provider, Model: f.Selected.Model},
+		Reason: f.Reason,
+	}
+	if !f.Until.IsZero() {
+		result.Until = new(f.Until.UTC())
+	}
+	return result
 }

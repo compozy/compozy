@@ -27,6 +27,8 @@
     "settings_nav_automation_keywords": "agentes sempre ativos limite mensal verificação de entrega rotinas tarefas gatilhos agendador mecanismo fuso horário cron",
     "settings_nav_computers": "Computadores",
     "settings_nav_computers_keywords": "computadores acesso remoto ssh rota hospedada dispositivos executar agentes vincular desvincular aprovação gateway",
+    "settings_nav_desktop_apps": "Apps do computador",
+    "settings_nav_desktop_apps_keywords": "apps do computador usar computador apps nativos mac macos acessibilidade gravação de tela monitoramento de entrada permissões parar agentes controlar",
     "settings_nav_account": "Conta",
     "settings_nav_account_keywords": "conta entrar perfil plano pro grátis dispositivos confiáveis administrador aprovações sair",
     "settings_nav_shortcuts": "Atalhos",

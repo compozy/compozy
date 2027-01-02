@@ -13,6 +13,7 @@ import {
 
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
 
+import { createNativeAppStatusReconciler } from "@/systems/native-apps/lib/status-reconciler";
 import { useProfileReadScope, useProfileReadScopeParams } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
 
@@ -150,6 +151,7 @@ function openSessionCatalogStream(
   const sideChats = createSideChatReconciler(queryClient);
   const sessionReads = createSessionReadReconciler(queryClient);
   const credentialRequests = createCredentialRequestReconciler(queryClient);
+  const nativeApps = createNativeAppStatusReconciler(queryClient);
   const liveness = createCatalogStreamLiveness(onStatusChange);
   const markLive = liveness.live;
   const reconcileWorkspaces: EventListener = () => {
@@ -157,6 +159,7 @@ function openSessionCatalogStream(
     reconciler.wake();
     sessionReads.reconnect();
     credentialRequests.wake();
+    nativeApps.wake();
     // Monitor changes missed while disconnected can fall outside the replay
     // window, so an open monitor popover re-reads on every (re)connect.
     void queryClient.invalidateQueries({ predicate: isSessionMonitorsQuery });
@@ -226,6 +229,8 @@ function openSessionCatalogStream(
     )
       return;
     reconciler.wake(payload.workspace_id, payload);
+    // A change of the desktop activity arrives as a change of its session, never as progress.
+    if (payload.kind === "upserted" && !payload.activity_only) nativeApps.wake();
     if (payload.kind === "layout") {
       sessionReads.wakeLayout(payload);
       return;
@@ -328,6 +333,7 @@ function openSessionCatalogStream(
     sideChats.close();
     sessionReads.close();
     credentialRequests.close();
+    nativeApps.close();
     for (const [type, listener] of listeners) source.removeEventListener(type, listener);
   };
   liveness.lost();

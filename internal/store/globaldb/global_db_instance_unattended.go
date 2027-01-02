@@ -2,7 +2,6 @@ package globaldb
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 
@@ -72,14 +71,7 @@ func advanceInstanceUnattended(
 	if err != nil || changed == 0 {
 		return nil, err
 	}
-	if err := q.CancelInstanceAutoPicks(
-		ctx,
-		sqlcgen.CancelInstanceAutoPicksParams{
-			CanceledAt: sql.NullString{String: store.FormatTimestamp(now), Valid: true},
-			UpdatedAt:  store.FormatTimestamp(now),
-			InstanceID: id,
-		},
-	); err != nil {
+	if err := cancelQueuedAutoPicks(ctx, q, id, now); err != nil {
 		return nil, err
 	}
 	if err := q.CancelInstanceWake(ctx, id); err != nil {

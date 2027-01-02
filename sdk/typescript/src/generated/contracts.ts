@@ -926,6 +926,7 @@ export interface AutomationJobCreateParams {
   precheck?: Precheck;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
+  action_id?: string;
   delivery_mode?: string;
   required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
@@ -1005,6 +1006,7 @@ export interface AutomationJobUpdateParams {
   target_instance_scope?: string;
   expires_at?: ISODateTime;
   clear_expires_at?: boolean;
+  action_id?: string;
   delivery_mode?: string;
   required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
@@ -1033,11 +1035,13 @@ export type JobSource = string;
 
 export interface Job {
   precheck?: Precheck;
+  action_linked_by?: string;
   authored_by?: string;
   author_level?: string;
   warning?: string;
   target_instance_scope?: string;
   expires_at?: ISODateTime;
+  action_id?: string;
   delivery_mode?: string;
   required_reads?: RequiredReadSpec[];
   respect_quiet_window?: boolean;
@@ -1125,6 +1129,7 @@ export interface AutomationTriggerCreateParams {
   filter_rules?: FilterRule[];
   template_id?: string;
   template_config?: JSONValue;
+  action_id?: string;
   delivery_mode?: string;
   target_instance_scope?: string;
   scope: Scope;
@@ -1185,6 +1190,7 @@ export interface AutomationTriggerUpdateParams {
   filter_rules?: FilterRule[];
   template_id?: string;
   template_config?: JSONValue;
+  action_id?: string;
   delivery_mode?: string;
   target_instance_scope?: string;
   name?: string;
@@ -6005,6 +6011,18 @@ export interface SessionSoulRefreshRequest {
   idempotency_key?: string;
 }
 
+export interface LimitFallbackRoute {
+  provider: string;
+  model: string;
+}
+
+export interface LimitFallbackPayload {
+  from: LimitFallbackRoute;
+  to: LimitFallbackRoute;
+  reason: string;
+  until?: ISODateTime;
+}
+
 export interface AgentInstanceTeam {
   swarm_id?: string;
   live: number;
@@ -6027,6 +6045,7 @@ export type StopReason =
   | "session_move";
 
 export interface SessionStatus {
+  limit_fallback?: LimitFallbackPayload;
   instance_team?: AgentInstanceTeam;
   session_id: string;
   name?: string;
@@ -6278,6 +6297,7 @@ export interface ComputerMovePayload {
 }
 
 export interface SessionStatusResponse {
+  limit_fallback?: LimitFallbackPayload;
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
   queue?: SessionQueueSummaryPayload;

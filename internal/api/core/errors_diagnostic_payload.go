@@ -43,7 +43,7 @@ func checkDiagnosticCode(err error) string {
 		heartbeat.ErrPreviewFields, heartbeat.ErrInvalidCheckMode,
 		automationpkg.ErrJobExpired, automationpkg.ErrInvalidScheduleTimezone, automationpkg.ErrInvalidScheduleTime,
 		automationpkg.ErrInvalidExpiresAt,
-		automationpkg.ErrActRequiresSchedule,
+		automationpkg.ErrActRequiresSchedule, automationpkg.ErrActionNotFound, automationpkg.ErrActionNeedsCheckMode,
 	} {
 		if errors.Is(err, sentinel) {
 			return sentinel.Error()

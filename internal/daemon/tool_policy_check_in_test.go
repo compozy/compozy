@@ -21,6 +21,24 @@ func (checkInReadSession) FollowUpReads(string) *heartbeat.FollowUpReads {
 }
 
 func TestCheckInSessionPolicy(t *testing.T) {
+	t.Run("Should allow approved writes only without an action link [UT-008]", func(t *testing.T) {
+		t.Parallel()
+		for _, mode := range []string{"linked_check", heartbeat.CheckModeScheduled} {
+			policy := tools.CheckInPolicy{
+				Mode:              mode,
+				AuthorityApproved: true,
+				AllowWrites:       []string{"issue"},
+				MaxWriteCalls:     1,
+			}
+			restrictCheckInWrites(&policy)
+			want := mode == heartbeat.CheckModeScheduled
+			if policy.AllowsApprovedWrites() != want || policy.AuthorityApproved != want ||
+				(len(policy.AllowWrites) > 0) != want ||
+				(policy.MaxWriteCalls > 0) != want {
+				t.Fatalf("mode %s: %+v", mode, policy)
+			}
+		}
+	})
 	t.Run("Should preserve approved writes when a follow-up adds a read", func(t *testing.T) {
 		t.Parallel()
 		resolver := nativeToolPolicyResolver{sessions: checkInReadSession{}}

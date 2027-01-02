@@ -14,6 +14,7 @@ const (
 )
 
 type ScheduledEvent struct {
+	ActionID                         string
 	RequiredReads                    []RequiredReadSpec
 	Fact                             AutomationEventFact
 	AuthorGrantCeiling, DeliveryMode string

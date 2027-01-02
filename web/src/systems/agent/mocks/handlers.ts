@@ -10,6 +10,7 @@ import {
   instanceHandlers,
   resetAgentInstanceMock,
 } from "./instance-handlers";
+import { deliveryHandlers } from "./delivery-fixtures";
 import { memoryHandlers, resetAgentMemoryMock } from "./memory-handlers";
 import type { AgentHeartbeatPayload, AgentPayload, AgentSoulPayload } from "../types";
 
@@ -275,6 +276,7 @@ function heartbeatRevision(
 export const handlers: HttpHandler[] = [
   ...instanceHandlers,
   ...memoryHandlers,
+  ...deliveryHandlers,
   compozyApiMock.get("/api/agents", () => HttpResponse.json({ agents: agentsState })),
   compozyApiMock.get("/api/agents/catalog", ({ request }) =>
     HttpResponse.json(agentCatalogMockResponse(request))

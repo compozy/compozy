@@ -347,6 +347,7 @@ func TestProviderAbsorption(t *testing.T) {
 			"settings.automation=/settings/automation",
 			"settings.browser=/settings/browser",
 			"settings.computers=/settings/computers",
+			"settings.desktop-apps=/settings/desktop-apps",
 			"settings.extensions=/settings/extensions",
 			"settings.general=/settings/general",
 			"settings.hooks=/settings/hooks",

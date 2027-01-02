@@ -17,6 +17,7 @@ describe("parseAgentWindowLocation", () => {
       page: "check-ins",
     });
     expect(at("/agents/triage/where")).toMatchObject({ kind: "page", page: "where" });
+    expect(at("/agents/triage/deliveries")).toMatchObject({ kind: "page", page: "deliveries" });
   });
 
   it("Should keep a panel on the home", () => {

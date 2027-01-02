@@ -35,6 +35,7 @@ func (t AutomationTrigger) TemplateParams() (jsontext.Value, error) {
 func (t parsedAutomationTrigger) toAutomationTrigger(defaultFireLimit automationpkg.FireLimitConfig) AutomationTrigger {
 	trigger := AutomationTrigger{
 		TemplateID: t.TemplateID, TemplateConfig: t.TemplateConfig, FilterRules: t.FilterRules,
+		ActionID:            t.ActionID,
 		DeliveryMode:        t.DeliveryMode,
 		TargetInstanceScope: t.TargetInstanceScope,
 		Scope:               t.Scope,

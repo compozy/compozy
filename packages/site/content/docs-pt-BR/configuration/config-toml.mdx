@@ -49,6 +49,7 @@ Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela 
 | `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
 | `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
+| `[session.provider_fallback]`                              | Troca temporária de modelo após um limite do provider.                                                                             | ativada, espera mínima de 15 minutos                                                                                                                                  |
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
 | `[session.derive]`                                         | Limites de tamanho de cada reprodução de transcrição em uma nova sessão de agente.                                                 | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                                                                                              |
@@ -349,6 +350,10 @@ stop_grace = "10m"
 idle_release_after = "30m"
 # Grace after an explicit prompt-budget cancellation.
 timeout_cancel_grace = "30s"
+
+[session.provider_fallback]
+on_limit = true
+min_wait = "15m"
 
 [session.auth_recovery]
 # Global-only. Wait for a lost provider sign-in and retry the turn: 15s, 30s, then every minute for 10 minutes.
@@ -1327,6 +1332,13 @@ result_max_chars = 60000
 | `window`        | duração  | `"5m"` | `"1s"`–`"1h"`   | Janela móvel para o limite persistente de tentativas de reinicialização.           |
 
 Essas chaves são opcionais. O sistema aplica os padrões aos valores omitidos sem reescrever os arquivos existentes e preserva `auto_continue = false` explícito. As alterações exigem reinicialização. Você pode gerenciar essas chaves pela CLI, por HTTP ou UDS e pelas ferramentas nativas de configuração. Consulte [recuperação após reinicialização](/docs/sessions/resume) para conhecer os critérios, o tratamento de interações pendentes e os limites das ações com efeitos externos.
+
+## `[session.provider_fallback]`
+
+`on_limit` permite usar a próxima rota de `fallback_chain` quando o provider atinge um limite. O padrão é `true`.
+`min_wait` aceita durações de `1m` a `24h`. O padrão é `15m`. O prazo vale somente para a primeira recusa.
+As mudanças entram em vigor na próxima recusa e preservam a rota em uso.
+Consulte [Limites do provider](/docs/agents/providers#wait-for-a-provider-limit-to-reset).
 
 ## `[session.auth_recovery]`
 
@@ -2410,6 +2422,7 @@ Cada camada acrescenta jobs. Use um nome exclusivo para cada job no respectivo e
 | `target_kind`                    | string   | `agent`                                                                    | `agent`, `agent_instance`, `loop`                                                             | Destino da execução.                                                                        |
 | `target_instance_scope`          | string   | herdado                                                                    | `global` ou o workspace do job                                                                | Escopo opcional de uma instância.                                                           |
 | `prompt`                         | string   | obrigatório para `agent`                                                   | Texto                                                                                         | Para `agent_instance`, o modo `act` exige uma instrução.                                    |
+| `action_id`                      | string   | —                                                                          | `agent_instance`, `check`                                                                     | ID de uma ação aprovada do `HEARTBEAT.md` com `auto_accept: true`. A triagem só lê.         |
 | `delivery_mode`                  | string   | `check`                                                                    | `act`, `check` ou `report_always`                                                             | `act` executa a instrução no nível de permissão do agente. `report_always` envia um resumo. |
 | `respect_quiet_window`           | booleano | `true`                                                                     | `true` ou `false`                                                                             | Defina `false` para ignorar dias da semana inativos e horários de silêncio.                 |
 | `expires_at`                     | string   | nenhum                                                                     | RFC3339                                                                                       | Interrompe novos disparos e verificações pendentes nesse horário.                           |
@@ -2846,7 +2859,7 @@ env_allow = []
 
 ### Limite de aceitação automática
 
-`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
+`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Só um vínculo criado pelo operador dispensa `auto_accept: true`. A aprovação da ação continua obrigatória. O limite não concede permissões de ferramentas.
 
 ## `[[tools.terminal.inspection]]`
 
