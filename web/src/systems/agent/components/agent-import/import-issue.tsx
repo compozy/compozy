@@ -28,7 +28,8 @@ function ImportNameForm({
   onName: (name: string) => void;
 }) {
   const locale = useLocale();
-  const [name, setName] = useState(suggestion);
+  const [typed, setTyped] = useState<string | null>(null);
+  const name = typed ?? suggestion;
   const slug = agentSlugFor(name);
   return (
     <form
@@ -48,7 +49,7 @@ function ImportNameForm({
         </FieldLabel>
         <Input
           id="agent-import-name"
-          onChange={event => setName(event.target.value)}
+          onChange={event => setTyped(event.target.value)}
           value={name}
         />
         <FieldDescription>

@@ -713,6 +713,7 @@ describe("First task of Home [UT-035]", () => {
     await user.click(runButton());
 
     expect(await screen.findByText("The preview changed after you opened this task")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Hide the files" })).toBeVisible();
     const added = screen.getByText("docs/plan.md").closest("li");
     expect(added).toHaveTextContent("New");
     expect(screen.getByText("README.md").closest("li")).not.toHaveTextContent("New");

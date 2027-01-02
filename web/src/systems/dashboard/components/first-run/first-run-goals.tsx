@@ -31,15 +31,15 @@ const GOAL_ICON: Record<FirstTaskGoal, Glyph> = {
   messages: MessagesSquare,
 };
 
-const TASK_ICON = new Map<string, Glyph>([
-  ["project-overview", Compass],
-  ["project-next-steps", Lightbulb],
-  ["project-open-notes", ListTodo],
-  ["text-to-plan", ListChecks],
-  ["text-open-points", MessageCircleQuestion],
-  ["draft-reply", Reply],
-  ["unanswered-questions", MessageCircleQuestion],
-]);
+const TASK_ICON: Record<string, Glyph> = {
+  "project-overview": Compass,
+  "project-next-steps": Lightbulb,
+  "project-open-notes": ListTodo,
+  "text-to-plan": ListChecks,
+  "text-open-points": MessageCircleQuestion,
+  "draft-reply": Reply,
+  "unanswered-questions": MessageCircleQuestion,
+};
 
 const TASKS_ID = "home-first-run-tasks";
 
@@ -147,7 +147,7 @@ function NoProjectFiles({ onAddProject }: { onAddProject?: () => void }) {
 
 function FirstTaskRow({ task, onOpen }: { task: FirstTaskOption; onOpen: () => void }) {
   const locale = useLocale();
-  const Icon = TASK_ICON.get(task.id) ?? FileText;
+  const Icon = TASK_ICON[task.id] ?? FileText;
   const pasted = task.input === "text";
   const Source = pasted ? ClipboardPaste : FolderTree;
   const line = firstTaskLine(task.id, locale);

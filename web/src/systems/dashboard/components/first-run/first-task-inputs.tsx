@@ -82,7 +82,7 @@ function ScopeRow({
   );
 }
 
-/** The exact files: the count, and each path one click away. A changed list starts open. */
+/** The exact files: the count, and each path one click away. A changed list is open until closed. */
 function ProjectReads({
   preview,
   projectName,
@@ -91,10 +91,11 @@ function ProjectReads({
   projectName: string | null;
 }) {
   const locale = useLocale();
-  const [open, setOpen] = useState(preview.changed);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? preview.changed;
   const { reads } = preview.option;
   return (
-    <Collapsible onOpenChange={setOpen} open={open}>
+    <Collapsible onOpenChange={setChosen} open={open}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span>
           {firstTaskReadsLine(
@@ -136,7 +137,6 @@ function ProjectReads({
 export function FirstTaskText({ text, onText }: { text: string; onText: (text: string) => void }) {
   const locale = useLocale();
   const id = useId();
-  const format = new Intl.NumberFormat(locale);
   return (
     <div className="flex flex-col gap-2">
       <label className="text-small-body font-medium text-fg" htmlFor={id}>
@@ -153,7 +153,10 @@ export function FirstTaskText({ text, onText }: { text: string; onText: (text: s
       />
       <p className="text-meta text-subtle tabular-nums" id={`${id}-count`}>
         {m.dashboard_first_text_count(
-          { used: format.format(text.length), limit: format.format(FIRST_TASK_TEXT_LIMIT) },
+          {
+            used: text.length.toLocaleString(locale),
+            limit: FIRST_TASK_TEXT_LIMIT.toLocaleString(locale),
+          },
           { locale }
         )}
       </p>
