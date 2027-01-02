@@ -1023,8 +1023,11 @@ describe("session row", () => {
     const old = only(interrupted("interruption_too_old"));
     expect(viewOf("closed", "en", old)).toMatchObject({
       needsYou: true,
-      detail: { text: "Interrupted · More than 24 hours ago" },
+      detail: { text: "Interrupted · At least 24 hours ago" },
     });
+    expect(viewOf("closed", "pt-BR", old).detail.text).toBe(
+      "Interrompida · Há pelo menos 24 horas"
+    );
     const unknown = only(interrupted("reason_of_a_newer_computer"));
     expect(viewOf("closed", "pt-BR", unknown).detail.text).toBe(
       "Interrompida · O agente não conseguiu continuar"
