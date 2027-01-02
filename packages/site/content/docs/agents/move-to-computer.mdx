@@ -15,12 +15,12 @@ For a project agent, add the same project on the destination first. Both copies 
 2. Select the destination. In this example, the agent is `assistant` and the destination is `studio`.
 3. Review the four groups before you confirm.
 
-| Group                 | What to check                                                                                                                                                                              |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Moves**             | The agent keeps its memory, schedules, pending work, reports and next check. Daily and monthly usage still count against its limits.                                                       |
-| **Connect again**     | Identify the logins and vault entries that the destination needs. The plan shows names only.                                                                                               |
-| **Stays**             | The old conversation, approvals, app permissions, webhook triggers and schedules from files or packages stay on the source. After the move, these triggers and schedules do not run there. |
-| **Must finish first** | Open each blocker. Resolve pending approvals, finish active work and commit and push your changes.                                                                                         |
+| Group                 | What to check                                                                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Moves**             | The agent keeps its memory, schedules, pending work, reports and next check. Daily and monthly usage still count against its limits.                                                                                 |
+| **Connect again**     | Identify the logins and vault entries that the destination needs. The plan shows names only.                                                                                                                         |
+| **Stays**             | The old conversation, approvals, app permissions, webhook addresses and their secrets stay on the source. Schedules and triggers from files or packages also stay. After the move, nothing runs for the agent there. |
+| **Must finish first** | Open each blocker. Resolve pending approvals, finish active work and commit and push your changes.                                                                                                                   |
 
 If the same agent name has different instructions, compare the files in the plan.
 Make the definitions identical or rename the agent on the destination. Select **Check again**.
@@ -34,10 +34,12 @@ It does not copy MCP servers, hooks, permissions, environment variables or a cus
 2. You can close the dialog. Select **Show the move** to see progress.
 3. Select **Open there** after the move. The old conversation remains readable on the source.
 4. Sign in again and save required secrets on the destination.
-5. Create the webhook triggers again on the destination. Give the new addresses to the services that send events.
+5. For each webhook trigger, save its **Signing secret** on the destination. Give the new address to the service that sends events.
 
 A paused agent or schedule stays paused. A check due during the move runs once when the agent can work again.
 The destination starts a new main session for an active agent.
+
+The destination refuses each webhook delivery until you save the secret. If the agent returns to an earlier computer, its webhook address and secret there work again.
 
 ## Use the CLI
 

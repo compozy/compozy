@@ -46,6 +46,7 @@
   An agent sees no line that the operator forgot. Scripts, MCP reads and Vault references in a check need the operator. HTTP checks refuse private addresses.
   The computer encrypts the text of a phone notice. A seen receipt needs the operator, or a linked device with `sessions:operate` and access to the session.
   A move needs two computers of one Pro account and, for a project agent, the same `origin` repository. The copy has no secret value, login, approval, permission or conversation. The plan shows names of secrets and logins only.
+  A webhook trigger moves without its address and secret. The destination creates a new address and refuses each delivery until the operator saves a secret there.
   The decision token stays in the daemon and does not enter a response. The metric `compozy.agent.move.phases` has only the phase.
   A desktop app permission belongs to one profile, project, agent, platform and app. Linked computers and remote sessions have no desktop app access.
 - **Compatibility (SD-013).**
