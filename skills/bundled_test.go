@@ -29,7 +29,7 @@ var compozyReferenceIndexes = []string{
 // more growth: split a file into families before it exceeds its ceiling.
 var compozyLargeReferences = map[string]int{
 	"references/agent-definitions.md":   60 << 10,
-	"references/computers.md":           36 << 10,
+	"references/computers.md":           28 << 10,
 	"references/configuration.md":       80 << 10,
 	"references/extension-authoring.md": 40 << 10,
 	"references/extensions.md":          56 << 10,
@@ -46,6 +46,7 @@ var expectedCompozyReferences = []string{
 	"references/app-sdk.md",
 	"references/browser.md",
 	"references/cli-fallback.md",
+	"references/computers-phone.md",
 	"references/computers.md",
 	"references/configuration-providers.md",
 	"references/configuration.md",
