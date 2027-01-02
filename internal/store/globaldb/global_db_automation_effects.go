@@ -43,7 +43,7 @@ func (g *AutomationRepo) BeginAutomationEffect(ctx context.Context, session, tur
 			if err != nil {
 				return err
 			}
-			if prior.State == "sent" {
+			if prior.State == string(operations.Sent) {
 				return operations.ErrUncertain
 			}
 			if prior.RunID != p.PendingRunID {
