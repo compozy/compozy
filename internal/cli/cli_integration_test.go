@@ -4119,6 +4119,51 @@ func (restartImpactFixture) RestartImpact(context.Context, tools.Scope) (contrac
 	}, nil
 }
 
+func TestRestartReportLanguage(t *testing.T) {
+	t.Run("Should translate the relaunch reason only in human output (IT-050)", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/workspaces":
+				writeRemoteCLIJSON(w, http.StatusOK, map[string][]WorkspaceRecord{"workspaces": {}})
+			case "/api/profiles":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.Profile{
+					{ID: store.DefaultProfileID, Name: "default", State: "active"},
+				})
+			case "/api/profiles/selection":
+				writeRemoteCLIJSON(w, http.StatusOK, []contract.ProfileSelection{})
+			case "/api/daemon/restarts/rst-test":
+				if r.Method != http.MethodGet || r.URL.Query().Get("profile") != "default" ||
+					r.URL.Query().Has("all_profiles") {
+					t.Errorf("unexpected report request %s %s", r.Method, r.URL)
+				}
+				writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
+					Items: []contract.RestartReportItem{
+						{Kind: "terminal", Label: "bun dev", Outcome: "ended", Reason: "port_in_use"},
+					},
+				})
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL)
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		deps := newTestDeps(t, testDaemonHTTPClient(t, server))
+		dir := t.TempDir()
+		deps.getwd = func() (string, error) { return dir, nil }
+		out, _, err := executeRootCommand(t, deps, "daemon", "restarts", "rst-test")
+		if err != nil || !strings.Contains(out, "Outro processo usa a porta.") || !strings.Contains(out, "bun dev") {
+			t.Fatalf("human report=%q err=%v", out, err)
+		}
+		out, _, err = executeRootCommand(t, deps, "daemon", "restarts", "rst-test", "-o", "json")
+		var report contract.RestartReport
+		if err != nil || json.Unmarshal([]byte(out), &report) != nil || len(report.Items) != 1 ||
+			report.Items[0].Reason != "port_in_use" {
+			t.Fatalf("JSON report=%q err=%v", out, err)
+		}
+	})
+}
+
 func TestRestartCLIIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should print the HTTP impact without changing its scope or counts (IT-040)", func(t *testing.T) {
@@ -4157,7 +4202,7 @@ func TestRestartCLIIntegration(t *testing.T) {
 				return
 			}
 			writeRemoteCLIJSON(w, http.StatusOK, contract.RestartReport{
-				RestartSummary: contract.RestartSummary{ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2}},
+				ID: "rst-test", Counts: contract.RestartCounts{NeedsYou: 2},
 				Items: []contract.RestartReportItem{
 					{ID: "turn-test", Outcome: "needs_you", Label: "Payments"},
 				},

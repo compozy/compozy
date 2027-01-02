@@ -19,12 +19,7 @@ func (r *NotificationRepo) EnqueueOperatorNotice(ctx context.Context, notice not
 		ctx,
 		"enqueue operator notice",
 		func(ctx context.Context, queries *sqlcgen.Queries) error {
-			return queries.InsertOperatorNotice(ctx, sqlcgen.InsertOperatorNoticeParams{
-				ID: notice.NotificationID, ProfileID: notice.ProfileID,
-				WorkspaceID: sql.NullString{String: notice.WorkspaceID, Valid: notice.WorkspaceID != ""},
-				SessionID:   notice.SessionID, Kind: notice.Kind, Action: notice.Action, Resource: notice.Resource,
-				Title: notice.Title, Body: notice.Body, CreatedAt: store.FormatTimestamp(notice.At),
-			})
+			return insertOperatorNotice(ctx, queries, notice)
 		},
 	)
 }
@@ -57,4 +52,13 @@ func (r *NotificationRepo) ListUnreadOperatorNotices(
 		})
 	}
 	return notices, nil
+}
+
+func insertOperatorNotice(ctx context.Context, queries *sqlcgen.Queries, notice notifications.OperatorNotice) error {
+	return queries.InsertOperatorNotice(ctx, sqlcgen.InsertOperatorNoticeParams{
+		ID: notice.NotificationID, ProfileID: notice.ProfileID,
+		WorkspaceID: sql.NullString{String: notice.WorkspaceID, Valid: notice.WorkspaceID != ""},
+		SessionID:   notice.SessionID, Kind: notice.Kind, Action: notice.Action, Resource: notice.Resource,
+		Title: notice.Title, Body: notice.Body, CreatedAt: store.FormatTimestamp(notice.At),
+	})
 }

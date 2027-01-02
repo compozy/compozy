@@ -15,6 +15,7 @@ const (
 	CommandVerdictAllowlisted     CommandVerdict = "allowlisted"
 	CommandVerdictDenied          CommandVerdict = "denied"
 	commandReasonApprovalRequired                = "approval_required"
+	commandReasonUnclassifiable                  = "unclassifiable"
 	commandReasonIrreversible                    = "irreversible"
 )
 
@@ -39,11 +40,11 @@ func ClassifyArgv(argv []string, allowlist []ArgvPattern, denyLists ...[]ArgvPat
 		return CommandClassification{Verdict: CommandVerdictDenied, Reason: commandReasonIrreversible, Digest: digest}
 	}
 	if isUnclassifiableArgv(argv) {
-		return CommandClassification{Verdict: CommandVerdictPrompt, Reason: "unclassifiable", Digest: digest}
+		return CommandClassification{Verdict: CommandVerdictPrompt, Reason: commandReasonUnclassifiable, Digest: digest}
 	}
 	effectiveArgv, ok := unwrapCommandArgv(argv)
 	if !ok || isUnclassifiableArgv(effectiveArgv) {
-		return CommandClassification{Verdict: CommandVerdictPrompt, Reason: "unclassifiable", Digest: digest}
+		return CommandClassification{Verdict: CommandVerdictPrompt, Reason: commandReasonUnclassifiable, Digest: digest}
 	}
 	if isBlockedIrreversibleArgv(effectiveArgv) {
 		return CommandClassification{Verdict: CommandVerdictDenied, Reason: commandReasonIrreversible, Digest: digest}

@@ -221,5 +221,8 @@
     "session_work_terminal_more_names": "mais {count}",
     "session_work_terminal_agent_knows_next": "O agente saberá disso na sua próxima mensagem.",
     "session_work_terminal_open_output": "Abrir saída",
-    "session_work_terminal_show_all": "Mostrar terminais"
+    "session_work_terminal_show_all": "Mostrar terminais",
+    "session_work_terminal_not_started_one": "{names} não iniciou de novo",
+    "session_work_terminal_not_started_many": "{names} não iniciaram de novo",
+    "session_work_terminal_not_started_count": "{count} terminais não iniciaram de novo"
 }

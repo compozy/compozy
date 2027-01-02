@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// ToolApprovalGrantPayload is a daemon API value.
+type ToolApprovalGrantPayload struct {
+	ID              string                `json:"id"`
+	ProfileID       string                `json:"profile_id"`
+	ProfileName     string                `json:"profile_name"`
+	ProfileColor    string                `json:"profile_color"`
+	ProfileIcon     string                `json:"profile_icon,omitempty"`
+	ProfileEmoji    string                `json:"profile_emoji,omitempty"`
+	ProfileArchived bool                  `json:"profile_archived"`
+	WorkspaceID     string                `json:"workspace_id"`
+	AgentName       string                `json:"agent_name,omitempty"`
+	ToolID          ToolID                `json:"tool_id"`
+	InputDigest     string                `json:"input_digest,omitempty"`
+	AccessScope     string                `json:"access_scope,omitempty"`
+	Decision        ApprovalGrantDecision `json:"decision"`
+	CreatedAt       time.Time             `json:"created_at"`
+	LastUsedAt      time.Time             `json:"last_used_at"`
+}
+
+// ToolApprovalGrantResponse is a daemon API value.
+type ToolApprovalGrantResponse struct {
+	Grant ToolApprovalGrantPayload `json:"grant"`
+}
+
 // ToolApprovalGrantSetRequest is a daemon API value.
 type ToolApprovalGrantSetRequest struct {
 	ToolID    ToolID                       `json:"tool_id"`
@@ -414,37 +438,3 @@ type TracePage struct {
 
 // TraceStatus is a daemon API value.
 type TraceStatus string
-
-// TraceTurn is a daemon API value.
-type TraceTurn struct {
-	TurnID          string      `json:"turn_id"`
-	Sequence        int64       `json:"sequence"`
-	ChangedSequence int64       `json:"changed_sequence"`
-	StartedAt       time.Time   `json:"started_at"`
-	EndedAt         *time.Time  `json:"ended_at,omitzero"`
-	EndReason       string      `json:"end_reason,omitempty"`
-	Tokens          *int64      `json:"tokens,omitzero"`
-	Calls           []TraceCall `json:"calls"`
-}
-
-// TranscriptDeltaPayload is a daemon API value.
-type TranscriptDeltaPayload struct {
-	SessionID     string  `json:"session_id"`
-	WorkspaceID   string  `json:"workspace_id,omitempty"`
-	WorkspacePath string  `json:"workspace_path,omitempty"`
-	Epoch         int64   `json:"epoch"`
-	Generation    int64   `json:"generation"`
-	Entries       []Entry `json:"entries"`
-	Cursor        int64   `json:"cursor"`
-	MaxSequence   int64   `json:"max_sequence"`
-	HasMore       bool    `json:"has_more"`
-}
-
-// TranscriptMarkerPayload is a daemon API value.
-type TranscriptMarkerPayload struct {
-	Kind       string          `json:"kind"`
-	OccurredAt time.Time       `json:"occurred_at"`
-	Summary    string          `json:"summary"`
-	Evidence   map[string]any  `json:"evidence,omitempty"`
-	Diagnostic json.RawMessage `json:"diagnostic,omitempty"`
-}

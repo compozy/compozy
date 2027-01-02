@@ -163,7 +163,7 @@ func (m *Manager) writeCrashBundleAtPath(
 		process := &crashBundleProcess{
 			PID:       proc.PID,
 			Command:   diagnostics.RedactAndBound(proc.Command, maxCrashEvidenceBytes),
-			Args:      redactStringSlice(proc.Args),
+			Args:      redactStringSlice(proc.Command, proc.Args),
 			Cwd:       diagnostics.RedactAndBound(proc.Cwd, maxCrashEvidenceBytes),
 			StartedAt: proc.StartedAt.UTC(),
 		}
@@ -291,13 +291,13 @@ func sanitizeCrashBundleName(value string) string {
 	return sanitized
 }
 
-func redactStringSlice(values []string) []string {
+func redactStringSlice(command string, values []string) []string {
 	if len(values) == 0 {
 		return nil
 	}
 	redacted := make([]string, 0, len(values))
 	// A sensitive flag and its value are two separate arguments.
-	for _, value := range diagnostics.RedactArgs(values) {
+	for _, value := range diagnostics.RedactCommandArgs(command, values) {
 		redacted = append(redacted, diagnostics.RedactAndBound(value, maxCrashEvidenceBytes))
 	}
 	return redacted

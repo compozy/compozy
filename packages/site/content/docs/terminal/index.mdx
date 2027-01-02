@@ -149,6 +149,33 @@ CompozyOS removes the secrets that it finds and saves up to 64 KiB of the most r
 **Settings → Terminal** and turn off **Save output when a restart ends a terminal**, or set `save_output = false`
 under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
 
+### Let a server start again on its own
+
+An agent can mark a server or a watcher that is safe to repeat. CompozyOS starts a marked command again after an
+update, a crash or a reboot, in the same terminal and with the same ID. The head of the terminal shows
+**Starts again after a restart**.
+
+You decide what starts:
+
+- **One command:** open the list of terminals in the session header. In the menu of the row, turn off
+  **Start again after a restart**.
+- **All commands:** open **Settings → Terminal** and turn off **Start commands again after a restart**.
+
+"Start a server again automatically" below has the CLI commands, the readiness checks and the config key.
+
+Nothing starts on its own after `compozy daemon stop`, or more than 24 hours after the command ended. **Run again**
+stays available.
+
+When a marked command does not come back, its window says why:
+
+| Message                      | What to do                                                                         |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| Port 5173 is in use by node. | End the other process, then select **Run again**.                                  |
+| The process … may still run. | End the process from before the restart, then select **Run again**.                |
+| Needs your approval          | The permissions of the session changed. **Run again** approves the command.        |
+| CompozyOS tried 3 times.     | Read the last output. Correct the cause, then select **Run again**.                |
+| Running, not confirmed ready | The command runs, but it was not ready in 60 seconds. CompozyOS keeps the process. |
+
 ### Use ended terminals from the CLI and the API
 
 - `compozy terminal list --state exited` finds the terminals that a restart ended. A normal exit creates no record.
@@ -159,6 +186,36 @@ Each new run keeps the terminal ID and increments `run`. HTTP and UDS clients re
 lists, reads and catalog streams, and send the current `run` with each action. An action without `run` selects run 1.
 An action for an older run returns `terminal_run_changed`. Read the terminal again before you retry. A read without
 `run` selects the current run. To read saved output, send the number of the earlier run.
+
+## Start a server again automatically
+
+Use `--restartable` only for a server or watcher that you can safely start again.
+Never use it for a migration, deployment, build or test.
+
+```sh
+compozy terminal exec --restartable --ready-port 5173 -- bun dev
+compozy terminal restartable <terminal-id> --off
+```
+
+The first command checks that the new run accepts TCP connections on port 5173.
+For a watcher, use `--ready-pattern 'Watching'` instead. This option matches a regular expression in the output.
+After 60 seconds without a match, the command continues with readiness unconfirmed.
+Without either check, the process must run for five seconds.
+
+After a restart, crash or reboot, CompozyOS can start the command again within 24 hours.
+The terminal keeps its ID. The session does not start a model turn.
+An explicit daemon stop or a crash-loop pause prevents automatic starts.
+Only a matching request with unchanged policy can reuse approval. Automatic starts never ask for approval.
+
+CompozyOS checks the previous process before each start.
+It can stop a listener only if the recorded identity proves that it belongs to the previous run.
+If another process owns the port or the identity is uncertain, inspect the terminal before you select **Run again**.
+
+If the command exits before readiness, CompozyOS retries after 5 seconds and then after 30 seconds.
+Three failures in 10 minutes stop the attempts. **Run again** resets the counter.
+Use `--off` to remove the mark or `--on` to restore it.
+To disable all automatic starts, set `relaunch = false` under `[terminal]`.
+A missing `restartable` field means nobody marked the command. A value of `false` means the operator disabled the mark.
 
 ## Choose a path
 

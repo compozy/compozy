@@ -3,6 +3,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import type { TerminalInfo, TerminalInputRequest } from "../types";
 import { terminalDisplayTitle } from "./terminal-copy";
 import { terminalSessionOwner } from "./terminal-owner";
+import { terminalNeedsPerson } from "./terminal-relaunch";
 
 /** What one terminal needs from the person who watches it, most urgent first. */
 export type SessionTerminalState = "input" | "running" | "idle" | "exited";
@@ -19,7 +20,10 @@ export interface SessionTerminals {
   terminals: SessionTerminal[];
   /** Terminals that still hold a process. */
   liveCount: number;
-  /** The most urgent state, or null without a live terminal. An idle shell gives no mark. */
+  /**
+   * The most urgent state, or null when nothing runs and nothing waits. A command that could not
+   * start again waits for a person too. An idle shell gives no mark.
+   */
   mark: "input" | "running" | null;
 }
 
@@ -106,9 +110,10 @@ export function sessionTerminals(
     requests
   );
   const first = rows[0]?.state;
+  const waits = first === "input" || rows.some(row => terminalNeedsPerson(row.terminal));
   return {
     terminals: rows,
     liveCount: rows.filter(row => row.state !== "exited").length,
-    mark: first === "input" || first === "running" ? first : null,
+    mark: waits ? "input" : first === "running" ? first : null,
   };
 }

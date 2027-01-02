@@ -467,6 +467,7 @@ var completionCommandOptOut = map[string]struct{}{
 	"terminal record start":                {}, // terminal ID
 	"terminal record stop":                 {}, // terminal ID
 	"terminal respond":                     {}, // terminal ID
+	"terminal restartable":                 {}, // terminal ID
 	"terminal run-again":                   {}, // terminal ID
 	"terminal signal":                      {}, // terminal ID
 	"tool approve":                         {}, // tool ID

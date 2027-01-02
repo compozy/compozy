@@ -88,7 +88,11 @@ func newDaemonRestartsCommand(deps commandDeps) *cobra.Command {
 					cliItemsKey,
 					[]string{sessionLabelKey, cliOutcomeKey, cliReasonKey},
 					func(item contract.RestartReportItem) []string {
-						return []string{item.Label, restartOutcomeLabel(item.Outcome), restartReasonLabel(item.Reason)}
+						return []string{
+							item.Label,
+							restartOutcomeLabel(item.Outcome),
+							restartItemReasonLabel(item.Kind, item.Reason),
+						}
 					},
 					row,
 				),
@@ -109,6 +113,38 @@ func restartOutcomeLabel(outcome contract.RestartOutcome) string {
 	return humanLabel(string(outcome))
 }
 
+func restartItemReasonLabel(kind contract.RestartItemKind, reason string) string {
+	if kind == terminalCommandKey {
+		switch reason {
+		case "port_in_use":
+			return humanLabel("Another process uses the port.")
+		case "previous_process_uncertain":
+			return humanLabel("CompozyOS cannot confirm that the previous process stopped.")
+		case "approval_required":
+			return humanLabel("The command requires approval.")
+		case "attempt_limit":
+			return humanLabel("The command reached the attempt limit.")
+		case "start_failed":
+			return humanLabel("The command did not start.")
+		case daemonDisabledKey:
+			return humanLabel("Automatic restart is off.")
+		case "session_unavailable":
+			return humanLabel("The session is unavailable.")
+		case "expired":
+			return humanLabel("The restart period expired.")
+		case "scope_changed":
+			return humanLabel("The command scope changed.")
+		case "sequence_exhausted":
+			return humanLabel("The terminal reached its output sequence limit.")
+		case "not_command":
+			return humanLabel("The terminal has no saved command.")
+		case "secret":
+			return humanLabel("The command contains a secret.")
+		}
+	}
+	return restartReasonLabel(reason)
+}
+
 func restartReasonLabel(reason string) string {
 	switch reason {
 	case "":
@@ -127,7 +163,7 @@ func restartReasonLabel(reason string) string {
 		return humanLabel("The interruption is at least 24 hours old.")
 	case "attempt_limit":
 		return humanLabel("The session reached the attempt limit.")
-	case "disabled":
+	case daemonDisabledKey:
 		return humanLabel("Automatic continuation is off.")
 	case "permissions_changed":
 		return humanLabel("The permissions changed.")

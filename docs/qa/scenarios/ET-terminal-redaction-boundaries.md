@@ -103,3 +103,11 @@ surfaces that must never show the answer. Walk the section Password in the conve
 4. Repeat with a credential reference. Verify that the new run requests approval under the current policy.
 5. Set `terminal.save_output` to false and restart again. Confirm that output is off.
 6. Simulate a crash in the lab. Confirm that the terminal reports the missing output and starts no process.
+
+## Automatic restart safety
+
+1. Pass a synthetic secret in `ready.pattern`, an argument and an environment value in separate marked requests.
+2. Expect `restartable_command_has_secret`. Verify that no process, approval, record or log contains the secret.
+3. Supply a stdin credential. Expect `restartable_stdin_credential` and no process.
+4. Mark an unsafe existing command. Verify that the request fails and the command remains unmarked.
+5. Change the approval policy before recovery. Verify `approval_required` without a permission prompt or a new model turn.

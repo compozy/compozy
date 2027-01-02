@@ -32,3 +32,12 @@ func terminalDismissOperation(transports []Transport, workspace, id ParameterSpe
 		},
 	)
 }
+
+func terminalRestartableOperation(transports []Transport, workspace, id ParameterSpec) OperationSpec {
+	return terminalOperation(httpMethodPatch, terminalPath+"/{id}", "setTerminalRestartable",
+		"Set automatic restart for a terminal command", transports, withProfileSelector(workspace, id),
+		contract.TerminalRestartableRequest{}, []ResponseSpec{
+			{Status: 200, Description: "Updated terminal", Body: contract.TerminalResponse{}},
+			terminalErrorResponse(404, "Terminal not found"),
+		})
+}

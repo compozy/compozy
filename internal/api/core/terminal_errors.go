@@ -209,7 +209,9 @@ func TerminalDomainStatus(code terminalpkg.ErrorCode) (int, bool) {
 	case terminalpkg.ErrorCodeNotFound, terminalpkg.ErrorCodeInputRequestNotFound,
 		terminalpkg.ErrorCodeWorktreeNotFound:
 		return http.StatusNotFound, true
-	case terminalpkg.ErrorCodeProfileSelectionConflict:
+	case terminalpkg.ErrorCodeProfileSelectionConflict,
+		terminalpkg.ErrorCodeRestartableSecret,
+		terminalpkg.ErrorCodeRestartableStdin:
 		return http.StatusBadRequest, true
 	case terminalpkg.ErrorCodeExpired:
 		return http.StatusGone, true

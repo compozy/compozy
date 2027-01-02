@@ -204,6 +204,38 @@ func TestNativeTerminalListShouldCountExcludedRowsAndBoundTitles(t *testing.T) {
 	}
 }
 
+func TestNativeTerminalRestartChoice(t *testing.T) {
+	t.Parallel()
+	t.Run("Should distinguish no mark from an operator opt-out in both views [UT-062]", func(t *testing.T) {
+		t.Parallel()
+		adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}
+		payload, err := adapter.terminalToolInfos(t.Context(), []terminalpkg.Info{
+			{ID: "term-000000000001", State: "running"},
+			{ID: "term-000000000002", State: "running", Restartable: true},
+			{ID: "term-000000000003", State: "running", RestartableSet: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, view := range []toolspkg.ResultView{toolspkg.ResultViewCompact, toolspkg.ResultViewFull} {
+			result, err := terminalListResult(view, payload, terminalListOmissions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Terminals []map[string]any `json:"terminals"`
+			}
+			if err := json.Unmarshal(result.Structured, &got); err != nil || len(got.Terminals) != 3 {
+				t.Fatalf("list: %s, %v", result.Structured, err)
+			}
+			if _, ok := got.Terminals[0]["restartable"]; ok || got.Terminals[1]["restartable"] != true ||
+				got.Terminals[2]["restartable"] != false {
+				t.Fatalf("%s: %s", view, result.Structured)
+			}
+		}
+	})
+}
+
 func nativeTerminalListViewFixtures(t *testing.T) []nativeResultViewFixture {
 	t.Helper()
 	adapter := &daemonNativeTools{deps: &daemonNativeToolsDeps{}}

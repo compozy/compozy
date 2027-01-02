@@ -233,6 +233,7 @@ func terminalSettingUpdates(settings compozyconfig.TerminalConfig) []struct {
 		value any
 	}{
 		{path: []string{sectionsTerminalKey, "save_output"}, value: settings.SaveOutput},
+		{path: []string{sectionsTerminalKey, "relaunch"}, value: settings.Relaunch},
 		{path: []string{sectionsTerminalKey, "default_shell"}, value: settings.DefaultShell},
 		{path: []string{sectionsTerminalKey, "shell_integration"}, value: settings.ShellIntegration},
 		{path: []string{sectionsTerminalKey, "scrollback_bytes"}, value: settings.ScrollbackBytes},

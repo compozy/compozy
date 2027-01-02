@@ -221,5 +221,8 @@
     "session_work_terminal_more_names": "{count} more",
     "session_work_terminal_agent_knows_next": "The agent knows at your next message.",
     "session_work_terminal_open_output": "Open output",
-    "session_work_terminal_show_all": "Show terminals"
+    "session_work_terminal_show_all": "Show terminals",
+    "session_work_terminal_not_started_one": "{names} did not start again",
+    "session_work_terminal_not_started_many": "{names} did not start again",
+    "session_work_terminal_not_started_count": "{count} terminals did not start again"
 }

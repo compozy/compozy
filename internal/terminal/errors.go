@@ -71,6 +71,8 @@ const (
 	ErrorCodeExited                     ErrorCode = "terminal_exited"
 	ErrorCodeRunChanged                 ErrorCode = "terminal_run_changed"
 	ErrorCodeRunning                    ErrorCode = "terminal_running"
+	ErrorCodeRestartableSecret          ErrorCode = "restartable_command_has_secret"
+	ErrorCodeRestartableStdin           ErrorCode = "restartable_stdin_credential"
 	ErrorCodeRunAgainUnavailable        ErrorCode = "run_again_unavailable"
 	ErrorCodeActivityChanged            ErrorCode = "terminal_activity_changed"
 	ErrorCodeExpired                    ErrorCode = "terminal_expired"
@@ -110,6 +112,7 @@ var errorCodeValues = [...]ErrorCode{
 	ErrorCodeJournalUnavailable,
 	ErrorCodeWorktreeNotFound, ErrorCodeWorktreeNotReady, ErrorCodeWorktreeMissing,
 	ErrorCodeRunChanged, ErrorCodeRunning, ErrorCodeRunAgainUnavailable,
+	ErrorCodeRestartableSecret, ErrorCodeRestartableStdin,
 }
 
 func inputRequiresHiddenError(cause error) *Error {
