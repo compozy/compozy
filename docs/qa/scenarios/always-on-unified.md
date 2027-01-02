@@ -405,6 +405,16 @@ Check the state of the same agent on a return trip.
 8. Delete all dynamic jobs and triggers on the destination. Return the agent. Restart the scheduler.
 9. Expect no deleted schedule to run. Keep unrelated local schedules. Repeat with a local edit and expect a conflict.
 
+Check project boundaries and encoded secrets before the agent leaves the source.
+
+1. Register a subdirectory of a Git repository on both computers. Edit a sibling file. Expect no blocker.
+2. Edit a tracked file in the registered directory. Expect `uncommitted_work`. Commit the change.
+3. Set the upstream to a local branch at the same commit. Expect `unpushed_work` until a remote contains the commit.
+4. Repeat the edit and the local commit in separate moves after freeze. Expect both exports to stop.
+5. Send a discarded JSON event with `\u0026` in a value. Register the decoded value as a test secret.
+6. Expect `move_discarded_event_secret`. Verify the original event digest. Repeat with an escaped key.
+7. Repeat with an escaped test secret in a report or a JSON skill file. Expect no transfer.
+
 Check the move when Cloud or the destination cannot complete a step.
 
 1. Use a Cloud version without the move routes. Expect `move_unsupported_version` before the agent pauses.

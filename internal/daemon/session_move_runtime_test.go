@@ -82,72 +82,15 @@ func TestInstanceMoveAccess(t *testing.T) {
 	})
 	t.Run("Should check the main project checkout once and repeat the check after freeze", func(t *testing.T) {
 		t.Parallel()
-		ctx := t.Context()
-		root := t.TempDir()
-		runner, err := worktree.NewRealGitRunner(10 * time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		git := func(args ...string) {
-			t.Helper()
-			if _, stderr, err := runner.Run(ctx, root, args...); err != nil {
-				t.Fatalf("git %v: %v, %s", args, err, stderr)
-			}
-		}
-		state, x := projectMoveFixture(t, root, runner)
-		check := func(code string) {
-			t.Helper()
-			plan, err := state.Preflight(ctx, &x)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if code == "" && len(plan.Blockers) == 0 {
-				return
-			}
-			want := instancemove.Item{Code: code, Count: 1, SessionID: "source-main"}
-			if len(plan.Blockers) != 1 || plan.Blockers[0] != want {
-				t.Fatalf("project blockers = %+v, want %q", plan.Blockers, code)
-			}
-		}
-		check("")
-		git("init", "-b", "main")
-		git("config", "user.name", "Move Test")
-		git("config", "user.email", "move@example.test")
-		git("config", "commit.gpgsign", "false")
-		git("remote", "add", "origin", "https://example.test/project.git")
-		git("add", "-A")
-		git("commit", "--allow-empty", "-m", "initial")
-		git("update-ref", "refs/remotes/origin/main", "HEAD")
-		git("branch", "--set-upstream-to=origin/main", "main")
-		check("")
-		path := filepath.Join(root, "project.txt")
-		if err := os.WriteFile(path, []byte("local"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		check("uncommitted_work")
-		git("add", "project.txt")
-		git("commit", "-m", "local")
-		check("unpushed_work")
-		git("update-ref", "refs/remotes/origin/main", "HEAD")
-		check("")
-		journal := &instancemove.Journal{Transfer: x, Role: instancemove.Source, Phase: instancemove.Freeze, Attempt: 1}
-		if err := state.repo.InsertMove(ctx, journal); err != nil {
-			t.Fatal(err)
-		}
-		snap, err := state.repo.FreezeMove(ctx, &x, "user")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := state.Export(ctx, &x, snap); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("changed during freeze"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := state.Export(ctx, &x, snap); instancemove.Code(err) != instancemove.Blocked {
-			t.Fatalf("export with a late edit = %v", err)
-		}
+		testProjectMoveCheckout(t, "")
 	})
+	t.Run(
+		"Should check only the registered directory in a parent repository before and after freeze",
+		func(t *testing.T) {
+			t.Parallel()
+			testProjectMoveCheckout(t, "package")
+		},
+	)
 	t.Run("Should include only shared servers admitted to the main session", func(t *testing.T) {
 		t.Parallel()
 		manager := new(session.Manager)
@@ -229,6 +172,105 @@ func TestInstanceMoveAccess(t *testing.T) {
 	for _, item := range unknown {
 		if item.Detail != "check_on_target" || item.Name == "" {
 			t.Fatalf("unresolved item = %+v", item)
+		}
+	}
+}
+
+func testProjectMoveCheckout(t *testing.T, subdir string) {
+	t.Helper()
+	ctx := t.Context()
+	root := t.TempDir()
+	runner, err := worktree.NewRealGitRunner(10 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		if _, stderr, err := runner.Run(ctx, root, args...); err != nil {
+			t.Fatalf("git %v: %v, %s", args, err, stderr)
+		}
+	}
+	project := filepath.Join(root, subdir)
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state, x := projectMoveFixture(t, project, runner)
+	check := func(code string) {
+		t.Helper()
+		plan, err := state.Preflight(ctx, &x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code == "" && len(plan.Blockers) == 0 {
+			return
+		}
+		want := instancemove.Item{Code: code, Count: 1, SessionID: "source-main"}
+		if len(plan.Blockers) != 1 || plan.Blockers[0] != want {
+			t.Fatalf("project blockers = %+v, want %q", plan.Blockers, code)
+		}
+	}
+	check("")
+	git("init", "-b", "main")
+	git("config", "user.name", "Move Test")
+	git("config", "user.email", "move@example.test")
+	git("config", "commit.gpgsign", "false")
+	git("remote", "add", "origin", "https://example.test/project.git")
+	file := filepath.Join(subdir, "project.txt")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if subdir != "" {
+		write(file, "initial")
+	}
+	git("add", "-A")
+	git("commit", "--allow-empty", "-m", "initial")
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	git("branch", "--set-upstream-to=origin/main", "main")
+	if subdir != "" {
+		write("sibling.txt", "outside the registered project")
+	}
+	check("")
+	write(file, "local")
+	check("uncommitted_work")
+	git("add", file)
+	git("commit", "-m", "local")
+	check("unpushed_work")
+	git("branch", "local-base", "HEAD")
+	git("branch", "--set-upstream-to=local-base", "main")
+	check("unpushed_work")
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	check("")
+	export := frozenProjectExport(t, state, &x)
+	export("")
+	write(file, "changed during freeze")
+	export(instancemove.Blocked)
+	git("add", file)
+	git("commit", "-m", "late commit")
+	git("update-ref", "refs/heads/local-base", "HEAD")
+	export(instancemove.Blocked)
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	export("")
+}
+
+func frozenProjectExport(t *testing.T, state *instanceMoveState, x *instancemove.Transfer) func(string) {
+	t.Helper()
+	ctx := t.Context()
+	journal := &instancemove.Journal{Transfer: *x, Role: instancemove.Source, Phase: instancemove.Freeze, Attempt: 1}
+	if err := state.repo.InsertMove(ctx, journal); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := state.repo.FreezeMove(ctx, x, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(want string) {
+		t.Helper()
+		payload, err := state.Export(ctx, x, snap)
+		if instancemove.Code(err) != want || (len(payload.Data) == 0) != (want != "") {
+			t.Fatalf("export after freeze = %v, %d bytes, want code %q", err, len(payload.Data), want)
 		}
 	}
 }
