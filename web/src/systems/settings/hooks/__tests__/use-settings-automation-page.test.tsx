@@ -150,6 +150,9 @@ describe("useSettingsAutomationPage", () => {
   });
 
   it("save persists draft via the mutation and stores the restart-required applied label", async () => {
+    // A time limit that matches no preset of the page stays as the daemon wrote it.
+    const config = { ...automationEnvelope.config, prechecks_timeout: "1m30s" };
+    vi.mocked(getSettingsAutomation).mockResolvedValue({ ...automationEnvelope, config });
     vi.mocked(updateSettingsAutomation).mockResolvedValue({
       section: "automation",
       scope: "user",
@@ -169,14 +172,16 @@ describe("useSettingsAutomationPage", () => {
     await waitFor(() => expect(result.current.draft).toBeTruthy());
 
     act(() => {
-      result.current.setDraft({ ...automationEnvelope.config, timezone: "America/Sao_Paulo" });
+      result.current.setDraft({ ...config, timezone: "America/Sao_Paulo" });
       result.current.handleSave();
     });
 
     await waitFor(() => {
       expect(result.current.lastAppliedLabel).toContain("restart required");
     });
-    expect(updateSettingsAutomation).toHaveBeenCalled();
+    expect(updateSettingsAutomation).toHaveBeenCalledWith({
+      config: { ...config, timezone: "America/Sao_Paulo" },
+    });
   });
 
   it("Should send expected_revision, detect 409 settings_stale, and reapply with latest revision", async () => {

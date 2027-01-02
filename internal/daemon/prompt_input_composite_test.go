@@ -725,7 +725,7 @@ func TestAlwaysOnDoctrineStartup(t *testing.T) {
 			if count := strings.Count(got, alwaysOnInitiative); count != wantCount {
 				t.Fatalf("startup contains %d initiative rules, want %d", count, wantCount)
 			}
-			if strings.Contains(got, "Do not start a Goal on this main session") != tc.main {
+			if strings.Contains(got, "Start and control one Goal from this chat") != tc.main {
 				t.Fatalf("main instruction mismatch: %s", got)
 			}
 		})
