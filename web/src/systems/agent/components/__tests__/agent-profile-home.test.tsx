@@ -89,9 +89,11 @@ vi.mock("@/systems/provider-usage", async importOriginal => ({
   useProviderUsage: () => usage,
   useUsageClock: () => PROVIDER_USAGE_FIXTURE_NOW,
 }));
-vi.mock("@/systems/profiles", async importOriginal => ({
-  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+// The hook, not the barrel: a barrel factory loads this page through its own imports, and a module
+// that loads inside the factory keeps the real hook.
+vi.mock("@/systems/profiles/hooks/use-profile-read-scope", () => ({
   useProfileReadScope: () => ({ destination: "default" }),
+  useProfileReadScopeParams: () => ({ profile: "default" }),
 }));
 
 function modelFixture(
@@ -621,7 +623,7 @@ describe("Deliveries of an agent [UT-037]", () => {
   const server = setupServer(...deliveryHandlers);
 
   beforeAll(() => {
-    server.listen({ onUnhandledRequest: "error" });
+    server.listen({ onUnhandledFrame: "error" });
     server.events.on("request:start", ({ request }) => reads.push(new URL(request.url)));
   });
   afterEach(() => {

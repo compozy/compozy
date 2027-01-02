@@ -3,13 +3,17 @@ title: "Desktop apps"
 description: "Permit one agent to read or control a local app and stop an action at any time."
 ---
 
-Desktop app access starts off. Use the CompozyOS desktop app on the same computer with macOS or Windows x64.
+Desktop app access starts off. Use the CompozyOS desktop app on the same computer with macOS, Windows x64 or Linux x64 with X11.
 Linked computers and remote sessions have no access.
 
 On Windows, select an executable in Program Files with its original name.
 CompozyOS refuses elevated apps, Microsoft Store hosts and shortcuts with arguments.
 A screen lock or a User Account Control prompt blocks input.
-Windows has no macOS permission list.
+Only macOS lists system permissions.
+
+On Linux, use a local Xorg session with logind and XRes 1.2, for example Xfce.
+Select a native executable in `/usr/bin`. CompozyOS refuses scripts, Flatpak, Snap and AppImage.
+Wayland, XWayland and desktops that hide authentication prompts, such as GNOME Shell and Cinnamon, return `unsupported_platform`.
 
 ## Give an agent access
 

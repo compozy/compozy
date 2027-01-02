@@ -34,12 +34,25 @@ export function NativeAppsNotice({ notice }: { notice: NativeAppNotice | null })
           </AlertActions>
         </Alert>
       );
+    case "remote_session":
+      return (
+        <Alert role="note" variant="neutral">
+          <Monitor aria-hidden="true" className="size-4" />
+          <AlertTitle>{m.desktop_apps_remote_session({}, { locale })}</AlertTitle>
+          <AlertDescription>{m.desktop_apps_remote_session_hint({}, { locale })}</AlertDescription>
+        </Alert>
+      );
     case "unsupported":
+    case "unsupported_linux":
       return (
         <Alert role="note" variant="neutral">
           <Monitor aria-hidden="true" className="size-4" />
           <AlertTitle>{m.desktop_apps_unsupported({}, { locale })}</AlertTitle>
-          <AlertDescription>{m.desktop_apps_unsupported_hint({}, { locale })}</AlertDescription>
+          <AlertDescription>
+            {notice === "unsupported_linux"
+              ? m.desktop_apps_unsupported_linux_hint({}, { locale })
+              : m.desktop_apps_unsupported_hint({}, { locale })}
+          </AlertDescription>
         </Alert>
       );
     case "driver_stopped":

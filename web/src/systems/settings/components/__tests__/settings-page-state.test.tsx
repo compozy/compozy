@@ -16,6 +16,7 @@ import { delay, http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storyAgentNames, storyWorkspaceIds } from "@/storybook/fintech-scenario";
+import { AgentIdentityProvider } from "@/systems/agent";
 import { handlers as agentHandlers } from "@/systems/agent/mocks";
 import {
   NativeAppsSettings,
@@ -156,7 +157,8 @@ describe("The desktop apps page shows the real state", () => {
       createMswFetch(() => handlers)
     );
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      // The status and the grants own their retries, so only the wait between two tries goes away.
+      defaultOptions: { queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } },
     });
     const router = createRouter({
       routeTree: createRootRoute({ component: NativeAppsSettings }),
@@ -164,7 +166,9 @@ describe("The desktop apps page shows the real state", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <AgentIdentityProvider>
+          <RouterProvider router={router} />
+        </AgentIdentityProvider>
       </QueryClientProvider>
     );
   }
@@ -246,10 +250,33 @@ describe("The desktop apps page shows the real state", () => {
       text: "The control of desktop apps stopped",
     },
     {
-      name: "a system without desktop apps",
+      name: "Linux without a supported session",
       shell: { nativeApps: { openPermission } },
       change: { platform: "linux", state: "unsupported_platform", permissions: [], apps: [] },
-      text: "Desktop apps are not available on this computer",
+      text: "Agents need a local X11 session with a desktop such as Xfce. Wayland, GNOME, and Cinnamon do not work.",
+    },
+    {
+      name: "a remote session on Windows",
+      shell: { nativeApps: { openPermission } },
+      change: { platform: "windows", state: "remote_session", permissions: undefined, apps: [] },
+      text: "Agents cannot use apps in a remote session",
+    },
+    {
+      name: "a closed desktop app on Windows",
+      shell: undefined,
+      change: {
+        platform: "windows",
+        state: "desktop_app_required",
+        permissions: undefined,
+        apps: [],
+      },
+      text: "The CompozyOS desktop app is required",
+    },
+    {
+      name: "another system",
+      shell: undefined,
+      change: { platform: "freebsd", state: "unsupported_platform", permissions: [], apps: [] },
+      text: "Agents can use desktop apps only on macOS, Windows (x64) and Linux with X11.",
     },
   ])("Should say what is necessary in $name", async ({ shell, change, text }) => {
     installShell(shell);
@@ -258,6 +285,20 @@ describe("The desktop apps page shows the real state", () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.queryByTestId("settings-page-desktop-apps-error")).toBeNull();
   });
+
+  it.each(["windows", "linux"])(
+    "Should be ready on %s without a step for system permissions",
+    async platform => {
+      installShell({ platform, nativeApps: { openPermission } });
+      status = { ...nativeAppStatusFixture, platform, permissions: undefined };
+      renderPage();
+      await block(storyAgentNames.cfo, "launch-hq");
+      expect(screen.getByRole("button", { name: "Add an app" })).toBeEnabled();
+      expect(screen.queryByRole("note")).toBeNull();
+      expect(screen.queryByTestId(/^desktop-apps-permission-/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /Open system settings/ })).toBeNull();
+    }
+  );
 
   it("Should read a refusal of the daemon as another computer, not as an error", async () => {
     statusCode = 403;
@@ -365,9 +406,9 @@ describe("The desktop apps page shows the real state", () => {
     statusCode = 500;
     grants = { default: [] };
     renderPage();
-    const retry = await screen.findByRole("button", { name: "Try again" }, { timeout: 8_000 });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     statusCode = 200;
     fireEvent.click(retry);
     expect(await screen.findByText("No agent can use an app yet")).toBeInTheDocument();
-  }, 12_000);
+  });
 });

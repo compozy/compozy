@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -11,9 +12,9 @@ export async function verifyExecutablePackage(directory: string) {
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "driver.json",
-    "input-detector.exe",
-    "cua-driver.exe",
-    "cua-driver-uia.exe",
+    ...(process.platform === "linux"
+      ? ["input-detector", "cua-driver", "LICENSE-XRes"]
+      : ["input-detector.exe", "cua-driver.exe", "cua-driver-uia.exe"]),
   ];
   const files = await readdir(directory, { withFileTypes: true });
   if (
@@ -25,6 +26,12 @@ export async function verifyExecutablePackage(directory: string) {
     if (!(await stat(join(directory, file))).size) throw new Error("invalid_driver_inventory");
   }
   const receipt = JSON.parse(await readFile(join(directory, "driver.json"), "utf8"));
+  if (process.platform === "linux") {
+    const hash = createHash("sha256")
+      .update(await readFile(join(directory, "cua-driver")))
+      .digest("hex");
+    if (receipt.extracted_sha256 !== hash) throw new Error("invalid_driver_receipt");
+  }
   if (receipt.archive !== pin.url || receipt.archive_sha256 !== pin.sha256)
     throw new Error("invalid_driver_receipt");
 }

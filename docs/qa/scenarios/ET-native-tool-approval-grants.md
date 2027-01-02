@@ -317,6 +317,7 @@ Check that only the other entry remains. End that session. Check that the list i
 
 This part needs the signed desktop app and the daemon of the same build on one Mac. It also needs TextEdit, a second
 computer or browser, two profiles, and two agents that can run a session. Walk it in `en` and `pt-BR`, in dark and light.
+Steps 16 to 18 need the same build on a Windows computer and on a Linux computer.
 
 1. Open **Settings → Desktop apps** before you enable it. Check that the switch is off and that each fixed refusal has a reason and no control.
 2. Enable the switch. Withhold one macOS permission. Check that only its row says **Missing**.
@@ -333,6 +334,9 @@ computer or browser, two profiles, and two agents that can run a session. Walk i
 13. Open the page in a desktop app without `native_apps.open_permission`. Check that it asks for an update.
 14. Stop the driver process. Check the message. Start one more action and check that the page recovers.
 15. Repeat steps 1 to 5 at 390 px in `pt-BR`. Check that no text is cut and that no control is off the screen.
+16. Repeat steps 1, 4, 5, 7 and 12 in the desktop app on Windows. Check that no permission step and no settings link shows, and that each app has a readable name.
+17. Open the page on Windows through Remote Desktop. Check that it names the remote session. Sign in at the computer. Check that the notice disappears within five seconds.
+18. On Linux, open the page in a Wayland session and in GNOME. Check that it asks for a local X11 session with a desktop such as Xfce.
 
 ## SC-008 — Desktop app access on Windows (untested)
 
@@ -348,3 +352,20 @@ Collect both SC-010 reports first. Use a local console and an installed editor s
 7. Repeat with a pending UAC prompt and a locked console. Confirm that no input reaches either desktop.
 8. Connect through Remote Desktop. Expect `remote_session` and no input. Disconnect before the next local run.
 9. Record each result with the build and OS version. Exclude text, window titles and images from the report.
+
+### SC-008 — Desktop app access on Linux with X11 (untested)
+
+Use the x64 package in a local Xfce session with Xorg, XI2, XRes 1.2, logind and AT-SPI.
+Use a direct installation of Mousepad in `/usr/bin`. Collect both SC-010 reports first.
+
+1. Repeat SC-007 with Mousepad. Omit the macOS permission steps.
+2. Check that status reports `linux` without system permissions or a settings link.
+3. Try Xfce Terminal, Firefox, KeePassXC, Settings and CompozyOS. Check each refusal.
+4. Try a script, Flatpak, Snap and AppImage. Check that none can replace a permitted app.
+5. Restart Mousepad after a snapshot. Check the refusal and verify that the new process receives no input.
+6. Open a polkit prompt. Repeat with a locked screen and a session on another virtual console.
+7. Check that no action reaches the editor or the prompt. Unlock the screen and read the window again.
+8. Try a forwarded display and a remote login. Check for `remote_session` and no input.
+9. Repeat on Wayland and with an XWayland app. Expect `unsupported_platform` in both cases.
+10. Try GNOME Shell on Xorg. Expect `unsupported_platform` because the shell can hide its authentication dialog.
+11. Record the package, session type, desktop, input counts and outcomes. Exclude text, window titles and images.

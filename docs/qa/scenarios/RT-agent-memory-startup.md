@@ -123,7 +123,7 @@ Use separate copies of the lab for each interrupted operation. Keep the source f
 ## Repeated notes and individual undo
 
 1. Teach an agent the same fact on two dates. Add eight other notes and one rule.
-2. Disable `agents.always_on.memory_tidy`. Wait for daily maintenance. Check the newest note, both sources, archive and unchanged rule.
+2. Open **Settings → Automation** and turn off **Join similar memory notes**. Check that `agents.always_on.memory_tidy` is `false`. Wait for daily maintenance. Check the newest note, both sources, archive and unchanged rule.
 3. Read `compozy agent memory changes <agent>`. Compare the author, time and lines with `compozy__agent_memory_changes`.
 4. Add a different note. Use `compozy agent memory undo <agent> <change-id>` as the operator.
 5. Check both original notes, their sources and the later note. Check that the archive lost only the duplicate.

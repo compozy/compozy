@@ -33,7 +33,9 @@ export function NativeAppPickerList({
   }
   const key = holder ? holderKey(holder) : "";
   const own = new Map(
-    grants.filter(grant => holderKey(holderOf(grant)) === key).map(grant => [grant.app_id, grant])
+    grants.flatMap(grant =>
+      holderKey(holderOf(grant)) === key ? [[grant.app_id, grant] as const] : []
+    )
   );
   const refusedTitle = m.desktop_apps_refused({}, { locale });
   return (

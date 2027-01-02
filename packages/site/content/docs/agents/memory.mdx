@@ -30,7 +30,8 @@ It keeps the newest line and all sources. Each run archives up to ten lines and 
 
 With an active instance, the background model can suggest pairs of similar notes.
 It sends only IDs. The daemon checks the facts before it joins notes.
-Set `agents.always_on.memory_tidy` to `false` to disable this comparison.
+To disable this comparison, open **Settings → Automation** and turn off **Join similar memory notes**.
+You can also set `agents.always_on.memory_tidy` to `false`. Equal notes still join.
 
 In the web app, open **Memory** and find **Changes**. Each change shows its author, its time and only the lines it touched.
 

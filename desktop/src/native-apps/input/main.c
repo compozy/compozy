@@ -16,12 +16,17 @@ static void *parent_pipe(void *unused)
 
 #ifdef _WIN32
 int guard_desktop(void);
+#elif defined(__linux__)
+int guard_x11(int argc, char **argv);
 #endif
 
 int main(int argc, char **argv) {
 #ifdef _WIN32
   if (argc > 1)
     return guard_desktop();
+#elif defined(__linux__)
+  if (argc > 1)
+    return guard_x11(argc, argv);
 #endif
   (void)argv;
   if (argc != 1)

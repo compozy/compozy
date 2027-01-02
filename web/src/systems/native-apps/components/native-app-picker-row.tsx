@@ -4,6 +4,7 @@ import { Button } from "@compozy/ui";
 import { Plus } from "@compozy/ui/icons";
 
 import { useNativeAppGrant } from "../hooks/use-native-app-grant";
+import { nativeAppName } from "../lib/app-name";
 import { grantAccess } from "../lib/holders";
 import { refusalReason } from "../lib/refusals";
 import type { InstalledNativeApp, NativeAppGrant, NativeAppHolder } from "../types";
@@ -22,7 +23,7 @@ export interface NativeAppPickerRowProps {
 export function NativeAppPickerRow({ profile, holder, app, grant }: NativeAppPickerRowProps) {
   const locale = useLocale();
   const change = useNativeAppGrant(profile, holder, app.app_id);
-  const name = app.display_name || app.app_id;
+  const name = nativeAppName(app);
   const access = change.pendingAccess ?? (grant ? grantAccess(grant) : undefined);
   return (
     <li className={ROW} tabIndex={-1}>
@@ -63,9 +64,7 @@ export function RefusedNativeAppRow({ app }: { app: InstalledNativeApp }) {
     <li className={ROW}>
       <NativeAppGlyph muted />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-body wrap-anywhere text-muted-foreground">
-          {app.display_name || app.app_id}
-        </span>
+        <span className="text-body wrap-anywhere text-muted-foreground">{nativeAppName(app)}</span>
         <span className="text-form-label text-pretty text-subtle">
           {refusalReason(app.refusal ?? "", locale)}
         </span>

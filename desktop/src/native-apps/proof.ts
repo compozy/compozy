@@ -48,7 +48,7 @@ function live(): Promise<void> {
       if (reason) reject(new Error(reason));
       else resolve();
     }
-    if (process.platform === "win32" && mode === "synthetic") {
+    if (process.platform !== "darwin" && mode === "synthetic") {
       execFileSync(detectorPath(output), ["--proof"], { timeout: 5_000 });
     }
     const stop = watchInput(output, {

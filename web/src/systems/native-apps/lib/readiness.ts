@@ -5,7 +5,13 @@ import type { NativeAppStatus } from "../types";
 /** Where the page runs: a browser, a desktop app without the permission action, or a current one. */
 export type NativeAppShell = "browser" | "outdated" | "ready";
 
-export type NativeAppNotice = "app_required" | "update_required" | "unsupported" | "driver_stopped";
+export type NativeAppNotice =
+  | "app_required"
+  | "update_required"
+  | "remote_session"
+  | "unsupported"
+  | "unsupported_linux"
+  | "driver_stopped";
 
 export interface NativeAppPermissionState {
   name: NativeAppPermission;
@@ -16,9 +22,11 @@ export interface NativeAppReadiness {
   /** The daemon answers to this page. It refuses a page on another computer. */
   local: boolean;
   notice: NativeAppNotice | null;
-  /** Only the desktop app knows them, so the list is empty while it is closed or old. */
+  /** Only macOS has them, and only the desktop app knows them. Without both, the list is empty. */
   permissions: NativeAppPermissionState[];
 }
+
+const PLATFORMS: ReadonlySet<string> = new Set(["darwin", "windows", "linux"]);
 
 const PERMISSIONS: readonly NativeAppPermission[] = [
   "accessibility",
@@ -27,11 +35,14 @@ const PERMISSIONS: readonly NativeAppPermission[] = [
 ];
 
 function readNotice(status: NativeAppStatus, shell: NativeAppShell): NativeAppNotice | null {
-  if (status.platform !== "darwin" || status.state === "unsupported_platform") {
-    return "unsupported";
+  if (!PLATFORMS.has(status.platform)) return "unsupported";
+  if (status.state === "unsupported_platform") {
+    return status.platform === "linux" ? "unsupported_linux" : "unsupported";
   }
   if (status.state === "driver_stopped") return "driver_stopped";
-  if (shell === "browser" || status.state === "remote_session") return "app_required";
+  // The daemon refuses a page on another computer, so this state is a remote session on this one.
+  if (status.state === "remote_session") return "remote_session";
+  if (shell === "browser") return "app_required";
   if (!status.enabled) return null;
   if (shell === "outdated" || status.state === "desktop_app_update_required") {
     return "update_required";

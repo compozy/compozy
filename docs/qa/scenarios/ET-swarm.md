@@ -700,5 +700,5 @@ Existing behavior outside this change:
 3. Request a shared checkout. Verify `instance_child_needs_worktree` and no new session or checkout.
 4. Submit two concurrent adds with separate worktrees. Verify one child and one `instance_child_limit` with `live: 1` and `limit: 1`.
 5. Repeat the accepted request. Verify the same session and checkout. Compare the child's tools and paths with the parent policy.
-6. Request a helper from the member. Verify `instance_child_depth`. Disable child creation and verify `instance_children_disabled` from the lead.
+6. Request a helper from the member. Verify `instance_child_depth`. In **Settings → Automation**, turn off **Agent teams** and verify `instance_children_disabled` from the lead.
 7. Inspect `team` in the agent and Swarm status. Verify `open_swarm` blocks rotation until the lead finishes the Swarm.

@@ -93,9 +93,11 @@ export const dashboardKeys = {
 
   firstTasks: (scope: FirstTaskScope) =>
     [...dashboardKeys.all, "first-tasks", scope.profile, scope.workspace] as const,
+  firstTaskCatalogs: (scope: FirstTaskScope) =>
+    [...dashboardKeys.firstTasks(scope), "catalog"] as const,
   /** The provider is last, so one prefix names the catalog of every provider in one language. */
   firstTaskCatalog: (scope: FirstTaskScope, locale: string, provider: string | null) =>
-    [...dashboardKeys.firstTasks(scope), "catalog", locale, normalizeText(provider)] as const,
+    [...dashboardKeys.firstTaskCatalogs(scope), locale, normalizeText(provider)] as const,
   firstTaskRun: (scope: FirstTaskScope, id: string) =>
     [...dashboardKeys.firstTasks(scope), "run", id] as const,
 
