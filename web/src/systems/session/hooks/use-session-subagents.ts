@@ -17,6 +17,7 @@ import { patchSubagentReads } from "../lib/subagent-cache-patch";
 import { subagentViewFromPayload } from "../lib/subagent-payload";
 import { SUBAGENT_LIST_PAGE_SIZE, sessionSubagentsOptions } from "../lib/subagent-query-options";
 import type { SubagentRoster } from "../lib/subagent-roster";
+import { useSubagentComputers } from "./use-subagent-computers";
 
 function subscribeIdle(): () => void {
   return () => undefined;
@@ -118,6 +119,7 @@ export function useSessionSubagents(
 ): SessionSubagentsModel {
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId(owner);
+  const withComputers = useSubagentComputers(computerId);
   const scoped = enabled && workspaceId !== "" && sessionId !== "";
   const canReadCatalog = scoped && coldRead;
   const live = useLiveSubagentRoster(workspaceId, sessionId, scoped, computerId);
@@ -128,10 +130,11 @@ export function useSessionSubagents(
   });
   const complete = catalogActive && query.isSuccess && !query.hasNextPage;
   const catalogRows = catalogActive ? query.data?.pages : undefined;
+  const rows =
+    live?.rows ?? catalogRows?.flatMap(page => page.subagents.map(subagentViewFromPayload)) ?? [];
 
   return {
-    subagents:
-      live?.rows ?? catalogRows?.flatMap(page => page.subagents.map(subagentViewFromPayload)) ?? [],
+    subagents: rows.map(withComputers),
     complete: live !== null || complete,
     confirmed: live !== null || (complete && query.isFetchedAfterMount && !query.isFetching),
     failed: catalogActive && query.isError,

@@ -6,6 +6,7 @@ import type { SubagentOpenOptions } from "../components/subagents/subagent-card"
 import { SubagentSeenAction } from "../components/subagents/subagent-seen-action";
 import type { SubagentView } from "../components/subagents/types";
 import { SubagentDrawerContext } from "./subagent-drawer-context";
+import { useSubagentComputers } from "../hooks/use-subagent-computers";
 import { useSubagentTarget } from "../hooks/use-subagent-target";
 import {
   SessionSubagentsContext,
@@ -33,6 +34,7 @@ export function SessionSubagentsProvider({
   const computerId = useCurrentComputerId();
   const remote = isRemoteComputerId(computerId);
   const targetOf = useSubagentTarget();
+  const withComputers = useSubagentComputers();
   const onOpen = drawer
     ? (subagent: SubagentView, options: SubagentOpenOptions) =>
         drawer.open(
@@ -48,7 +50,7 @@ export function SessionSubagentsProvider({
         }
       : undefined;
   return (
-    <SessionSubagentsContext value={{ workspaceId, sessionId, onOpen }}>
+    <SessionSubagentsContext value={{ workspaceId, sessionId, onOpen, withComputers }}>
       <SubagentSeenContext value={renderSeenAction}>{children}</SubagentSeenContext>
     </SessionSubagentsContext>
   );
