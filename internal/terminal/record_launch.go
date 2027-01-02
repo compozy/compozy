@@ -207,7 +207,7 @@ func (m *Service) releaseRecord(ctx context.Context, r *Record, failed bool) {
 		to = EndedState
 		change.Reason, change.At = DidNotStart, m.now()
 		if r.Relaunch != nil && r.Relaunch.State == RelaunchStarting {
-			reason := "start_failed"
+			reason := startFailedReason
 			if r.State == Live {
 				reason = "exited_before_ready"
 			}

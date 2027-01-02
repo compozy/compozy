@@ -1,9 +1,12 @@
 package session
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/telemetry"
 )
 
 type RestartState string
@@ -27,6 +30,9 @@ const (
 )
 
 const (
+	restartBindingChangedReason       = "binding_changed"
+	restartAgentFailureReason         = "agent_failure"
+	restartMaintenanceCommandReason   = "maintenance_command"
 	restartPendingInteractionReason   = "pending_interaction"
 	restartPermissionsChangedReason   = "permissions_changed"
 	restartCrashLoopReason            = "crash_loop"
@@ -150,21 +156,23 @@ func (r *restartRefusal) Error() string {
 }
 func (r *restartRefusal) Unwrap() error { return ErrRestartContinuationSkipped }
 
-// A provider error can contain its command line. Only log known refusal codes.
-func restartFailureCode(err error) string {
+// Provider and storage errors can contain commands or paths. Only log a class and known reasons.
+func (m *Manager) warnRestartFailure(ctx context.Context, id string, err error) {
+	message := "session: restart continuation unavailable"
+	var reason string
 	if refusal, ok := errors.AsType[*restartRefusal](err); ok {
-		return restartLogReason(refusal.reason)
+		reason = refusal.reason
+	} else if owner, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+		reason = owner.Reason
+	} else if claim, ok := errors.AsType[*InterruptionError](err); ok && claim.Code == ContinueRefusedCode {
+		message = "session: continuation refused"
+		reason = claim.Reason
 	}
-	if owner, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
-		return restartLogReason(owner.Reason)
+	attrs := []slog.Attr{slog.String("session_id", id), slog.String("error_type", telemetry.Classify(err))}
+	if known := restartLogReason(reason); known != "" {
+		attrs = append(attrs, slog.String("reason", known))
 	}
-	if errors.Is(err, ErrMonitorOwnerStopped) {
-		return "stop_not_shutdown"
-	}
-	if errors.Is(err, ErrRestartContinuationSkipped) {
-		return "continuation_skipped"
-	}
-	return "resume_failed"
+	m.logger.LogAttrs(ctx, slog.LevelWarn, message, attrs...)
 }
 
 func restartLogReason(reason string) string {
@@ -174,11 +182,11 @@ func restartLogReason(reason string) string {
 	}
 	switch reason {
 	case restartBindingUnknownReason, restartInstanceInactiveReason, restartParentStoppedReason,
-		restartSpawnBudgetReason, restartSupersededReason, "agent_failure", "maintenance_command",
-		"binding_changed", "binding_changed_during_resume", "continuation_dispatch_uncertain":
+		restartSpawnBudgetReason, restartSupersededReason, restartAgentFailureReason, restartMaintenanceCommandReason,
+		restartBindingChangedReason, "binding_changed_during_resume", "continuation_dispatch_uncertain":
 		return reason
 	}
-	return "ineligible"
+	return ""
 }
 
 func restartReasonText(reason string) string {

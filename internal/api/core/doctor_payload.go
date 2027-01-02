@@ -125,7 +125,8 @@ func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
 					Severity:      contract.SeverityWarn,
 					DataFreshness: contract.FreshnessLive,
 					Title:         "Automatic continuation paused",
-					Message:       "CompozyOS stopped repeatedly. Open the restart report and select Continue for each interrupted turn.",
+					Message: "CompozyOS stopped repeatedly. " +
+						"Open the restart report and select Continue for each interrupted turn.",
 				}, diagnostics.WithSuggestedCommand("compozy daemon restarts")))
 			}
 			if reader, ok := h.DrainController.(interface {

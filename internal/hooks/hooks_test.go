@@ -827,7 +827,7 @@ func TestDaemonRestartObservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := runtime.DispatchDaemonRestartSettled(t.Context(), DaemonRestartSettledPayload{
-		RestartID: "rst-observe", Kind: "crash", PayloadBase: PayloadBase{Timestamp: time.Unix(1, 0).UTC()},
+		RestartID: "rst-observe", Kind: "crash", Timestamp: time.Unix(1, 0).UTC(),
 		Counts: DaemonRestartCounts{Pending: 1},
 	}); err != nil {
 		t.Fatal(err)

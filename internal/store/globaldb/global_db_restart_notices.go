@@ -35,27 +35,7 @@ func decideRestartNotices(
 	if err != nil {
 		return err
 	}
-	counts := make(map[string]*restartNoticeCounts, len(profiles))
-	for _, p := range profiles {
-		counts[p] = &restartNoticeCounts{}
-	}
-	var totals store.RestartCounts
-	hasItems := false
-	for i := range rows {
-		row := &rows[i]
-		if row.RestartID != id {
-			continue
-		}
-		hasItems = true
-		if row.Kind == "process" {
-			continue
-		}
-		totals.AddOutcome(row.Outcome, 1)
-		if c := counts[row.ProfileID]; c != nil {
-			c.counts.AddOutcome(row.Outcome, 1)
-			c.paused = c.paused || row.Reason == "crash_loop"
-		}
-	}
+	counts, totals, hasItems := countRestartNotices(id, profiles, rows)
 	for p, c := range counts {
 		decision := sqlcgen.RecordRestartDecisionParams{ProfileID: p, RestartID: id}
 		if c.counts.NeedsYou > 0 || c.counts.Pending > 0 {
@@ -84,6 +64,35 @@ func decideRestartNotices(
 		}
 	}
 	return nil
+}
+
+func countRestartNotices(
+	id string,
+	profiles []string,
+	rows []ReportEntry,
+) (map[string]*restartNoticeCounts, store.RestartCounts, bool) {
+	counts := make(map[string]*restartNoticeCounts, len(profiles))
+	for _, p := range profiles {
+		counts[p] = &restartNoticeCounts{}
+	}
+	var totals store.RestartCounts
+	hasItems := false
+	for i := range rows {
+		row := &rows[i]
+		if row.RestartID != id {
+			continue
+		}
+		hasItems = true
+		if row.Kind == "process" {
+			continue
+		}
+		totals.AddOutcome(row.Outcome, 1)
+		if c := counts[row.ProfileID]; c != nil {
+			c.counts.AddOutcome(row.Outcome, 1)
+			c.paused = c.paused || row.Reason == "crash_loop"
+		}
+	}
+	return counts, totals, hasItems
 }
 
 // RestartSettlement describes the committed aggregate before any late results.

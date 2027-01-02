@@ -64,14 +64,7 @@ func (m *Manager) ResumeInterruptedSessionsForBoot(
 			}
 			if err != nil && ctx.Err() == nil {
 				blocked.markUnrecovered(id)
-				m.logger.WarnContext(
-					ctx,
-					"session: restart continuation unavailable",
-					"session_id",
-					id,
-					"error",
-					restartFailureCode(err),
-				)
+				m.warnRestartFailure(ctx, id, err)
 			} else if err == nil && !resumed {
 				idle.Add(1)
 			}
@@ -293,7 +286,7 @@ func requireUnboundShutdownResume(meta *store.SessionMeta) error {
 		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
 	}
 	if restartFailureRequiresOperator(meta.Failure) {
-		return &MonitorOwnerIneligibleError{Reason: "agent_failure"}
+		return &MonitorOwnerIneligibleError{Reason: restartAgentFailureReason}
 	}
 	return nil
 }

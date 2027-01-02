@@ -81,16 +81,9 @@ func (m *Manager) claimOpenInterruption(
 		return ClaimResult{}, err
 	}
 	if reason != "" {
-		reason = publicRestartReason(reason)
-		m.logger.WarnContext(
-			ctx,
-			"session: continuation refused",
-			"session_id",
-			claim.SessionID,
-			"reason",
-			restartLogReason(reason),
-		)
-		return ClaimResult{}, &InterruptionError{Code: ContinueRefusedCode, Reason: reason}
+		refusal := &InterruptionError{Code: ContinueRefusedCode, Reason: publicRestartReason(reason)}
+		m.warnRestartFailure(ctx, claim.SessionID, refusal)
+		return ClaimResult{}, refusal
 	}
 	started, err = m.startRestartClaim(ctx, &meta, cp, claim)
 	if errors.Is(err, store.ErrStaleInterruption) {

@@ -65,8 +65,8 @@ func restartObservation(
 		"needs_you", c.NeedsYou, "pending", c.Pending, "live_terminals", result.LiveTerminals,
 		"time_to_ready_ms", max(0, result.ReadyAt.Sub(started).Milliseconds()))
 	return hooks.DaemonRestartSettledPayload{
-		PayloadBase: hooks.PayloadBase{Event: hooks.HookDaemonRestartSettled, Timestamp: result.At},
-		RestartID:   result.ID, Kind: result.Kind, Counts: hooks.DaemonRestartCounts(c),
+		Event: hooks.HookDaemonRestartSettled, Timestamp: result.At,
+		RestartID: result.ID, Kind: result.Kind, Counts: hooks.DaemonRestartCounts(c),
 	}
 }
 

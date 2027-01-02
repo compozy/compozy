@@ -48,6 +48,10 @@ func humanDoctorText(item *contract.DiagnosticItem) (title, message string) {
 	if item.ID != doctorCasesID {
 		return item.Title, item.Message
 	}
+	return humanDoctorCaseText(item)
+}
+
+func humanDoctorCaseText(item *contract.DiagnosticItem) (string, string) {
 	raw, err := json.Marshal(item.Evidence)
 	if err != nil {
 		return humanLabel(item.Title), item.Message

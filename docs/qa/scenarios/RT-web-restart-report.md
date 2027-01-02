@@ -45,8 +45,9 @@ Walk, in an isolated home with two profiles:
     Expect the server in the open list, with the port as the reason and **Run again**. **Continue all**
     does not count it. Without other open work, expect no notice. Stop the other process and select
     **Run again**. Expect **Running**, and no row in the open list after you load the page again.
-12. Kill the supervised daemon process of the lab three times in five minutes. Expect the notice
-    **Automatic continuation paused** to open the same list.
+12. Kill the supervised lab daemon twice. After each kill, wait for the daemon to start.
+    Start an eligible turn. Kill the daemon while the turn runs, within five minutes of the first kill.
+    Select **Automatic continuation paused**. Expect the same list.
     Run `compozy doctor --only daemon -o json`. Expect one `daemon_restart_paused` warning.
     Check the instructions to continue a turn in English and Brazilian Portuguese with `-o human`.
     After a planned restart, expect no pause warning and no duplicate event for the previous restart.
