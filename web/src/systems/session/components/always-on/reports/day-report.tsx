@@ -3,6 +3,7 @@
  * each later one is a line that goes to it. A proposal keeps its own card, because it asks.
  */
 import type { SessionReportData } from "@compozy/client-core";
+import { briefingText, reportDay, type ReportDay } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { use, type ReactNode } from "react";
@@ -13,9 +14,8 @@ import { ReportToolCalls, type AgentInstancePayload } from "@/systems/agent";
 import { unreadSources } from "@/systems/agent/companion-view";
 
 import { useDayReport } from "../../../hooks/use-day-report";
-import { briefingText } from "../../../lib/day-card";
 import { reportClock } from "../../../lib/session-away";
-import { dayRunResult, reportDay, type ReportDay } from "../../../lib/session-day-reports";
+import { dayRunResult } from "../../../lib/session-day-reports";
 import { reportPayload } from "../../../lib/session-report";
 import type { ReportAgent } from "../../../lib/session-report-identity";
 import { SessionReportJumpContext } from "../../../lib/session-report-jump";

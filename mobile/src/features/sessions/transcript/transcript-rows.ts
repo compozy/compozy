@@ -1,3 +1,4 @@
+import type { DaySection, ReportDay } from "@compozy/client-core/always-on";
 import type { AgentMessageMarkSummary } from "@compozy/client-core/transcript";
 
 import type { PlanStep } from "./plan-model";
@@ -196,6 +197,20 @@ export interface ReportRow {
   text: string;
   /** `note` says what happened to the proposal. Null while it waits for the user. */
   proposals: readonly { title: string; text: string; note: string | null }[];
+  /** The day that this report belongs to. Null for a report without a day card. */
+  day: Pick<ReportDay, "day" | "anchorId"> | null;
+  /** It asks the user something, so the card of its day does not replace it. */
+  asks: boolean;
+}
+
+/** The day of an always-on agent: one card with the present items of each schedule. */
+export interface DayCardRow {
+  kind: "day-card";
+  key: string;
+  /** "Monday, January 4". */
+  title: string;
+  /** Null until the computer answers. */
+  content: { sections: readonly DaySection[]; fresh: number; checkedAt: number | null } | null;
 }
 
 /** Copy, share, and quote for the answer above. */
@@ -225,6 +240,7 @@ export type TranscriptRow =
   | ReceiptRow
   | AnswerRow
   | ReportRow
+  | DayCardRow
   | ActionsRow;
 
 /** The rows that the list draws: an open fold puts its rows below its line. */
@@ -261,6 +277,7 @@ const NEWS: ReadonlySet<TranscriptRow["kind"]> = new Set([
   "mark",
   "answer",
   "report",
+  "day-card",
   "turn-end",
 ]);
 

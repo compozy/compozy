@@ -12,6 +12,7 @@ import { AgentMessageMark } from "../agent-messages/agent-message-mark";
 import { ActivityLine } from "./activity-line";
 import type { LoadAttachment } from "./attachment-thumbnail";
 import { ChangesCard } from "./changes-card";
+import { DayCard } from "./day-card";
 import { DividerLine } from "./divider-line";
 import { MessageActions } from "./message-actions";
 import { AnswersCard, ReportCard, SessionMessageCard } from "./message-cards";
@@ -133,6 +134,8 @@ function PartContent({ row, view }: TranscriptPartProps) {
       return <AnswersCard row={row} />;
     case "report":
       return <ReportCard row={row} />;
+    case "day-card":
+      return <DayCard row={row} isOpen={view.isOpen} onToggle={view.toggle} />;
     case "actions":
       return <MessageActions text={row.text} sentAt={row.sentAt} onQuote={view.onQuote} />;
   }

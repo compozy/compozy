@@ -1,9 +1,16 @@
+import type { DayCard } from "@compozy/client-core/always-on";
 import type { Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import {
+  fixtureDayCard,
+  fixtureDayCards,
+  fixtureDayReportsTranscript,
+  fixtureQuietDayCard,
+} from "@/data/fixture-day-cards";
 import { fixtureImageUri } from "@/data/fixture-image";
 import {
   fixtureAgentEventsTranscript,
@@ -26,6 +33,7 @@ import {
   fixtureWorkingTranscript,
 } from "@/data/fixture-transcripts";
 
+import { NO_DAY_CARDS, type DayCards } from "./day-cards";
 import { JumpToLatest } from "./jump-to-latest";
 import { OutgoingMessage } from "./outgoing-message";
 import { transcriptRows, type TranscriptRow } from "./transcript-model";
@@ -199,6 +207,36 @@ export const Receipts: Story = {
 export const Report: Story = {
   args: { rows: locale => transcriptRows(fixtureReportTranscript, false, locale) },
 };
+
+const withToday = (card: DayCard): DayCards => ({
+  cards: new Map([card, ...fixtureDayCards.slice(1)].map(item => [item.anchor_report_id, item])),
+  loading: false,
+});
+
+const dayRows =
+  (cards: DayCards): StoryRows =>
+  locale =>
+    transcriptRows(fixtureDayReportsTranscript, false, locale, undefined, true, cards);
+
+/** Two days of an always-on agent: one card for each day, and no later report. */
+export const AgentDays: Story = { args: { rows: dayRows(withToday(fixtureDayCard)) } };
+
+export const AgentDaysOpen: Story = {
+  args: { rows: dayRows(withToday(fixtureDayCard)), open: true },
+};
+
+/** One schedule found nothing, and the last check of the other one was incomplete. */
+export const AgentDayIncomplete: Story = {
+  args: { rows: dayRows(withToday(fixtureQuietDayCard)) },
+};
+
+/** The computer did not answer yet. */
+export const AgentDaysLoading: Story = {
+  args: { rows: dayRows({ ...NO_DAY_CARDS, loading: true }) },
+};
+
+/** The computer has no day cards, so each report keeps its own card. */
+export const AgentDaysUnavailable: Story = { args: { rows: dayRows(NO_DAY_CARDS) } };
 
 /** What a check-in changed, and what stopped an always-on agent. */
 export const AgentEvents: Story = {

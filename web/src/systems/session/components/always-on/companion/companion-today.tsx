@@ -1,9 +1,10 @@
 /** The block "Today" of the panel: the day card of the agent and when it was checked. */
+import { daySections, freshCount } from "@compozy/client-core/always-on";
 import * as m from "@compozy/i18n/messages/session_background";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, DataSurface, Eyebrow, Skeleton, resolveDataSurfaceState } from "@compozy/ui";
 
-import { daySections, freshCount, type CompanionToday } from "../../../lib/day-card";
+import { daySectionWords, type CompanionToday } from "../../../lib/day-card";
 import { reportClock } from "../../../lib/session-away";
 import { DayCardSections, DayNewCount } from "../day-card-sections";
 
@@ -11,7 +12,7 @@ export function CompanionTodaySection({ today }: { today: CompanionToday }) {
   const locale = useLocale();
   const { card, loading, failed, onRetry } = today;
   const label = m.session_background_month_today({}, { locale });
-  const sections = card ? daySections(card, locale) : [];
+  const sections = card ? daySections(card, daySectionWords(locale)) : [];
   const error = failed ? new Error(m.session_background_day_load_error({}, { locale })) : null;
   const state = resolveDataSurfaceState({
     isLoading: loading,

@@ -5,6 +5,7 @@ import * as m from "@compozy/i18n/messages/mobile_transcript";
 import type { TranscriptMessage } from "@/data/sessions";
 
 import { agentMessagesOf, markedRows, type MarkedRows } from "./agent-messages";
+import { NO_DAY_CARDS, placeDayCards, type DayCards } from "./day-cards";
 import {
   eventOf,
   steerOf,
@@ -218,13 +219,15 @@ function signatureOf(
  * work stays open. A finished turn puts its work behind one line. The rows hold text in the language
  * of `locale`, and their keys do not change with it. `atStart` says that the first message of the
  * session is loaded, so a message of another session there opened this one and keeps its card.
+ * `dayCards` has the present card of each day of an always-on agent.
  */
 export function transcriptRows(
   entries: readonly TranscriptEntry<TranscriptMessage>[],
   turnRunning: boolean,
   locale: Locale,
   computerName = m.mobile_transcript_your_computer({}, { locale }),
-  atStart = true
+  atStart = true,
+  dayCards: DayCards = NO_DAY_CARDS
 ): TranscriptRow[] {
   const place = { computerName, locale };
   const messages = entries.map(({ message }) => message);
@@ -255,5 +258,5 @@ export function transcriptRows(
     rowsByBlock.set(first, { messages: block.messages, signature, rows: built });
     return built;
   });
-  return joinSenders(rows);
+  return joinSenders(placeDayCards(rows, dayCards, locale));
 }

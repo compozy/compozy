@@ -170,6 +170,32 @@ Walk (E2E-004, E2E-012, US-013–US-015, Decision D8):
     expired. Each report says the same as on the desktop. A proposal that you picked or dismissed
     on the desktop says so.
 
+50. Use an always-on agent with two schedules that always report. Open its session on the phone after the
+    first report of the day. One card shows the day, the items of each schedule and **Checked at**. It
+    has the same items and the same words as the desktop.
+51. Keep the session open and let the next run change an item. The same card changes, with the new item
+    first and **New** after its text. No second card shows, and **Jump to latest** counts no new message.
+52. Close the session and open it again. The card shows the present items. A gray placeholder can show
+    first, and the page does not show old items.
+53. Use a day with more reports than one page. The card is at the first loaded report. Scroll up to the
+    older page: the card moves to the first report of the day and does not show two times.
+54. Start a new conversation for the agent in the middle of the day. Both conversations show one card
+    with the same items.
+55. Tap an item with a web page: the page opens in the app. Tap **2 done**: the finished items show. Make
+    the last check of one schedule incomplete: the card says it, and the items of the last complete
+    check stay.
+56. Put the app in the background, open the card on the desktop, and return to the phone. The card
+    reads again. Turn the network off: the card stays. Connect to a computer with an older release: each
+    report shows its own card, as before.
+57. Open the main session of an agent in another profile: it shows the day cards too.
+58. Resolve the last item of a schedule and run it again: its section says "Nothing is open at the
+    moment." On a day where no check found something, it says "Nothing to report so far." Exceed the
+    daily limit of notices: the card lists them under **Notices without an alert**.
+59. Repeat steps 50, 51, 55 and 58 in Brazilian Portuguese, with the largest text size and on the smallest
+    phone. VoiceOver and TalkBack read the day as a heading, each item, and "New".
+
+QA impact 2027-01-01: steps 50 to 59 added for the day card of an always-on agent. Not walked.
+
 QA impact 2027-01-01: steps 44 to 49 added for the messages between agents, the header of an
 always-on session, and its reports. Step 26 now names the mark. Not walked.
 

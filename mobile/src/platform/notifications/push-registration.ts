@@ -28,6 +28,9 @@ const KEY_KEY_DEVICE = "notifications.key_device";
 /** The device ID of the last registration that the cloud took. */
 const KEY_REGISTERED = "notifications.registered_device";
 
+/** An older cloud refuses a body with a field that it does not know. */
+const UNKNOWN_FIELD = "invalid_request";
+
 /** The waits after a failed registration. The last one repeats. */
 export const RETRY_DELAYS_MS = [15_000, 60_000, 5 * 60_000];
 
@@ -43,6 +46,8 @@ function parsePrefs(stored: string | undefined): NotificationPrefs {
     return {
       needsYou: value.needsYou,
       finished: value.finished,
+      // A choice from before this switch has no value, which means off.
+      notices: value.notices === true,
       mutedComputers: muted.filter((id): id is string => typeof id === "string"),
     };
   } catch {
@@ -96,8 +101,10 @@ export class PushRegistration {
     return this.enqueue(async () => {
       const deviceId = this.deviceId;
       if (!deviceId) return;
-      await this.register(next);
-      if (this.deviceId === deviceId) this.deps.store.set(KEY_PREFS, JSON.stringify(next));
+      const taken = await this.register(next);
+      if (this.deviceId === deviceId) this.deps.store.set(KEY_PREFS, JSON.stringify(taken));
+      // The switch of the notices moves back. The other choices of this change stay.
+      if (taken.notices !== next.notices) throw new Error("The cloud has no agent notices yet.");
     });
   }
 
@@ -129,28 +136,39 @@ export class PushRegistration {
     if (this.retryTimer || permission !== this.attemptedPermission) await this.sync();
   }
 
-  private async register(prefs: NotificationPrefs): Promise<void> {
+  /** Returns the choices that the cloud has now. They differ only for a cloud without notices. */
+  private async register(prefs: NotificationPrefs): Promise<NotificationPrefs> {
     const deviceId = this.deviceId;
-    if (!deviceId) return;
+    if (!deviceId) return prefs;
     const current = () => this.deviceId === deviceId;
     const permission = await this.deps.permission();
-    if (!current()) return;
+    if (!current()) return prefs;
     this.attemptedPermission = permission;
-    if (permission !== "granted") return this.unregister(deviceId);
+    if (permission !== "granted") {
+      await this.unregister(deviceId);
+      return prefs;
+    }
 
     const token = await this.deps.deviceToken();
-    if (!current()) return;
+    if (!current()) return prefs;
     this.attemptedToken = token;
     await this.prepareKey(deviceId);
-    if (!current()) return;
-    let code = await this.put(token, prefs);
+    if (!current()) return prefs;
+    let taken = prefs;
+    let code = await this.put(token, taken);
     if (code === "invalid_push_attestation" && current()) {
       await this.createKey(deviceId);
-      code = await this.put(token, prefs);
+      code = await this.put(token, taken);
     }
-    if (!current()) return;
+    if (code === UNKNOWN_FIELD && taken.notices && current()) {
+      // The other notifications must not stop because this cloud does not know the notices.
+      taken = { ...prefs, notices: false };
+      code = await this.put(token, taken);
+    }
+    if (!current()) return prefs;
     if (code !== null) throw new Error(`The cloud refused the push registration: ${code}.`);
     this.deps.store.set(KEY_REGISTERED, deviceId);
+    return taken;
   }
 
   /** A new device needs a new push key: the device key signs it, and it dies with the sign-in. */
@@ -178,6 +196,8 @@ export class PushRegistration {
         prefs: {
           needs_you: prefs.needsYou,
           finished: prefs.finished,
+          // An absent field means off. An older cloud then takes the other choices.
+          ...(prefs.notices && { notices: true }),
           muted_computers: prefs.mutedComputers,
         },
       }),

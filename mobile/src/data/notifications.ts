@@ -2,12 +2,14 @@
 export type NotificationPermission = "granted" | "denied" | "undetermined";
 
 /** The notification kinds that a user can turn on or off (US-021.AC-1). */
-export type NotificationKind = "needsYou" | "finished";
+export type NotificationKind = "needsYou" | "finished" | "notices";
 
 /** The choices of this phone. The cloud applies them before it sends a notification. */
 export interface NotificationPrefs {
   needsYou: boolean;
   finished: boolean;
+  /** Messages that agents write. An old saved choice has no value here, which means off. */
+  notices: boolean;
   /** IDs of the computers that send nothing to this phone. */
   mutedComputers: string[];
 }
@@ -15,6 +17,7 @@ export interface NotificationPrefs {
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   needsYou: true,
   finished: false,
+  notices: false,
   mutedComputers: [],
 };
 
@@ -29,9 +32,12 @@ export type NotificationTarget =
     }
   | { kind: "reminder"; computerId: string; workspaceId: string; sessionId: string }
   | { kind: "finished"; computerId: string; workspaceId: string; sessionId: string }
+  /** A message that the agent of the session wrote. */
+  | { kind: "notice"; computerId: string; workspaceId: string; sessionId: string }
   /** The list behind a group of notifications. Only Android groups them with their own tap. */
   | { kind: "needs_you_list" }
-  | { kind: "finished_list" };
+  | { kind: "finished_list" }
+  | { kind: "notice_list" };
 
 /** A notification that the system shows now. */
 export interface DeliveredNotification {

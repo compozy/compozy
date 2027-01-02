@@ -428,6 +428,8 @@
     "session_background_day_checked_at": "Verificado às {time}",
     "session_background_day_empty": "Ainda não há cartão hoje. O primeiro resumo agendado o abre.",
     "session_background_day_nothing_yet": "Nada a relatar até agora.",
+    "session_background_day_nothing_open": "Nada em aberto no momento.",
+    "session_background_day_notices": "Avisos sem alerta",
     "session_background_day_incomplete": "A última verificação ficou incompleta. Isto é da última verificação completa.",
     "session_background_day_incomplete_empty": "Nenhuma verificação ficou completa hoje ainda.",
     "session_background_day_earlier_versions": "Versões anteriores · {count}",

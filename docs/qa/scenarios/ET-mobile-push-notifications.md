@@ -5,7 +5,7 @@ title: Receive end-to-end encrypted needs-you notifications on real phones
 persona: Iris
 journey: J-operate-from-phone
 expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, permission requests and questions wait 30 seconds. An answer in that time sends nothing. Password requests alert confirmed phones immediately. Open approvals, nonblocking questions and password requests send reminders after 15 minutes and 4 hours by default. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
-entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
+entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you, Finished and Agent notices
 qa_status: untested
 bug_ids:
 fix_status:
@@ -61,7 +61,8 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
     notification is dropped and the item still shows in Needs you.
 11. Turn system notification permission off. Settings shows "Notifications are off for CompozyOS"
     with **Open Settings**.
-12. On Android, confirm the channels "Needs you" (high importance) and "Finished" (default).
+12. On Android, confirm the channels "Needs you" (high importance), "Finished" (default) and "Agent
+    notices" (default).
 13. Restart each phone and unlock it one time. Do not open the app. Lock the phone and wait one
     minute, then trigger a request. The decrypted text shows: the push key is readable after the
     first unlock.
@@ -81,7 +82,8 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
 19. Keep each phone in English and select Portuguese in the app. Close the app from the app switcher.
     Repeat steps 8, 9, and 12, and run `compozy remote push test`. The phones show "Aguarda sua
     resposta", "CompozyOS: uma sessão precisa de você", "{computer} precisa de você", and "{computer} ·
-    Notificação de teste". Android names the channels "Precisa de você" and "Turno concluído". The
+    Notificação de teste". Android names the channels "Precisa de você", "Turno concluído" and "Avisos
+    dos agentes". The
     session title and the request do not change. Then select **System** in the app: the next
     notification is in English. Do this step on the Play build: the store bundle can hold only the
     languages of the phone.
@@ -223,3 +225,44 @@ repair needs a new app build, and the second needs a new CompozyOS release on th
 3. Check that both phones show the question. Only the first phone shows the latest card.
 4. Mute the computer on that phone. Send another notice. Neither phone receives it.
 5. Read the event outcome again. Check that no alert repeats and terminal rows contain no payload.
+
+## Agent notices on two real phones
+
+This walk includes SC-006. It needs Compozy Cloud with the `notices` field, a computer with agent
+notices, an iPhone with the new build and an Android phone with the new build. For steps 14 and 15,
+install the last store build on a third phone, or do them before you update one of the two phones.
+
+1. Open **Settings → Notifications** on each phone. **Agent notices** is off, and the other switches keep
+   the values from before the update. Read its text: "Messages that your agents write. Questions and
+   approvals have their own switch."
+2. Turn **Agent notices** on. Close the app and open it again. The switch stays on, and the row
+   **Notifications** in **Settings** names it.
+3. Close each desktop window. Let an always-on agent of the default profile call `compozy__notify` one
+   time. Each phone shows one alert with the title and the text of the agent.
+4. Tap the alert with the app open on another tab. The session of the agent opens.
+5. Close the app from the app switcher, send a second notice, and tap it. After the app lock, the same
+   session opens. **Back** shows **Sessions**.
+6. Send a notice, archive the session on the computer, and tap the alert. The archived session opens, and
+   its transcript shows.
+7. On Android, send notices from two sessions. They show as one group with the name "Agent notices". Tap
+   the closed group: **Sessions** opens.
+8. Put a permission request and a notice in the same session. Both alerts stay. The notice does not
+   replace the request.
+9. Let the schedule of an agent make two revisions of its day card. One alert shows, with the newest
+   text.
+10. Turn off the network of the computer. Send one notice and restore the network after 5 minutes. Each
+    phone shows it one time. Restart the daemon: no alert repeats.
+11. Start the quiet hours of the computer and send a notice. No phone rings. When the quiet hours end,
+    each phone shows one notice.
+12. Mute the computer on the iPhone. Only the Android phone shows the next notice. Remove the mute.
+13. Turn the system permission off. The switch keeps its position, and you cannot change it. Select
+    **Open Settings** and turn the permission on again. The switch works.
+14. Use the phone with the last store build. Send a question and a notice. It shows the question, and it
+    does not show the notice. No other alert stops.
+15. Point a build to a cloud without the `notices` field. Turn **Agent notices** on: it moves back with
+    "Couldn't save the change." Turn **Finished** on: it stays on. A request still alerts the phone.
+16. Repeat steps 1, 3, 7 and 13 in Brazilian Portuguese with the largest text size of the system. No
+    text is cut. VoiceOver and TalkBack read the name and the state of the switch.
+
+QA impact 2027-01-01: added with the switch, the channel and the tap of the agent notices. Not walked.
+It needs a new native build on both systems, because the texts and the channel are in native code.

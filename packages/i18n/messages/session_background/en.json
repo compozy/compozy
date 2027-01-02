@@ -428,6 +428,8 @@
     "session_background_day_checked_at": "Checked at {time}",
     "session_background_day_empty": "No card yet today. The first scheduled briefing opens it.",
     "session_background_day_nothing_yet": "Nothing to report so far.",
+    "session_background_day_nothing_open": "Nothing is open at the moment.",
+    "session_background_day_notices": "Notices without an alert",
     "session_background_day_incomplete": "The last check was incomplete. This is from the last complete check.",
     "session_background_day_incomplete_empty": "No check was complete yet today.",
     "session_background_day_earlier_versions": "Earlier versions · {count}",
