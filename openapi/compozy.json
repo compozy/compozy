@@ -22987,6 +22987,9 @@
               "$ref": "#/components/schemas/HostRequiredSkill"
             },
             "type": "array"
+          },
+          "workspace_id": {
+            "type": "string"
           }
         },
         "required": [

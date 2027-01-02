@@ -18100,6 +18100,7 @@ export interface components {
       provider?: string;
       repository_key: string;
       skills?: components["schemas"]["HostRequiredSkill"][];
+      workspace_id?: string;
     };
     HostCapacityResponse: {
       absent_mcp_servers: string[];

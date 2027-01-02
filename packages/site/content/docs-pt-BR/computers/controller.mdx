@@ -166,6 +166,9 @@ Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no 
 | `POST /api/computers/placement`                          | Retorna a escolha, `reason`, `cause` opcional, `message` e `candidates`.                                                                                             |
 | `POST /api/sessions` com `computer` definido como `auto` | Retorna `computer_id` e a escolha original em `session.placement`.                                                                                                   |
 
+Em `POST /api/host/capacity`, envie `workspace_id` somente ao computador do projeto selecionado.
+Ele compara o checkout com `repository_key`. Os outros computadores usam apenas a chave do repositório.
+
 Use o mesmo `profile`, `workspace`, `project_computer_id`, `agent_name` e `placement_runtime` na prévia e na criação.
 O campo `placement_runtime` informa o provider e o modelo para a escolha. O primeiro prompt configura a sessão.
 O Auto gera uma chave para `session new` se você omitir `--idempotency-key`.

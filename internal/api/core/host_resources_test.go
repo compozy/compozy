@@ -88,8 +88,103 @@ func TestHostAgentLimits(t *testing.T) {
 	})
 }
 
+type capacityWorkspaces struct{ workspaceServiceStub }
+
+func (w capacityWorkspaces) ResolveForProfile(ctx context.Context, id, _ string) (workspace.ResolvedWorkspace, error) {
+	return w.Resolve(ctx, id)
+}
+
+type capacityRepositories struct{ WorktreeService }
+
+func (capacityRepositories) RepositoryKey(_ context.Context, root string) (string, error) {
+	if root == "/other" {
+		return "other", nil
+	}
+	return "repo", nil
+}
+
 func TestHostCapacity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should check only the selected checkout of the project [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		roots := []workspace.Workspace{
+			{ID: "a", RootDir: "/one"},
+			{ID: "b", RootDir: "/two"},
+			{ID: "c", RootDir: "/other"},
+		}
+		cfg := config.DefaultWithHome(config.HomePaths{})
+		cfg.Computers.LocalRunAgents = true
+		h := BaseHandlers{
+			Config:    cfg,
+			Worktrees: capacityRepositories{},
+			Workspaces: capacityWorkspaces{workspaceServiceStub{
+				list: func(context.Context) ([]workspace.Workspace, error) { return roots, nil },
+				get: func(_ context.Context, id string) (workspace.Workspace, error) {
+					for _, ws := range roots {
+						if ws.ID == id {
+							return ws, nil
+						}
+					}
+					return workspace.Workspace{}, workspace.ErrWorkspaceNotFound
+				},
+				resolve: func(_ context.Context, id string) (workspace.ResolvedWorkspace, error) {
+					ws := workspace.ResolvedWorkspace{Workspace: workspace.Workspace{ID: id}, Config: cfg}
+					if id == "b" {
+						ws.Config.Worktrees.SetupCommand = "setup"
+						ws.Agents = []config.AgentDef{{Name: "review", Provider: "codex", Prompt: "Review."}}
+					}
+					return ws, nil
+				},
+			}},
+		}
+		req := contract.HostCapacityRequest{RepositoryKey: "repo", AgentName: "review"}
+		if got := h.HostCapacity(t.Context(), &req); got.WorkspaceID != "a" || got.State != hostAgentMissing {
+			t.Fatalf("origin lookup: %+v", got)
+		}
+		req.WorkspaceID = "b"
+		if got := h.HostCapacity(t.Context(), &req); got.WorkspaceID != "b" || !got.HasSetupCommand ||
+			slices.Contains(got.Missing, contract.HostMissingItem{State: hostAgentMissing, Name: "review"}) {
+			t.Fatalf("selected checkout: %+v", got)
+		}
+		req.Profile = "denied"
+		if got := h.HostCapacity(t.Context(), &req); got.State != hostNotPermitted || got.HasSetupCommand {
+			t.Fatalf("denied profile: %+v", got)
+		}
+		req.Profile = ""
+		for _, id := range []string{"missing", "c"} {
+			req.WorkspaceID = id
+			if got := h.HostCapacity(t.Context(), &req); got.State != hostProjectMissing || got.WorkspaceID != "" {
+				t.Fatalf("invalid checkout %q: %+v", req.WorkspaceID, got)
+			}
+		}
+	})
+	t.Run("Should send the checkout ID only to its owner and reject a different answer [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		var sent contract.HostCapacityRequest
+		h := BaseHandlers{Computers: remoteComputerStub{roundTrip: func(r *http.Request) (*http.Response, error) {
+			body := `{"capabilities":["placement/1"]}`
+			if r.URL.Path == contract.HostCapacityPath {
+				sent = contract.HostCapacityRequest{}
+				if err := json.UnmarshalRead(r.Body, &sent); err != nil {
+					return nil, err
+				}
+				body = `{"state":"available","workspace_id":"another"}`
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}}}
+		r := computers.PlacementRequest{RepositoryKey: "repo", WorkspaceID: "selected", ProjectComputerID: "owner"}
+		owner := computers.PlacementCandidate{ComputerID: "owner"}
+		h.placementCapacity(t.Context(), r, &owner)
+		if sent.WorkspaceID != "selected" || owner.State != hostProjectMissing || owner.WorkspaceID != "" {
+			t.Fatalf("owner: %+v, %+v", sent, owner)
+		}
+		peer := computers.PlacementCandidate{ComputerID: "peer"}
+		h.placementCapacity(t.Context(), r, &peer)
+		if sent.WorkspaceID != "" || sent.RepositoryKey != "repo" || peer.State != computers.Available ||
+			peer.WorkspaceID != "another" {
+			t.Fatalf("peer: %+v, %+v", sent, peer)
+		}
+	})
 	t.Run("Should check only requested names and allow a provisional project skill (UT-037)", func(t *testing.T) {
 		t.Parallel()
 		ready := &settings.MCPServerRuntimeStatus{State: settings.MCPServerRuntimeStateReady}
@@ -195,7 +290,7 @@ func TestHostCapacity(t *testing.T) {
 		cache := &hostCapacityCache{}
 		h := BaseHandlers{Settings: cache}
 		ws := &workspace.ResolvedWorkspace{
-			ID: "ws",
+			Workspace: workspace.Workspace{ID: "ws"},
 			Agents: []config.AgentDef{
 				{Name: "review", MCPServers: []config.MCPServer{{Name: "linear", Disabled: new(true)}}},
 			},

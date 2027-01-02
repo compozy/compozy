@@ -183,6 +183,9 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 | `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                        |
 | `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                            |
 
+For `POST /api/host/capacity`, send `workspace_id` only to the computer that owns the selected project.
+It checks that checkout against `repository_key`. Other computers use the repository key alone.
+
 Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `placement_runtime` for preview and create.
 The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
 Auto generates a key for `session new` unless you supply `--idempotency-key`.

@@ -9,6 +9,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -175,6 +176,46 @@ func TestDaemonComputerJourneys(t *testing.T) {
 // deterministic regardless of ambient CI runner load.
 func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preview and start with the agent of the selected checkout [IT-001]", func(t *testing.T) {
+		t.Parallel()
+		roots := []string{prepareOperatorProject(t, t.TempDir()), prepareOperatorProject(t, t.TempDir())}
+		const origin = "https://github.com/compozy/two-checkouts.git"
+		options := placementLabOptions()
+		options.targetUnregistered = true
+		lab := newMoveDaemonLab(t, t.TempDir(), nil, options)
+		preferPlacementTarget(t, &lab)
+		var selected, agent string
+		for i, root := range roots {
+			runMoveGit(t, root, "remote", "add", "origin", origin)
+			name := "checkout-" + strconv.Itoa(i)
+			dir := filepath.Join(root, ".compozy", "agents", name)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			def := "---\nname: " + name + "\nprovider: " + acpmock.ProviderName + "\n---\nReview this project.\n"
+			if err := os.WriteFile(filepath.Join(dir, "AGENT.md"), []byte(def), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if id := registerNamedWorkspace(t, lab.source, root, name); id > selected {
+				selected, agent = id, name
+			}
+		}
+		// Origin lookup alone selects the first ID, which does not contain this agent.
+		preview := lab.source.uds(t, http.MethodPost, contract.ComputersPath+"/placement",
+			contract.ComputerPlacementRequest{Workspace: selected, AgentName: agent})
+		preview.expect(t, http.StatusOK, selected)
+		if got := authJSON[contract.ComputerPlacementResponse](t, preview); got.ComputerID != computers.LocalID ||
+			got.WorkspaceID != selected {
+			t.Fatalf("preview for %s: %+v", selected, got)
+		}
+		create := lab.source.uds(t, http.MethodPost, controllerSessions,
+			contract.CreateSessionRequest{Workspace: selected, AgentName: agent, Computer: "auto"})
+		create.expect(t, http.StatusCreated, selected)
+		if got := authJSON[contract.SessionResponse](t, create); got.ComputerID != computers.LocalID ||
+			got.Session.WorkspaceID != selected || got.Session.AgentName != agent {
+			t.Fatalf("session for %s: %+v", selected, got)
+		}
+	})
 	// IT-091. Rules 13 and 16, Safety Invariants 5, 11 and 16. Auto operates on
 	// the winning computer in the workspace that owns the project there.
 	t.Run("Should place a session using live resources and the matching repository", func(t *testing.T) {
