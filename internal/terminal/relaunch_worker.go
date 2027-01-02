@@ -160,23 +160,38 @@ func (m *Service) resumeCommand(ctx context.Context, r Record, boot RelaunchBoot
 		if ctx.Err() != nil || m.stopping.Load() {
 			return
 		}
-		next, readErr := m.lookupRecord(ctx, r.RunRef, true)
-		if readErr != nil || !next.pending() {
-			return
-		}
-		if next.Run == r.Run {
-			m.stopRelaunch(ctx, r, err)
-			return
-		}
-		if next.Run != r.Run+1 || next.Window.Attempts == 0 {
-			return
-		}
-		if errors.Is(err, credential.ErrApprovalRequired) {
-			m.stopRelaunch(ctx, next, err)
+		next, retry := m.relaunchAfterAttempt(ctx, r, err)
+		if !retry {
 			return
 		}
 		r = next
 	}
+}
+
+func (m *Service) relaunchAfterAttempt(ctx context.Context, previous Record, failure error) (Record, bool) {
+	next, err := m.lookupRecord(ctx, previous.RunRef, true)
+	if err != nil {
+		return Record{}, false
+	}
+	if !next.pending() {
+		// Registration can fail before a live session can publish an exit.
+		if next.Run == previous.Run+1 && next.Relaunch != nil && next.Relaunch.Reason == previousUncertain {
+			m.notifyRelaunch(ctx, next.info())
+		}
+		return Record{}, false
+	}
+	if next.Run == previous.Run {
+		m.stopRelaunch(ctx, previous, failure)
+		return Record{}, false
+	}
+	if next.Run != previous.Run+1 || next.Window.Attempts == 0 {
+		return Record{}, false
+	}
+	if errors.Is(failure, credential.ErrApprovalRequired) {
+		m.stopRelaunch(ctx, next, failure)
+		return Record{}, false
+	}
+	return next, true
 }
 
 func (m *Service) startPending(ctx context.Context, r Record, boot RelaunchBoot) (*session, error) {

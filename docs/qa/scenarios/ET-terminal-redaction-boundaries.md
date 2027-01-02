@@ -119,4 +119,6 @@ surfaces that must never show the answer. Walk the section Password in the conve
 4. Mark an unsafe existing command. Verify that the request fails and the command remains unmarked.
 5. Change the approval policy before recovery. Verify `approval_required` without a permission prompt or a new model turn.
 6. Interrupt a launch before the daemon saves its process ID. Restart the daemon. Expect `previous_process_uncertain` and no automatic start.
-7. Verify that the previous process ended. Select **Run again**. Confirm that the command starts once.
+7. In the lab, force a registration failure after process creation. Repeat with a pipe and a PTY.
+   Check the terminal card and restart report for `previous_process_uncertain`. Verify that no automatic retry occurs.
+8. Verify that the previous process ended. Select **Run again**. Confirm that the command starts once.

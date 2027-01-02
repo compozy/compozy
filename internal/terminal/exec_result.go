@@ -72,9 +72,11 @@ func cleanupExecRun(ctx context.Context, run *execRun, cause error) error {
 			item.stdin = nil
 			item.manager.releaseCredentialUse()
 		}
-		// A failed publication leaves no process waiter to finalize the visible terminal.
-		if item.vt != nil {
+		// No process waiter owns the session before publication.
+		if item.cancel != nil {
 			item.cancel()
+		}
+		if item.vt != nil {
 			cleanupErr = errors.Join(cleanupErr, item.vt.Close())
 		}
 		item.manager.releaseWorktreeAfterExit(item.proc, item.worktreeRelease)

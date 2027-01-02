@@ -33,8 +33,12 @@ WHERE terminal_id = sqlc.arg(terminal_id) AND run = sqlc.arg(run)
 
 -- name: FailTerminalStart :execrows
 UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended_at = sqlc.arg(ended_at),
-    relaunch = CASE WHEN relaunch <> 'starting' THEN 'none' WHEN relaunch_attempts >= 3 THEN 'stopped' ELSE 'pending' END,
-    relaunch_reason = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
+    relaunch = CASE WHEN relaunch <> 'starting' THEN 'none'
+        WHEN state = 'launching' AND CAST(sqlc.arg(process_started) AS INTEGER) THEN 'stopped'
+        WHEN relaunch_attempts >= 3 THEN 'stopped' ELSE 'pending' END,
+    relaunch_reason = CASE WHEN relaunch <> 'starting' THEN ''
+        WHEN state = 'launching' AND CAST(sqlc.arg(process_started) AS INTEGER) THEN 'previous_process_uncertain'
+        WHEN relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
     output_run = CASE WHEN state = 'live' THEN run ELSE output_run END,
     output_state = CASE WHEN state = 'live' THEN 'not_saved' ELSE output_state END,
     output_clipped = CASE WHEN state = 'live' THEN 0 ELSE output_clipped END,

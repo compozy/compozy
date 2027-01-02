@@ -7,6 +7,7 @@ import (
 
 	"github.com/compozy/compozy/internal/credential"
 	"github.com/compozy/compozy/internal/subprocess"
+	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 )
 
 type terminalLaunch struct {
@@ -47,17 +48,18 @@ func (m *Service) launchTerminal(
 		releaseWorktreeNow(launch.worktreeRelease)
 		return nil, terminalKey{}, err
 	}
-	defer func() {
-		if !transferred {
-			m.failRecord(ctx, record)
-		}
-	}()
 	markTerminalRun(&launch.spec, launch.info.ID, launch.info.Run)
 	proc, err := m.startTerminalProcess(ctx, launch.origin, launch.spec)
 	if err != nil {
+		m.failRecord(ctx, record, startedBeforeFailure(err))
 		releaseWorktreeNow(launch.worktreeRelease)
 		return nil, terminalKey{}, fmt.Errorf("terminal: start %s: %w", launch.startLabel, err)
 	}
+	defer func() {
+		if !transferred {
+			m.failRecord(ctx, record, true)
+		}
+	}()
 	profileName := m.eventProfileName(ctx, launch.info.ProfileID)
 	item := newSession(
 		ctx,
@@ -96,6 +98,11 @@ func (m *Service) launchTerminal(
 	}
 	transferred = true
 	return item, key, nil
+}
+
+func startedBeforeFailure(err error) bool {
+	fact, ok := errors.AsType[*terminalpty.StartError](err)
+	return ok && fact.Started
 }
 
 // startTerminalProcess keeps open and exec launches on the same actor-bound priority policy.

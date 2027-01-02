@@ -167,7 +167,7 @@ func (m *Service) reserveRecord(
 		return nil, nil
 	}
 	if m.stopping.Load() {
-		m.failRecord(ctx, r)
+		m.failRecord(ctx, r, false)
 		return nil, ErrShuttingDown
 	}
 	return r, nil
@@ -193,23 +193,23 @@ func (s *session) activateRecord(ctx context.Context) {
 	r.LaunchJSON = ""
 }
 
-func (m *Service) failRecord(ctx context.Context, r *Record) {
+func (m *Service) failRecord(ctx context.Context, r *Record, started bool) {
 	if r == nil {
 		return
 	}
-	m.releaseRecord(ctx, r, true)
+	m.releaseRecord(ctx, r, RunChange{Reason: DidNotStart, ProcessStarted: started, At: m.now()})
 }
 
-func (m *Service) releaseRecord(ctx context.Context, r *Record, failed bool) {
+func (m *Service) releaseRecord(ctx context.Context, r *Record, change RunChange) {
 	var to RunState
-	change := RunChange{}
-	if failed && r.Run > 1 {
+	if change.Reason == DidNotStart && r.Run > 1 {
 		to = EndedState
-		change.Reason, change.At = DidNotStart, m.now()
 		if r.Relaunch != nil && r.Relaunch.State == RelaunchStarting {
 			reason := startFailedReason
 			if r.State == Live {
 				reason = "exited_before_ready"
+			} else if change.ProcessStarted {
+				reason = previousUncertain
 			}
 			m.logger.WarnContext(
 				ctx,
@@ -238,7 +238,11 @@ func (s *session) finishRecord(ctx context.Context, failed bool) {
 		s.restartEnded.Store(true)
 		return
 	}
-	s.manager.releaseRecord(ctx, s.record, failed)
+	if failed {
+		s.manager.failRecord(ctx, s.record, true)
+		return
+	}
+	s.manager.releaseRecord(ctx, s.record, RunChange{})
 }
 
 func (s *session) endCause() string {

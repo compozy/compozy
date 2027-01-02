@@ -128,7 +128,10 @@ func (g *SessionRepo) AdvanceTerminalRun(
 				change.Reason == terminal.DidNotStart:
 				return q.FailTerminalStart(
 					ctx,
-					sqlcgen.FailTerminalStartParams{TerminalID: id, Run: run, EndedAt: restartTimestamp(change.At)},
+					sqlcgen.FailTerminalStartParams{
+						TerminalID: id, Run: run, EndedAt: restartTimestamp(change.At),
+						ProcessStarted: boolInt64(change.ProcessStarted),
+					},
 				)
 			case (from == terminal.Live || from == terminal.Launching || from == terminal.EndedState) && to == "":
 				return q.DeleteTerminalRecord(

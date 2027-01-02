@@ -91,6 +91,8 @@ type Record struct {
 }
 
 type RunChange struct {
+	// A process can exist before the launcher returns its identity.
+	ProcessStarted   bool
 	PID              int
 	ProcessStartedAt time.Time
 	KernelToken      string

@@ -8103,8 +8103,9 @@ func TestTerminalRestartRecords(t *testing.T) {
 }
 
 type sequenceStore struct {
-	failures int
-	reserved Record
+	failedStart RunChange
+	failures    int
+	reserved    Record
 	RecordStore
 	allow bool
 	limit uint64
@@ -8121,6 +8122,10 @@ func (s *sequenceStore) ReserveTerminalRun(_ context.Context, r Record) error {
 
 func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to RunState, c RunChange) (bool, error) {
 	s.limit = c.SeqLimit
+	if to == EndedState {
+		s.failedStart = c
+		return true, nil
+	}
 	if s.failures > 0 {
 		s.failures--
 		return false, errors.New("storage busy")
@@ -8187,8 +8192,70 @@ func pendingTerminal(now time.Time) Record {
 	}
 }
 
+type failedStartPTY struct{ started bool }
+
+func (p failedStartPTY) Start(context.Context, ProcSpec) (Proc, error) {
+	return nil, &terminalpty.StartError{Started: p.started, Err: io.ErrUnexpectedEOF}
+}
+
 func TestTerminalAutomaticRestart(t *testing.T) {
 	t.Parallel()
+	// Only an error before creation permits a retry without a stored identity.
+	for _, tc := range []struct {
+		name                                 string
+		visible, started, register, activate bool
+	}{
+		{name: "Should stop a pipe retry after process creation", started: true},
+		{name: "Should retry a pipe failure before process creation"},
+		{name: "Should stop a PTY retry after process creation", visible: true, started: true},
+		{name: "Should retry a PTY failure before process creation", visible: true},
+		{name: "Should stop a retry after process registration fails", register: true, started: true},
+		{name: "Should roll back a retry when the identity write fails", activate: true, started: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			changes := &sequenceStore{}
+			db := &relaunchTestStore{RecordStore: changes, row: pendingTerminal(time.Now())}
+			m, starter, root := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+			m.scan = func(context.Context) (procutil.ProcessSnapshot, error) {
+				return procutil.ProcessSnapshot{Supported: true, Complete: true}, nil
+			}
+			switch {
+			case tc.register:
+				m.registerProcess = func(context.Context, toolruntime.RegisterConfig) (processCheckpoint, error) {
+					return nil, io.ErrUnexpectedEOF
+				}
+			case tc.activate:
+				changes.failures = 1
+			default:
+				m.pty = failedStartPTY{started: tc.started}
+			}
+			db.row.Cwd = root
+			req := ExecRequest{
+				WS: db.row.WorkspaceID, Cwd: root, Command: "serve", Visible: tc.visible,
+				Capabilities: Capabilities{Interactive: true}, Restartable: true, automatic: true, previous: &db.row,
+				Actor: Actor{Kind: ActorKindHuman, ID: OperatorActorID, ProfileID: db.row.ProfileID, relaunch: true},
+			}
+			run, err := m.startExec(t.Context(), req, DefaultSettings(), []string{req.Command}, nil)
+			if err == nil || run != nil {
+				t.Fatalf("unexpected automatic start: %v", err)
+			}
+			if changes.failedStart.Reason != DidNotStart || changes.failedStart.ProcessStarted != tc.started {
+				t.Fatalf("failed start = %+v, error = %v", changes.failedStart, err)
+			}
+			if tc.register || tc.activate {
+				proc := starter.latest()
+				if proc == nil {
+					t.Fatal("the launcher did not create the process")
+				}
+				select {
+				case <-proc.done:
+				default:
+					t.Fatal("unpublished process still runs")
+				}
+			}
+		})
+	}
 	t.Run("Should warn about a failed start and an unsaved tail without command text", func(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer
@@ -8199,7 +8266,7 @@ func TestTerminalAutomaticRestart(t *testing.T) {
 		row.State = Live
 		row.Command = "private-command"
 		row.Relaunch.State = RelaunchStarting
-		m.releaseRecord(t.Context(), &row, true)
+		m.failRecord(t.Context(), &row, true)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		m.saveRestartTail(ctx, &session{record: &row}, row.RunRef)
