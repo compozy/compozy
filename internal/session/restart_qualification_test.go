@@ -1290,13 +1290,14 @@ func interruptedChildBeforeProjection(t *testing.T, h *deriveHarness, reason str
 
 func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session) {
 	t.Helper()
-	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), nil, opts...)
+	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), nil, nil, opts...)
 }
 
 func interruptedRestartWithBudget(
 	t *testing.T,
 	cfg compozyconfig.SessionRestartConfig,
 	queue *queueTransientFailureStore,
+	beforeStop func(*harness, *Session),
 	opts ...Option,
 ) (*harness, *Session) {
 	t.Helper()
@@ -1322,6 +1323,9 @@ func interruptedRestartWithBudget(
 	stream, err := h.manager.Prompt(ctx, target.ID, "finish the work")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if beforeStop != nil {
+		beforeStop(h, target)
 	}
 	if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
 		t.Fatal(err)
@@ -1710,7 +1714,7 @@ func TestRestartContinuationRetry(t *testing.T) {
 				Window:       9 * time.Minute,
 			}
 			queue := &queueTransientFailureStore{}
-			h, target := interruptedRestartWithBudget(t, cfg, queue)
+			h, target := interruptedRestartWithBudget(t, cfg, queue, nil)
 			m := h.manager
 			jobs := restart(h, target)
 			m.reserveRestartInput(target.ID)

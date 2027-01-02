@@ -22,6 +22,11 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
    precedes queued inputs. Fresh structured reads and Web notices agree; no false failed badge.
 2. Restart again after continuation admission and after completion. Previously consumed identities
    do not dispatch twice. A dispatch with uncertain delivery is never blindly resent.
+   With a test provider, interrupt delivery after local input recording and before the provider receives the message.
+   Resume the same thread. Expect one continuation with the message and a warning against duplicate work.
+   Repeat with an answer and a skipped question. Interrupt delivery twice. Check for one copy of each decision.
+   Confirm that the transcript shows one operator message. Repeat with provider output and expect only the standard continuation.
+   Force a new provider thread. Check that only the transcript replay contains the original input.
 3. Interrupt a tool after its side effect but before its result. History closes the call as aborted,
    with unknown outcome; the continuation asks the agent to inspect state before repeating actions.
 4. Restart during a blocking question. Answer it or select Cancel. Verify that exactly one turn continues.

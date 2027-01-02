@@ -418,6 +418,14 @@ func (m *Manager) admitRestartContinuation(
 	}
 	if claim.Message != "" {
 		opts.Message = claim.Message
+	} else if claim.Question == nil && m.pendingResumeReplay(active.ID) == "" {
+		input, err := m.restartInputContext(ctx, active.ID, checkpoint.TurnID)
+		if err != nil {
+			return SendPromptResult{}, err
+		}
+		if input != "" {
+			opts.Message = restartUncertainInput + input
+		}
 	}
 	req, err := m.parseSyntheticPromptRequest(ctx, active.ID, opts)
 	if err != nil {

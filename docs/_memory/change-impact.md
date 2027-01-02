@@ -9,6 +9,8 @@
   Session detail can include `missing_path`. The catalog and session use the same badge rules. Released sessions return to idle or done for unseen results.
   The badge shows waiting during continuation and waiting for input during a question. A refusal needs attention until acknowledgement. Waits and monitors do not mistake pending recovery for idle.
   One interruption admits at most one continuation ahead of queued input. A new operator message can replace it before dispatch.
+  If a native thread has no evidence of delivery, the continuation includes the recorded operator input and a warning against duplicate work.
+  A new thread receives that input through transcript replay. The original turn keeps its identity.
   A question keeps its deadline. An answer or Cancel continues the turn. Expiry requires a decision. The daemon cancels pending permissions.
   The next turn carries a note about ended terminals, surviving processes and canceled requests. Delivery repeats until a turn completes.
 - **Monitors.** A lost local terminal run or browser watch reports `daemon_restarted`. A queued terminal wake excludes that loss from the note.

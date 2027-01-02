@@ -15,6 +15,8 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 // Invariant: restart recovery resumes eligible ordinary sessions with bounded concurrency while
@@ -22,6 +24,129 @@ import (
 // their serial order. Owner: session restart continuation.
 func TestRestartResumePool(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name, decision, proof, input string
+		crashes                      int
+		replay                       bool
+	}{
+		{name: "Should carry an unconfirmed operator message", input: "finish the work"},
+		{name: "Should carry the original message once after two more crashes", crashes: 2, input: "finish the work"},
+		{name: "Should keep the continuation unchanged after provider output", proof: acp.EventTypeAgentMessage},
+		{name: "Should keep the continuation unchanged after a prompt response", proof: acp.EventTypePromptDelivery},
+		{name: "Should carry the question and answer after two crashes", decision: "answer", crashes: 2,
+			input: "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\nYou asked: Which currency?\n" +
+				"The operator answered: BRL\nContinue the interrupted work. Verify the current state before you repeat an action."},
+		{name: "Should carry Skip after a crash", decision: "skip", crashes: 1,
+			input: "You asked: Which currency?\nThe operator skipped this question."},
+		{name: "Should leave the original message in replay on a new thread", replay: true, crashes: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, target := interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), nil,
+				func(h *harness, target *Session) {
+					if tc.proof != "" {
+						event := acp.AgentEvent{
+							TurnID: target.CurrentTurnID(), Type: tc.proof, Text: "accepted", Timestamp: h.manager.now(),
+						}
+						if err := h.manager.recordEvent(ctx, target, event); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tc.decision != "" {
+						at := h.manager.now().UTC()
+						request := toolspkg.ClarifyPending{
+							RequestID: "refund", SessionID: target.ID, AgentName: target.Info().AgentName,
+							WorkspaceID: h.workspaceID, Mode: toolspkg.ClarifyModeBlocking,
+							Question: "Which currency?", AskedAt: at, Deadline: at.Add(time.Hour),
+						}
+						if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{
+							Status: toolspkg.ClarifyStatusPending, Request: request, At: at,
+						}); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			m := h.manager
+			if _, err := m.ExpireRestartInteractions(ctx, target.ID); err != nil {
+				t.Fatal(err)
+			}
+			decision := tc.decision
+			for range tc.crashes {
+				crashAfterRestartInput(t, m, target.ID, decision)
+				decision = ""
+			}
+			if tc.replay {
+				h.driver.mu.Lock()
+				h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+					if opts.ResumeSessionID != "" {
+						return nil, acp.ErrAgentDoesNotSupportSession
+					}
+					return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-replay"), nil
+				}
+				h.driver.mu.Unlock()
+			}
+			if started, err := m.ResumeInterruptedSession(ctx, target.ID); err != nil || !started {
+				t.Fatalf("continuation = %t, %v", started, err)
+			}
+			waitForCondition(t, "one continuation", func() bool { return len(managerPromptCalls(h)) >= 2 })
+			if err := m.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != 2 || calls[1].TurnID == calls[0].TurnID {
+				t.Fatalf("provider prompts = %+v", calls)
+			}
+			message := calls[1].Message
+			if tc.replay {
+				if strings.Count(message, "finish the work") != 1 || !strings.Contains(message, resumeReplayOpenTag) {
+					t.Fatalf("replay = %q", message)
+				}
+				_, message, _ = strings.Cut(message, "\n\nUser request:\n\n")
+			}
+			want := restartContinueMessage
+			if tc.input != "" {
+				want += "\n\nYou may not have received the following message before the restart. " +
+					"Do not repeat work that you already completed.\n\n" + tc.input
+			}
+			if message != want {
+				t.Fatalf("continuation = %q, want %q", message, want)
+			}
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{
+				Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry}, Limit: 10, Forward: true,
+			})
+			if err != nil || len(rows) != 2+tc.crashes || rows[0].Type != acp.EventTypeUserMessage {
+				t.Fatalf("recorded inputs = %d, %v", len(rows), err)
+			}
+			for _, row := range rows[1:] {
+				event, err := transcript.UnmarshalAgentEvent(row.Content)
+				if err != nil || row.Type != acp.EventTypeSyntheticReentry || strings.Contains(event.Text, restartUncertainInput) {
+					t.Fatalf("duplicate input = %+v, %v", row, err)
+				}
+			}
+		})
+	}
+	t.Run("Should preserve the replay metadata of an attachment without creating a new upload", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, target := interruptedRestartSession(t)
+		event := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "turn-file", Timestamp: h.manager.now()}
+		event = event.WithAttachments([]acp.EventAttachment{{
+			ID: "att-notes", Name: "notes.txt", MIMEType: "text/plain", Bytes: 4, Kind: "file",
+		}})
+		if _, err := h.manager.recordInactivePromptInputEvent(ctx, target.ID, event, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := h.manager.restartInputContext(ctx, target.ID, event.TurnID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, raw, ok := strings.Cut(got, "Attachments\n")
+		var refs []acp.EventAttachment
+		if !ok || json.Unmarshal([]byte(raw), &refs) != nil || !slices.Equal(refs, event.Attachments()) {
+			t.Fatalf("recovered attachment = %q", got)
+		}
+	})
 	t.Run("Should continue an upgraded turn once after admission opens", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -625,6 +750,51 @@ func testRestartDispatchCrash(t *testing.T, proof bool) {
 	}
 }
 
+// Stop after recording the leased input, before the provider receives it.
+func crashAfterRestartInput(t *testing.T, m *Manager, sessionID, decision string) {
+	t.Helper()
+	ctx := t.Context()
+	row, err := m.interruptions().SessionInterruption(ctx, sessionID, "")
+	if err != nil || row == nil {
+		t.Fatalf("interruption = %+v, %v", row, err)
+	}
+	var change *store.PendingInteractionTransition
+	if decision != "" {
+		change = &store.PendingInteractionTransition{
+			InteractionID: row.QuestionID, At: m.now(), ResolvedBy: "operator:control",
+			Status: store.PendingInteractionStatusCanceled, Resolution: restartQuestionSkipped,
+		}
+		if decision == "answer" {
+			answer := toolspkg.ClarifyAnswer{Text: "BRL"}
+			change.Status, change.Resolution = store.PendingInteractionStatusResolved, "BRL"
+			change.Answer, change.AnswerText = storedClarifyAnswer(answer), clarifyAnswerText(&answer)
+		}
+	}
+	active, entry := leaseRestartInput(t, m, row, change)
+	synthetic, err := syntheticPromptMeta(entry.SyntheticPrompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := promptRequest{
+		target: sessionID, turnID: entry.TurnID, messageID: entry.MessageID,
+		message: entry.Text, authoredMessage: entry.Text, turnSource: TurnSourceSynthetic,
+		meta: acp.PromptMeta{Synthetic: synthetic, TurnSource: acp.PromptTurnSourceSynthetic},
+	}
+	if err := m.recordRestartBoundary(active, req); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordPromptInputEvent(ctx, active, &req); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.StopWithCause(WithDaemonStopActor(ctx), sessionID, CauseShutdown, daemonRestartStopDetail); err != nil {
+		t.Fatal(err)
+	}
+	m.releaseBootReservations()
+	if err := m.captureStoppedSession(ctx, sessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func leaseRestartInput(
 	t *testing.T,
 	m *Manager,
@@ -644,6 +814,13 @@ func leaseRestartInput(
 		SessionID:      row.SessionID,
 		InterruptionID: row.ID,
 		Question:       question,
+	}
+	if question != nil && question.Status == store.PendingInteractionStatusResolved {
+		pending, err := m.interactionForResolution(ctx, row.SessionID, store.PendingInteractionKindClarify, row.QuestionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim.Message = restartAnswerMessage(storedClarifyQuestion(pending), question.Resolution)
 	}
 	if _, err := m.admitRestartContinuation(ctx, active, cp, claim); err != nil {
 		t.Fatal(err)
