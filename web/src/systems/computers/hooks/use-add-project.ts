@@ -57,9 +57,11 @@ export function useAddProject() {
     addProject: (computerId: string, workspaceId: string) => mutate({ computerId, workspaceId }),
     /** The state of the last action for this project on this computer. */
     stateOf: (computerId: string, workspaceId: string): AddProjectState =>
-      records.findLast(
-        ({ input }) => input?.computerId === computerId && input.workspaceId === workspaceId
-      )?.state ?? IDLE,
+      records
+        .filter(
+          ({ input }) => input?.computerId === computerId && input.workspaceId === workspaceId
+        )
+        .at(-1)?.state ?? IDLE,
   };
 }
 

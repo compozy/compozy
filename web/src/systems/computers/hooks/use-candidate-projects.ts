@@ -21,8 +21,9 @@ export function useCandidateProjects(
 
   const targets = new Set<string>();
   if (workspaceId) {
+    const byId = new Map(computers.map(computer => [computer.id, computer]));
     for (const { id, state } of candidates) {
-      const computer = computers.find(item => item.id === id);
+      const computer = byId.get(id);
       if (state === "project_not_found" && computer && canAddProjects(computer)) targets.add(id);
     }
   }
