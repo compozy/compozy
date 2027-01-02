@@ -4,6 +4,7 @@ package globaldb
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func TestInstanceWakeMigration(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := old.Close(); err != nil {
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, old, path), old.Close()); err != nil {
 			t.Fatal(err)
 		}
 		db, err := openGlobalMigrationUpgrade(t, path)
