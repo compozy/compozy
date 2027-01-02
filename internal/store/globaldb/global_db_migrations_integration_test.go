@@ -5313,7 +5313,7 @@ func TestGlobalDBRemoteReplyInteractionMigration(t *testing.T) {
 				"created_at":        stamp,
 			})
 		}
-		if err := prior.Close(); err != nil {
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, prior, path), prior.Close()); err != nil {
 			t.Fatal(err)
 		}
 		db, err := openGlobalMigrationUpgrade(t, path)
