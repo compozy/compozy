@@ -5,6 +5,9 @@ import { parsePositiveDurationMilliseconds } from "./terminal-settings-duration"
 
 export type AlwaysOnPanel = "inspection" | "notifications" | "agents";
 export type AlwaysOnConfig = SettingsAlwaysOnSection["config"];
+/** The largest team that the daemon accepts for one agent. */
+export const MAX_TEAM_MEMBERS = 16;
+
 interface DraftRow {
   id: string;
   value: string;
@@ -21,6 +24,8 @@ export interface AlwaysOnDraft {
   delivery: boolean;
   suggestions: boolean;
   tidy: boolean;
+  swarm: boolean;
+  members: string;
 }
 
 // Quote one argument at a time. An argument with whitespace must survive a round trip.
@@ -59,6 +64,8 @@ export function alwaysOnDraft(c: AlwaysOnConfig, locale: Locale): AlwaysOnDraft 
     delivery: c.delivery_check,
     suggestions: c.routine_suggestions,
     tidy: c.memory_tidy,
+    swarm: c.swarm_enabled,
+    members: String(c.swarm_max_live_members),
   };
 }
 
@@ -122,7 +129,8 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
   } else {
     const decimal = locale === "pt-BR" ? /^\d+(,\d+)?$/ : /^\d+(\.\d+)?$/;
     const tokens = Number(draft.tokens),
-      usd = Number(draft.usd.replace(",", "."));
+      usd = Number(draft.usd.replace(",", ".")),
+      members = Number(draft.members);
     if (!/^\d+$/.test(draft.tokens) || !Number.isSafeInteger(tokens))
       errors.tokens = m.settings_forms_ao_tokens_error({}, { locale });
     if (!decimal.test(draft.usd) || !Number.isFinite(usd))
@@ -130,12 +138,16 @@ export function alwaysOnPatch(panel: AlwaysOnPanel, draft: AlwaysOnDraft, locale
     const ms = parsePositiveDurationMilliseconds(draft.expiry);
     if (!ms || !Number.isFinite(ms) || ms < 1)
       errors.expiry = m.settings_forms_ao_expiry_error({}, { locale });
+    if (!/^\d+$/.test(draft.members) || members < 1 || members > MAX_TEAM_MEMBERS)
+      errors.members = m.settings_forms_ao_members_error({ max: MAX_TEAM_MEMBERS }, { locale });
     config.monthly_token_limit = tokens;
     config.monthly_usd_limit = usd;
     config.hold_timeout = draft.expiry;
     config.delivery_check = draft.delivery;
     config.routine_suggestions = draft.suggestions;
     config.memory_tidy = draft.tidy;
+    config.swarm_enabled = draft.swarm;
+    config.swarm_max_live_members = members;
   }
   return { errors, config };
 }
