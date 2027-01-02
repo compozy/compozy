@@ -763,19 +763,55 @@ describe("First task of Home [UT-035]", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
-  it("Should repeat the same confirmation after a lost answer", async () => {
+  it.each([
+    ["a lost answer", () => HttpResponse.error()],
+    [
+      "an answer of a gateway",
+      () => new HttpResponse("<html>Gateway timeout</html>", { status: 504 }),
+    ],
+    [
+      "a gateway answer in JSON without a code of the daemon",
+      () => HttpResponse.json({ message: "upstream timed out" }, { status: 408 }),
+    ],
+    [
+      "a server error that can hide a run in progress",
+      () =>
+        HttpResponse.json(
+          { error: "First tasks are not available", code: "service_unavailable" },
+          { status: 503 }
+        ),
+    ],
+  ])("Should repeat the same confirmation after %s", async (_name, answer) => {
     const user = userEvent.setup();
     const daemon = firstTaskDaemon();
-    daemon.refuse = () => HttpResponse.error();
+    daemon.refuse = answer;
     renderFirstRun(daemon.workspace);
     await openTask(user, /Understand a project/, /Project overview/);
     await user.click(runButton());
     expect(await screen.findByText("Couldn't start the task")).toBeVisible();
 
     daemon.refuse = null;
+    await waitFor(() => expect(runButton()).toBeEnabled());
     await user.click(runButton());
     await waitFor(() => expect(daemon.starts).toHaveLength(2));
     expect(daemon.starts[1]?.idempotency_key).toBe(daemon.starts[0]?.idempotency_key);
+  });
+
+  it("Should ask for a new confirmation after the daemon refuses the start", async () => {
+    const user = userEvent.setup();
+    const daemon = firstTaskDaemon();
+    daemon.refuse = () =>
+      HttpResponse.json({ error: "A task runs", code: "first_task_running" }, { status: 409 });
+    renderFirstRun(daemon.workspace);
+    await openTask(user, /Understand a project/, /Project overview/);
+    await user.click(runButton());
+    expect(await screen.findByText("Couldn't start the task")).toBeVisible();
+
+    daemon.refuse = null;
+    await waitFor(() => expect(runButton()).toBeEnabled());
+    await user.click(runButton());
+    await waitFor(() => expect(daemon.starts).toHaveLength(2));
+    expect(daemon.starts[1]?.idempotency_key).not.toBe(daemon.starts[0]?.idempotency_key);
   });
 
   it("Should offer Retry and the present starts when the tasks cannot load", async () => {
