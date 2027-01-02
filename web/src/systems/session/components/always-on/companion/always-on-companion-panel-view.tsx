@@ -33,6 +33,7 @@ import {
   CompanionMemoryToolsSection,
   CompanionSchedulesSection,
 } from "./always-on-companion-sections";
+import { CompanionTodaySection } from "./companion-today";
 import {
   companionPendingCount,
   companionStateBadge,
@@ -249,6 +250,7 @@ export function AlwaysOnCompanionPanelView({
   onRetryReports,
   needs,
   uncertain,
+  today,
   followUps,
   activity,
   monthlyBudget,
@@ -345,6 +347,8 @@ export function AlwaysOnCompanionPanelView({
           skillReviews={skillReviews}
           unsatisfiedReads={unsatisfiedReads}
         />
+
+        {today ? <CompanionTodaySection today={today} /> : null}
 
         {followUps ? (
           <CompanionFollowUpsSection followUps={followUps} readOnly={effectiveReadOnly} />

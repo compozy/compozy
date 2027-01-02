@@ -4,6 +4,12 @@ import type { AlwaysOnCompanionPanelViewProps } from "../components/always-on/co
 import type { CompanionProposalItem } from "../components/always-on/companion/always-on-companion-types";
 import { companionActivityFixture } from "./companion-activity";
 import { companionBudgetFixture } from "./companion-budget";
+import {
+  companionTodayFixture,
+  incompleteDayCardFixture,
+  quietDayCardFixture,
+  unreadDayCardFixture,
+} from "./companion-day-card";
 import { companionFollowUpsFixture, companionWaitsFixture } from "./companion-follow-ups";
 import { companionIncompleteCheckFixture } from "./companion-checks";
 import { companionNeedsFixture } from "./companion-needs";
@@ -72,6 +78,7 @@ export const companionPanelFixture: AlwaysOnCompanionPanelViewProps = {
     })),
   },
   uncertain: companionUncertainFixture,
+  today: companionTodayFixture,
   followUps: companionFollowUpsFixture,
   activity: companionActivityFixture,
   monthlyBudget: companionBudgetFixture,
@@ -100,6 +107,7 @@ export function companionPanelState(state: string): AlwaysOnCompanionPanelViewPr
     case "empty":
       return {
         ...base,
+        today: { ...companionTodayFixture, card: null },
         followUps: { ...companionFollowUpsFixture, items: [], due: [], pendingCount: 0 },
       };
     case "waits":
@@ -119,8 +127,20 @@ export function companionPanelState(state: string): AlwaysOnCompanionPanelViewPr
         checkIns: [companionIncompleteCheckFixture],
         unsatisfiedReads: companionIncompleteCheckFixture.unsatisfied_reads,
       };
+    case "day-incomplete":
+      return { ...base, today: { ...companionTodayFixture, card: incompleteDayCardFixture } };
+    case "day-unread":
+      return { ...base, today: { ...companionTodayFixture, card: unreadDayCardFixture } };
+    case "day-quiet":
+      return { ...base, today: { ...companionTodayFixture, card: quietDayCardFixture } };
+    case "day-unavailable":
+      return { ...base, today: { ...companionTodayFixture, card: null, failed: true } };
     case "loading":
-      return { ...base, reportsState: "loading" };
+      return {
+        ...base,
+        reportsState: "loading",
+        today: { ...companionTodayFixture, card: null, loading: true },
+      };
     case "partial":
       return { ...companionPanelFixture, reportsState: "error", proposals: [], skillReviews: [] };
     case "many":

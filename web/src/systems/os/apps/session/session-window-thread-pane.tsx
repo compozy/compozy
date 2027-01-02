@@ -14,8 +14,10 @@ import {
   SessionContextControl,
   SessionEnvironmentControl,
   SessionMoveRequestDock,
+  SessionReportJumpContext,
   SessionReportSendContext,
   SessionRewindContext,
+  useSessionReportJump,
   type SessionCommandMenuCatalog,
   type SessionEnvironmentControlHandle,
   type SessionInspectorProps,
@@ -129,6 +131,7 @@ export function SessionWindowThreadPane({
     "prompt_embedded_context",
     promptRuntimeSnapshot
   );
+  const jumpToReport = useSessionReportJump({ workspaceId, sessionId, computerId });
   const renderEmptyState = alwaysOnMain
     ? ({ prefillPrompt }: { prefillPrompt: (text: string) => void }) => (
         <AlwaysOnEmptyChatContainer

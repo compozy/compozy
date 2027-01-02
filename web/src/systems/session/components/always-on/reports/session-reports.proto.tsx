@@ -16,7 +16,9 @@ import {
   REPORT_TRIAGE,
 } from "../../../mocks/report-fixtures";
 import { SessionReportSendContext } from "../../../lib/session-report-send";
+import { dayCardFixture, incompleteDayCardFixture } from "../../../mocks/companion-day-card";
 import { AwayDigest } from "./away-digest";
+import { DayCard, DayRunLine } from "./day-card";
 import { DeliveryReport } from "./delivery-report";
 import {
   ContextBlockedReport,
@@ -59,6 +61,8 @@ export const meta = definePrototype({
     { id: "context-full", label: "Context full" },
     { id: "context-blocked", label: "Context full, can't move yet" },
     { id: "context-rotated", label: "Context full, new conversation" },
+    { id: "day-card", label: "Day card with later checks" },
+    { id: "day-card-incomplete", label: "Day card · A source did not answer" },
     { id: "delivery-needs-you", label: "Delivery check · Needs you" },
     { id: "delivery-blocked", label: "Delivery check · Blocked" },
     { id: "delivery-gap", label: "Delivery check · Names what is missing" },
@@ -180,6 +184,19 @@ const HARDENING_STATES: Readonly<Record<string, () => ReactNode>> = {
       blockers={["live_descendant", "queued_input"]}
       when="05:48"
     />
+  ),
+  "day-card": () => (
+    <>
+      <DayCard agent={REPORT_TRIAGE} card={dayCardFixture} />
+      <DayRunLine onGoToCard={() => undefined} result="same" time="15:00" />
+      <DayRunLine onGoToCard={() => undefined} result="changed" time="15:30" />
+    </>
+  ),
+  "day-card-incomplete": () => (
+    <>
+      <DayCard agent={REPORT_TRIAGE} card={incompleteDayCardFixture} />
+      <DayRunLine onGoToCard={() => undefined} result="incomplete" source="Gmail" time="15:30" />
+    </>
   ),
   "delivery-needs-you": () => (
     <DeliveryReport agent={REPORT_TRIAGE} alert="needs_you" data={REPORT_DELIVERY_CHECK} />
