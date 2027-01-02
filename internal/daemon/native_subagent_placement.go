@@ -39,7 +39,11 @@ func (n *daemonNativeTools) placeSubagent(
 	if parent == nil {
 		return session.ErrSubagentParentNotActive
 	}
-	remote := scope.RemoteCaller != nil || parent.Lineage.RemoteSubagentRoot(parent.ID)
+	remote, err := session.InRemoteSubagentTree(ctx, parent, n.deps.Sessions.Status)
+	if err != nil {
+		return err
+	}
+	remote = remote || scope.RemoteCaller != nil
 	var d computers.PlacementDecision
 	if !auto {
 		if remote {
@@ -217,7 +221,11 @@ func (n *daemonNativeTools) distributionRepository(ctx context.Context, parent *
 	req := &session.SubagentRequest{Isolation: session.SubagentIsolationWorktree}
 	lineage := store.NormalizeSessionLineage(parent.ID, parent.Lineage)
 	policy := store.DecodeIntent(lineage.PermissionPolicy.Thaw(), lineage.Kind, string(parent.Type))
-	local, err := delegation.LocalConstraint(req, "", parent.Lineage.RemoteSubagentRoot(parent.ID),
+	remote, err := session.InRemoteSubagentTree(ctx, parent, n.deps.Sessions.Status)
+	if err != nil {
+		return ""
+	}
+	local, err := delegation.LocalConstraint(req, "", remote,
 		parent.Type == session.SessionTypeTriage, len(ws.AdditionalDirs) > 0 || policy.ConfinedToPaths(), nil)
 	if err != nil || local.Reason != "" {
 		return ""

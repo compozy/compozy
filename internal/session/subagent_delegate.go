@@ -181,6 +181,7 @@ func (s *subagentService) prepareDelegationStart(
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
 	opts := subagentSpawnOptions(row, resolution.target, resolution.mode, resolution.policy)
 	opts.resolvedParentAuthority = resolution.authority
+	opts.remoteSpawnChecked = resolution.remoteSpawnChecked
 	return &subagentStart{req: *req, parent: parent, row: *row, opts: opts, finish: finish}
 }
 
@@ -400,12 +401,22 @@ func (s *subagentService) wait(
 	defer cancel()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+	var endLocalWait func()
+	defer func() {
+		if endLocalWait != nil {
+			endLocalWait()
+		}
+	}()
 	for {
 		current, err := s.Get(ctx, row.WorkspaceID, row.ID)
 		if err != nil {
 			return Subagent{}, err
 		}
-		if remoteSlotWait(&current) {
+		var yield bool
+		if endLocalWait == nil {
+			yield, endLocalWait = s.waitForFallback(row, &current)
+		}
+		if yield {
 			if err := s.UpgradeWakePolicy(ctx, row.ID); err != nil {
 				return Subagent{}, err
 			}

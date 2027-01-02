@@ -3,12 +3,29 @@ package worktree
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 const delegationRefPrefix = "refs/compozy/delegations/"
+
+// PinRepositoryIdentity identifies the shared Git directory, including for a linked checkout.
+func (s *Service) PinRepositoryIdentity(ctx context.Context, root string) (string, error) {
+	common, err := s.commonDir(ctx, root)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(common)
+	if err != nil {
+		return "", err
+	}
+	if id, ok := cloneIdentity(info); ok {
+		return fmt.Sprintf("%d:%d", id.dev, id.ino), nil
+	}
+	return s.RepositoryKey(ctx, root)
+}
 
 type SubagentPreparation struct {
 	MovePrerequisites

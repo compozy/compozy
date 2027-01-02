@@ -34,7 +34,7 @@ UPDATE session_folders SET position = sqlc.arg(position), updated_at = sqlc.arg(
 WHERE id = sqlc.arg(id) AND profile_id = sqlc.arg(profile_id) AND workspace_id = sqlc.arg(workspace_id);
 
 -- name: GetSessionLayoutOwner :one
-SELECT profile_id, spawn_role FROM sessions
+SELECT profile_id, spawn_role, started_by_kind, parent_session_id FROM sessions
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id);
 
 -- name: ListSessionContainerMembers :many

@@ -79,6 +79,7 @@ type SpawnOpts struct {
 	// resolvedParentAuthority carries a parent ceiling already computed by the caller
 	// (such as subagent delegation) so prepareSpawn does not recompute it.
 	resolvedParentAuthority *store.SessionPermissionPolicy
+	remoteSpawnChecked      bool
 	// Only a reserved delegation can outlive the turn that requested it.
 	queuedGrant  *subagentStartGrant
 	subagentSlot *agentStartSlot

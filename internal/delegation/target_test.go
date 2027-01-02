@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -89,6 +91,7 @@ func preparedEntry(t *testing.T, target *Target, caller remotehost.VerifiedCalle
 }
 
 func TestTargetProtocol(t *testing.T) {
+	t.Run("Should attribute only a stable account to the child process (IT-005)", targetAccount)
 	t.Parallel()
 	t.Run("Should retain the first parent title across admission and start retries", func(t *testing.T) {
 		t.Parallel()
@@ -270,6 +273,72 @@ func TestTargetProtocol(t *testing.T) {
 	})
 }
 
+type accountChild struct {
+	childRecorder
+	generation int64
+}
+
+func (c *accountChild) RuntimeGeneration(*Child) int64 {
+	if c.creates == 0 {
+		return 0
+	}
+	return c.generation
+}
+
+func targetAccount(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ after, want string }{{"B", "B"}, {"C", ""}, {"", ""}} {
+		target, owner, call := testTarget(t)
+		child := &accountChild{generation: 1}
+		child.result.Status = store.SubagentStatusRunning
+		target.Children, target.Slots = child, directSlots{}
+		target.Check = func(_ context.Context, _ *Admission, path string) (Check, error) {
+			check := Check{
+				WorkspaceID:  "project",
+				ProfileID:    "default",
+				AccountLabel: "A",
+				AbsentSkills: []string{"earlier"},
+			}
+			if path != "" {
+				check.AccountLabel = "B"
+				check.AbsentSkills = nil
+				check.AbsentMCPServers = []string{"later"}
+			}
+			if child.creates > 0 {
+				check.AccountLabel = tc.after
+				check.AbsentMCPServers = nil
+			}
+			return check, nil
+		}
+		e := preparedEntry(t, target, owner, call)
+		if e.state.AccountLabel != "" || len(e.state.AbsentSkills) != 0 {
+			t.Fatal("published admission facts")
+		}
+		e.progress.Files = true
+		e.progress.Path = "checkout"
+		ctx := t.Context()
+		if err := target.save(ctx, e, starting, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		state, err := target.current(ctx, "source", call.ID, false)
+		if err != nil || state.AccountLabel != tc.want || len(state.AbsentSkills) != 0 ||
+			!slices.Equal(state.AbsentMCPServers, []string{"later"}) {
+			t.Fatalf("after %q: %+v %v", tc.after, state, err)
+		}
+		child.generation++
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		state, err = target.current(ctx, "source", call.ID, false)
+		if err != nil || state.AccountLabel != "" {
+			t.Fatalf("replacement: %+v %v", state, err)
+		}
+	}
+}
+
 type childRecorder struct {
 	creates, prompts, stops int
 	result                  Result
@@ -287,7 +356,76 @@ func (directSlots) TryDelegationSlot(ctx context.Context, _, _ string, _ int) (c
 	return ctx, func() {}, nil
 }
 
+type recentContact struct {
+	Journals
+	at string
+}
+
+func (db recentContact) CancelSilentTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if err := db.TouchTargetDelegation(ctx, old.SourceComputerID, old.DelegationID, db.at); err != nil {
+		return err
+	}
+	return db.Journals.CancelSilentTargetDelegation(ctx, old, next)
+}
+
 func TestTargetRecovery(t *testing.T) {
+	t.Run("Should schedule one release after the winning settlement unlocks", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		e := preparedEntry(t, target, owner, call)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		e.progress.Prompt = true
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		releases := 0
+		target.Children = &childRecorder{result: Result{Status: store.SubagentStatusCompleted, release: func() {
+			unlock, err := target.locks.acquire(ctx, "source/"+call.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+			row, err := target.DB.TargetDelegation(ctx, "source", call.ID)
+			if err != nil || row.Phase != settled || row.ResultJSON == "" {
+				t.Fatalf("release before commit: %+v %v", row, err)
+			}
+			releases++
+		}}}
+		if err := target.advance(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil || releases != 1 {
+			t.Fatalf("releases=%d err=%v", releases, err)
+		}
+	})
+	t.Run("Should preserve a contact that races the silence timeout (UT-031)", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		now := time.Now().UTC()
+		target.Now = func() time.Time { return now }
+		e := preparedEntry(t, target, owner, call)
+		child := &childRecorder{result: Result{Status: store.SubagentStatusRunning}}
+		target.Children = child
+		e.progress.Child, e.progress.Prompt = true, true
+		ctx := t.Context()
+		if err := target.save(ctx, e, running, true); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(24 * time.Hour)
+		at := timestamp(now.Add(-time.Second))
+		target.DB = recentContact{target.DB, at}
+		if _, err := target.step(ctx, "source", call.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := target.load(ctx, "source", call.ID)
+		if err != nil || got.row.LastSeenAt != at || got.row.CancelRequestedAt != "" || child.stops != 0 {
+			t.Fatalf("unexpected timeout: %+v %v", got, err)
+		}
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil || child.stops != 1 {
+			t.Fatalf("explicit stop: %+v %v", child, err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should serialize start and cancel between child creation and prompt admission (UT-046)", func(t *testing.T) {
 		t.Parallel()
@@ -443,6 +581,19 @@ func TestTargetRecoveryIsolation(t *testing.T) {
 }
 
 func TestPeerRefusals(t *testing.T) {
+	t.Run("Should omit paths outside the manifest and invalid relative paths (UT-035)", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"qa/other", "/private/file", "../file", `C:\private\file`, "qa/./notes", "qa/private\nlog"} {
+			files := []worktree.PackedFile{{Path: "qa/in/notes"}}
+			if name != "qa/other" {
+				files = append(files, worktree.PackedFile{Path: name})
+			}
+			got := failure{code: pathConflict, name: name, files: files}.payload()
+			if got.Code != pathConflict || got.Name != "" {
+				t.Fatalf("unsafe conflict: %+v", got)
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should retain the missing item after a target worker failure", func(t *testing.T) {
 		t.Parallel()
@@ -537,8 +688,140 @@ func TestTargetSlotWait(t *testing.T) {
 	}
 }
 
+type interruptPreparation struct{ Journals }
+
+func (db interruptPreparation) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if next.PreparedJSON != "" {
+		return io.ErrUnexpectedEOF
+	}
+	return db.Journals.SaveTargetDelegation(ctx, old, next)
+}
+
 func TestTargetRetention(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release pins on cancellation after an interrupted prepare", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		trees, ws, git := pinRepository(t)
+		target.Trees = trees
+		server := httptest.NewServer(http.NotFoundHandler())
+		t.Cleanup(server.Close)
+		git("remote", "add", "origin", server.URL+"/org/repo")
+		ctx := t.Context()
+		head := git("rev-parse", "HEAD")
+		call.Admission.Request.Head, call.Admission.Request.Pack.Commit = head, head
+		if _, err := target.Handle(ctx, owner, admit, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		db := target.DB
+		target.DB = interruptPreparation{db}
+		if _, err := target.Handle(ctx, owner, prepare, call, nil); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatal(err)
+		}
+		target.DB = db
+		if refs := git("for-each-ref", "--format=%(objectname)", "refs/compozy/"); refs != head {
+			t.Fatal(refs)
+		}
+		ws.err = workspace.ErrWorkspaceNotFound
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git("for-each-ref", "refs/compozy/"); refs != "" {
+			t.Fatal(refs)
+		}
+	})
+	t.Run("Should preserve a replacement repository at the recorded path", func(t *testing.T) {
+		t.Parallel()
+		target, owner, call := testTarget(t)
+		trees, ws, git := pinRepository(t)
+		target.Trees = trees
+		ctx := t.Context()
+		e := preparedEntry(t, target, owner, call)
+		git("remote", "add", "origin", "https://example.org/org/old")
+		identity, err := trees.PinRepositoryIdentity(ctx, ws.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.progress.PinRoot, e.progress.PinRepository = ws.root, identity
+		if err := target.save(ctx, e, reserved, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(ws.root, ".git"), filepath.Join(ws.root, "old")); err != nil {
+			t.Fatal(err)
+		}
+		git("init")
+		git("remote", "add", "origin", "https://example.org/org/new")
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.org",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"new",
+		)
+		head := git("rev-parse", "HEAD")
+		if err := trees.PinSubagentCommit(ctx, ws.root, e.progress.MessageID, head); err != nil {
+			t.Fatal(err)
+		}
+		ws.err = workspace.ErrWorkspaceNotFound
+		if _, err := target.Handle(ctx, owner, cancelOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git("for-each-ref", "--format=%(objectname)", "refs/compozy/"); refs != head {
+			t.Fatal(refs)
+		}
+	})
+	for _, when := range []string{"before", "after"} {
+		t.Run("Should retire a project removed "+when+" close", func(t *testing.T) {
+			t.Parallel()
+			target, owner, call := testTarget(t)
+			trees, ws, git := pinRepository(t)
+			target.Trees = trees
+			ctx := t.Context()
+			now := time.Now().UTC()
+			target.Now = func() time.Time { return now }
+			e := preparedEntry(t, target, owner, call)
+			e.progress.Child, e.progress.Path, e.progress.PinRoot = true, ws.root, ws.root
+			if err := trees.PinSubagentCommit(
+				ctx,
+				ws.root,
+				e.progress.MessageID,
+				git("rev-parse", "HEAD"),
+			); err != nil {
+				t.Fatal(err)
+			}
+			e.row.ResultJSON = "{}"
+			if err := target.save(ctx, e, settled, false); err != nil {
+				t.Fatal(err)
+			}
+			if when == "before" {
+				ws.err = workspace.ErrWorkspaceNotFound
+			}
+			call.Received = []string{bundlePart}
+			if _, err := target.Handle(ctx, owner, closeOp, call, nil); err != nil {
+				t.Fatal(err)
+			}
+			ws.err = workspace.ErrWorkspaceNotFound
+			saved, err := target.load(ctx, "source", call.ID)
+			if err != nil || !saved.progress.PinsReleased || git("for-each-ref", "refs/compozy/") != "" {
+				t.Fatal(saved, err)
+			}
+			now = now.Add(retentionPeriod + time.Second)
+			if err := target.retention(ctx, slog.Default()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(target.directory(e)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if _, err := target.load(ctx, "source", call.ID); !errors.Is(err, store.ErrDelegationNotFound) {
+				t.Fatal(err)
+			}
+		})
+	}
 	target, owner, call := testTarget(t)
 	ctx := t.Context()
 	now := time.Now().UTC()

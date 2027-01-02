@@ -119,6 +119,8 @@ func (g *Grant) narrow(current *Grant) error {
 }
 
 type Request struct {
+	Role                           string `json:",omitzero"`
+	TaskChars                      int32  `json:",omitzero"`
 	RepositoryKey, Profile, Choice string
 	Runtime                        session.SubagentTarget
 	Title, Task, Branch, Head      string
@@ -217,6 +219,7 @@ type Journals interface {
 	TouchTargetDelegation(context.Context, string, string, string) error
 	TargetDelegations(context.Context) ([]store.TargetDelegation, error)
 	InsertTargetDelegation(context.Context, *store.TargetDelegation) error
+	CancelSilentTargetDelegation(context.Context, *store.TargetDelegation, *store.TargetDelegation) error
 	SaveTargetDelegation(context.Context, *store.TargetDelegation, *store.TargetDelegation) error
 	PruneSourceDelegations(context.Context, time.Time) error
 	DeleteExpiredTargetDelegation(context.Context, *store.TargetDelegation) error

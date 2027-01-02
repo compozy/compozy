@@ -340,7 +340,7 @@ func (s *subagentService) reserveNative(
 	if snap.Info.WorkspaceID != ev.WorkspaceID {
 		return store.SessionSubagent{}, ErrSubagentNotFound
 	}
-	depth, err := s.depth(ctx, parent)
+	depth, err := s.depth(ctx, snap.Info)
 	if err != nil {
 		return store.SessionSubagent{}, err
 	}

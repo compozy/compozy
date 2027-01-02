@@ -89,7 +89,7 @@ func (w *interruptedCloneWorktrees) CloneOrigin(
 func TestRecoverProjectClone(t *testing.T) {
 	t.Parallel()
 	for _, step := range []string{
-		"during clone", "before switch", "before rename", "during rename", "before registration",
+		"during clone", "before switch", "before rename", "empty transaction", "during rename", "before registration",
 		"after registration", "replaced stage", "replaced final", "occupied name",
 	} {
 		t.Run("Should recover one project after interruption "+step+" [UT-042]", func(t *testing.T) {
@@ -121,7 +121,7 @@ func TestRecoverProjectClone(t *testing.T) {
 				return id, nil
 			}
 			stage, foreign, wantClones := seedInterruptedClone(t, s, step, &registered)
-			if step == "before registration" {
+			if step == "before registration" || step == "empty transaction" {
 				f.restart(t)
 				s = f.s
 				requireMoveOK(t, s.Recover(ctx))
@@ -185,6 +185,9 @@ func seedInterruptedClone(t *testing.T, s *MoveService, step string, registered 
 			foreign = stage
 		}
 	default:
+		if step == "empty transaction" {
+			requireMoveOK(t, os.Mkdir(filepath.Join(stage, cloneMovePrefix+"interrupted"), 0o700))
+		}
 		if step == "during rename" {
 			path = filepath.Join(stage, cloneMovePrefix+"interrupted", "candidate")
 		}

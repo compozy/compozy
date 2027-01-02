@@ -175,6 +175,24 @@ func (g *SessionRepo) UpdateProgress(ctx context.Context, id, progress string, a
 	})
 }
 
+// PublishLocalSubagentFiles changes only the return of the same settled delegation.
+func (g *SessionRepo) PublishLocalSubagentFiles(ctx context.Context, row *store.SessionSubagent, result string) error {
+	return g.executeWriteQuery(
+		ctx,
+		"publish local subagent files",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			n, err := q.PublishLocalSubagentFiles(ctx, sqlcgen.PublishLocalSubagentFilesParams{
+				ID: row.ID, WorkspaceID: row.WorkspaceID, CreatedAt: store.FormatTimestamp(row.CreatedAt),
+				Status: row.Status, PreviousReturn: row.FileReturnJSON, FileReturnJson: result,
+			})
+			if err == nil && n != 1 {
+				return store.ErrSubagentNotFound
+			}
+			return err
+		},
+	)
+}
+
 func (g *SessionRepo) FinalizeSubagent(
 	ctx context.Context,
 	in store.SubagentFinalize,

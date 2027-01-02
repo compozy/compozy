@@ -63,7 +63,8 @@ func (g *SessionRepo) setSessionPinned(
 		if e := checkSessionSuperseded(ctx, q, sessionID); e != nil {
 			return e
 		}
-		if current.Lineage != nil && current.Lineage.SpawnRole == store.SubagentSpawnRole {
+		if current.Lineage != nil && current.Lineage.SpawnRole == store.SubagentSpawnRole &&
+			(current.StartedBy.Kind != "computer" || !current.Lineage.RemoteSubagentRoot(current.ID)) {
 			return store.ErrSubagentPinFollowsParent
 		}
 		if pinned {

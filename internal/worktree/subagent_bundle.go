@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +12,7 @@ import (
 const subagentRefPrefix = "refs/compozy/subagents/"
 
 type SubagentBundleOptions struct {
+	OwnerID        string
 	Head           string
 	KnownCommits   []string
 	BundlePath     string
@@ -39,7 +39,7 @@ func codeBundleError(err error) error {
 // The caller retains the published file and sends the same bytes on each retry.
 func (s *Service) CaptureSubagentBundle(
 	ctx context.Context, path string, opts SubagentBundleOptions,
-) (bundle GitBundle, err error) {
+) (GitBundle, error) {
 	git, err := s.moveGit(path)
 	if err != nil {
 		return GitBundle{}, err
@@ -47,22 +47,12 @@ func (s *Service) CaptureSubagentBundle(
 	if err := git.requireCommit(ctx, opts.Head); err != nil {
 		return GitBundle{}, err
 	}
-	// Git requires a named tip. HEAD can change during negotiation.
-	ref := "refs/compozy/bundles/" + rand.Text()
-	if err := git.command(ctx, "update-ref", "--no-deref", ref, opts.Head, ""); err != nil {
+	// Use the journal's pin as the named tip. A crash cannot leave an extra ref.
+	prefix, err := git.privateRef(ctx, delegationRefPrefix, opts.OwnerID)
+	if err != nil {
 		return GitBundle{}, err
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultGitTimeout)
-		defer cancel()
-		if drop := git.command(cleanup, "update-ref", "--no-deref", "-d", ref, opts.Head); drop != nil {
-			err = errors.Join(err, drop)
-			if bundle.Path != "" {
-				err = errors.Join(err, os.Remove(bundle.Path))
-				bundle = GitBundle{}
-			}
-		}
-	}()
+	ref := prefix + "/" + opts.Head
 	bundle, header, err := git.writeGitBundle(
 		ctx, []string{ref}, opts.Head, opts.KnownCommits, opts.BundlePath, opts.MaxBundleBytes,
 	)

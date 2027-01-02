@@ -6284,6 +6284,7 @@ export type HostCapacityRequest = {
   provider?: string;
   repository_key: string;
   skills?: Array<HostRequiredSkill>;
+  workspace_id?: string;
 };
 
 export type HostCapacityResponse = {

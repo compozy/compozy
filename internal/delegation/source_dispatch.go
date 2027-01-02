@@ -44,31 +44,38 @@ func (s *Source) dispatch(ctx context.Context, id string) error {
 		if row.Attached == 0 || row.CancelRequestedAt != "" && row.Phase != returning {
 			return s.sendCancel(ctx, e)
 		}
-		switch row.Phase {
-		case admitting:
-			err = s.admit(ctx, e)
-		case sending:
-			err = s.transferAttempt(ctx, e)
-		case starting:
-			return s.start(ctx, e)
-		case returning:
-			return s.receive(ctx, e)
-		case running:
-			if e.pending() {
-				return computers.ErrRequestFailed
-			}
-			return nil
-		default:
-			return errInvalid
-		}
+		again, err := s.dispatchPhase(ctx, e)
 		if errors.Is(err, store.ErrDelegationConflict) {
 			continue
 		}
-		if err != nil {
+		if err != nil || !again {
 			return err
 		}
 	}
 	return ctx.Err()
+}
+
+func (s *Source) dispatchPhase(ctx context.Context, e *sendEntry) (bool, error) {
+	switch e.row.Phase {
+	case admitting:
+		return true, s.admit(ctx, e)
+	case sending:
+		if err := s.transferAttempt(ctx, e); err != nil || e.row.Phase != starting {
+			return true, err
+		}
+		return false, s.start(ctx, e)
+	case starting:
+		return false, s.resumeStart(ctx, e)
+	case returning:
+		return false, s.receive(ctx, e)
+	case running:
+		if e.pending() {
+			return false, computers.ErrRequestFailed
+		}
+		return false, nil
+	default:
+		return false, errInvalid
+	}
 }
 
 func (s *Source) admit(ctx context.Context, e *sendEntry) error {
@@ -186,11 +193,61 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 	return s.save(ctx, e, &next, facts(func(f *RemoteFacts) { f.Start = unknown }))
 }
 
+// A saved intent does not prove that the target accepted a start.
+func (s *Source) resumeStart(ctx context.Context, e *sendEntry) error {
+	id := e.row.DelegationID
+	answer, err := s.Client.Send(ctx, e.row.ComputerID, follow, &Call{Cursors: map[string]int64{id: 0}}, "")
+	if err != nil {
+		return s.recordContact(ctx, e, err)
+	}
+	if answer.Refusal != "" || len(answer.Changes) != 1 || answer.Changes[0].ID != id {
+		return errInvalid
+	}
+	state := &answer.Changes[0]
+	if state.Phase != reserved && state.Phase != received {
+		return s.apply(ctx, e, state)
+	}
+	if err := s.refreshGrant(ctx, e); err != nil {
+		return s.authorityFailure(ctx, e, err)
+	}
+	next := e.row
+	if err := s.save(ctx, e, &next, nil); err != nil {
+		return err
+	}
+	return s.start(ctx, e)
+}
+
+func (s *Source) sendStart(ctx context.Context, e *sendEntry) (Answer, error) {
+	id := e.row.DelegationID
+	sendCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s.transfers.Store(id, cancel)
+	defer s.transfers.Delete(id)
+	unlock, err := s.starts.acquire(sendCtx, id)
+	if err != nil {
+		return Answer{}, err
+	}
+	defer unlock()
+	current, err := s.DB.SourceDelegation(sendCtx, id)
+	if err != nil {
+		return Answer{}, err
+	}
+	if current.UpdatedAt != e.row.UpdatedAt || current.Attempt != e.row.Attempt ||
+		current.ComputerID != e.row.ComputerID || current.Phase != starting ||
+		current.Attached == 0 || current.CancelRequestedAt != "" {
+		return Answer{}, store.ErrDelegationConflict
+	}
+	return s.Client.Send(sendCtx, current.ComputerID, start, &Call{ID: id, Grant: &e.grant}, "")
+}
+
 func (s *Source) start(ctx context.Context, e *sendEntry) error {
 	if e.row.StartSentAt == "" {
 		return errInvalid
 	}
-	answer, err := s.Client.Send(ctx, e.row.ComputerID, start, &Call{ID: e.row.DelegationID, Grant: &e.grant}, "")
+	answer, err := s.sendStart(ctx, e)
+	if errors.Is(err, store.ErrDelegationConflict) || errors.Is(err, context.Canceled) {
+		return err
+	}
 	if err != nil {
 		return s.recordContact(ctx, e, err)
 	}
@@ -237,6 +294,7 @@ func (s *Source) retarget(ctx context.Context, e *sendEntry, d *computers.Placem
 }
 
 func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.PlacementDecision) error {
+	transferred := false
 	next := e.row
 	next.Attached = 0
 	next.Phase = admitting
@@ -253,7 +311,7 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 		}
 		ctx = session.WithSubagentSlot(ctx, slot, d.Chosen.Limit)
 		defer func() {
-			if e.row.Attached == 0 {
+			if transferred {
 				return
 			}
 			if err := s.Slots.ReleaseSlot(slot.Owner, slot.ID); err != nil {
@@ -277,16 +335,28 @@ func (s *Source) local(ctx context.Context, e *sendEntry, d *computers.Placement
 			MCPServers: slices.Clone(g.MCPServers.Names),
 		},
 	}
-	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() error {
+	err := s.Roster.ScheduleLocal(ctx, req, e.row.SubagentID, func() (*store.SessionSubagent, error) {
+		previous := e.transfer.Decision
 		e.transfer.Decision = *d
-		return s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+		var saved *store.SessionSubagent
+		err := s.save(ctx, e, &next, func(r *store.SessionSubagent) error {
+			if r.Status != store.SubagentStatusQueued || r.RemoteJSON == "" || r.SettledAt != nil {
+				return store.ErrDelegationConflict
+			}
 			if e.req.Wire.Pack.Requested {
 				r.FileReturnJSON = `{"state":"pending"}`
 			}
+			saved = r
 			return place(r, &e.req, d)
 		})
+		if err != nil {
+			e.transfer.Decision = previous
+			return nil, err
+		}
+		transferred = true
+		return saved, nil
 	})
-	if err != nil && e.row.Attached != 0 && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
+	if err != nil && !transferred && !errors.Is(err, store.ErrDelegationConflict) && ctx.Err() == nil {
 		slog.WarnContext(ctx, "Cannot admit the local subagent", "error", err, "subagent_id", e.row.SubagentID)
 		e.attempts = append(e.attempts, attempt{Computer: string(computers.LocalID), Reason: err.Error()})
 		return s.finish(ctx, e, store.SubagentStatusFailed, failure{code: noEligible})

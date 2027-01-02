@@ -70,6 +70,10 @@ func (g *SessionRepo) SourceDelegations(ctx context.Context) ([]store.SourceDele
 	return result, nil
 }
 
+func (g *SessionRepo) HasLiveTargetDelegation(ctx context.Context, sessionID string) (bool, error) {
+	return g.readQueries.HasLiveTargetDelegation(ctx, sessionID)
+}
+
 func (g *SessionRepo) TargetDelegations(ctx context.Context) ([]store.TargetDelegation, error) {
 	rows, err := g.readQueries.ListTargetDelegations(ctx)
 	if err != nil {
@@ -89,6 +93,21 @@ func (g *SessionRepo) InsertTargetDelegation(ctx context.Context, row *store.Tar
 }
 
 func (g *SessionRepo) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	return g.saveTargetDelegation(ctx, old, next, "")
+}
+
+func (g *SessionRepo) CancelSilentTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
+	if old.LastSeenAt == "" || next.CancelRequestedAt == "" {
+		return store.ErrDelegationConflict
+	}
+	return g.saveTargetDelegation(ctx, old, next, old.LastSeenAt)
+}
+
+func (g *SessionRepo) saveTargetDelegation(
+	ctx context.Context,
+	old, next *store.TargetDelegation,
+	silentSince string,
+) error {
 	if old.DelegationID != next.DelegationID || old.SourceComputerID != next.SourceComputerID ||
 		next.Revision < old.Revision || old.CancelRequestedAt != "" && next.CancelRequestedAt != old.CancelRequestedAt {
 		return store.ErrDelegationConflict
@@ -101,6 +120,7 @@ func (g *SessionRepo) SaveTargetDelegation(ctx context.Context, old, next *store
 	}
 	return g.executeWriteQuery(ctx, "advance target delegation", func(ctx context.Context, q *sqlcgen.Queries) error {
 		return delegationWrite(q.UpdateTargetDelegation(ctx, sqlcgen.UpdateTargetDelegationParams{
+			SilentSince:       silentSince,
 			SourceComputerID:  old.SourceComputerID,
 			DelegationID:      old.DelegationID,
 			OldPhase:          old.Phase,

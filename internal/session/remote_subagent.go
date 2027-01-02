@@ -8,17 +8,30 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// RemoteChildDepth counts only the contiguous spawned ancestors.
-func (m *Manager) RemoteChildDepth(ctx context.Context, parent *Info) (int, error) {
-	governance, err := m.spawnGovernanceForParent(ctx, parent)
-	if err != nil {
-		return 0, err
+// A local child of a remote subagent shares the restriction on further distribution.
+func InRemoteSubagentTree(
+	ctx context.Context,
+	parent *Info,
+	lookup func(context.Context, string) (*Info, error),
+) (bool, error) {
+	if parent.Lineage == nil {
+		return false, nil
 	}
-	budget := m.effectiveSpawnBudget(store.NormalizeSessionLineage(parent.ID, parent.Lineage).SpawnBudget)
-	if governance.depth >= budget.MaxDepth {
-		return 0, ErrSpawnLimitExceeded
+	root := parent
+	if id := parent.Lineage.RootSessionID; id != "" && id != parent.ID {
+		var err error
+		root, err = lookup(ctx, id)
+		if errors.Is(err, ErrSessionNotFound) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if root == nil || root.ID != id {
+			return false, ErrSessionNotFound
+		}
 	}
-	return governance.depth + 1, nil
+	return root.Lineage.RemoteSubagentRoot(root.ID), nil
 }
 
 // CreateRemoteChild uses the identifiers fixed by the target before any side effect.
@@ -70,7 +83,10 @@ func (m *Manager) PromptRemoteChild(ctx context.Context, id, message, text strin
 	return nil
 }
 
-type RemoteChildResult struct{ Status, Text, Error, WaitingFor string }
+type RemoteChildResult struct {
+	Status, Text, Error, WaitingFor string
+	ReleaseCompleted                func() `json:"-"`
+}
 
 func (m *Manager) ObserveRemoteChild(ctx context.Context, id string) (RemoteChildResult, error) {
 	r := managerSubagentRuntime{m: m}
@@ -139,6 +155,9 @@ func (m *Manager) remoteChildResult(
 		}
 	}
 	result := RemoteChildResult{Status: status, Text: turn.Text}
+	if s, ok := m.subagentService().(*subagentService); ok {
+		result.ReleaseCompleted = s.completedRelease(id, status, info, &turn)
+	}
 	if failure != nil {
 		result.Error = *failure
 	}

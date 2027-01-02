@@ -56,7 +56,27 @@ func PackSize(pack *FilePack) (int64, error) {
 	return size, nil
 }
 
-func WritePack(ctx context.Context, out io.Writer, pack *FilePack) (err error) {
+func WritePack(ctx context.Context, out io.Writer, pack *FilePack) error {
+	return visitPack(ctx, pack, func(data []byte) error {
+		_, err := out.Write(data)
+		return err
+	})
+}
+
+// PublishCollectedPack verifies the retained bytes without reading the child worktree again.
+func PublishCollectedPack(ctx context.Context, pack FilePack, destination string) error {
+	var contents [][]byte
+	if err := visitPack(ctx, &pack, func(data []byte) error {
+		contents = append(contents, data)
+		return nil
+	}); err != nil {
+		return err
+	}
+	pack.Path = destination
+	return writeFilePack(ctx, &pack, contents, true)
+}
+
+func visitPack(ctx context.Context, pack *FilePack, visit func([]byte) error) (err error) {
 	if _, err := PackSize(pack); err != nil {
 		return err
 	}
@@ -77,7 +97,7 @@ func WritePack(ctx context.Context, out io.Writer, pack *FilePack) (err error) {
 		if err := verifyPackEntry(entry, data); err != nil {
 			return err
 		}
-		if _, err := out.Write(data); err != nil {
+		if err := visit(data); err != nil {
 			return err
 		}
 		used += entry.Size

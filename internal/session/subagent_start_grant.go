@@ -101,6 +101,7 @@ func (s *subagentService) cancelQueuedStart(id string) {
 		return
 	}
 	s.mu.Lock()
+	delete(s.fallbacks, id)
 	flight := s.flights[id]
 	if flight == nil || flight.grant == nil {
 		s.mu.Unlock()

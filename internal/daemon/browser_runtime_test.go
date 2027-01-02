@@ -1215,6 +1215,114 @@ func TestBrowserSessionDirectory(t *testing.T) {
 }
 
 // The daemon must resolve current ancestry before it can migrate saved windows.
+func TestBrowserRemoteSubagent(t *testing.T) {
+	t.Parallel()
+	f := newDaemonWindowManagerFixture(t)
+	ctx := t.Context()
+	ws := f.workspace.ID
+	const profile = testWindowManagerProfileID
+	root := &session.Info{
+		ID:          "target",
+		ProfileID:   profile,
+		WorkspaceID: ws,
+		State:       session.StateActive,
+		StartedBy:   store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"},
+		Lineage: &store.SessionLineage{
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    1,
+			RootSessionID: "target",
+		},
+	}
+	child := &session.Info{
+		ID:          "child",
+		ProfileID:   profile,
+		WorkspaceID: ws,
+		State:       session.StateActive,
+		Lineage: &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			SpawnDepth:      2,
+			RootSessionID:   root.ID,
+			ParentSessionID: root.ID,
+		},
+	}
+	state := &bootState{
+		logger:            discardLogger(),
+		workspaceResolver: f.resolver,
+		registry:          f.database,
+		sessions:          &fakeSessionManager{infos: []*session.Info{root, child}},
+	}
+	at := store.FormatTimestamp(time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+	journal := store.TargetDelegation{
+		SourceComputerID: "source",
+		DelegationID:     "delegation",
+		SessionID:        root.ID,
+		WorkspaceID:      ws,
+		Phase:            "running",
+		CreatedAt:        at,
+		UpdatedAt:        at,
+		LastSeenAt:       at,
+	}
+	if err := f.database.InsertTargetDelegation(ctx, &journal); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := newTerminalDatabasePool(f.homePaths.HomeDir, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := pool.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	state.browser = newBrowserSessionRuntime(state, pool)
+	t.Cleanup(func() {
+		if err := state.browser.Shutdown(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	dir := browserSessionDirectory{state}
+	scope := browserSessionScope(profile, ws)
+	for _, id := range []string{root.ID, child.ID} {
+		home, err := dir.Home(ctx, scope, id)
+		if err != nil || home.ID != root.ID || home.Finished {
+			t.Fatalf("active home = %#v, %v", home, err)
+		}
+		actor := browser.Actor{
+			Kind:          browser.ActorAgent,
+			ID:            id,
+			WorkspaceID:   ws,
+			ProfileID:     profile,
+			RunID:         "run",
+			RunGeneration: 1,
+		}
+		tab, err := state.browser.Open(ctx, actor, browser.OpenRequest{})
+		if err != nil || tab.HomeSessionID != root.ID {
+			t.Fatalf("open = %#v, %v", tab, err)
+		}
+		page, err := state.browser.List(ctx, actor, browser.ListRequest{SessionID: &id})
+		if err != nil || len(page.Tabs) != 1 || page.Tabs[0].TabID != tab.TabID {
+			t.Fatalf("list = %#v, %v", page, err)
+		}
+		if err := state.browser.Close(ctx, actor, tab.TabID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settled := journal
+	settled.Phase = "settled"
+	if err := f.database.SaveTargetDelegation(ctx, &journal, &settled); err != nil {
+		t.Fatal(err)
+	}
+	facts, err := dir.Describe(ctx, scope, []string{root.ID})
+	if err != nil || !facts[root.ID].Finished {
+		t.Fatalf("settled = %#v, %v", facts, err)
+	}
+	child.Lineage.SpawnRole = store.SubagentSpawnRole
+	if _, err := dir.Describe(ctx, scope, []string{child.ID}); !errors.Is(err, store.ErrSubagentNotFound) {
+		t.Fatal(err)
+	}
+}
+
 func TestBrowserSessionBoot(t *testing.T) {
 	t.Parallel()
 	f := newDaemonWindowManagerFixture(t)

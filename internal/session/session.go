@@ -338,12 +338,11 @@ type Session struct {
 	deriveCommitted bool
 	// acceptedCommand is the explicit route command of the accepted attempt ("" when the
 	// route inherited its command); in-memory only, so automatic recovery keeps the seat.
-	acceptedCommand        string
-	acceptedSessionEnv     compozyconfig.SessionEnv
-	agentDef               compozyconfig.AgentDef
-	startupManifest        acp.StartupManifest
-	nativeToolsUnavailable bool
-
+	acceptedCommand                   string
+	acceptedSessionEnv                compozyconfig.SessionEnv
+	agentDef                          compozyconfig.AgentDef
+	startupManifest                   acp.StartupManifest
+	nativeToolsUnavailable            bool
 	sessionDir                        string
 	metaPath, dbPath                  string
 	recorder                          EventRecorder
@@ -360,6 +359,7 @@ type Session struct {
 	waitRegistry                      *sessionWaitRegistry
 	currentTurnID, lastReleasedTurnID string
 	openToolCalls                     map[string]bool
+	remoteSpawnDecisions              map[string]remoteSpawnDecision
 	toolEventsObserved                bool
 	hasBoundarySteer                  bool
 	currentTurnSource                 TurnSource

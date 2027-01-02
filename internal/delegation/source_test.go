@@ -114,6 +114,45 @@ func seedSourceRequest(t *testing.T, phase string, request *sourceRequest) (*Sou
 }
 
 func TestSourceDispatch(t *testing.T) {
+	t.Run("Should replace stale account and availability on a new revision (IT-005)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, running)
+		ctx := t.Context()
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := loadSend(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, label := range []string{"A", "B", ""} {
+			state := State{
+				ID:           row.DelegationID,
+				Phase:        running,
+				Revision:     int64(i + 1),
+				SessionID:    "child",
+				AccountLabel: label,
+			}
+			if i == 0 {
+				state.AbsentSkills = []string{"earlier"}
+			} else {
+				state.AbsentMCPServers = []string{"later"}
+			}
+			if err := s.apply(ctx, e, &state); err != nil {
+				t.Fatal(err)
+			}
+			got, err := db.GetSubagentByID(ctx, "sub")
+			var f RemoteFacts
+			if err != nil || decode(got.RemoteJSON, &f) != nil || f.AccountLabel != label ||
+				!slices.Equal(
+					f.AbsentSkills,
+					state.AbsentSkills,
+				) || !slices.Equal(f.AbsentMCPServers, state.AbsentMCPServers) {
+				t.Fatalf("account %q: %+v %v", label, f, err)
+			}
+		}
+	})
 	t.Run("Should preserve remote failure details at each step", sourceFailureDetails)
 	t.Run("Should retry a named transfer when the directory is unavailable", retryNamedTransfer)
 	t.Run("Should keep provider text separate from a remote failure", sourceFailureReceipt)
@@ -128,16 +167,28 @@ func TestSourceDispatch(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)
 		ctx := t.Context()
+		parent := allowTestParent(s)
+		parent.info.EffectivePermissions = "deny-all"
 		calls := 0
 		s.Client = sendFunc(func(_ context.Context, target, op string, c *Call, _ string) (Answer, error) {
+			if target != "target" {
+				t.Errorf("unexpected target: %s", target)
+			}
+			if op == follow {
+				if _, ok := c.Cursors["first"]; !ok {
+					t.Error("missing original cursor")
+				}
+				state := State{ID: "first", Phase: reserved, Revision: 1}
+				if calls > 0 {
+					state = State{ID: "first", Phase: running, Revision: 3, SessionID: "child"}
+				}
+				return Answer{Changes: []State{state}}, nil
+			}
 			calls++
-			if target != "target" || c.ID != "first" || op != start {
-				t.Errorf("unexpected dispatch: %s %s %s", target, op, c.ID)
+			if op != start || c.ID != "first" || c.Grant == nil || c.Grant.Level != config.PermissionModeDenyAll {
+				t.Errorf("unexpected dispatch: %s %+v", op, c)
 			}
-			if calls == 1 {
-				return Answer{}, context.DeadlineExceeded
-			}
-			return Answer{State: &State{ID: c.ID, Phase: running, Revision: 3, SessionID: "child"}}, nil
+			return Answer{}, context.DeadlineExceeded
 		})
 		if err := s.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
@@ -148,6 +199,7 @@ func TestSourceDispatch(t *testing.T) {
 			f.Start != unknown {
 			t.Fatalf("unknown: %+v %v", f, err)
 		}
+		parent.info.State = session.StateStopped
 		var wg sync.WaitGroup
 		for range 3 {
 			wg.Go(func() {
@@ -158,8 +210,31 @@ func TestSourceDispatch(t *testing.T) {
 		}
 		wg.Wait()
 		j, err := db.AttachedDelegation(ctx, "sub")
-		if err != nil || j.Revision != 3 || j.Phase != running || calls != 2 {
+		if err != nil || j.Revision != 3 || j.Phase != running || calls != 1 {
 			t.Fatalf("replay: %d %+v %v", calls, j, err)
+		}
+	})
+	t.Run("Should cancel an unsent start after loss of reach (UT-022)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		allowTestParent(s)
+		s.Reach = func(context.Context, *session.Info, string) bool { return false }
+		s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+			if op != follow {
+				t.Fatalf("unexpected %s", op)
+			}
+			return Answer{Changes: []State{{ID: "first", Phase: received, Revision: 2}}}, nil
+		})
+		if err := s.Dispatch(t.Context(), "sub"); err != nil {
+			t.Fatal(err)
+		}
+		j, err := db.SourceDelegation(t.Context(), "first")
+		if err != nil || j.Attached != 0 || !strings.Contains(j.AttemptsJSON, `"Pending":true`) {
+			t.Fatalf("missing cleanup: %+v %v", j, err)
+		}
+		r, err := db.GetSubagentByID(t.Context(), "sub")
+		if err != nil || r.Status != store.SubagentStatusFailed || r.Delivery != store.SubagentDeliveryPending {
+			t.Fatalf("unexpected settlement: %+v %v", r, err)
 		}
 	})
 	t.Run("Should interrupt a missing start without another admission (UT-021)", func(t *testing.T) {
@@ -412,10 +487,89 @@ func (*grantParent) EffectiveMCPAuthority(context.Context, string) (store.Sessio
 		WorkspacePathsMode: store.PermissionInherit,
 	}, nil
 }
-func (*grantParent) RemoteChildDepth(context.Context, *session.Info) (int, error) { return 1, nil }
+
+type pinWorkspace struct {
+	worktree.WorkspaceResolver
+	root string
+	err  error
+}
+
+func (w *pinWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	if w.err != nil {
+		return worktree.Workspace{}, w.err
+	}
+	return worktree.Workspace{ID: "project", Root: w.root}, nil
+}
+
+func pinRepository(t *testing.T) (*worktree.Service, *pinWorkspace, func(...string) string) {
+	t.Helper()
+	ws := &pinWorkspace{root: t.TempDir()}
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := runner.Run(t.Context(), ws.root, args...)
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, stderr)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init")
+	git(
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.org",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"base",
+	)
+	trees := worktree.NewService(
+		nil,
+		runner,
+		worktree.WithWorkspaceResolver(ws),
+		worktree.WithMoveLoopbackHTTPForTests(),
+	)
+	t.Cleanup(trees.Close)
+	return trees, ws, git
+}
 
 func TestSourceRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only pins without a committed reservation", func(t *testing.T) {
+		t.Parallel()
+		s, _ := seedSource(t, starting)
+		trees, ws, git := pinRepository(t)
+		s.Trees = trees
+		ctx := t.Context()
+		head := git("rev-parse", "HEAD")
+		for _, id := range []string{"interrupted", "first"} {
+			if err := s.trackInputPin(id, ws.root); err != nil {
+				t.Fatal(err)
+			}
+			if err := trees.PinSubagentCommit(ctx, ws.root, id, head); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Recover(ctx, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		if refs := git(
+			"for-each-ref",
+			"--format=%(refname)",
+			"refs/compozy/",
+		); refs != "refs/compozy/delegations/first/"+head {
+			t.Fatal(refs)
+		}
+		if _, err := os.Stat(filepath.Join(s.Home, inputStageRoot, "interrupted")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should close removed attempts and a detached cancel (UT-020)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)
@@ -647,14 +801,18 @@ func (q *localQueue) ScheduleLocal(
 	_ context.Context,
 	req session.SubagentRequest,
 	id string,
-	detach func() error,
+	detach func() (*store.SessionSubagent, error),
 ) error {
 	if req.BaseRef != "head" || id != "sub" {
 		return errInvalid
 	}
 	q.calls++
 	q.mode = req.PermissionMode
-	return detach()
+	row, err := detach()
+	if err == nil && (row == nil || row.ID != id || row.RemoteJSON != "" || row.Status != store.SubagentStatusQueued) {
+		return errInvalid
+	}
+	return err
 }
 func (*localQueue) RemoteChanged(context.Context, *store.SessionSubagent) {}
 
@@ -976,6 +1134,7 @@ func sourceFailureDetails(t *testing.T) {
 		{prepare, "agent_unavailable", "reviewer", "agent"},
 		{payload, "model_unavailable", "vendor/model", "model"},
 		{start, "mcp_server_unavailable", "linear", "MCP server"},
+		{start, spawnHookDenied, "", "spawn hook"},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			t.Parallel()
@@ -998,6 +1157,9 @@ func sourceFailureDetails(t *testing.T) {
 			r, err := db.GetSubagentByID(t.Context(), "sub")
 			var f RemoteFacts
 			want := fmt.Sprintf("The requested %s %s is unavailable on peer-0.", tc.item, tc.name)
+			if tc.code == spawnHookDenied {
+				want = "A spawn hook on peer-0 denied this subagent."
+			}
 			if err != nil || r.Error == nil || *r.Error != want || r.Status != store.SubagentStatusFailed {
 				t.Fatalf("unexpected subagent %+v, error %v", r, err)
 			}

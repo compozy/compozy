@@ -1426,6 +1426,54 @@ func testSituationSoulSnapshot(t *testing.T, body string) soul.Snapshot {
 
 // UT-044: the situation layer renders current depth/live counts only when relevant.
 func TestSubagentSituation(t *testing.T) {
+	t.Run("Should use the remote root depth in startup and turn prompts without a local roster", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		service := NewService(Deps{Subagents: func() SubagentProvider { return subagentSituationStub{live: 1} }})
+		lineage := &store.SessionLineage{
+			RootSessionID: "remote",
+			SpawnDepth:    3,
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+		}
+		startup, err := service.PromptStartupSection(
+			ctx,
+			session.StartupPromptContext{
+				SessionID:   "remote",
+				WorkspaceID: "ws",
+				AgentName:   "coder",
+				Provider:    "codex",
+				SessionType: session.SessionTypeSpawned,
+				Lineage:     lineage,
+			},
+			compozyconfig.AgentDef{Name: "coder", Provider: "codex"},
+			nil,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn, err := service.Augment(
+			ctx,
+			&session.Session{
+				ID:          "remote",
+				WorkspaceID: "ws",
+				AgentName:   "coder",
+				Provider:    "codex",
+				State:       session.StateActive,
+				Type:        session.SessionTypeSpawned,
+				Lineage:     lineage,
+			},
+			"work",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, prompt := range []string{startup, turn} {
+			if !strings.Contains(prompt, "Subagents: depth 3 · live 1") {
+				t.Fatal(prompt)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name        string
 		depth, live int

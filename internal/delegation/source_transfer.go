@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Source) directory(e *sendEntry) string {
-	return filepath.Join(s.Home, "delegation-inputs", e.row.DelegationID)
+	return filepath.Join(s.Home, inputStageRoot, e.row.DelegationID)
 }
 
 func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
@@ -61,6 +61,7 @@ func (s *Source) prepareParts(ctx context.Context, e *sendEntry) error {
 			return err
 		}
 		bundle, err := s.Trees.CaptureSubagentBundle(ctx, e.req.ProjectRoot, worktree.SubagentBundleOptions{
+			OwnerID:        id,
 			Head:           e.req.Wire.Head,
 			KnownCommits:   t.Prepared.KnownCommits,
 			BundlePath:     path,

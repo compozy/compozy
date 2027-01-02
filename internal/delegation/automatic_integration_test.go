@@ -34,8 +34,37 @@ func (p distributionParent) StoredStatus(context.Context, string) (*session.Info
 func (distributionParent) EffectiveMCPAuthority(context.Context, string) (store.SessionPermissionPolicy, error) {
 	return store.SessionPermissionPolicy{WorkspacePathsMode: store.PermissionInherit}, nil
 }
-func (distributionParent) RemoteChildDepth(context.Context, *session.Info) (int, error) {
-	return 1, nil
+
+type recursiveParent struct {
+	distributionParent
+	remote bool
+}
+
+func (p recursiveParent) StoredStatus(ctx context.Context, id string) (*session.Info, error) {
+	info, err := p.distributionParent.StoredStatus(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	info.ID = id
+	if id == "parent" {
+		info.Type = session.SessionTypeSpawned
+		info.Lineage = &store.SessionLineage{
+			Kind:            store.LineageKindSpawn,
+			SpawnRole:       store.SubagentSpawnRole,
+			SpawnDepth:      1,
+			ParentSessionID: "root",
+			RootSessionID:   "root",
+		}
+	} else if p.remote {
+		info.Type = session.SessionTypeSpawned
+		info.Lineage = &store.SessionLineage{
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    1,
+			RootSessionID: id,
+		}
+	}
+	return info, nil
 }
 
 type autoPeers struct {
@@ -47,13 +76,14 @@ type autoPeers struct {
 	head          string
 }
 
-func slotHost(t *testing.T, limit int) *session.Manager {
+func slotHost(t *testing.T, limit int, options ...session.Option) *session.Manager {
 	t.Helper()
 	home, err := config.ResolveHomePathsFrom(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := session.NewManager(session.WithHomePaths(home), session.WithAgentLimit(limit))
+	options = append(options, session.WithHomePaths(home), session.WithAgentLimit(limit))
+	m, err := session.NewManager(options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +197,10 @@ func (f *autoPeers) probe(_ context.Context, _ *delegation.Grant, r *delegation.
 	return err
 }
 
-func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.ComputerPlacement, error) {
-	var p store.ComputerPlacement
+func (f *autoPeers) plan(
+	ctx context.Context,
+	id, files string,
+) (*store.SessionSubagent, session.DelegationPlan, error) {
 	row := store.SessionSubagent{
 		ID:                 id,
 		IdempotencyKey:     id,
@@ -191,10 +223,17 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 		Prompt:  "Inspect",
 		Request: session.SubagentRequest{
 			Isolation: row.Isolation,
-			Caller:    session.SubagentCaller{SessionID: "parent", WorkspaceID: "project"},
+			Caller:    session.SubagentCaller{SessionID: "parent", WorkspaceID: "project", TurnID: "turn"},
 		},
 	}
 	plan, err := f.source.Plan(ctx, &row, to)
+	return &row, plan, err
+}
+
+func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.ComputerPlacement, error) {
+	var p store.ComputerPlacement
+	request, plan, err := f.plan(ctx, id, files)
+	row := *request
 	if err != nil {
 		return p, err
 	}
@@ -228,8 +267,168 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 	return p, err
 }
 
+type stalledRetirement struct {
+	delegation.Sender
+	blocked, resume chan struct{}
+	once            sync.Once
+	starts          int
+}
+
+func (c *stalledRetirement) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	if target == "old" && op == "cancel" {
+		c.once.Do(func() { close(c.blocked) })
+		select {
+		case <-c.resume:
+			return delegation.Answer{}, computers.ErrOffline
+		case <-ctx.Done():
+			return delegation.Answer{}, ctx.Err()
+		}
+	}
+	if op == "start" {
+		c.starts++
+	}
+	return c.Sender.Send(ctx, target, op, call, path)
+}
+
+func stopBeforeStart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	link, client := newPeerLink(t)
+	call := link.seed(t, "first", nil)
+	source := link.source(t, client, call)
+	row, err := link.db.SourceDelegation(ctx, call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := row
+	next.Attempt++
+	next.AttemptsJSON = `[{"Computer":"old","Pending":true}]`
+	if err := link.db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+		t.Fatal(err)
+	}
+	stall := &stalledRetirement{Sender: client, blocked: make(chan struct{}), resume: make(chan struct{})}
+	source.Client = stall
+	result := make(chan error, 1)
+	go func() { result <- source.Dispatch(ctx, "sub") }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-stall.blocked:
+	}
+	if err := source.Cancel(ctx, "sub", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	close(stall.resume)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	target, err := link.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || stall.starts != 0 || target.RequestJSON != "" || target.CancelRequestedAt == "" {
+		t.Fatalf("starts=%d target=%+v err=%v", stall.starts, target, err)
+	}
+}
+
 func peerDistribution(t *testing.T) {
 	t.Parallel()
+	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
+	t.Run("Should release a fallback slot if the original parent runtime is gone (UT-050)", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		f.source.Probe = func(_ context.Context, _ *delegation.Grant, _ *delegation.Request,
+			d *computers.PlacementDecision, _ string, _ func(string) bool) error {
+			var err error
+			*d, err = computers.SelectPlacement([]computers.PlacementCandidate{
+				{ComputerID: computers.LocalID, Name: "A", WorkspaceID: "project", Preference: 50, Limit: 3},
+				{ComputerID: "target", Name: "B", WorkspaceID: "project", Preference: 100, Limit: 2},
+			})
+			return err
+		}
+		_, plan, err := f.plan(ctx, "sub", "")
+		if err != nil || plan.Reserve == nil {
+			t.Fatalf("remote plan: %v", err)
+		}
+		accepted, created, err := plan.Reserve(ctx)
+		if err != nil || !created {
+			t.Fatalf("reserve: %v", err)
+		}
+		// A replacement service has the journal and the ledger but no live parent grant.
+		service, err := session.NewSubagentService(f.link.db, f.local)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.source.Roster = service.(session.RemoteRoster)
+		// Loss of reach leaves a cancel pending. Closing the remote row also clears its attachment.
+		f.source.Reach = func(context.Context, *session.Info, string) bool { return false }
+		if err := f.source.Dispatch(ctx, accepted.ID); err != nil {
+			t.Fatal(err)
+		}
+		row, err := f.link.db.GetSubagentByID(ctx, accepted.ID)
+		if err != nil || row.Status != store.SubagentStatusFailed || row.SettledAt == nil ||
+			row.RequestFingerprint != accepted.RequestFingerprint || f.local.OccupiedSlots() != 1 {
+			t.Fatalf("fallback: %+v, slots %d, error %v", row, f.local.OccupiedSlots(), err)
+		}
+	})
+	t.Run("Should keep recursive placement eligible here and prevent another hop R13", func(t *testing.T) {
+		t.Parallel()
+		f := automaticPeers(t)
+		parent := recursiveParent{distributionParent: distributionParent{f.link.checkout}}
+		f.source.Parents = parent
+		probes := 0
+		f.source.Probe = func(_ context.Context, g *delegation.Grant, _ *delegation.Request, d *computers.PlacementDecision, _ string, _ func(string) bool) error {
+			probes++
+			if g.Depth != 2 {
+				t.Fatal(g.Depth)
+			}
+			var err error
+			*d, err = computers.SelectPlacement(
+				[]computers.PlacementCandidate{
+					{ComputerID: computers.LocalID, Name: "Here", WorkspaceID: "project", Preference: 50, Limit: 3},
+				},
+			)
+			return err
+		}
+		if p, err := f.delegate(
+			t.Context(),
+			"recursive",
+			"",
+		); err != nil || p.Reason != "local_available" ||
+			probes != 1 {
+			t.Fatal(p, err, probes)
+		}
+		parent.remote = true
+		f.source.Parents = parent
+		row := store.SessionSubagent{ParentSessionID: "parent", WorkspaceID: "project"}
+		to := session.RemoteTarget{
+			Request: session.SubagentRequest{
+				Isolation: "worktree",
+				Caller:    session.SubagentCaller{SessionID: "parent"},
+			},
+		}
+		if plan, err := f.source.Plan(
+			t.Context(),
+			&row,
+			&to,
+		); err != nil || plan.Reserve != nil || probes != 1 ||
+			!strings.Contains(row.PlacementJSON, "not_permitted") {
+			t.Fatal(row, err, probes)
+		}
+		to.Request.Computer = "third"
+		_, err := f.source.Plan(t.Context(), &row, &to)
+		if refusal, ok := errors.AsType[*delegation.Refusal](
+			err,
+		); !ok || refusal.Code != "computer_not_transitive" ||
+			probes != 1 {
+			t.Fatal(err, probes)
+		}
+	})
 	t.Run("Should use two local slots, two remote slots and the local queue", func(t *testing.T) {
 		t.Parallel()
 		f := automaticPeers(t)

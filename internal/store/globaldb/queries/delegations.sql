@@ -94,6 +94,7 @@ WHERE delegation_id = sqlc.arg(delegation_id)
  AND (result_json = '' OR result_json = sqlc.arg(result_json)) AND phase = sqlc.arg(old_phase)
  AND revision = sqlc.arg(old_revision) AND updated_at = sqlc.arg(old_updated_at)
  AND cancel_requested_at = sqlc.arg(old_cancel)
+ AND (CAST(sqlc.arg(silent_since) AS TEXT) = '' OR last_seen_at = sqlc.arg(silent_since))
  AND source_computer_id = sqlc.arg(source_computer_id);
 
 -- name: TouchTargetDelegation :exec
@@ -107,3 +108,7 @@ SELECT * FROM session_subagent_remotes WHERE (phase IN ('closed','running','retu
 -- name: ExpiredTargetDelegations :many
 SELECT * FROM remote_delegations WHERE (phase = 'closed' AND updated_at < sqlc.arg(cutoff))
  OR (phase = 'settled' AND source_unlinked_at <> '' AND source_unlinked_at < sqlc.arg(cutoff));
+
+-- name: HasLiveTargetDelegation :one
+SELECT EXISTS (SELECT 1 FROM remote_delegations
+ WHERE session_id = ? AND phase NOT IN ('settled', 'closed'));
