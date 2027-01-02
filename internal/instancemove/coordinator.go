@@ -153,16 +153,19 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	return j, nil
 }
 
-// A new move has no decision. Only a Cloud with the read route can report it missing.
+// A preview checks the source without changing ownership. Bind a verified new link
+// before the target can receive a signed preparation for that link.
 func (c *Coordinator) probeCloud(ctx context.Context, j *Journal) error {
-	_, err := c.Cloud.ReadAgentMove(ctx, j.ref())
-	if errors.Is(err, ErrMissing) {
-		return nil
+	r := j.request()
+	r.BindSource = j.Phase == Export
+	d, err := c.Cloud.Change(ctx, remoteproto.AgentMovePreflight, r)
+	if err != nil {
+		return err
 	}
-	if err == nil {
+	if d.State != remoteproto.AgentMoveEligible || d.OwnerGeneration != j.Generation {
 		return refuse(Invalid)
 	}
-	return err
+	return nil
 }
 
 func (c *Coordinator) Start(ctx context.Context, t *Transfer) (*Journal, error) {
@@ -409,6 +412,7 @@ func (c *Coordinator) reserve(ctx context.Context, j *Journal) error {
 
 func (j *Journal) request() remoteproto.AgentMoveRequest {
 	return remoteproto.AgentMoveRequest{AgentMoveRef: j.ref(), OwnerGeneration: j.Generation,
+		SourceComputerID: remoteproto.ComputerID(j.Source.ComputerID),
 		TargetComputerID: remoteproto.ComputerID(j.Target.ComputerID)}
 }
 

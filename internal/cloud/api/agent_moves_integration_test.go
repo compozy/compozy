@@ -5,9 +5,11 @@
 package api_test
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -35,10 +37,9 @@ func newAgentMoveLab(t *testing.T) agentMoveLab {
 
 func (h *agentMoveLab) request(name string, owner int64, target hostedComputer) remoteproto.AgentMoveRequest {
 	return remoteproto.AgentMoveRequest{
-		AccountID:        h.owner.account,
-		OriginID:         "origin",
-		MoveID:           name,
-		Token:            rand.Text(),
+		AgentMoveRef: remoteproto.AgentMoveRef{
+			AccountID: h.owner.account, OriginID: "origin", MoveID: name, Token: rand.Text(),
+		},
 		OwnerGeneration:  owner,
 		TargetComputerID: target.id,
 	}
@@ -91,6 +92,26 @@ func (h *agentMoveLab) unlink(t *testing.T, computer hostedComputer) {
 	if err := h.client.UnlinkComputer(t.Context(), computer.id, h.device); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (h *agentMoveLab) linkInstallation(t *testing.T, installation string) hostedComputer {
+	t.Helper()
+	public, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwk, err := remoteproto.NewPublicJWK(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := h.client.LinkComputer(t.Context(), cloudclient.ComputerLinkRequest{
+		Name: "Source", InstallationID: installation, Platform: "linux_x86_64", Version: "1",
+		ComputerJWK: jwk, TLSRootSHA256: strings.Repeat("a", 64),
+	}, h.device, key)
+	if err != nil || link.ComputerID == "" || link.AccountID != h.owner.account {
+		t.Fatal("could not link the source", err)
+	}
+	return hostedComputer{id: link.ComputerID, key: key}
 }
 
 func (h *agentMoveLab) relinkSource(t *testing.T) error {
@@ -339,6 +360,75 @@ func TestAgentMoveRaces(t *testing.T) {
 		}
 		h.read(t, m.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
 	})
+}
+
+// IT-017. A new computer key needs proof from the installation that canceled the first preparation.
+func TestAgentMoveAfterNewLink(t *testing.T) {
+	t.Parallel()
+	h := newAgentMoveLab(t)
+	ctx := t.Context()
+	const installation = "ins_source"
+	old := h.linkInstallation(t, installation)
+	first := h.request("first", 1, h.b)
+	first.SourceToken = rand.Text()
+	first.SourceComputerID = old.id
+	first.Proof = moveProof(t, old, first, 2, remoteproto.AgentMovePrepare)
+	if _, err := h.client.ReleaseAgentMove(ctx, old.id, old.key, first); err != nil {
+		t.Fatal(err)
+	}
+	_, err := h.client.ReserveAgentMove(ctx, old.id, old.key, first)
+	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	next := h.request("next", 1, h.b)
+	next.SourceToken, next.BindSource = first.SourceToken, true
+	stillLinked := h.linkInstallation(t, installation)
+	_, err = h.client.PreflightAgentMove(ctx, stillLinked.id, stillLinked.key, next)
+	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	h.unlink(t, stillLinked)
+	h.unlink(t, old)
+	other := h.linkInstallation(t, "ins_other")
+	_, err = h.client.PreflightAgentMove(ctx, other.id, other.key, next)
+	expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	current := h.linkInstallation(t, installation)
+	if current.id == old.id {
+		t.Fatal("link reused the retired computer ID")
+	}
+	next.SourceComputerID = current.id
+	for _, token := range []string{"", rand.Text(), first.Token} {
+		wrong := next
+		wrong.SourceToken = token
+		_, err = h.client.PreflightAgentMove(ctx, current.id, current.key, wrong)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	}
+	for _, bind := range []bool{false, true} {
+		next.BindSource = bind
+		got, err := h.client.PreflightAgentMove(ctx, current.id, current.key, next)
+		if err != nil || got.State != remoteproto.AgentMoveEligible || got.OwnerGeneration != 1 {
+			t.Fatalf("preflight = %+v, %v", got, err)
+		}
+		if !bind {
+			_, err = h.client.ReserveAgentMove(ctx, current.id, current.key, next)
+			expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		}
+	}
+	stale := h.request("stale", 1, h.b)
+	stale.SourceComputerID = old.id
+	stale.Proof = moveProof(t, old, stale, 2, remoteproto.AgentMovePrepare)
+	first.SourceToken = ""
+	for _, m := range []remoteproto.AgentMoveRequest{first, stale} {
+		_, err = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, m)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+	}
+	next.BindSource = false
+	if _, err := h.client.ReleaseAgentMove(ctx, current.id, current.key, next); err != nil {
+		t.Fatal(err)
+	}
+	h.read(t, first.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+	h.read(t, next.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+	retry := h.request("retry", 1, h.b)
+	retry.SourceToken = next.SourceToken
+	h.reserve(t, current, retry, 4)
+	h.confirm(t, current, retry, 4)
+	h.read(t, first.AgentMoveRef, remoteproto.AgentMoveReleased, 4)
 }
 
 func TestAgentMoveRecovery(t *testing.T) {

@@ -15,9 +15,16 @@ ORDER BY generation DESC LIMIT 1;
 
 -- name: CreateAgentMove :one
 INSERT INTO agent_owner_generations (account_id, origin_id, generation, source_computer_id, target_computer_id,
-    move_id, token_digest, state, restored_from)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    move_id, token_digest, state, restored_from, source_token_digest)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING *;
+
+-- name: RelinkAgentMoveSource :one
+UPDATE agent_owner_generations
+SET relinked_source_id = sqlc.arg(computer_id)::text
+WHERE account_id = sqlc.arg(account_id) AND origin_id = sqlc.arg(origin_id)
+    AND generation = sqlc.arg(generation) AND state = 'released'
+RETURNING generation;
 
 -- name: DecideAgentMove :one
 UPDATE agent_owner_generations

@@ -17,6 +17,11 @@ func (c *Client) ReadAgentMove(
 	return result, err
 }
 
+func (c *Client) PreflightAgentMove(ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey,
+	input remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
+	return c.agentMove(ctx, id, key, Credentials{}, remoteproto.AgentMovePreflight, input)
+}
+
 func (c *Client) ReserveAgentMove(ctx context.Context, id remoteproto.ComputerID, key ed25519.PrivateKey,
 	input remoteproto.AgentMoveRequest) (remoteproto.AgentMoveDecision, error) {
 	return c.agentMove(ctx, id, key, Credentials{}, remoteproto.AgentMoveReserve, input)

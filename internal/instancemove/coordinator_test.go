@@ -70,7 +70,7 @@ func TestMoveRecovery(t *testing.T) {
 	t.Run("Should refuse an older Cloud before the source freezes", func(t *testing.T) {
 		t.Parallel()
 		p := newMovePair(t)
-		p.oldCloud = true
+		p.noPreflight = true
 		_, err := p.source.Start(t.Context(), moveInput())
 		p.source.workers.Wait()
 		if Code(err) != Unsupported || p.source.row != nil || p.target.row != nil {
@@ -196,6 +196,60 @@ func TestMoveRecovery(t *testing.T) {
 			t.Fatal("an incomplete upload did not expire")
 		}
 	})
+}
+
+// IT-017. A canceled first move must not prevent a verified new link from moving the same agent.
+func TestMoveAfterNewLink(t *testing.T) {
+	t.Parallel()
+	p := newMovePair(t)
+	ctx := t.Context()
+	first := p.stopAt(t, Prepare)
+	if _, err := p.source.Cancel(ctx, first.MoveID); err != nil {
+		t.Fatal(err)
+	}
+	p.source.linked = false
+	p.target.recoverAtBoot(t)
+	p.source.recoverAtBoot(t)
+	p.assertOwner(t, p.source)
+	if p.decision.State != remoteproto.AgentMoveReleased || p.target.mode != "" {
+		t.Fatal("the first preparation did not end")
+	}
+
+	p.source.link(t, "source-2")
+	if _, err := p.source.Start(ctx, moveInput()); Code(err) != Lost {
+		t.Fatal("the new link had no installation proof", err)
+	}
+	if p.source.row.MoveID != first.MoveID || p.target.row.MoveID != first.MoveID {
+		t.Fatal("a refused link started another move")
+	}
+	p.assertOwner(t, p.source)
+	p.verifiedLink = true
+	if _, err := p.source.Coordinator.Preflight(ctx, moveInput()); err != nil || p.ownerID != "source" {
+		t.Fatal("preview changed the owner", err)
+	}
+	second := p.stopAt(t, Reserve)
+	if p.target.row.Phase != Prepared || p.ownerID != "source-2" {
+		t.Fatal("the new source did not bind before preparation")
+	}
+	p.target.offline = true
+	if _, err := p.source.Cancel(ctx, second.MoveID); err != nil {
+		t.Fatal(err)
+	}
+	p.target.offline = false
+	p.target.recoverAtBoot(t)
+	p.source.recoverAtBoot(t)
+	p.assertOwner(t, p.source)
+	if p.source.row.Phase != Canceled || p.target.mode != "" || p.decision.Generation != 3 ||
+		p.decision.State != remoteproto.AgentMoveReleased {
+		t.Fatal("cancellation did not release the second preparation")
+	}
+	p.stopAt(t, Completed)
+	p.source.recoverAtBoot(t)
+	p.target.recoverAtBoot(t)
+	p.assertOwner(t, p.target)
+	if p.decision.Generation != 4 {
+		t.Fatal("the next reservation reused a released generation")
+	}
 }
 
 func TestMoveCancellation(t *testing.T) {

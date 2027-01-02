@@ -33,6 +33,12 @@ Keep the schema while any registration has notices enabled. The downgrade refuse
 
 Apply migration `00021` and deploy all replicas before any daemon starts an agent move.
 The table keeps ownership decisions and token digests. It contains no agent content.
+The daemon requires signed preflight before it pauses the source.
+It reports `move_unsupported_version` if Cloud lacks the route.
+
+After a canceled first move, a new link needs the original account, installation ID and keyring secret.
+Cloud verifies the agent token against the digest from the previous link. It also checks that the previous link ended.
+Without that digest or secret, Cloud refuses the new link as a move source. Keep the release record.
 
 For rollback, stop new moves. Keep a compatible replica set available for decisions, activation and recovery.
 Downgrade the schema only if `agent_owner_generations` is empty. A released reservation still protects its generation number.

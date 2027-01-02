@@ -14,6 +14,7 @@ import (
 func (r *controlRoutes) registerAgentMoves(mux *http.ServeMux) {
 	const path = "POST /v1/computers/{id}/agent-instance-moves/"
 	actions := []string{
+		remoteproto.AgentMovePreflight,
 		remoteproto.AgentMoveReserve, remoteproto.AgentMoveConfirm,
 		remoteproto.AgentMoveActivate, remoteproto.AgentMoveRelease,
 	}

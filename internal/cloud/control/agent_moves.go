@@ -118,7 +118,8 @@ func (c *agentMoveChange) apply(ctx context.Context, s *Service, action string) 
 		return remoteproto.AgentMoveDecision{}, err
 	}
 	switch {
-	case action == remoteproto.AgentMoveReserve || action == remoteproto.AgentMoveRelease && move.MoveID == "":
+	case action == remoteproto.AgentMovePreflight, action == remoteproto.AgentMoveReserve,
+		action == remoteproto.AgentMoveRelease && move.MoveID == "":
 		move, err = c.allocate(ctx, s, action)
 	case action == remoteproto.AgentMoveRestore:
 		move, err = c.restore(ctx)
@@ -139,23 +140,20 @@ func (c *agentMoveChange) allocate(ctx context.Context, s *Service, action strin
 	if target == "" || target == c.caller.ID || c.input.OwnerGeneration < 1 {
 		return store.AgentMove{}, ErrInvalidInput
 	}
+	if c.input.SourceComputerID != "" && c.input.SourceComputerID != c.caller.ID {
+		return store.AgentMove{}, ErrUnauthorized
+	}
+	if token := c.input.SourceToken; token != "" && (len(token) < 26 || len(token) > 256) {
+		return store.AgentMove{}, ErrInvalidInput
+	}
 	if c.move.MoveID != "" {
-		if c.move.Source != c.caller.ID || c.move.Target != target || c.move.RestoredFrom != "" {
-			return store.AgentMove{}, ErrUnauthorized
-		}
-		if c.move.Generation < c.owner.Generation || c.move.State == remoteproto.AgentMoveReleased {
+		if action == remoteproto.AgentMovePreflight {
 			return store.AgentMove{}, errMoveSuperseded
 		}
-		return c.move, nil
+		return c.replayReservation()
 	}
-	if c.latest.State == remoteproto.AgentMoveReserved {
-		return store.AgentMove{}, errMoveInProgress
-	}
-	if c.input.OwnerGeneration != c.owner.Generation || (c.owner.Target != "" && c.owner.Target != c.caller.ID) {
-		return store.AgentMove{}, errMoveSuperseded
-	}
-	if c.owner.State == remoteproto.AgentMoveConfirmed {
-		return store.AgentMove{}, errMoveInProgress
+	if err := c.checkSource(ctx, action); err != nil {
+		return store.AgentMove{}, err
 	}
 	if action == remoteproto.AgentMoveRelease {
 		// Fence a signed preparation even if the target left before reservation.
@@ -171,15 +169,67 @@ func (c *agentMoveChange) allocate(ctx context.Context, s *Service, action strin
 	if plan.Derive(subs, s.config.MonthlyPrice, s.config.AnnualPrice, s.config.Now()) != plan.Pro {
 		return store.AgentMove{}, errPlanRequired
 	}
+	if action == remoteproto.AgentMovePreflight {
+		return store.AgentMove{Generation: c.owner.Generation, State: remoteproto.AgentMoveEligible}, nil
+	}
 	return c.insert(ctx, remoteproto.AgentMoveReserved)
 }
 
+func (c *agentMoveChange) replayReservation() (store.AgentMove, error) {
+	if c.move.Source != c.caller.ID || c.move.Target != c.input.TargetComputerID || c.move.RestoredFrom != "" {
+		return store.AgentMove{}, ErrUnauthorized
+	}
+	if c.move.Generation < c.owner.Generation || c.move.State == remoteproto.AgentMoveReleased {
+		return store.AgentMove{}, errMoveSuperseded
+	}
+	return c.move, nil
+}
+
+func (c *agentMoveChange) checkSource(ctx context.Context, action string) error {
+	if c.latest.State == remoteproto.AgentMoveReserved {
+		return errMoveInProgress
+	}
+	if c.input.OwnerGeneration != c.owner.Generation {
+		return errMoveSuperseded
+	}
+	if c.owner.Target == "" || c.owner.Target == c.caller.ID {
+		if c.owner.State == remoteproto.AgentMoveConfirmed {
+			return errMoveInProgress
+		}
+		return nil
+	}
+	if action != remoteproto.AgentMovePreflight || c.owner.Generation != 1 ||
+		c.latest.State != remoteproto.AgentMoveReleased || c.caller.InstallationID == "" {
+		return errMoveSuperseded
+	}
+	// The installation ID alone is caller supplied. Only the prior source could register this credential.
+	digest := sha256.Sum256([]byte(c.input.SourceToken))
+	if subtle.ConstantTimeCompare(digest[:], c.latest.SourceTokenDigest) != 1 {
+		return errMoveSuperseded
+	}
+	old, err := c.q.ControlComputer(ctx, c.owner.Target)
+	if err != nil {
+		return err
+	}
+	if old.UnlinkedAt.IsZero() || old.AccountID != c.caller.AccountID || old.InstallationID != c.caller.InstallationID {
+		return errMoveSuperseded
+	}
+	if !c.input.BindSource {
+		return nil
+	}
+	return c.q.RelinkAgentMoveSource(ctx, c.input.AgentMoveRef, c.latest.Generation, c.caller.ID)
+}
+
 func (c *agentMoveChange) insert(ctx context.Context, state string) (store.AgentMove, error) {
-	return c.q.CreateAgentMove(ctx, c.input.AgentMoveRef, store.AgentMove{
+	move := store.AgentMove{
 		Generation: c.latest.Generation + 1, MoveID: c.input.MoveID,
-		Source: c.caller.ID, Target: c.input.TargetComputerID,
-		State: state,
-	})
+		Source: c.caller.ID, Target: c.input.TargetComputerID, State: state,
+	}
+	if c.owner.Generation == 1 && c.input.SourceToken != "" {
+		digest := sha256.Sum256([]byte(c.input.SourceToken))
+		move.SourceTokenDigest = digest[:]
+	}
+	return c.q.CreateAgentMove(ctx, c.input.AgentMoveRef, move)
 }
 
 func (c *agentMoveChange) advance(ctx context.Context, action string) (store.AgentMove, error) {

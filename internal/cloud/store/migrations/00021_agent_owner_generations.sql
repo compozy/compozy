@@ -7,6 +7,8 @@ CREATE TABLE agent_owner_generations (
     origin_id text NOT NULL,
     generation bigint NOT NULL CHECK (generation > 1),
     source_computer_id text NOT NULL,
+    source_token_digest bytea CHECK (octet_length(source_token_digest) = 32),
+    relinked_source_id text,
     target_computer_id text NOT NULL,
     move_id text NOT NULL,
     token_digest bytea NOT NULL CHECK (octet_length(token_digest) = 32),
@@ -15,6 +17,7 @@ CREATE TABLE agent_owner_generations (
     restored_from text,
     PRIMARY KEY (account_id, origin_id, generation),
     UNIQUE (account_id, origin_id, move_id),
+    CHECK (relinked_source_id IS NULL OR (state = 'released' AND source_token_digest IS NOT NULL)),
     CHECK ((state IN ('confirmed', 'active')) = (confirmation_digest IS NOT NULL OR restored_from IS NOT NULL)),
     CHECK (restored_from IS NULL OR (state = 'active' AND confirmation_digest IS NULL))
 );
