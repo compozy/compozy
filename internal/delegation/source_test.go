@@ -214,6 +214,36 @@ func TestSourceDispatch(t *testing.T) {
 			t.Fatalf("replay: %d %+v %v", calls, j, err)
 		}
 	})
+	t.Run("Should recover a lost hook refusal after the parent stops", func(t *testing.T) {
+		t.Parallel()
+		for _, phase := range []string{received, closed} {
+			t.Run(phase, func(t *testing.T) {
+				s, db := seedSource(t, starting)
+				allowTestParent(s).info.State = session.StateStopped
+				s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+					if op != follow {
+						t.Fatalf("unexpected %s", op)
+					}
+					state := State{
+						ID:       "first",
+						Phase:    phase,
+						Revision: 2,
+						Failure:  failure{code: spawnHookDenied}.payload(),
+					}
+					return Answer{Changes: []State{state}}, nil
+				})
+				if err := s.Dispatch(t.Context(), "sub"); err != nil {
+					t.Fatal(err)
+				}
+				r, err := db.GetSubagentByID(t.Context(), "sub")
+				var f RemoteFacts
+				if err != nil || r.Status != store.SubagentStatusFailed || decode(r.RemoteJSON, &f) != nil ||
+					f.Failure == nil || f.Failure.Code != spawnHookDenied {
+					t.Fatalf("lost refusal: %+v %v", r, err)
+				}
+			})
+		}
+	})
 	t.Run("Should cancel an unsent start after loss of reach (UT-022)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)
