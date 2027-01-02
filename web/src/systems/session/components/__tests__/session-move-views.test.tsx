@@ -495,6 +495,8 @@ describe("UT-043: move of an always-on agent", () => {
     expect(plan).toHaveTextContent("Used today: $1.20 of $5.00. It counts there too.");
     expect(plan).toHaveTextContent("SENTRY_TOKENSave it there");
     expect(plan).toHaveTextContent("GmailSign in there");
+    expect(plan).toHaveTextContent("Browser sign-insCheck it there");
+    expect(plan).toHaveTextContent(/Checks and schedules \(2\)Next check: \w+, Jan \d/);
     expect(plan).toHaveTextContent("Past conversations. You can still read them here.");
     fireEvent.click(screen.getByRole("button", { name: "Move to devbox" }));
     expect(onMove).toHaveBeenCalledOnce();

@@ -1,5 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent_moves";
+import { localeFormatter } from "@compozy/ui";
 
 import type {
   AgentMove,
@@ -90,13 +91,35 @@ function partLabel(code: string, label: string, move: AgentMove, locale: Locale)
   return count > 0 ? `${label} (${count.toLocaleString(locale)})` : label;
 }
 
+const CHECK_TIME = localeFormatter(Intl.DateTimeFormat, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** The next check in the time zone of the person. The daemon sends its time with the checks. */
+function nextCheckLine(move: AgentMove, locale: Locale): string | undefined {
+  const at = new Date(move.moves.find(item => item.code === "checks")?.detail ?? "");
+  if (Number.isNaN(at.getTime())) return undefined;
+  return m.agent_moves_next_check({ when: CHECK_TIME(locale).format(at) }, { locale });
+}
+
 export function agentMoveRows(move: AgentMove, locale: Locale): AgentMovePlanRow[] {
   const labels = PARTS(locale);
   const rows = MOVE_ROWS.flatMap(({ kind, codes }) => {
     const parts = codes.flatMap(code => partLabel(code, labels[code] ?? "", move, locale) ?? []);
     return parts.length === 0
       ? []
-      : [{ id: kind, kind, title: capitalized(listOf(parts, locale), locale) }];
+      : [
+          {
+            id: kind,
+            kind,
+            title: capitalized(listOf(parts, locale), locale),
+            line: kind === "schedules" ? nextCheckLine(move, locale) : undefined,
+          },
+        ];
   });
   return [...rows, ...usageRows(move, locale)];
 }
@@ -153,6 +176,9 @@ function usageRows(move: AgentMove, locale: Locale): AgentMovePlanRow[] {
   ];
 }
 
+/** The other computer could not tell if it has this item. */
+const CHECK_ON_TARGET = "check_on_target";
+
 const CONNECT = (
   locale: Locale
 ): Readonly<Record<string, { kind: AgentMovePlanKind; label: string; line: string }>> => ({
@@ -181,10 +207,10 @@ const CONNECT = (
 /** Things without a name are one row for each code, with their sum. */
 function unnamedTogether(items: readonly AgentMoveItem[]): AgentMoveItem[] {
   const codes = new Set(items.flatMap(item => (item.name ? [] : item.code)));
-  const sums = [...codes].map(code => ({
-    code,
-    count: countOf(items.filter(item => item.code === code && !item.name)),
-  }));
+  const sums = [...codes].map(code => {
+    const same = items.filter(item => item.code === code && !item.name);
+    return { code, count: countOf(same), detail: same.find(item => item.detail)?.detail };
+  });
   return [...items.filter(item => item.name), ...sums];
 }
 
@@ -201,7 +227,10 @@ export function agentMoveConnectRows(move: AgentMove, locale: Locale): AgentMove
         id: `${item.code}:${item.resource_id ?? item.name ?? index}`,
         kind: entry?.kind ?? "tool",
         title: item.name || counted,
-        line: entry?.line,
+        line:
+          item.detail === CHECK_ON_TARGET
+            ? m.agent_moves_connect_check_there({}, { locale })
+            : entry?.line,
       },
     ];
   });
@@ -209,7 +238,7 @@ export function agentMoveConnectRows(move: AgentMove, locale: Locale): AgentMove
 
 /** "Gmail and SENTRY_TOKEN": the names to connect again, or null when nothing has a name. */
 export function agentMoveConnectNames(move: AgentMove, locale: Locale): string | null {
-  const names = agentMoveConnectRows(move, locale).map(row => row.title);
+  const names = move.missing.flatMap(item => item.name || []);
   return names.length === 0 ? null : listOf([...new Set(names)], locale);
 }
 
