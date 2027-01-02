@@ -32,6 +32,7 @@ type Emitter struct {
 	source          Source
 	credentials     *CredentialSource
 	reminders       ReminderStore
+	notices         NoticeStore
 	reminderWake    chan struct{}
 	timezone        func() string
 	reminderCancel  context.CancelFunc
@@ -99,6 +100,7 @@ func NewEmitter(options Options) *Emitter {
 		source:       options.Source,
 		credentials:  options.Credentials,
 		reminders:    options.Reminders,
+		notices:      options.Notices,
 		reminderWake: make(chan struct{}, 1),
 		timezone:     options.Timezone,
 		eligibility:  options.Eligibility,

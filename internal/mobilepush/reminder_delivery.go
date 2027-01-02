@@ -68,7 +68,7 @@ func (e *Emitter) DispatchReminders(ctx context.Context) error {
 func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) error {
 	e.mu.Lock()
 	cfg := e.config
-	if !cfg.Enabled || e.reminders == nil || e.reminderCancel != nil {
+	if e.reminders == nil || e.reminderCancel != nil {
 		e.mu.Unlock()
 		return nil
 	}
@@ -82,8 +82,8 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 		e.mu.Unlock()
 	}()
 	computer, _ := e.eligibility.Identity()
-	if computer == "" {
-		return nil
+	if !cfg.Enabled || computer == "" {
+		return e.cancelPendingNotices(pass, e.now(), "disabled")
 	}
 	now := e.now()
 	if e.timezone != nil && cfg.QuietHours != "" {
@@ -98,7 +98,7 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 		defer e.mu.Unlock()
 		e.stampSilentLocked(event, at)
 	}
-	return sweep.send(pass, e.reminders, now, computer, cfg, func(delivery context.Context, event Event) error {
+	send := func(delivery context.Context, event Event) error {
 		event.ComputerID = computer
 		event.durable = true
 		if event.alert() {
@@ -122,7 +122,11 @@ func (e *Emitter) dispatchReminders(ctx context.Context, sweep *reminderSweep) e
 			e.report(ctx, observation)
 		}
 		return nil
-	})
+	}
+	if err := sweep.send(pass, e.reminders, now, computer, cfg, send); err != nil || sweep.pendingRequest {
+		return err
+	}
+	return e.sendNotices(pass, now, computer, cfg, send)
 }
 
 // The durable queue retires permanent refusals without passing them to fail.

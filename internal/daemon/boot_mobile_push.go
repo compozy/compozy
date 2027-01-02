@@ -214,6 +214,9 @@ func (d *Daemon) newMobilePush(
 			d.observeMobilePush(ctx, state, observation)
 		},
 	}
+	if db, ok := state.registry.(mobilepush.NoticeStore); ok {
+		options.Notices = db
+	}
 	if db, ok := state.registry.(mobilepush.ReminderStore); ok {
 		options.Reminders = db
 		options.Timezone = state.userTimezone
