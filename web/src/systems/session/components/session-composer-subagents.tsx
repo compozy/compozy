@@ -51,6 +51,7 @@ export function SessionComposerSubagents({ session, onOpen }: SessionComposerSub
           : onOpen
       }
       onStop={roster.stop}
+      onReturn={roster.returnResults}
       renderContent={
         drawer ? subagent => drawer.content(subagent, session.workspace_id ?? "") : undefined
       }

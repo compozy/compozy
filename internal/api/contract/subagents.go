@@ -1,12 +1,15 @@
 package contract
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const (
@@ -33,14 +36,18 @@ type SubagentUsagePayload struct {
 }
 
 type SubagentPayload struct {
-	Isolation            string                   `json:"isolation"`
-	Worktree             *SubagentWorktreePayload `json:"worktree,omitempty"`
-	SubagentID           string                   `json:"subagent_id"`
-	WorkspaceID          string                   `json:"workspace_id"`
-	ParentSessionID      string                   `json:"parent_session_id"`
-	ParentTurnID         string                   `json:"parent_turn_id"`
-	ArchivedAt           *time.Time               `json:"archived_at"`
-	AttentionDismissible bool                     `json:"attention_dismissible,omitzero"`
+	Placement            *hooks.SubagentPlacementPayload  `json:"placement,omitempty"`
+	Computer             *hooks.SubagentComputerPayload   `json:"computer,omitempty"`
+	CodeReturn           *hooks.SubagentCodeReturnPayload `json:"code_return,omitempty"`
+	FileReturn           *hooks.SubagentFileReturnPayload `json:"file_return,omitempty"`
+	Isolation            string                           `json:"isolation"`
+	Worktree             *SubagentWorktreePayload         `json:"worktree,omitempty"`
+	SubagentID           string                           `json:"subagent_id"`
+	WorkspaceID          string                           `json:"workspace_id"`
+	ParentSessionID      string                           `json:"parent_session_id"`
+	ParentTurnID         string                           `json:"parent_turn_id"`
+	ArchivedAt           *time.Time                       `json:"archived_at"`
+	AttentionDismissible bool                             `json:"attention_dismissible,omitzero"`
 	// FailureSeen reports that the operator marked the failure as seen.
 	FailureSeen              bool    `json:"failure_seen,omitzero"`
 	AttentionAcknowledgeable bool    `json:"attention_acknowledgeable,omitzero"`
@@ -70,6 +77,7 @@ type SubagentPayload struct {
 	WaitingForQuota bool                  `json:"waiting_for_quota,omitempty"`
 	Until           *time.Time            `json:"until,omitempty"`
 	Hint            string                `json:"hint,omitempty"`
+	Hints           []string              `json:"hints,omitempty"`
 	Delivery        string                `json:"delivery"`
 	StartedAt       *time.Time            `json:"started_at"`
 	SettledAt       *time.Time            `json:"settled_at"`
@@ -121,8 +129,25 @@ type SubagentRemovedEvent struct {
 	SubagentID string `json:"subagent_id"`
 }
 
+func uncommittedHint(n int) string {
+	if n == 1 {
+		return "1 uncommitted file of this checkout is not in the subagent's starting commit."
+	}
+	return fmt.Sprintf("%d uncommitted files of this checkout are not in the subagent's starting commit.", n)
+}
+
 func SubagentFromDomain(row *session.Subagent) SubagentPayload {
-	runtimeSpeed, resultPreview, hint := row.RuntimeSpeed, row.ResultPreview, row.Hint
+	return LocalizedSubagent(row, "")
+}
+
+func LocalizedSubagent(row *session.Subagent, locale uilocale.Locale) SubagentPayload {
+	location := session.SubagentLocationFor(&row.SessionSubagent, locale)
+	if location.Tree != nil {
+		withTree := *row
+		withTree.Worktree = location.Tree
+		row = &withTree
+	}
+	runtimeSpeed, resultPreview := row.RuntimeSpeed, row.ResultPreview
 	if row.Origin == store.SubagentOriginDelegated && row.RuntimeSpeed == "" {
 		runtimeSpeed = "normal"
 	}
@@ -131,34 +156,84 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 		preview := []rune(line)
 		resultPreview = string(preview[:min(len(preview), 280)])
 	}
-	if row.ResultTruncated && row.Hint == "" {
-		hint = "Read the full answer with compozy__session_history on child_session_id."
-	}
+	hint, hints := subagentHints(row, location)
 	var toolCallID *string
 	if row.ProviderToolCallID != "" {
 		toolCallID = new(row.ProviderToolCallID)
 	}
 	return SubagentPayload{
-		Isolation: subagentIsolation(row.Isolation), Worktree: subagentWorktreePayload(row),
-		SubagentID: row.ID, WorkspaceID: row.WorkspaceID,
-		ParentSessionID: row.ParentSessionID, ParentTurnID: row.ParentTurnID,
-		ArchivedAt: row.ArchivedAt, AttentionDismissible: row.AttentionDismissible,
+		Placement:                location.Placement,
+		Computer:                 location.Computer,
+		CodeReturn:               location.Code,
+		FileReturn:               session.SubagentFileReturn(&row.SessionSubagent),
+		Isolation:                subagentIsolation(row.Isolation),
+		Worktree:                 subagentWorktreePayload(row),
+		SubagentID:               row.ID,
+		WorkspaceID:              row.WorkspaceID,
+		ParentSessionID:          row.ParentSessionID,
+		ParentTurnID:             row.ParentTurnID,
+		ArchivedAt:               row.ArchivedAt,
+		AttentionDismissible:     row.AttentionDismissible,
 		FailureSeen:              row.FailureSeen,
 		AttentionAcknowledged:    row.AttentionAcknowledged,
 		AttentionAcknowledgeable: row.AttentionAcknowledgeable,
-		ChildSessionID:           row.ChildSessionID, Origin: row.Origin, ProviderToolCallID: toolCallID,
-		Title: row.Title, Role: row.Role, Status: row.Status, WorkState: row.WorkState,
-		ChildActivity: subagentChildActivity(row),
+		ChildSessionID:           row.ChildSessionID,
+		Origin:                   row.Origin,
+		ProviderToolCallID:       toolCallID,
+		Title:                    row.Title,
+		Role:                     row.Role,
+		Status:                   row.Status,
+		WorkState:                row.WorkState,
+		ChildActivity:            subagentChildActivity(row),
 		Runtime: SubagentRuntimePayload{Agent: row.RuntimeAgent, Provider: row.RuntimeProvider,
 			Model: row.RuntimeModel, ReasoningEffort: row.RuntimeEffort, Speed: runtimeSpeed},
-		Usage:  subagentUsagePayload(row.Usage),
-		Labels: maps.Clone(row.Labels),
-		Depth:  row.Depth, Progress: row.Progress, Result: row.Result, ResultPreview: resultPreview,
-		ResultTruncated: row.ResultTruncated, Error: row.Error, WaitTimedOut: row.WaitTimedOut,
-		WaitingForQuota: row.WaitingForQuota, Until: row.QuotaWaitUntil,
-		Hint: hint, Delivery: row.Delivery, StartedAt: row.StartedAt,
-		SettledAt: row.SettledAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		Usage:           subagentUsagePayload(row.Usage),
+		Labels:          maps.Clone(row.Labels),
+		Depth:           row.Depth,
+		Progress:        row.Progress,
+		Result:          row.Result,
+		ResultPreview:   resultPreview,
+		ResultTruncated: row.ResultTruncated,
+		Error:           row.Error,
+		WaitTimedOut:    row.WaitTimedOut,
+		WaitingForQuota: row.WaitingForQuota,
+		Until:           row.QuotaWaitUntil,
+		Hint:            hint,
+		Hints:           hints,
+		Delivery:        row.Delivery,
+		StartedAt:       row.StartedAt,
+		SettledAt:       row.SettledAt,
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
 	}
+}
+
+func subagentHints(row *session.Subagent, location session.SubagentLocation) (string, []string) {
+	hint := row.Hint
+	if row.ResultTruncated && row.Hint == "" {
+		hint = "Read the full answer with compozy__session_history on child_session_id."
+	}
+	if row.ResultTruncated && location.Computer != nil {
+		hint = location.ResultHint()
+	}
+	var hints []string
+	if hint != "" {
+		hints = append(hints, hint)
+	}
+	if fileHint := session.SubagentFileHint(&row.SessionSubagent); fileHint != "" && fileHint != hint {
+		hints = append(hints, fileHint)
+		if hint == "" {
+			hint = fileHint
+		}
+	}
+	if location.Dirty > 0 {
+		dirty := uncommittedHint(location.Dirty)
+		hints = append(hints, dirty)
+		if hint == "" {
+			hint = dirty
+		}
+	}
+	return hint, hints
 }
 
 // subagentChildActivity projects the cached child liveness. Deleting the child

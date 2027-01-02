@@ -51,8 +51,7 @@ type ArchiveStoppedThread struct {
 	Title       string
 	// SessionIDs are the members this operation archived, root first.
 	SessionIDs []string
-	// RestoreIDs are SessionIDs without subagents, root first: unarchiving
-	// them in order undoes the archive, including subagents through their parent.
+	// Restore the root first. Local subagents return when their parent returns.
 	RestoreIDs []string
 }
 
@@ -270,7 +269,7 @@ func archiveStoppedRefusalReason(err error) ArchiveStoppedSkipReason {
 func (r *ArchiveStoppedReport) archive(root *store.ArchiveStoppedMember, ids []string, subagents map[string]bool) {
 	restore := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if !subagents[id] {
+		if id == root.SessionID || !subagents[id] {
 			restore = append(restore, id)
 		}
 	}

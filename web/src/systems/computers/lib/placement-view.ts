@@ -2,7 +2,6 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { RunOnTarget } from "../components/run-on-picker";
 import {
-  loadBalancingWeightOptions,
   type ComputerFixture,
   type ComputerLoadFixture,
   type LoadBalancingWeight,
@@ -28,16 +27,6 @@ export function normalizeLoadBalancingWeight(weight: number): LoadBalancingWeigh
   if (weight >= 50) return 50;
   if (weight >= 25) return 25;
   return 0;
-}
-
-export function loadBalancingWeightLabel(
-  weight: LoadBalancingWeight,
-  locale: Locale = getLocale()
-): string {
-  return (
-    loadBalancingWeightOptions(locale).find(option => option.value === weight)?.label ??
-    m.computers_normal({}, { locale })
-  );
 }
 
 function formatSampleAgeLabel(ageMs: number, locale: Locale = getLocale()): string {
@@ -137,93 +126,4 @@ export function resolveEffectiveRunOnTarget(input: {
 
   const firstSelectable = computers.find(isSelectableRemoteComputer);
   return firstSelectable ? firstSelectable.id : "local";
-}
-
-export interface AutoPlacementCandidateView {
-  id: string;
-  name: string;
-  load: ComputerLoadFixture | null;
-  weightLabel: string;
-  winner: boolean;
-}
-
-/**
- * Builds the candidate rows shown under the `Auto` resolution panel in Session Create
- * (`remote-computers-05-run-on` parity), placing the daemon-selected winner first.
- */
-export function buildAutoPlacementCandidates(
-  winnerComputerId: string,
-  local: LocalComputerFixture,
-  computers: readonly ComputerFixture[],
-  locale: Locale = getLocale()
-): AutoPlacementCandidateView[] {
-  const rows: Array<AutoPlacementCandidateView & { weight: number }> = [];
-
-  if (local.localRunAgents && local.loadBalancingWeight > 0) {
-    rows.push({
-      id: "local",
-      name: m.computers_this_computer({}, { locale }),
-      load: local.load,
-      weight: local.loadBalancingWeight,
-      weightLabel: loadBalancingWeightLabel(local.loadBalancingWeight, locale),
-      winner: winnerComputerId === "local",
-    });
-  }
-
-  for (const computer of computers) {
-    if (!isConnectedRemoteComputer(computer) || computer.loadBalancingWeight <= 0) continue;
-    rows.push({
-      id: computer.id,
-      name: computer.name,
-      load: computer.load,
-      weight: computer.loadBalancingWeight,
-      weightLabel: loadBalancingWeightLabel(computer.loadBalancingWeight, locale),
-      winner: winnerComputerId === computer.id,
-    });
-  }
-
-  rows.sort((a, b) => {
-    if (a.winner !== b.winner) return a.winner ? -1 : 1;
-    if (b.weight !== a.weight) return b.weight - a.weight;
-    return a.name.localeCompare(b.name);
-  });
-
-  return rows.map(row => ({
-    id: row.id,
-    name: row.name,
-    load: row.load,
-    weightLabel: row.weightLabel,
-    winner: row.winner,
-  }));
-}
-
-/**
- * Plain-language reason sentence paired with `No computer can run this project.`
- * when `POST /api/computers/placement` returns `409 no_eligible_computer` (US-015.EC-1, UT-106).
- */
-export function describeNoEligibleComputerReason(
-  projectName: string | null | undefined,
-  reasons?: Record<string, string>,
-  locale: Locale = getLocale()
-): string {
-  const label = projectName?.trim() || m.computers_this_project_9({}, { locale });
-  if (!reasons || Object.keys(reasons).length === 0) {
-    return m.computers_label_isnt_ready_on_any_eligible_computer_pick({ label }, { locale });
-  }
-
-  const values = new Set(Object.values(reasons));
-  if (values.has("cpu_busy") || values.has("memory_busy")) {
-    return m.computers_every_eligible_computer_for_label_is_currently_at({ label }, { locale });
-  }
-  if (
-    values.has("manual_only") &&
-    !values.has("project_not_found") &&
-    !values.has("computer_offline")
-  ) {
-    return m.computers_every_connected_computer_is_set_to_manual_only({}, { locale });
-  }
-  if (values.has("computer_offline") && !values.has("project_not_found")) {
-    return m.computers_label_is_only_on_computers_that_are_currently({ label }, { locale });
-  }
-  return m.computers_label_isnt_available_on_any_connected_computer_eligible({ label }, { locale });
 }

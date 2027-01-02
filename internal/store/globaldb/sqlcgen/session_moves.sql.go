@@ -109,7 +109,7 @@ func (q *Queries) GetLatestSessionMove(ctx context.Context, sessionID string) (S
 		&i.PrepareStep,
 		&i.WritersRevision,
 		&i.AdmittedJson,
-		&i.GrantJson,
+		&i.GrantJSON,
 		&i.RuntimeResume,
 		&i.ControllerComputerID,
 		&i.ControllerSeenAt,
@@ -208,7 +208,7 @@ func (q *Queries) GetSessionArchiveMoveBlock(ctx context.Context, sessionIds any
 		&i.PrepareStep,
 		&i.WritersRevision,
 		&i.AdmittedJson,
-		&i.GrantJson,
+		&i.GrantJSON,
 		&i.RuntimeResume,
 		&i.ControllerComputerID,
 		&i.ControllerSeenAt,
@@ -268,7 +268,7 @@ func (q *Queries) GetSessionMove(ctx context.Context, moveID string) (SessionMov
 		&i.PrepareStep,
 		&i.WritersRevision,
 		&i.AdmittedJson,
-		&i.GrantJson,
+		&i.GrantJSON,
 		&i.RuntimeResume,
 		&i.ControllerComputerID,
 		&i.ControllerSeenAt,
@@ -561,7 +561,7 @@ type InsertSessionMoveParams struct {
 	PrepareStep           string         `json:"prepare_step"`
 	WritersRevision       int64          `json:"writers_revision"`
 	AdmittedJson          string         `json:"admitted_json"`
-	GrantJson             string         `json:"grant_json"`
+	GrantJSON             string         `json:"grant_json"`
 	RuntimeResume         string         `json:"runtime_resume"`
 	ControllerComputerID  string         `json:"controller_computer_id"`
 	ControllerSeenAt      sql.NullString `json:"controller_seen_at"`
@@ -613,7 +613,7 @@ func (q *Queries) InsertSessionMove(ctx context.Context, arg InsertSessionMovePa
 		arg.PrepareStep,
 		arg.WritersRevision,
 		arg.AdmittedJson,
-		arg.GrantJson,
+		arg.GrantJSON,
 		arg.RuntimeResume,
 		arg.ControllerComputerID,
 		arg.ControllerSeenAt,
@@ -786,7 +786,7 @@ func (q *Queries) ListLatestSessionMovesForSessions(ctx context.Context, session
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,
@@ -876,7 +876,7 @@ func (q *Queries) ListMovedCheckoutMaintenance(ctx context.Context, arg ListMove
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,
@@ -995,7 +995,7 @@ func (q *Queries) ListOpenSessionMoves(ctx context.Context) ([]SessionMove, erro
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,
@@ -1074,7 +1074,7 @@ func (q *Queries) ListPeerSessionMoves(ctx context.Context, tombstoneSince strin
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,
@@ -1161,7 +1161,7 @@ func (q *Queries) ListRetainedMoveCheckouts(ctx context.Context, arg ListRetaine
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,
@@ -1288,7 +1288,7 @@ func (q *Queries) ListUnsettledMoveEffects(ctx context.Context, protocol string)
 			&i.PrepareStep,
 			&i.WritersRevision,
 			&i.AdmittedJson,
-			&i.GrantJson,
+			&i.GrantJSON,
 			&i.RuntimeResume,
 			&i.ControllerComputerID,
 			&i.ControllerSeenAt,

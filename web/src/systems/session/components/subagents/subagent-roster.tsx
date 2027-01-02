@@ -1,8 +1,7 @@
 import { SubagentSeenSlot } from "./subagent-seen-slot";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import { useLocale } from "@compozy/i18n/react";
-import { useSubagentDisplay } from "../../hooks/use-subagent-display";
-import { useQuotaWaitClock } from "../../hooks/use-quota-wait-clock";
+import { useSubagentDisplay, useSubagentWordClock } from "../../hooks/use-subagent-display";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
 import { useState, type MouseEvent } from "react";
@@ -18,21 +17,19 @@ import {
 } from "@compozy/ui";
 
 import { SubagentBranch, type SubagentOpenOptions } from "./subagent-card";
+import { SubagentComputerTag } from "./subagent-computer-tag";
 import { SubagentElapsed } from "./subagent-elapsed";
-import {
-  isSubagentStoppable,
-  subagentElapsedClock,
-  subagentRosterGroups,
-  subagentWaitsForQuota,
-} from "./subagent-format";
+import { isSubagentStoppable, subagentElapsedClock, subagentRosterGroups } from "./subagent-format";
 import {
   SUBAGENT_ROSTER_FIRST_PAGE,
   SUBAGENT_ROSTER_LIST_FRAME,
   SUBAGENT_ROSTER_MAIN_FRAME,
   SUBAGENT_ROSTER_ROW_FRAME,
 } from "./subagent-roster-frame";
+import { subagentStateDescription } from "./subagent-remote-state";
 import { SubagentPullRequestLink } from "./subagent-row-trail";
-import { subagentLiveLine } from "./subagent-row-format";
+import { subagentLiveLine, type SubagentLiveLine } from "./subagent-row-format";
+import { isSubagentOpenable } from "./subagent-status";
 import { SubagentTile } from "./subagent-tile";
 import { subagentPullRequest, subagentWorktree } from "./subagent-worktree-format";
 import type { SubagentView } from "./types";
@@ -44,6 +41,11 @@ export interface SubagentRosterProps {
   /** Direct children of this session; grandchildren are reached by opening a child. */
   subagents: readonly SubagentView[];
   onOpen?: (subagent: SubagentView, options: SubagentOpenOptions) => void;
+  /**
+   * The rows open the detail in this panel, which needs no session. Else a row of another computer
+   * opens only after that computer confirms its session.
+   */
+  opensDetail?: boolean;
   /** Cancels one live delegated subagent. */
   onStop?: (subagent: SubagentView) => Promise<unknown>;
   defaultPreviousOpen?: boolean;
@@ -66,6 +68,27 @@ interface RosterRowProps {
   stale: boolean;
 }
 
+/**
+ * What the subagent does now, or the state that outranks it. `wrap` keeps the end of a state beside
+ * the name of its computer, as the time in "Offline · last contact 4m ago".
+ */
+function RosterRowLine({ line, wrap }: { line: SubagentLiveLine; wrap: boolean }) {
+  return (
+    <span
+      className={cn(
+        "min-w-0 text-transcript-meta",
+        wrap ? "line-clamp-2" : "truncate",
+        line.tone === "destructive" ? "text-destructive" : "text-muted-foreground"
+      )}
+      data-slot="subagent-live-line"
+      title={line.text}
+    >
+      {line.verb ? <span className="text-success">{line.verb} </span> : null}
+      {line.text}
+    </span>
+  );
+}
+
 /** Title, then the model and kind, then what it is doing now; settled titles dim in place. */
 function RosterRowLabel({
   subagent,
@@ -78,7 +101,7 @@ function RosterRowLabel({
 }) {
   const locale = useLocale();
 
-  const now = useQuotaWaitClock(subagentWaitsForQuota(subagent));
+  const now = useSubagentWordClock(subagent);
   const line = subagentLiveLine(subagent, { stale, now }, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
@@ -94,16 +117,13 @@ function RosterRowLabel({
           {subagent.title}
         </span>
         <SubagentRuntimeMeta subagent={subagent} providerMark={false} />
-        {line ? (
-          <span
-            className={cn(
-              "truncate text-transcript-meta",
-              line.tone === "destructive" ? "text-destructive" : "text-muted-foreground"
-            )}
-            data-slot="subagent-live-line"
-          >
-            {line.verb ? <span className="text-success">{line.verb} </span> : null}
-            {line.text}
+        {line || subagent.computer ? (
+          <span className="flex min-w-0 items-start gap-1.5">
+            <SubagentComputerTag
+              className="max-w-1/2 shrink-0 text-transcript-meta"
+              subagent={subagent}
+            />
+            {line ? <RosterRowLine line={line} wrap={Boolean(subagent.computer)} /> : null}
           </span>
         ) : null}
         {branch ? <SubagentBranch branch={branch} className="min-w-0 text-micro" /> : null}
@@ -153,6 +173,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
     [subagent]
   );
   const display = useSubagentDisplay(subagent, { stale });
+  const description = subagentStateDescription(subagent, display.word, locale);
   const clock = subagentElapsedClock(subagent, { stale });
   const pullRequest = subagentPullRequest(subagent);
   const label = <RosterRowLabel settled={display.settled} stale={stale} subagent={subagent} />;
@@ -177,7 +198,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
         <button
           type="button"
           aria-label={m.session_subagents_open_title({ title: subagent.title }, { locale })}
-          aria-description={display.word}
+          aria-description={description}
           aria-current={selected ? "true" : undefined}
           className={SUBAGENT_ROSTER_MAIN_FRAME}
           onClick={handleOpen}
@@ -189,7 +210,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
         <div
           role="group"
           tabIndex={0}
-          aria-label={`${subagent.title}, ${display.word}`}
+          aria-label={`${subagent.title}, ${description}`}
           className={SUBAGENT_ROSTER_MAIN_FRAME}
         >
           {label}
@@ -228,6 +249,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
 export function SubagentRoster({
   subagents,
   onOpen,
+  opensDetail = false,
   onStop,
   defaultPreviousOpen = false,
   view,
@@ -257,7 +279,7 @@ export function SubagentRoster({
     <RosterRow
       key={subagent.id}
       subagent={subagent}
-      onOpen={onOpen}
+      onOpen={opensDetail || isSubagentOpenable(subagent) ? onOpen : undefined}
       onStop={onStop}
       stale={stale}
     />

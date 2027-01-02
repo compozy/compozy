@@ -31,9 +31,11 @@ type CreateOptions struct {
 	ExtensionOwner    string
 	DeferSetup        bool
 	skipBootstrapCopy bool
+	FilePack          *FilePack
 }
 
 type RunWorktreeRequest struct {
+	FilePack  *FilePack
 	BaseRef   string
 	ProfileID string
 	TaskSlug  string
@@ -138,8 +140,8 @@ func (s *Service) MaterializeForRun(
 	name := RunWorktreeName(request.TaskSlug, request.RunID)
 	branch := RunBranchName(settings.RunBranchNamespace, request.TaskSlug, request.RunID)
 	item, err := s.create(ctx, workspaceID, CreateOptions{
-		ProfileID: request.ProfileID,
-		Name:      name, Branch: branch, Origin: OriginPerRun, RunID: request.RunID,
+		ProfileID: request.ProfileID, FilePack: request.FilePack,
+		Name: name, Branch: branch, Origin: OriginPerRun, RunID: request.RunID,
 		RunNamespace: settings.RunBranchNamespace, BaseRef: request.BaseRef,
 	})
 	if err != nil {
@@ -425,34 +427,7 @@ func (s *Service) materializePending(
 	if options.DeferSetup {
 		return nil
 	}
-	return s.completeBootstrap(ctx, workspace, item, explicitPath, !options.skipBootstrapCopy)
-}
-
-func (s *Service) completeBootstrap(
-	ctx context.Context, workspace Workspace, item *Worktree, explicitPath, copyFiles bool,
-) error {
-	if copyFiles {
-		if err := s.copyBootstrapFiles(ctx, workspace, *item, explicitPath); err != nil {
-			return err
-		}
-	}
-	if item.PendingPhase != PhaseSetup {
-		if err := s.setPending(ctx, item, PhaseSetup); err != nil {
-			return err
-		}
-	}
-	setupState, setupError := s.runSetup(ctx, workspace, *item, explicitPath)
-	completedAt := s.now().UTC()
-	if err := s.store.CompleteCreate(ctx, item.WorkspaceID, item.ID, setupState, setupError, completedAt); err != nil {
-		return fmt.Errorf("worktree: complete creation: %w", err)
-	}
-	item.State, item.PendingPhase = StateReady, PhaseNone
-	item.SetupState, item.SetupError = setupState, setupError
-	item.UpdatedAt = completedAt
-	if setupState == SetupFailed {
-		s.emit(ctx, EventSetupFailed, *item)
-	}
-	return nil
+	return s.completeBootstrap(ctx, workspace, item, explicitPath, !options.skipBootstrapCopy, options.FilePack)
 }
 
 func (s *Service) setPending(ctx context.Context, item *Worktree, phase PendingPhase) error {

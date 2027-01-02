@@ -31,6 +31,18 @@ Read `references/agent-reach.md` to message a session or run a command in anothe
 
 Call native tools with a declared `remote_scope` using an optional `computer` name or ID. `compozy__session_list` with `{"computer":"devbox"}` lists sessions in User on the destination. Supply the destination's workspace name or ID in `workspace` to list a project. The source session policy, pre-call hooks and approvals apply before the destination checks the device's scopes and its own operator policy. The result is the destination's result and `_meta.computer_id` identifies where it ran. A session confined to workspace paths receives `tool_forward_denied`. Session-bound Goal reports and controller-local tools return `tool_not_forwardable` when given `computer`.
 
+## Add a project to another computer
+
+Report `project_not_found` to the operator. Only the local operator can add the project.
+Auto never clones a repository. There is no native tool for this action.
+
+The operator can run `compozy computer add-project <computer> --workspace <project>` on any plan.
+The target needs Git access to the origin and permission to run agents.
+The device needs `sessions:operate`, `settings:write` and `files:write`.
+The action preserves the preference. Read `missing` for the default agent, provider and model.
+Without `project-add/1`, the target cannot confirm `created` or `missing`. Both are null.
+Check that computer before a retry after an interruption. An older version can make a second clone.
+
 ## Move a session to another computer
 
 The controller moves a running session, with its conversation and code, between any two linked
@@ -48,11 +60,9 @@ errors: `references/runtime-operations-rewind-fork-move.md` "Continue on another
 
 ## Automatic session placement
 
-- Read `GET /api/host/resources` locally or through a computer's bridge. It reports logical CPUs, CPU utilization, physical memory in bytes, and a sample timestamp. Auto uses samples up to 15 seconds old and falls back to weight when all eligible computers lack usable samples.
-- Update Auto and local execution with `PATCH /api/computers/local`. The local settings also appear in `GET /api/computers`. Add a remote computer before turning off local execution. `local_execution_disabled` blocks new local sessions, Loop runs, and automation runs. Existing records remain readable.
-- Set weights on `/api/computers/local` or `/api/computers/{id}` with `load_balancing_weight`. Prefer is `100`, Normal is `50`, Less often is `25`, and Manual only is `0`.
-- Preview Auto with `POST /api/computers/placement`, using the draft workspace in `workspace` and its computer in `project_computer_id` if it belongs to a linked computer. With `computer` set to `auto`, `POST /api/sessions` selects the matching repository workspace again and returns the chosen `computer_id`. `no_eligible_computer` means the draft cannot be placed.
-- A computer with a live route remains eligible for Auto when an SSH service warning sets its display status to `needs_attention`.
+Read [Automatic session placement](computers-placement.md) for Auto, slot limits, reservations and retries.
+
+## Cloud endpoints
 
 | Endpoint                                       | Purpose                                               |
 | ---------------------------------------------- | ----------------------------------------------------- |

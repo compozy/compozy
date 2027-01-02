@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -24,7 +25,24 @@ type SubagentUsagePayload struct {
 	ToolUses    *int64 `json:"tool_uses,omitempty"`
 }
 
+type SubagentSkippedFilePayload struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+type SubagentFileReturnPayload struct {
+	State      string                       `json:"state"`
+	Path       string                       `json:"path,omitempty"`
+	Files      []string                     `json:"files,omitempty"`
+	FilesTotal int                          `json:"files_total"`
+	Bytes      int64                        `json:"bytes"`
+	Skipped    []SubagentSkippedFilePayload `json:"skipped,omitempty"`
+	ExpiresAt  *time.Time                   `json:"expires_at,omitempty"`
+}
 type SubagentSettledPayload struct {
+	Placement  *SubagentPlacementPayload  `json:"placement,omitempty"`
+	Computer   *SubagentComputerPayload   `json:"computer,omitempty"`
+	CodeReturn *SubagentCodeReturnPayload `json:"code_return,omitempty"`
+	FileReturn *SubagentFileReturnPayload `json:"file_return,omitempty"`
 	PayloadBase
 	Isolation       string                   `json:"isolation"`
 	Worktree        *SubagentWorktreePayload `json:"worktree,omitempty"`
@@ -133,6 +151,42 @@ func (p SubagentSettledPayload) cloneForAsync() SubagentSettledPayload {
 			usage.ToolUses = new(*usage.ToolUses)
 		}
 		p.Usage = &usage
+	}
+	if p.Placement != nil {
+		p.Placement = new(*p.Placement)
+	}
+	if p.Computer != nil {
+		c := *p.Computer
+		if c.WaitingFor != nil {
+			c.WaitingFor = new(*c.WaitingFor)
+		}
+		if c.Failure != nil {
+			c.Failure = new(*c.Failure)
+		}
+		if c.Absent != nil {
+			a := *c.Absent
+			a.Skills = slices.Clone(a.Skills)
+			a.MCPServers = slices.Clone(a.MCPServers)
+			c.Absent = &a
+		}
+		p.Computer = &c
+	}
+	if p.CodeReturn != nil {
+		c := *p.CodeReturn
+		c.ChangedFiles = slices.Clone(c.ChangedFiles)
+		if c.ExpiresAt != nil {
+			c.ExpiresAt = new(*c.ExpiresAt)
+		}
+		p.CodeReturn = &c
+	}
+	if p.FileReturn != nil {
+		ret := *p.FileReturn
+		ret.Files = slices.Clone(ret.Files)
+		ret.Skipped = slices.Clone(ret.Skipped)
+		if ret.ExpiresAt != nil {
+			ret.ExpiresAt = new(*ret.ExpiresAt)
+		}
+		p.FileReturn = &ret
 	}
 	if p.Labels != nil {
 		p.Labels = maps.Clone(p.Labels)

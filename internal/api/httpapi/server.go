@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -42,7 +43,8 @@ type Option func(*Server)
 
 // Server exposes the daemon API over TCP HTTP.
 type Server struct {
-	mu sync.Mutex
+	delegationPeer http.Handler
+	mu             sync.Mutex
 
 	homePaths             compozyconfig.HomePaths
 	config                compozyconfig.Config
@@ -101,6 +103,7 @@ type Server struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	sessionCreateRegistry *core.SessionCreateRegistry
 	credentials           *credential.Engine
 	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator

@@ -406,6 +406,21 @@ events and cleanup obligations without a tight retry loop.
 
 ## Agent Limit
 
+`computers.distribute_subagents` defaults to `false`. It applies to the next delegation without a restart.
+It has no effect while `computers.load_balancing` is `false`. Changes do not move active work.
+Read `local.distribute_subagents` with `compozy__computer_list`.
+To change this setting, use `compozy__config_set` with the key `computers.distribute_subagents`.
+
+With `computers.load_balancing` on, Auto uses this computer first at equal preference while a slot is free.
+Use `compozy computer placement --workspace <name|id>` to see the occupied slots, effective limits and reasons.
+The automatic limit changes the choice for new sessions. A named computer uses normal admission.
+
+`computers.automatic_limit` sets the automatic limit for this computer. Set 1 to 100 or use 0 for the calculated limit.
+The daemon reserves 4 GiB of memory. It then uses the lower of two values: half the logical CPUs, or half the remaining GiB.
+It rounds down and limits the result to 1 through 12. If memory is unknown, only CPUs apply.
+A positive `limits.max_concurrent_agents` caps the automatic limit. Read both limits with `GET /api/host/limits`.
+Use `PATCH /api/host/limits` with `automatic_limit` to apply a change immediately. Remote changes require `settings:write`.
+
 `limits.max_concurrent_agents` sets how many agents can work at the same time before background starts
 wait. An absent key or `0` sets no limit. An agent counts from its start until the end of its turn, and
 an idle session does not count. At the limit:
@@ -541,6 +556,10 @@ shadow Git data under `$COMPOZY_HOME/checkpoints`. It protects pinned recovery r
 See `references/runtime-operations-rewind-fork-move.md` before a rewind.
 
 ## Session Moves
+
+Remote subagents also use `session.move.max_bundle_bytes` for Git bundles and `session.move.phase_timeout` for each transfer.
+Set the bundle limit on both computers. Restart both daemons after changes.
+The retry period for a retained part is 14 days from settlement. The `session.move.retention` setting does not change it.
 
 `[session.move]` bounds "Continue on another computer": `max_bundle_bytes` (200 MiB, 1 MiB–2 GiB),
 `max_transcript_bytes` (8 MiB, 64 KiB–64 MiB), `retention` (`336h`, `0s` deletes the sent copy at

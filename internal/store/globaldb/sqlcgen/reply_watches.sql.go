@@ -145,7 +145,7 @@ func (q *Queries) FireReplyWatch(ctx context.Context, arg FireReplyWatchParams) 
 }
 
 const getReplyWatch = `-- name: GetReplyWatch :one
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches WHERE id = ?
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches WHERE id = ?
 `
 
 func (q *Queries) GetReplyWatch(ctx context.Context, id string) (SessionPromptReplyWatch, error) {
@@ -181,12 +181,13 @@ func (q *Queries) GetReplyWatch(ctx context.Context, id string) (SessionPromptRe
 		&i.FromProfileID,
 		&i.FromAgentName,
 		&i.FromTitle,
+		&i.InteractionsJson,
 	)
 	return i, err
 }
 
 const getReplyWatchByMessage = `-- name: GetReplyWatchByMessage :one
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches WHERE target_session_id = ? AND message_id = ?
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches WHERE target_session_id = ? AND message_id = ?
 `
 
 type GetReplyWatchByMessageParams struct {
@@ -227,6 +228,7 @@ func (q *Queries) GetReplyWatchByMessage(ctx context.Context, arg GetReplyWatchB
 		&i.FromProfileID,
 		&i.FromAgentName,
 		&i.FromTitle,
+		&i.InteractionsJson,
 	)
 	return i, err
 }
@@ -341,7 +343,7 @@ func (q *Queries) ListPendingReplyMarkers(ctx context.Context, watchFilter any) 
 }
 
 const listPendingReplyWatchesBySender = `-- name: ListPendingReplyWatchesBySender :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches
 WHERE sender_session_id = ? AND state IN ('armed', 'fired')
 ORDER BY created_at, id
 `
@@ -385,6 +387,7 @@ func (q *Queries) ListPendingReplyWatchesBySender(ctx context.Context, senderSes
 			&i.FromProfileID,
 			&i.FromAgentName,
 			&i.FromTitle,
+			&i.InteractionsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -400,7 +403,7 @@ func (q *Queries) ListPendingReplyWatchesBySender(ctx context.Context, senderSes
 }
 
 const listPendingReplyWatchesByTarget = `-- name: ListPendingReplyWatchesByTarget :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches
 WHERE target_session_id = ? AND state IN ('armed', 'fired')
 ORDER BY created_at, id
 `
@@ -444,6 +447,7 @@ func (q *Queries) ListPendingReplyWatchesByTarget(ctx context.Context, targetSes
 			&i.FromProfileID,
 			&i.FromAgentName,
 			&i.FromTitle,
+			&i.InteractionsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -459,7 +463,7 @@ func (q *Queries) ListPendingReplyWatchesByTarget(ctx context.Context, targetSes
 }
 
 const listReplyWatches = `-- name: ListReplyWatches :many
-SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title FROM session_prompt_reply_watches
+SELECT id, workspace_id, sender_session_id, target_workspace_id, target_session_id, message_id, admission_id, turn_id, queue_entry_id, delivered_input_id, abandon_reason, hop, state, outcome, reply_text, reply_truncated, created_at, fired_at, delivered_at, follow_up_after, interim_wait, role, sender_key, last_revision, request_id, from_workspace_id, from_profile_id, from_agent_name, from_title, interactions_json FROM session_prompt_reply_watches
 WHERE state IN ('armed', 'fired')
  AND (?1 = '' OR state = ?1)
  AND (?2 = '' OR workspace_id = ?2)
@@ -519,6 +523,7 @@ func (q *Queries) ListReplyWatches(ctx context.Context, arg ListReplyWatchesPara
 			&i.FromProfileID,
 			&i.FromAgentName,
 			&i.FromTitle,
+			&i.InteractionsJson,
 		); err != nil {
 			return nil, err
 		}
@@ -595,7 +600,7 @@ func (q *Queries) ReplyWatchAdmission(ctx context.Context, id string) (SessionPr
 		&i.RuntimeAcpOptionsJson,
 		&i.TurnID,
 		&i.EventID,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.IndeterminateReason,
 		&i.CreatedAt,
 		&i.DispatchCommittedAt,

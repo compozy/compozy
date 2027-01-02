@@ -1006,20 +1006,23 @@ func TestRenameComputer(t *testing.T) {
 			t.Fatalf("first rename error = %v", err)
 		}
 	})
-	t.Run("Should reject reserved, oversized, and control-character names before calling Cloud", func(t *testing.T) {
-		t.Parallel()
-		cloud := &renameCloud{}
-		registry, _ := newRenameRegistry(t, cloud)
-		for _, name := range []string{"local", " ", strings.Repeat("a", 129), "bad\nname"} {
-			_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new(name)})
-			if failure, ok := errors.AsType[*Failure](err); !ok || failure.Code != "invalid_computer_request" {
-				t.Fatalf("rename %q error = %v", name, err)
+	t.Run(
+		"Should reject reserved, oversized, and control-character names before calling Cloud [UT-049]",
+		func(t *testing.T) {
+			t.Parallel()
+			cloud := &renameCloud{}
+			registry, _ := newRenameRegistry(t, cloud)
+			for _, name := range []string{"local", " auto ", " ", strings.Repeat("a", 129), "bad\nname"} {
+				_, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Name: new(name)})
+				if failure, ok := errors.AsType[*Failure](err); !ok || failure.Code != "invalid_computer_request" {
+					t.Fatalf("rename %q error = %v", name, err)
+				}
 			}
-		}
-		if cloud.requested != "" {
-			t.Fatalf("cloud received %q for an invalid name", cloud.requested)
-		}
-	})
+			if cloud.requested != "" {
+				t.Fatalf("cloud received %q for an invalid name", cloud.requested)
+			}
+		},
+	)
 }
 
 type renameStore struct {
@@ -1146,4 +1149,67 @@ func probeURL(t *testing.T, value string) *url.URL {
 		t.Fatal(err)
 	}
 	return parsed
+}
+
+type registrationStore struct{ routingStore }
+
+func (*registrationStore) AddComputer(context.Context, store.Computer) error { return nil }
+func (*registrationStore) AddComputerRoute(context.Context, string, remoteproto.ComputerID, store.ComputerRoute) error {
+	return nil
+}
+
+func TestNewComputerPreference(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		ssh  bool
+	}{
+		{"Should add an account computer at Manual only (UT-013)", false},
+		{"Should add an SSH computer at Manual only (UT-013)", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cloud := &directoryCloud{}
+			cloud.answer(remoteproto.AccountComputer{ID: probeComputer, AccountID: probeAccount, Name: "worker"})
+			registry := New(
+				t.Context(),
+				&registrationStore{},
+				newRoutingAccount(t),
+				cloud,
+				WithSSHForward(func(context.Context, store.ComputerRoute) (string, error) { return "", ErrOffline }),
+			)
+			t.Cleanup(registry.Close)
+			route := store.ComputerRoute{
+				Kind:    remoteproto.RouteSSH,
+				Address: "worker:22",
+				SSH:     &store.ComputerSSHTarget{Port: 22, User: "operator"},
+			}
+			if tt.ssh {
+				if err := registry.RegisterSSHComputer(
+					t.Context(),
+					probeAccount,
+					"worker",
+					probeComputer,
+					route,
+				); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := registry.AddFromAccount(t.Context(), probeComputer); err != nil {
+				t.Fatal(err)
+			}
+			view, err := registry.Get(t.Context(), probeComputer)
+			if err != nil || view.Weight != 0 || registry.LocalSettings().LocalLoadBalancingWeight != 50 {
+				t.Fatal(view, err)
+			}
+			if _, err := registry.Update(t.Context(), probeComputer, store.ComputerPatch{Weight: new(25)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := registry.RegisterSSHComputer(t.Context(), probeAccount, "", probeComputer, route); err != nil {
+				t.Fatal(err)
+			}
+			if view, err = registry.Get(t.Context(), probeComputer); err != nil || view.Weight != 25 {
+				t.Fatal(view, err)
+			}
+		})
+	}
 }

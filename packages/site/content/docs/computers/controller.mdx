@@ -39,7 +39,7 @@ See [View sessions by computer](/docs/sessions#view-sessions-by-computer) for th
 
 - Run `compozy computer routes devbox` to see available routes. Remove a learned address with `compozy computer routes devbox remove direct:10.0.0.42:47823`.
 - Run `compozy computer disable devbox` to pause connections from this controller. Run `compozy computer enable devbox` to resume them.
-- Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and `local` is reserved. Run `compozy computer rename local "Studio"` to rename this computer.
+- Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and the names `local` and `auto` are reserved. Run `compozy computer rename local "Studio"` to rename this computer.
 - Run `compozy computer remove devbox` to remove the entry and its routes from this controller. Add `--unlink` to unlink the computer from the account and free its slot. Agents already running there keep running.
 
 Use `--computer local` to target the local daemon.
@@ -58,11 +58,65 @@ To change the configuration of another computer, run `compozy config` in a termi
 
 Enable `computers.load_balancing` on the controller and register the same Git repository on each computer that can run the project. Set each computer's preference to **Prefer** (100), **Normal** (50), **Less often** (25), or **Manual only** (0).
 
-Auto considers enabled, connected computers that have a workspace for the repository. For samples up to 15 seconds old, a computer needs CPU utilization below 95% and available memory above 5%. The score multiplies the preference weight, logical CPU count, unused CPU share, and available memory share. If every eligible computer lacks a fresh, complete sample, the highest weight wins. Ties in that fallback favor this computer, then sort by name.
+Load balancing starts off. To [choose a computer for subagents](/docs/sessions/subagents#choose-a-computer-automatically), also enable **Use other computers for subagents**.
+Only subagents with their own worktree can run on another computer. Shared work stays here.
+
+New linked computers start at **Manual only**, including computers added through SSH. This computer defaults to **Normal**. Existing preferences stay the same.
+Each reservation, start, or active turn uses one slot. A new session keeps its slot until its first turn
+starts, for up to one minute. Other idle sessions and agents that only wait for their subagents use no automatic slots.
+
+Run `compozy computer placement --workspace <name-or-id>` to see the choice, reason and slots on each computer.
+The preview reserves no slot. Run `compozy session new --computer auto` in the project to check capacity again and start the session.
+Until v0.10.0, an existing computer named `auto` takes precedence in this command. Use its ID to select it explicitly.
+
+Auto requires the same repository, agent and requested runtime.
+Among computers with free slots, the highest preference wins. At equal preference, this computer comes first.
+Then Auto compares the occupied share, the number of free slots and the name. A lower share and more free slots win.
+
+Auto skips linked computers without `placement/1` or without an answer in two seconds.
+It also skips computers on battery, with less than 10 GB free or with CPU load at or above 95%.
+The same rule applies at or below 5% free memory. An unknown reading does not exclude a computer.
+These conditions count as full here. When all eligible computers are full, Auto uses the normal queue here if this computer qualifies.
+Otherwise, it queues work on the eligible computer with the lowest occupied share.
+
+Read `reason` in the preview or in `session.placement` after creation.
+
+- `local_available` means this computer has a free slot. `preferred_computer` means a linked computer has a higher preference.
+- `local_full` means this computer reached its automatic limit and another computer has a free slot.
+- `local_pressure`, `local_on_battery` and `local_low_disk` explain why Auto used another computer. For pressure, `cause` identifies CPU or memory.
+- `local_execution_disabled` means local execution is off. `local_unavailable` means this computer cannot run the work. Check its candidate state.
+- `all_full` means the selected computer reached its automatic limit. `no_other_computer` means the work stays here despite load, low memory, low disk or battery use.
+  Both use the normal queue without a reservation.
+- `local_resource` keeps the session with its worktree, folder or parent.
+
+With `new_worktree`, the destination fetches the default branch from `origin`. This can take several minutes.
+If the fetch fails, the session uses the last fetched commit. See `starting_commit` and `fetch_warning` in `session.placement`.
+An existing worktree, folder or parent session keeps the work on its computer.
 
 An SSH computer with a live connection remains eligible when a service warning appears in its status.
 
-Set `computers.local_run_agents` to `false` once you have added a remote computer. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
+To stop new local work, add a remote computer first. Then set `computers.local_run_agents` to `false`. Existing sessions, Loops, and automation history remain readable. New local sessions, Loop runs, and automation runs return `local_execution_disabled`.
+
+### See the limit and the reason in the app
+
+**Settings → Computers → Load balancing** shows a row for this computer and for each linked computer. A connected computer shows its agents and its limit, for example "3 of 8 agents". The row also says when the computer is offline, runs on battery, has little free disk space, or needs an update.
+
+Set **Automatic limit** to a number from 1 to 100. An empty field or 0 uses the calculated limit, which the field shows as its placeholder. When `limits.max_concurrent_agents` is lower, the row shows the lower number. To change the limit of a linked computer, this device needs the `settings:write` permission on that computer. Without it, the limit is read-only.
+
+In **New session**, select **Auto** in **Run on**. The panel shows why Auto selects a computer, then the state of each computer. After the session starts, **Session details → Runs here because** keeps the reason and the starting commit of a new worktree.
+
+### Add a project to another computer
+
+Auto cannot use a computer that does not have the project. To add it from this computer, use one of these places:
+
+- In **New session**, select **Auto**. A row with "Project not found" has **Add project**.
+- In **Settings → Computers**, open the details of the computer. In **Status**, the **Projects** group lists the projects of this computer that the other one does not have.
+
+The other computer clones the project from its origin with its own Git access. The controller sends no local changes, Git credentials or provider sign-ins. The preference of the other computer stays the same. Large projects can take some minutes.
+
+After the clone, **Projects** shows the folder and what is still missing, for example "claude is not signed in on devbox." If the clone fails, the row shows the Git message. Correct the problem, then select **Try again**.
+
+Use a connected computer with `sessions:operate`, `settings:write` and `files:write`. Use a project with an HTTPS or SSH `origin` at its registered root. A project without one shows "No origin" in **Projects**.
 
 ## Move a session to another computer
 
@@ -118,18 +172,84 @@ For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. 
 
 ### Placement endpoints
 
-| Request                                            | Result                                                                                                                                                                                                 |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/host/resources`                          | Logical CPU count, normalized CPU load, total and available physical memory in bytes, and the sample timestamp. Unavailable CPU or memory readings are `null`. The tunnel requires `sessions:operate`. |
-| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`.                                                            |
-| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here.                                            |
-| `POST /api/computers/placement`                    | Resolves a draft's `workspace` to `{computer_id, name, workspace_id}`. Pass `project_computer_id` when the draft workspace belongs to a linked computer.                                               |
-| `POST /api/sessions` with `computer` set to `auto` | Resolves placement again and creates the session in the selected workspace. The response includes `computer_id`.                                                                                       |
+| Request                                            | Result                                                                                                                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/host/resources`                          | Read CPU, memory, sample time, slots, battery use, and free disk bytes. Unavailable readings are `null`. The tunnel requires `sessions:operate`.                   |
+| `GET`, `PATCH /api/host/limits`                    | Read the limits or set `automatic_limit` from 0 to 100. A remote change requires `settings:write`.                                                                 |
+| `POST /api/host/capacity`                          | The local operator or a linked controller with `sessions:operate` can check the requested project and runtime. Phones have no access.                              |
+| `POST /api/host/reservations`                      | A linked controller with `sessions:operate` can reserve one slot for 60 seconds. Reuse the same `request_id` on retry. Phones have no access.                      |
+| `DELETE /api/host/reservations/{id}`               | Only the device that made the reservation can release the unused slot.                                                                                             |
+| `PATCH /api/computers/local`                       | Updates `run_agents`, `load_balancing`, `distribute_subagents` or `load_balancing_weight` on the controller. `GET /api/computers` returns these values in `local`. |
+| `PATCH /api/computers/{id}`                        | Updates `load_balancing_weight`, `enabled`, or `name` for an added computer. A `name` change renames the computer on your account before it is stored here.        |
+| `POST /api/computers/placement`                    | Returns the choice, `reason`, optional `cause`, `message` and `candidates`.                                                                                        |
+| `POST /api/sessions` with `computer` set to `auto` | Returns `computer_id` and the original decision in `session.placement`.                                                                                            |
+
+For `POST /api/host/capacity`, send `workspace_id` only to the computer that owns the selected project.
+It checks that checkout against `repository_key`. Other computers use the repository key alone.
+
+Use the same `profile`, `workspace`, `project_computer_id`, `agent_name` and `placement_runtime` for preview and create.
+The `placement_runtime` field specifies the provider and model for selection. The first prompt sets the session runtime.
+Auto generates a key for `session new` unless you supply `--idempotency-key`.
+If the CLI shows a retry command, use that command within ten minutes. It includes the original key.
+For the API, repeat the same request with the same `idempotency_key` only when `retryable` is true.
+The target keeps a forwarded key for 32 minutes. This covers two worktree requests and the ten-minute retry window.
+If the full request timeout exceeds the remaining time, the controller sends nothing.
+If `session_create_unconfirmed` does not permit a retry, check existing sessions before another attempt.
+The controller keeps the destination even if the load changes. An unreachable destination returns `503 session_create_unconfirmed`.
+A definite failure before creation frees the key. If a retry finds a released reservation and no session, Auto selects again.
+A restart of either daemon ends this guarantee. Without a key, inspect existing sessions before another attempt.
+A reservation that does not belong to the device returns `403 invalid_reservation`.
 
 When Auto has no eligible computer, placement returns `409 no_eligible_computer` with reason codes in `details`, keyed by computer ID when the controller can evaluate the project.
+
+### Add a project with the CLI or API
+
+On any plan, the local operator can run `compozy computer add-project devbox --workspace my-project -o json`.
+Link both computers to the same account. Allow local agents on the destination.
+Grant this device `sessions:operate`, `settings:write` and `files:write` there.
+
+For HTTP or UDS, send `POST /api/computers/{id}/projects` with the local workspace ID, for example `{"workspace_id":"ws_example"}`.
+The destination uses its Git credentials and its `session.move.clone_root` folder.
+The controller sends the origin without credentials. It does not send local changes.
+
+A new clone returns `201` and `created: true`. An existing project returns `200` and `created: false`.
+Both responses include the destination workspace ID, path and preference.
+Each item in `missing` gives the state and name of an unavailable default agent, provider or model.
+A preference of zero keeps the computer on **Manual only**.
+
+On current versions, repeat the request after a lost response. Concurrent requests share the clone.
+If the project exists but the capacity check fails, repeat the request to see what is missing.
+
+An older destination without `project-add/1` returns `200` with `created` and `missing` set to `null`.
+Update that computer before a retry. After an interruption, an older version can clone the project twice.
 
 ### Native tools
 
 Use `compozy__computer_list` to list the controller's computers, `compozy__computer_status` with `id` to inspect one, and `compozy__computer_add` or `compozy__computer_remove` to manage entries. `compozy__computer_rename` takes `id` and `name`; use `id` `local` for this computer. `compozy__account_device_list` and `compozy__account_device_rename` list and rename the devices signed in to your account. `compozy__remote_status` and `compozy__account_status` report this installation's remote and account state.
 
 A native tool with `remote_scope` accepts a computer name or ID in `computer`. Call `compozy__session_list` with `{"computer":"devbox"}` to list sessions in User on the destination. To list a project, pass its workspace name or ID on that computer in `workspace`. The controller applies the source session's tool policy, hooks, and approvals. The destination applies the device scopes and its operator policy. The tool result keeps its original shape and `_meta.computer_id` identifies the destination.
+
+#### Let an agent select a computer
+
+Enable **Load balancing**. Call `compozy__session_create` with the project on the source computer.
+
+```json
+{ "workspace": "backend", "agent": "reviewer", "computer": "auto" }
+```
+
+Auto skips computers outside the caller's reach without asking for access. A folder limit keeps the session local.
+Omit `computer` or use `"local"` to create the session here. Use a name or ID for a specific computer.
+
+Read `_meta.computer_id` and `session.placement`. The reason and slot counts describe the original choice.
+Only a verified computer proof supplies `from_computer_id`.
+On `session_create_unconfirmed`, the agent must first list the sessions on the named computer.
+A new agent call gets a new ID and can create a second session.
+Only a transport retry from the same sender with the same tool call ID returns the same session within ten minutes.
+A restart on either computer ends this guarantee.
+
+If a linked computer already has the exact name `auto`, the name still selects that computer until v0.10.0.
+Use the ID in the warning. New computers and renamed computers cannot use that name.
+
+Pass the returned computer and session IDs to `compozy__session_prompt` with `notify_on_complete: true`.
+Each open question or approval request sends one interim wake. The watch stays active until the final reply.
+Check the pending request on that computer before you answer with `compozy__session_clarify_answer` or `compozy__session_approve`.

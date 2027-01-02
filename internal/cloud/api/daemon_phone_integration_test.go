@@ -341,6 +341,11 @@ func assertPhoneSteering(t *testing.T, phone *hostedPhone, workspace string) {
 func assertPhoneRefusals(t *testing.T, phone *hostedPhone, workspace string) {
 	t.Helper()
 	path := phone.createSession(t, workspace, "Phone refusals")
+	// Computer distribution IT-022 keeps ordinary phone creates and rejects host placement.
+	phone.request(t, http.MethodPost, contract.HostCapacityPath, contract.HostCapacityRequest{RepositoryKey: "project"}).
+		expect(t, http.StatusForbidden, operationNotAllowedCode)
+	phone.request(t, http.MethodPost, contract.HostReservationsPath, contract.HostReservationRequest{RequestID: "phone"}).
+		expect(t, http.StatusForbidden, operationNotAllowedCode)
 	for _, tc := range []struct {
 		path, field string
 		value       any

@@ -640,6 +640,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/sessions/{session_id}", method: http.MethodPatch},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/cancel", method: http.MethodPost},
+					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive", method: http.MethodPost},
 					{path: "/api/workspaces/{workspace_id}/subagents/{subagent_id}", method: http.MethodPatch},
@@ -3150,6 +3151,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved pacman install method: no historical install_method enums found")
 		}
 		addProviderQuotaWaitSchemas(t, baseline)
+		addComputerDistributionSchemas(t, baseline, current)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(

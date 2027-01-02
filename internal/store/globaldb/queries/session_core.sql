@@ -66,7 +66,7 @@ WHERE session_id IN (sqlc.slice(session_ids))
 ORDER BY updated_at DESC, session_id DESC;
 
 -- name: UpsertSession :execrows
-INSERT INTO sessions (
+INSERT INTO sessions (placement_json,
  started_by_kind, started_by_computer_id, started_by_name, started_by_session_id, started_by_workspace_id, started_by_profile_id, started_by_title,
  initiator_kind, initiator_id,
  effective_workspace_access,
@@ -84,7 +84,7 @@ INSERT INTO sessions (
   annotation_namespace, annotation_key, annotation_kind, annotation_name, annotation_fold,
   annotation_outcome, annotation_left, annotation_intent,
   created_at, updated_at
-) SELECT
+) SELECT sqlc.arg(placement_json),
  sqlc.arg(started_by_kind), sqlc.arg(started_by_computer_id), sqlc.arg(started_by_name), sqlc.arg(started_by_session_id), sqlc.arg(started_by_workspace_id), sqlc.arg(started_by_profile_id), sqlc.arg(started_by_title),
  sqlc.arg(initiator_kind), sqlc.arg(initiator_id),
  sqlc.arg(effective_workspace_access),

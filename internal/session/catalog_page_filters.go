@@ -217,8 +217,7 @@ func sessionMatchesLineageFilters(info *Info, query *ListQuery) bool {
 	if query.HideChildren && store.HierarchyParentSessionID(info.Lineage) != "" {
 		return false
 	}
-	isSubagent := info.Lineage != nil && info.Lineage.SpawnRole == store.SubagentSpawnRole
-	if (query.Subagents == childrenExclude && isSubagent) || (query.Subagents == "only" && !isSubagent) {
+	if !store.MatchesSubagentFilter(query.Subagents, info.Lineage, info.StartedBy.Kind) {
 		return false
 	}
 	if query.ParentSessionID == "" && query.RootSessionID == "" && query.ExcludeRootSessionID == "" {

@@ -71,12 +71,17 @@ func subagentCapabilitiesPayload(c session.SubagentCapabilities) map[string]any 
 	}
 	return map[string]any{
 		parentSessionIDPayloadKey: c.ParentSessionID,
-		"inherited":               subagentRuntimePayload(c.Inherited),
-		"permission_mode":         c.PermissionMode,
-		"depth":                   c.Depth,
-		"live_subagents":          c.Live,
-		"agents":                  agents,
-		"providers":               providers,
+		"distribution": map[string]any{
+			enabledKey:           c.DistributionEnabled,
+			"requires_isolation": session.SubagentIsolationWorktree,
+			"computers":          append([]session.SubagentCapacity{}, c.Computers...),
+		},
+		"inherited":       subagentRuntimePayload(c.Inherited),
+		"permission_mode": c.PermissionMode,
+		"depth":           c.Depth,
+		"live_subagents":  c.Live,
+		"agents":          agents,
+		"providers":       providers,
 	}
 }
 
@@ -134,8 +139,25 @@ func subagentPayload(s *session.Subagent) map[string]any {
 	if len(full.Labels) > 0 {
 		p["labels"] = full.Labels
 	}
-	if s.ResultTruncated {
-		p["hint"] = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
+	if full.Computer != nil {
+		p["computer"] = full.Computer
+	}
+	if full.Placement != nil {
+		p["placement"] = full.Placement
+	}
+	if full.CodeReturn != nil {
+		p["code_return"] = full.CodeReturn
+	}
+	if full.FileReturn != nil {
+		p["file_return"] = full.FileReturn
+	}
+	if full.Computer == nil && s.ResultTruncated && s.Hint == "" {
+		full.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
+		full.Hints[0] = full.Hint
+	}
+	if full.Hint != "" {
+		p["hint"] = full.Hint
+		p["hints"] = full.Hints
 	}
 	if s.WaitingForQuota {
 		p["waiting_for_quota"] = true
@@ -147,7 +169,7 @@ func subagentPayload(s *session.Subagent) map[string]any {
 }
 
 func subagentInvalidResult(message string) (toolspkg.ToolResult, error) {
-	return subagentErrorResult("invalid_request", message)
+	return subagentErrorResult(subagentInvalidRequestCode, message)
 }
 func subagentInputFailure(err error) (toolspkg.ToolResult, error) {
 	return subagentInvalidResult(err.Error())
@@ -160,6 +182,9 @@ func subagentErrorResult(code, message string) (toolspkg.ToolResult, error) {
 }
 
 func subagentFailure(err error, id string) (toolspkg.ToolResult, error) {
+	if code, message := remoteSubagentError(err); code != "" {
+		return subagentErrorResult(code, message)
+	}
 	if detail, ok := errors.AsType[*session.SubagentError](err); ok {
 		return subagentErrorResult(detail.Code, detail.Message)
 	}

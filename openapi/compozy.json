@@ -1081,6 +1081,57 @@
         ],
         "type": "object"
       },
+      "AddComputerProjectRequest": {
+        "properties": {
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id"
+        ],
+        "type": "object"
+      },
+      "AddComputerProjectResponse": {
+        "properties": {
+          "computer_id": {
+            "type": "string"
+          },
+          "created": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerProjectMissing"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "integer"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "computer_id",
+          "created",
+          "missing",
+          "name",
+          "path",
+          "preference",
+          "workspace_id"
+        ],
+        "type": "object"
+      },
       "AddComputerRequest": {
         "properties": {
           "computer_id": {
@@ -1211,6 +1262,9 @@
           },
           "protocol": {
             "type": "string"
+          },
+          "report_created": {
+            "type": "boolean"
           },
           "repository_key": {
             "type": "string"
@@ -11543,6 +11597,10 @@
       },
       "ComputerMoveProject": {
         "properties": {
+          "created": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
@@ -11982,12 +12040,87 @@
         ],
         "type": "object"
       },
+      "ComputerPlacementCandidate": {
+        "properties": {
+          "agents": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementAgents"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agents",
+          "computer_id",
+          "name",
+          "preference",
+          "state"
+        ],
+        "type": "object"
+      },
       "ComputerPlacementRequest": {
         "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "folder_id": {
+            "type": "string"
+          },
+          "new_worktree": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewSessionWorktreeRequest"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "parent_session_id": {
+            "type": "string"
+          },
+          "placement_runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementRuntime"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "project_computer_id": {
             "type": "string"
           },
           "workspace": {
+            "type": "string"
+          },
+          "worktree": {
             "type": "string"
           }
         },
@@ -11998,10 +12131,25 @@
       },
       "ComputerPlacementResponse": {
         "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerPlacementCandidate"
+            },
+            "type": "array"
+          },
+          "cause": {
+            "type": "string"
+          },
           "computer_id": {
             "type": "string"
           },
+          "message": {
+            "type": "string"
+          },
           "name": {
+            "type": "string"
+          },
+          "reason": {
             "type": "string"
           },
           "workspace_id": {
@@ -12009,9 +12157,27 @@
           }
         },
         "required": [
+          "candidates",
           "computer_id",
+          "message",
           "name",
+          "reason",
           "workspace_id"
+        ],
+        "type": "object"
+      },
+      "ComputerProjectMissing": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
         ],
         "type": "object"
       },
@@ -14108,7 +14274,36 @@
           "parent_session_id": {
             "type": "string"
           },
+          "placed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionPlacementInput"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "placement_runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacementRuntime"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "project_computer_id": {
+            "type": "string"
+          },
+          "reservation_id": {
             "type": "string"
           },
           "scope": {
@@ -22733,8 +22928,226 @@
         ],
         "type": "object"
       },
+      "HostAgentSlots": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "limit_source": {
+            "type": "string"
+          },
+          "occupied": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "limit_source",
+          "occupied"
+        ],
+        "type": "object"
+      },
+      "HostCapacityRequest": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "optional_mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "optional_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "repository_key": {
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/HostRequiredSkill"
+            },
+            "type": "array"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository_key"
+        ],
+        "type": "object"
+      },
+      "HostCapacityResponse": {
+        "properties": {
+          "absent_mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "absent_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "account_label": {
+            "type": "string"
+          },
+          "has_setup_command": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/HostMissingItem"
+            },
+            "type": "array"
+          },
+          "resources": {
+            "$ref": "#/components/schemas/HostResourcesResponse"
+          },
+          "sample_age_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "absent_mcp_servers",
+          "absent_skills",
+          "has_setup_command",
+          "missing",
+          "resources",
+          "sample_age_ms",
+          "state"
+        ],
+        "type": "object"
+      },
+      "HostLimitsResponse": {
+        "properties": {
+          "calculated": {
+            "type": "integer"
+          },
+          "configured": {
+            "type": "integer"
+          },
+          "effective": {
+            "type": "integer"
+          },
+          "limit_source": {
+            "type": "string"
+          },
+          "max_concurrent_agents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calculated",
+          "configured",
+          "effective",
+          "limit_source",
+          "max_concurrent_agents"
+        ],
+        "type": "object"
+      },
+      "HostMissingItem": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "HostRequiredSkill": {
+        "properties": {
+          "in_commit": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "in_commit",
+          "name"
+        ],
+        "type": "object"
+      },
+      "HostReservationConflict": {
+        "properties": {
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "HostReservationRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "HostReservationResponse": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reservation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "reservation_id"
+        ],
+        "type": "object"
+      },
       "HostResourcesResponse": {
         "properties": {
+          "agents": {
+            "$ref": "#/components/schemas/HostAgentSlots"
+          },
           "cpu_count": {
             "type": "integer"
           },
@@ -22742,6 +23155,12 @@
             "format": "double",
             "nullable": true,
             "type": "number"
+          },
+          "disk_available": {
+            "format": "uint64",
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
           },
           "mem_available": {
             "format": "uint64",
@@ -22755,16 +23174,23 @@
             "nullable": true,
             "type": "integer"
           },
+          "on_battery": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "sampled_at": {
             "format": "date-time",
             "type": "string"
           }
         },
         "required": [
+          "agents",
           "cpu_count",
           "cpu_util",
+          "disk_available",
           "mem_available",
           "mem_total",
+          "on_battery",
           "sampled_at"
         ],
         "type": "object"
@@ -23796,6 +24222,9 @@
           "device_kind": {
             "type": "string"
           },
+          "distribute_subagents": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -23822,6 +24251,7 @@
           }
         },
         "required": [
+          "distribute_subagents",
           "load_balancing",
           "load_balancing_weight",
           "run_agents"
@@ -34891,8 +35321,24 @@
         },
         "type": "object"
       },
+      "PatchHostLimitsRequest": {
+        "properties": {
+          "automatic_limit": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "automatic_limit"
+        ],
+        "type": "object"
+      },
       "PatchLocalComputerRequest": {
         "properties": {
+          "distribute_subagents": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "load_balancing": {
             "nullable": true,
             "type": "boolean"
@@ -35317,6 +35763,36 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "PlacementAgents": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit",
+          "occupied"
+        ],
+        "type": "object"
+      },
+      "PlacementRuntime": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
         "type": "object"
       },
       "Predicate": {
@@ -47437,6 +47913,19 @@
             "nullable": true,
             "type": "string"
           },
+          "placement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionPlacement"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "process_summary": {
             "oneOf": [
               {
@@ -47771,6 +48260,71 @@
           "skills",
           "tools",
           "workspace_paths"
+        ],
+        "type": "object"
+      },
+      "SessionPlacement": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "fetch_warning": {
+            "type": "string"
+          },
+          "from_computer": {
+            "type": "string"
+          },
+          "from_computer_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "starting_commit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_computer",
+          "limit",
+          "message",
+          "occupied",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SessionPlacementInput": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "from_computer": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_computer",
+          "limit",
+          "occupied",
+          "reason"
         ],
         "type": "object"
       },
@@ -58059,6 +58613,35 @@
         ],
         "type": "object"
       },
+      "SubagentAbsentPayload": {
+        "properties": {
+          "mcp_servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mcp_servers_total": {
+            "type": "integer"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skills_total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mcp_servers",
+          "mcp_servers_total",
+          "skills",
+          "skills_total"
+        ],
+        "type": "object"
+      },
       "SubagentCancelPayload": {
         "properties": {
           "status": {
@@ -58082,6 +58665,178 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "SubagentCodeReturnPayload": {
+        "properties": {
+          "base_sha": {
+            "type": "string"
+          },
+          "changed_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed_files_total": {
+            "type": "integer"
+          },
+          "commits": {
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "merge": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "uncommitted_files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed_files_total",
+          "commits",
+          "merge",
+          "state",
+          "uncommitted_files"
+        ],
+        "type": "object"
+      },
+      "SubagentComputerPayload": {
+        "properties": {
+          "absent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentAbsentPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "account_label": {
+            "type": "string"
+          },
+          "cancel": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_contact_at": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "nullable": true,
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cancel",
+          "connection",
+          "id",
+          "last_contact_at",
+          "name",
+          "start",
+          "waiting_for"
+        ],
+        "type": "object"
+      },
+      "SubagentFailurePayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "SubagentFileReturnPayload": {
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "files_total": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SubagentSkippedFilePayload"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "files_total",
+          "state"
         ],
         "type": "object"
       },
@@ -58132,6 +58887,32 @@
             "nullable": true,
             "type": "string"
           },
+          "code_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentCodeReturnPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "computer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentComputerPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -58149,8 +58930,27 @@
           "failure_seen": {
             "type": "boolean"
           },
+          "file_return": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentFileReturnPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "hint": {
             "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "isolation": {
             "type": "string"
@@ -58169,6 +58969,19 @@
           },
           "parent_turn_id": {
             "type": "string"
+          },
+          "placement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentPlacementPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "progress": {
             "type": "string"
@@ -58290,6 +59103,24 @@
         ],
         "type": "object"
       },
+      "SubagentPlacementPayload": {
+        "properties": {
+          "cause": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SubagentPullRequestPayload": {
         "properties": {
           "number": {
@@ -58359,6 +59190,21 @@
           "provider",
           "reasoning_effort",
           "speed"
+        ],
+        "type": "object"
+      },
+      "SubagentSkippedFilePayload": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "reason"
         ],
         "type": "object"
       },
@@ -91913,7 +92759,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Update local execution and load balancing",
+        "summary": "Update local execution, load balancing, and subagent distribution",
         "tags": [
           "computers"
         ],
@@ -91927,6 +92773,16 @@
     "/api/computers/placement": {
       "post": {
         "operationId": "previewComputerPlacement",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -93010,6 +93866,174 @@
           }
         },
         "summary": "Update a computer in this controller; a new name is saved on the account first",
+        "tags": [
+          "computers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/computers/{id}/projects": {
+      "post": {
+        "operationId": "addComputerProject",
+        "parameters": [
+          {
+            "description": "Computer ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddComputerProjectRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddComputerProjectResponse"
+                }
+              }
+            },
+            "description": "Project on the linked computer"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddComputerProjectResponse"
+                }
+              }
+            },
+            "description": "Project cloned and registered"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "summary": "Add a local project to a linked computer",
         "tags": [
           "computers"
         ],
@@ -98636,6 +99660,571 @@
         "summary": "List supported hook taxonomy metadata",
         "tags": [
           "hooks"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/host/capacity": {
+      "post": {
+        "operationId": "readHostCapacity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostCapacityRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostCapacityResponse"
+                }
+              }
+            },
+            "description": "Capacity and missing requirements"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Check the requested project and runtime on this computer",
+        "tags": [
+          "computers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/host/limits": {
+      "get": {
+        "operationId": "getHostLimits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostLimitsResponse"
+                }
+              }
+            },
+            "description": "Agent limits"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read the agent limits on this computer",
+        "tags": [
+          "computers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "patchHostLimits",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchHostLimitsRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostLimitsResponse"
+                }
+              }
+            },
+            "description": "Updated agent limits"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set the automatic agent limit on this computer",
+        "tags": [
+          "computers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/host/reservations": {
+      "post": {
+        "operationId": "reserveHostSlot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostReservationRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostReservationResponse"
+                }
+              }
+            },
+            "description": "Reserved agent slot"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostReservationConflict"
+                }
+              }
+            },
+            "description": "Computer cannot accept automatic work"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Reserve one agent slot for a linked controller",
+        "tags": [
+          "computers"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/host/reservations/{id}": {
+      "delete": {
+        "operationId": "releaseHostSlot",
+        "parameters": [
+          {
+            "description": "Reservation ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reservation released"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Release an unused reservation on this computer",
+        "tags": [
+          "computers"
         ],
         "x-compozy-app-access": "denied",
         "x-compozy-transports": [
@@ -112446,7 +114035,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {
@@ -113439,7 +115028,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {
@@ -144142,7 +145731,7 @@
             }
           },
           {
-            "description": "Subagent session visibility (default include)",
+            "description": "Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.",
             "in": "query",
             "name": "subagents",
             "schema": {
@@ -158325,6 +159914,120 @@
           }
         },
         "summary": "Cancel a delegated subagent",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return": {
+      "post": {
+        "operationId": "returnSubagent",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Subagent id",
+            "in": "path",
+            "name": "subagent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentPayload"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Capability denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or subagent not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagent return expired or unnecessary"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Subagents unavailable"
+          }
+        },
+        "summary": "Retry failed subagent returns",
         "tags": [
           "sessions"
         ],

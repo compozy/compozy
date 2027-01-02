@@ -168,7 +168,8 @@ func tunnelTransports(
 
 // transportFor picks the transport whose response-header wait fits the request.
 func (t *tunnel) transportFor(req *http.Request) *http.Transport {
-	if _, bounded := req.Context().Deadline(); bounded && movePeerCanWaitForHeaders(req) {
+	create := req.Method == http.MethodPost && req.URL.Path == "/api/sessions"
+	if _, bounded := req.Context().Deadline(); bounded && (movePeerCanWaitForHeaders(req) || create) {
 		return t.moveTransport
 	}
 	if WaitsForWork(req.Method, req.URL.Path) {

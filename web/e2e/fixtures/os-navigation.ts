@@ -64,6 +64,17 @@ export function sessionWindow(page: Page, sessionId: string): Locator {
   );
 }
 
+/** The session list of a session window, opened when it is closed. */
+export async function sessionSidebar(session: Locator): Promise<Locator> {
+  const sidebar = session.getByTestId("session-sidebar");
+  await expect(sidebar).toBeAttached();
+  if ((await sidebar.getAttribute("data-state")) === "closed") {
+    await session.getByRole("button", { name: "Open sessions sidebar" }).click();
+  }
+  await expect(sidebar).toHaveAttribute("data-state", "open");
+  return sidebar;
+}
+
 /**
  * Locate the window surface that owns `win` (itself, or the nearest enclosing surface); the
  * surface carries `data-focused` and `data-shown`.

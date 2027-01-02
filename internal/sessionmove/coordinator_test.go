@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-
 	"testing"
 	"time"
 
@@ -70,6 +69,16 @@ func (b *testBridge) RoundTrip(
 
 func moveCoordinatorFixture(t *testing.T, identity Identity, bridge Bridge) (*Coordinator, *globaldb.GlobalDB) {
 	t.Helper()
+	return coordinatorWithProjects(t, identity, bridge, nil)
+}
+
+func coordinatorWithProjects(
+	t *testing.T,
+	identity Identity,
+	bridge Bridge,
+	projects session.MoveWorktrees,
+) (*Coordinator, *globaldb.GlobalDB) {
+	t.Helper()
 	home := t.TempDir()
 	paths, err := config.ResolveHomePathsFrom(home)
 	if err != nil {
@@ -97,7 +106,7 @@ func moveCoordinatorFixture(t *testing.T, identity Identity, bridge Bridge) (*Co
 		Service: session.NewMoveService(
 			manager,
 			db,
-			nil,
+			projects,
 			config.DefaultSessionMoveConfig(),
 			session.MoveEnvironment{},
 		),
@@ -944,5 +953,91 @@ func TestMoveAdoptionHonorsCancellation(t *testing.T) {
 	}
 	if _, found, err := db.SessionMoveRoute(t.Context(), testMoveID); err != nil || found {
 		t.Fatalf("route after canceled adoption = %t, %v", found, err)
+	}
+}
+
+type sourceProjectFixture struct {
+	session.MoveWorktrees
+	origin string
+}
+
+func (f sourceProjectFixture) ProjectOrigin(context.Context, string) (string, error) {
+	if f.origin == "" {
+		return "", worktree.ErrMoveNoOrigin
+	}
+	return f.origin, new(worktree.Service).ValidateMoveOrigin(f.origin)
+}
+
+func TestAddComputerProject(t *testing.T) {
+	t.Parallel()
+	const public = "https://example.test/org/repo.git"
+	const private = "https://fixture-user:fixture-token@example.test/org/repo.git"
+	for _, tc := range []struct {
+		name, origin, code string
+		older              bool
+	}{
+		{"Should send only the public origin on the free plan [UT-043]", private, "", false},
+		{"Should preserve an unknown result on an older target [UT-038]", public, "", true},
+		{"Should reject unsupported transports without any request [UT-043]",
+			"file:///org/repo.git", "move_origin_transport_unsupported", false},
+		{"Should refuse a project without origin before any request [UT-038]", "", "project_no_origin", false},
+		{"Should remove credentials from the Git diagnostic [UT-043]", private, projectCloneFailed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			identity := linkedFixtureIdentity()
+			identity.Plan = "free"
+			bridge := &testBridge{}
+			c, _ := coordinatorWithProjects(t, identity, bridge, sourceProjectFixture{origin: tc.origin})
+			var logs strings.Builder
+			c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			target := computers.View{
+				ID: "cmp_B", AccountID: identity.AccountID, Name: "Target", Weight: 25,
+			}
+			bridge.dispatch = func(id remoteproto.ComputerID, req *http.Request) (any, int) {
+				if req.URL.Path == "/api/status/identity" {
+					caps := []string{remoteproto.SessionMoveProtocol}
+					if !tc.older {
+						caps = append(caps, contract.CapabilityProjectAdd)
+					}
+					return contract.RuntimeIdentityPayload{Capabilities: caps}, 200
+				}
+				var in AddProjectRequest
+				if err := json.UnmarshalRead(req.Body, &in); err != nil || id != target.ID || in.OriginURL != public ||
+					in.RepositoryKey != "example.test/org/repo" || in.ReportCreated == tc.older ||
+					req.URL.Path != PeerPath+"/add-project" {
+					t.Fatalf("invalid project request: %+v, %v", in, err)
+				}
+				if tc.code != "" {
+					return ErrorResponse{
+						Code: tc.code, Error: "Git failed for " + private + " and https://fixture-token@example.test",
+					}, 502
+				}
+				reply := contract.ComputerMoveProject{WorkspaceID: "remote", Path: "/code/repo"}
+				if tc.older {
+					return reply, 200
+				}
+				reply.Created = new(false)
+				return reply, 200
+			}
+			got, _, err := c.AddComputerProject(t.Context(), &target, "repo", "/local")
+			if tc.code != "" {
+				if err == nil || Failure(err).Code != tc.code ||
+					strings.Contains(err.Error()+logs.String(), "fixture-") {
+					t.Fatalf("unexpected project error or log: %v, %q", err, logs.String())
+				}
+				if tc.code == projectCloneFailed && !strings.Contains(err.Error(), "Git failed for "+public) {
+					t.Fatalf("missing Git diagnostic: %v", err)
+				}
+				if tc.code != projectCloneFailed && len(bridge.operations) != 0 {
+					t.Fatalf("requests = %v", bridge.operations)
+				}
+				return
+			}
+			if err != nil || got.WorkspaceID != "remote" || got.Path != "/code/repo" || got.Preference != 25 ||
+				(got.Created == nil) != tc.older || got.Created != nil && *got.Created || got.Missing != nil {
+				t.Fatalf("project = %+v, %v", got, err)
+			}
+		})
 	}
 }

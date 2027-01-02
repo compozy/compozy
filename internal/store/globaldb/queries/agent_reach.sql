@@ -86,3 +86,17 @@ ORDER BY r.seq LIMIT sqlc.arg(page_size);
 
 -- name: DeleteOldSessionMessageReceipts :execrows
 DELETE FROM session_message_receipts WHERE created_at < ?;
+
+-- name: RecordRemoteReplyInteraction :one
+UPDATE session_prompt_reply_watches
+SET last_revision = last_revision + 1,
+    interactions_json = json_insert(interactions_json, '$[#]', CAST(sqlc.arg(interaction_id) AS TEXT))
+WHERE id = sqlc.arg(watch_id) AND role = 'remote' AND state = 'armed'
+  AND NOT EXISTS (SELECT 1 FROM json_each(interactions_json) WHERE value = sqlc.arg(interaction_id))
+  AND EXISTS (
+    SELECT 1 FROM session_pending_interactions p
+    WHERE p.session_id = session_prompt_reply_watches.target_session_id
+      AND p.interaction_id = sqlc.arg(interaction_id) AND p.turn_id = sqlc.arg(turn_id)
+      AND p.status = 'pending'
+  )
+RETURNING last_revision;

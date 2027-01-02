@@ -108,11 +108,10 @@ export function RunOnSessionCreateDialog({
         <RunOnNotices
           autoCandidates={candidates}
           autoNoEligible={form.isNoEligibleAuto}
-          autoNoEligibleReason={`${projectName ?? "This project"} is only on computers that are currently offline or incompatible. Pick another project or reconnect a computer.`}
+          autoReason={form.target === "auto" ? form.autoResolution?.reason : null}
           isReconnectingOffline={form.isReconnectingTarget}
           offlineComputer={offlineComputer}
           onReconnectOffline={form.handleReconnect}
-          projectName={projectName}
         />
       </div>
     ) : undefined;

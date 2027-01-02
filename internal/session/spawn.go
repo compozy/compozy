@@ -80,8 +80,10 @@ type SpawnOpts struct {
 	// (such as subagent delegation) so prepareSpawn does not recompute it.
 	resolvedParentAuthority *store.SessionPermissionPolicy
 	// Only a reserved delegation can outlive the turn that requested it.
-	queuedGrant          *subagentStartGrant
-	subagentSlotReserved bool
+	queuedGrant  *subagentStartGrant
+	subagentSlot *agentStartSlot
+	// The last folder list that a hook named. Nil means that no hook named one, which differs from an empty list.
+	hookFolders []string
 }
 
 const workspacePathsPermission = "workspace_paths"

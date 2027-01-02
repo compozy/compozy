@@ -87,13 +87,14 @@ func registerSessionDecisionRoutes(sessions gin.IRouter, handlers *Handlers) {
 }
 
 func registerSubagentRoutes(api gin.IRouter, handlers *Handlers) {
-	const path = "/workspaces/:workspace_id/subagents/:subagent_id"
-	api.GET(path, handlers.GetSubagent)
-	api.POST(path+"/cancel", handlers.CancelSubagent)
-	api.DELETE(path, handlers.DeleteSubagent)
-	api.POST(path+"/archive", handlers.ArchiveSubagent)
-	api.POST(path+"/unarchive", handlers.UnarchiveSubagent)
-	api.PATCH(path, handlers.RenameSubagent)
+	subagents := api.Group("/workspaces/:workspace_id/subagents/:subagent_id")
+	subagents.GET("", handlers.GetSubagent)
+	subagents.POST("/cancel", handlers.CancelSubagent)
+	subagents.POST("/return", handlers.ReturnSubagent)
+	subagents.DELETE("", handlers.DeleteSubagent)
+	subagents.POST("/archive", handlers.ArchiveSubagent)
+	subagents.POST("/unarchive", handlers.UnarchiveSubagent)
+	subagents.PATCH("", handlers.RenameSubagent)
 }
 
 func registerSessionSummaryRoutes(sessions gin.IRouter, handlers *Handlers) {

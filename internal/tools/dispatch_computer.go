@@ -16,6 +16,12 @@ import (
 
 const computerArgument = "computer"
 const localComputerTarget = "local"
+const automaticComputerTarget = "auto"
+
+// These handlers choose the destination. The source must see the same selector as the approval.
+func sourceSelectsComputer(id ToolID) bool {
+	return id == ToolIDSessionCreate || id == ToolIDSubagentDelegate
+}
 
 type computerInputProjection struct {
 	schema json.RawMessage
@@ -50,7 +56,7 @@ func computerForwardingDisabled(ctx context.Context) bool {
 
 func prepareComputerInputSchema(descriptor *Descriptor) error {
 	metadata := descriptor.ExecutionMetadata()
-	if descriptor.Source.Kind != SourceBuiltin ||
+	if sourceSelectsComputer(descriptor.ID) || descriptor.Source.Kind != SourceBuiltin ||
 		(metadata.RemoteScope == "" && metadata.ComputerMode != ComputerModeSource) {
 		return nil
 	}
@@ -196,10 +202,12 @@ func (r *RuntimeRegistry) prepareComputerDispatch(
 			ToolCallDenied,
 		)
 	}
+	wasAuto := sourceSelectsComputer(req.ToolID) && req.ForwardComputer == automaticComputerTarget
 	if err := r.resolveComputerCall(ctx, scope, target.descriptor, req); err != nil {
 		return r.failDispatch(ctx, target, *req, started, err, ToolCallDenied)
 	}
-	if req.ForwardComputer != "" {
+	target.legacyAuto = wasAuto && req.ForwardComputer != ""
+	if req.ForwardComputer != "" && req.ToolID != ToolIDSubagentDelegate {
 		call, err := r.computerForwarder.PrepareComputer(ctx, scope, target.descriptor, *req)
 		if err != nil {
 			return r.failDispatch(ctx, target, *req, started, err, ToolCallDenied)
@@ -214,7 +222,8 @@ func checkComputerForwardable(ctx context.Context, desc Descriptor, req CallRequ
 		return nil
 	}
 	if computerForwardingDisabled(ctx) || desc.Source.Kind != SourceBuiltin ||
-		(desc.ExecutionMetadata().ComputerMode != ComputerModeSource && desc.ExecutionMetadata().RemoteScope == "") {
+		(!sourceSelectsComputer(req.ToolID) && desc.ExecutionMetadata().ComputerMode != ComputerModeSource &&
+			desc.ExecutionMetadata().RemoteScope == "") {
 		return computerCallError(
 			req.ToolID,
 			ErrorCodeNotForwardable,
@@ -231,6 +240,9 @@ func (r *RuntimeRegistry) resolveComputerCall(
 	desc Descriptor,
 	req *CallRequest,
 ) error {
+	if sourceSelectsComputer(req.ToolID) {
+		return r.bindSourceComputer(ctx, scope, desc, req)
+	}
 	if req.ForwardComputer == localComputerTarget {
 		req.ForwardComputer = ""
 		return nil
@@ -247,6 +259,38 @@ func (r *RuntimeRegistry) resolveComputerCall(
 	if err == nil {
 		req.ForwardComputer = string(target)
 	}
+	return err
+}
+
+func (r *RuntimeRegistry) bindSourceComputer(
+	ctx context.Context,
+	scope Scope,
+	desc Descriptor,
+	req *CallRequest,
+) error {
+	selector := req.ForwardComputer
+	if selector != localComputerTarget {
+		if r.computerForwarder != nil {
+			id, err := r.computerForwarder.ResolveComputer(ctx, scope, desc, *req)
+			if err != nil {
+				return err
+			}
+			selector = string(id)
+		} else if selector != automaticComputerTarget {
+			return computerCallError(
+				req.ToolID,
+				ErrorCodeUnavailable,
+				"Computer forwarding is unavailable.",
+				http.StatusServiceUnavailable,
+			)
+		}
+	}
+	req.ForwardComputer = ""
+	if selector != automaticComputerTarget && selector != localComputerTarget {
+		req.ForwardComputer = selector
+	}
+	var err error
+	req.Input, err = InputWithComputer(req.Input, selector)
 	return err
 }
 
@@ -293,13 +337,9 @@ func (r *RuntimeRegistry) authorizeDispatchInput(
 	if err != nil {
 		return err
 	}
-	if inner.ForwardComputer != "" {
-		return computerCallError(
-			req.ToolID,
-			ErrorCodeDenied,
-			"A pre-call hook cannot change the destination computer.",
-			http.StatusForbidden,
-		)
+	if inner.ForwardComputer != "" &&
+		(!sourceSelectsComputer(req.ToolID) || inner.ForwardComputer != req.ForwardComputer) {
+		return changedComputerError(req.ToolID)
 	}
 	return nil
 }
@@ -392,4 +432,31 @@ func RequireRemoteTerminalWorkspace(id ToolID, raw json.RawMessage) error {
 		}
 	}
 	return nil
+}
+
+func (t *dispatchTarget) observeResult(result *ToolResult, computer string, err error) {
+	if t.legacyAuto && err == nil {
+		warnLegacyAuto(result, computer)
+	}
+	if t.audit != nil {
+		t.audit.semanticError = bytes.Equal(result.Metadata["is_error"], []byte("true"))
+	}
+}
+
+// Remove this compatibility warning and the name lookup for auto in v0.10.0.
+func warnLegacyAuto(result *ToolResult, id string) {
+	warning := fmt.Sprintf("auto names a computer here. Use its ID %s. From v0.10.0, auto selects a computer.", id)
+	result.Preview = strings.TrimSpace(result.Preview + " " + warning)
+	var warnings []string
+	if result.Metadata == nil {
+		result.Metadata = make(map[string]json.RawMessage)
+	}
+	if raw := result.Metadata["warnings"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &warnings); err != nil {
+			return
+		}
+	}
+	if data, err := json.Marshal(append(warnings, warning)); err == nil {
+		result.Metadata["warnings"] = data
+	}
 }

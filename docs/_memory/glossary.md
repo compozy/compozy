@@ -113,6 +113,17 @@ A **CompozyOS account** is the identity used to sign in and enroll devices. **Co
 accounts, devices, computer links, and hosted routes. **Compozy Pro** is the paid plan.
 
 
+### Automatic limit
+
+The number of agent slots that Auto can use on one computer. A reservation, a start or an active turn occupies one slot.
+The daemon calculates the limit when `computers.automatic_limit` is zero. A positive `limits.max_concurrent_agents` can lower it.
+A named destination still applies the hard limit.
+
+### Add project
+
+The local operator action that registers a project on a linked computer. The destination uses its own Git access to clone from `origin`.
+An existing registration for the same repository is reused. The action preserves the computer's preference and leaves the source project in place.
+
 ### Moved session
 
 The read-only copy that stays on a computer after its session continued on another computer. It is
@@ -607,9 +618,27 @@ A child agent session that a parent session's turn delegates one self-contained 
 
 **UI label:** "subagent". Never "thread", "worker", or "task" (`task` is the Tasks domain). Copy rules in `COPY.md` §6 "Subagent Terms".
 
+### Subagent distribution
+
+Automatic selection of a computer for a subagent with its own worktree when the caller omits `computer`.
+It requires both `computers.load_balancing` and `computers.distribute_subagents`. Shared work stays on the parent's computer.
+
+**UI label:** "Use other computers for subagents".
+
+### Remote subagent
+
+A delegated subagent that runs in its own worktree on a linked computer. The parent keeps the subagent record.
+The `computer` object identifies the destination and its child session. Returned commits use a private Git ref in the parent's repository.
+
+### Listed files
+
+Git-ignored inputs in `files` and requested outputs in `return_files` for a subagent with its own worktree.
+The parent receives eligible outputs and changed inputs in a separate folder. The names in `handoff.files` alone transfer no content.
+
 ### Isolated Subagent
 
-A delegated subagent started with `isolation: "worktree"` on `compozy__subagent_delegate`. CompozyOS creates a new `per_run` worktree on branch `<worktrees.run_branch_namespace><title-slug>-<8 hex>` and runs the child there. Its base is the explicit `base_ref`, the linked prior subagent's worktree branch, or the caller checkout's HEAD, in that order. The checkout carries committed changes. `SubagentPayload` carries `isolation` and a `worktree` object: static facts (id, name, branch, `base_ref`, `base_sha`, path) from creation, and git/PR facts (`head_sha`, `commits_ahead`, `dirty_files`, `observed_at`, `pull_request_status`, `pull_request`) snapshotted once by the daemon when the subagent settles. Unobserved facts are absent, never zero; `pull_request_status = "unknown"` (no forge or lookup failed) is distinct from `"none"` (the forge answered with no PR). The worktree is retained after any terminal status and removed only through the existing worktree surfaces. The default, `isolation: "shared"`, keeps today's behavior and has no facts.
+A delegated subagent started with `isolation: "worktree"` on `compozy__subagent_delegate`. CompozyOS creates a new `per_run` worktree on branch `<worktrees.run_branch_namespace><title-slug>-<8 hex>` and runs the child there. An explicit `base_ref` takes precedence. A correction uses the prior local worktree branch or the commit returned by a remote subagent.
+Without a returned commit, a remote correction needs an explicit base. A new delegation or a correction of shared work uses the caller's HEAD by default. The checkout carries committed changes. `SubagentPayload` carries `isolation` and a `worktree` object: static facts (id, name, branch, `base_ref`, `base_sha`, path) from creation, and git/PR facts (`head_sha`, `commits_ahead`, `dirty_files`, `observed_at`, `pull_request_status`, `pull_request`) snapshotted once by the daemon when the subagent settles. Unobserved facts are absent, never zero; `pull_request_status = "unknown"` (no forge or lookup failed) is distinct from `"none"` (the forge answered with no PR). The worktree is retained after any terminal status and removed only through the existing worktree surfaces. The default, `isolation: "shared"`, keeps today's behavior and has no facts.
 
 **UI label:** "subagent"; the card shows the branch and a "#{n}" PR link. Never "sandbox" or "workspace" for the worktree.
 

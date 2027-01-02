@@ -9,9 +9,11 @@ import (
 )
 
 type LocalSettingsPatch struct {
-	RunAgents     *bool
-	LoadBalancing *bool
-	Weight        *int
+	AutomaticLimit      *int
+	RunAgents           *bool
+	LoadBalancing       *bool
+	DistributeSubagents *bool
+	Weight              *int
 }
 
 func WithLocalDescriptor(read func() remoteproto.Descriptor) Option {
@@ -40,8 +42,12 @@ func (r *Registry) LocalSettings() config.ComputersConfig {
 }
 
 func (r *Registry) PatchLocalSettings(ctx context.Context, patch LocalSettingsPatch) (config.ComputersConfig, error) {
-	if _, err := r.current(); err != nil {
-		return config.ComputersConfig{}, err
+	// The automatic limit is a local host setting, including before the first account link.
+	if patch.AutomaticLimit == nil || patch.Weight != nil || patch.LoadBalancing != nil ||
+		patch.RunAgents != nil || patch.DistributeSubagents != nil {
+		if _, err := r.current(); err != nil {
+			return config.ComputersConfig{}, err
+		}
 	}
 	if r.patchLocal == nil {
 		return config.ComputersConfig{}, invalidComputerRequest("Local computer settings are unavailable.")

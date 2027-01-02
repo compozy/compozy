@@ -8,6 +8,7 @@ import type {
   SubagentWorkState,
   SubagentWorktreeView,
 } from "../components/subagents/types";
+import { subagentRemoteFields } from "./subagent-remote-payload";
 
 const SUBAGENT_STATUSES: ReadonlySet<string> = new Set<SubagentStatus>([
   "queued",
@@ -114,6 +115,9 @@ function isolationFields(payload: SubagentPayload): Pick<SubagentView, "isolatio
  * The wire → view mapping preserves the daemon creation timestamp for stable ordering.
  */
 export function subagentViewFromPayload(payload: SubagentPayload): SubagentView {
+  const remote = subagentRemoteFields(payload);
+  const waitsForQuota =
+    payload.waiting_for_quota === true || remote.computer?.waiting_for === "quota";
   return {
     id: payload.subagent_id,
     parent_session_id: payload.parent_session_id,
@@ -144,8 +148,9 @@ export function subagentViewFromPayload(payload: SubagentPayload): SubagentView 
     failure_seen: payload.failure_seen === true,
     attention_acknowledgeable: payload.attention_acknowledgeable === true,
     attention_acknowledged: payload.attention_acknowledged === true,
-    waiting_for_quota: payload.waiting_for_quota === true,
-    quota_wait_until: payload.waiting_for_quota === true ? (payload.until ?? null) : null,
+    waiting_for_quota: waitsForQuota,
+    quota_wait_until: waitsForQuota ? (payload.until ?? null) : null,
     ...isolationFields(payload),
+    ...remote,
   };
 }

@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 )
 
 // agentStart tracks the start of an agent for a turn.
 type agentStart struct {
+	activatedAt time.Time
 	// cancel ends the start. It is set while the start runs.
 	cancel context.CancelFunc
 	// survivor is the process of a failed start that its cleanup could not stop.

@@ -15,6 +15,7 @@ import {
   AccountComputersSection,
   AddComputerDialog,
   ComputerDetailsPanel,
+  ComputerProjects,
   ComputersBanners,
   ComputersListSection,
   ComputersThisComputerSection,
@@ -152,12 +153,17 @@ export function ComputersSettingsPage() {
         />
 
         <LoadBalancingSection
+          automaticLimits={view.automaticLimits}
           computers={view.computers}
+          distributeSubagents={view.distributeSubagents}
           enabled={view.loadBalancingEnabled}
+          hostResources={view.hostResources}
           isPending={view.isUpdatingLoadBalancing}
           local={view.local}
+          onChangeAutomaticLimit={view.handleChangeAutomaticLimit}
           onChangeComputerWeight={view.handleChangeComputerWeight}
           onChangeLocalWeight={view.handleChangeLocalWeight}
+          onToggleDistributeSubagents={view.handleToggleDistributeSubagents}
           onToggleEnabled={view.handleToggleLoadBalancing}
         />
       </SettingsPageFrame>
@@ -196,6 +202,7 @@ export function ComputersSettingsPage() {
           }}
           open
           placement="pane"
+          projectsContent={<ComputerProjects computer={view.selectedComputer} />}
           providersError={view.selectedProviders.error}
           providersLoading={view.selectedProviders.isLoading}
           showRouteReorder={false}

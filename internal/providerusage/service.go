@@ -251,13 +251,13 @@ func (s *Manager) Envelope(ctx context.Context, profile string) (Envelope, error
 	if err := s.resolve(ctx, profile); err != nil {
 		return Envelope{}, err
 	}
-	s.fenceRead(ctx, profile)
+	verified := s.fenceRead(ctx, profile)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.envelopeLocked(profile), nil
+	return s.envelopeLocked(profile, verified), nil
 }
 
-func (s *Manager) envelopeLocked(profile string) Envelope {
+func (s *Manager) envelopeLocked(profile string, verified map[*Account]bool) Envelope {
 	p := s.profiles[profile]
 	now := s.options.Clock.Now()
 	result := Envelope{
@@ -282,6 +282,7 @@ func (s *Manager) envelopeLocked(profile string) Envelope {
 			s.changedLocked(p)
 		}
 		snapshot := cloneSnapshot(row.snapshot)
+		snapshot.AccountVerified = snapshot.Status == StatusOK && verified[row.snapshot.Account]
 		snapshot.Refreshing = row.flight != nil && row.target.Status == ""
 		if collector := row.target.Collector(); collector != snapshot.ProviderID &&
 			collector != ProviderProxyCollectorID {
@@ -357,7 +358,7 @@ func (s *Manager) Refresh(ctx context.Context, req RefreshRequest) (Envelope, er
 func (s *Manager) cached(profile string) Envelope {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.envelopeLocked(profile)
+	return s.envelopeLocked(profile, nil)
 }
 
 func (s *Manager) admitFlightsLocked(p *profileState, ids []string, req RefreshRequest) []*flight {

@@ -80,6 +80,66 @@ to deliver:
 [You are working in an isolated worktree on branch run/extract-billing-client-3f9a0c12, based on origin/main. Commit your changes on this branch. To open a pull request, run `compozy worktree deliver`.]
 ```
 
+## Send a spec and receive a report
+
+With [automatic distribution](/docs/sessions/subagents#choose-a-computer-automatically), the next example can run on another computer.
+Set `computer` to `local` to keep the files here.
+Before start, a refusal or transfer failure can send the original commit and files to another eligible computer.
+After a start request, only that computer can run the task. Read status if the answer is missing.
+
+If the starting commit ignores `.compozy/tasks/`, the parent can send this request.
+
+```json
+{
+  "task": "Read the export spec. Write the report in .compozy/tasks/export/qa/report.md.",
+  "isolation": "worktree",
+  "files": [".compozy/tasks/export/spec.md"],
+  "return_files": [".compozy/tasks/export/qa"]
+}
+```
+
+CompozyOS copies the inputs when it receives the request. It searches the session directory, checkout root and project root in order.
+The first match keeps its path relative to its checkout. The setup command runs before installation.
+A different file at the destination stops the start. Names that differ only in case conflict.
+
+Each direction permits 64 paths, 500 regular files and 50 MiB.
+Commit code separately. Exclude links, credentials and agent instructions or configuration.
+Check the contents yourself. A file with an ordinary name can contain secrets.
+
+Missing return paths are optional. The starting commit determines the ignore rules even if the child edits `.gitignore`.
+CompozyOS returns changed inputs and the ignored outputs in `return_files`.
+Committed files travel with the code. Read `file_return.skipped` for exclusions.
+The result lists up to 20 returned names and 20 skipped paths.
+Read the files in `$COMPOZY_HOME/subagents/<subagent_id>/files`. Your checkout stays unchanged.
+Deleting the subagent removes that folder. Oversized outputs stay in the worktree.
+
+## Receive remote results
+
+Use `compozy session subagents show <session-id> <subagent-id>` to inspect the return.
+Git stores committed changes in `refs/compozy/subagents/<subagent-id>`.
+Review `code_return.ref` with `git diff HEAD...<ref>`. The return leaves HEAD, branches, the index and your files unchanged.
+The result counts uncommitted files. They stay in the remote worktree. Only eligible listed files also reach the parent as separate copies.
+CompozyOS removes the private ref and returned folder when you delete the subagent.
+If you delete the parent session, the daemon removes orphaned refs and folders at its next start.
+
+Code and files return independently. The answer still arrives if a transfer fails.
+If the link drops, the return stays pending and resumes automatically on reconnection.
+Only a part with a saved copy has an `expires_at` deadline for a retry.
+Run `compozy session subagents return <session-id> <subagent-id>` before `expires_at` to retry failed parts.
+You have 14 days from settlement. A retry preserves successful parts and sends no additional wake.
+The command shows the accepted parts as `pending`. Use `show` again to see the result.
+The API accepts `POST /api/workspaces/{workspace_id}/subagents/{subagent_id}/return` with status `202`.
+A `409` response indicates `return_expired` or `return_not_needed`.
+For oversized code, increase `session.move.max_bundle_bytes` and restart both daemons before the retry.
+Oversized files stay in the remote worktree and cannot be retried.
+
+In the app, open the subagent from the subagents panel. **Code** shows the commits, the changed files and the ref to copy.
+It also reads **Merges cleanly** or **Conflicts with this checkout**. **Files** shows the returned folder and the reasons for the listed exclusions.
+When a part can be sent again, **Try again** is beside the last day for the retry. A subagent on this computer can also have **Files**.
+
+For a corrective round with a remote prior, omit `base_ref` to use the returned commit.
+If no commit arrived, the call returns `prior_code_not_returned`. An explicit `base_ref` takes precedence.
+
 ## Step 2: Watch the branches on the cards
 
 The three subagents share one group card in the transcript, the same as any subagents started
@@ -261,7 +321,8 @@ Worktrees outlive their subagents. Completed, failed, or canceled — even when 
 the worktree and its branch stay, so no work is lost and you decide when they go. They show up in
 `compozy worktree list` and the Worktrees UI with origin `per_run`.
 
-Remove one with the regular worktree commands once its PR is merged or you no longer need it:
+Run the commands on the computer that ran the subagent. First save any results that you still need from its worktree.
+Remove the worktree after the PR merges or when you no longer need it.
 
 ```bash
 compozy worktree exit extract-billing-client-3f9a0c12 -o json

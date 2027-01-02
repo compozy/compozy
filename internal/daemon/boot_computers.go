@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 
+	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/config"
@@ -54,5 +55,6 @@ func (d *Daemon) bootComputers(ctx context.Context, state *bootState, cleanup *b
 	service = computers.New(ctx, storage, workers.account, workers.cloud, options...)
 	workers.computers = service
 	state.deps.Computers = service
+	state.deps.CreateRegistry = &core.SessionCreateRegistry{}
 	cleanup.add(func(context.Context) error { service.Close(); return nil })
 }

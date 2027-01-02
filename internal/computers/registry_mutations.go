@@ -51,7 +51,7 @@ func (r *Registry) AddFromAccount(ctx context.Context, id remoteproto.ComputerID
 	computer := store.Computer{
 		ID: id, AccountID: s.accountID, Name: info.Name, Enabled: true,
 		Platform: info.Platform, Version: info.Version, TLSRootSHA: info.TLSRootSHA256,
-		Weight: DefaultWeight, Routes: routes, AddedAt: r.clock.Now().UTC(),
+		Weight: ManualOnlyWeight, Routes: routes, AddedAt: r.clock.Now().UTC(),
 	}
 	return s.add(ctx, computer, info.Online && len(routes) > 0)
 }
@@ -66,6 +66,9 @@ func (s *registryScope) add(ctx context.Context, computer store.Computer, connec
 	}
 	if existing := s.entries[computer.ID]; existing != nil {
 		return existing.view, nil
+	}
+	if computer.Name == AutoPlacement {
+		return View{}, invalidComputerRequest("The name auto is reserved for automatic placement.")
 	}
 	if err := s.registry.store.AddComputer(ctx, computer); err != nil {
 		return View{}, err
@@ -134,6 +137,9 @@ func validatePatch(patch *store.ComputerPatch) error {
 		name, ok := remoteproto.NormalizeName(*patch.Name)
 		if !ok {
 			return invalidComputerRequest("Enter a name of 1 to 128 bytes without control characters.")
+		}
+		if name == AutoPlacement {
+			return invalidComputerRequest("The name auto is reserved for automatic placement.")
 		}
 		if name == string(LocalID) {
 			return invalidComputerRequest("The name local is reserved for this computer.")

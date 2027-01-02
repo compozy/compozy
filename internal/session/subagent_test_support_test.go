@@ -252,6 +252,7 @@ func (d *memorySubagents) FinalizeSubagent(
 		return row, false, nil
 	}
 	row.Status = in.Status
+	row.FileReturnJSON = in.FileReturnJSON
 	row.WorkState = in.WorkState
 	if in.WorktreeFacts != nil {
 		wt := row.WorktreeState()

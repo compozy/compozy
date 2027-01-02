@@ -2396,7 +2396,7 @@ func assertSessionCreateMutationSchema(t *testing.T, descriptor toolspkg.Descrip
 		t.Fatalf("%s input schema unmarshal error = %v", descriptor.ID, err)
 	}
 	assertClosedObjectSchema(t, descriptor.ID.String()+" input", input, []string{
-		"agent", "name", "new_worktree", "profile", "result_view", "workspace", "worktree",
+		"agent", "computer", "name", "new_worktree", "profile", "result_view", "workspace", "worktree",
 	})
 	var newWorktree nativeObjectSchema
 	if err := json.Unmarshal(input.Properties["new_worktree"], &newWorktree); err != nil {
@@ -4218,6 +4218,27 @@ func TestSessionWorkLinkDescriptorSchemas(t *testing.T) {
 }
 
 func TestSubagentDescriptorSchemas(t *testing.T) {
+	t.Run("Should require a code when a remote result includes a failure", func(t *testing.T) {
+		t.Parallel()
+		const result = `{
+			"subagent_id":"sub","parent_session_id":"parent","parent_turn_id":"turn","title":"Review",
+			"role":"general","progress":"","child_session_id":null,"origin":"delegated","status":"failed",
+			"work_state":"result_available","depth":1,"isolation":"worktree","result":null,"result_truncated":false,
+			"runtime":{"agent":"reviewer","provider":"codex","model":"writer","reasoning_effort":"","speed":""},
+			"error":"The requested skill review is unavailable on lab.","wait_timed_out":false,"delivery":"pending",
+			"started_at":null,"settled_at":"2026-10-01T00:00:00Z","placement":{"reason":"named","message":"Selected by name."},
+			"computer":{"id":"B","name":"lab","connection":"connected","start":"pending","cancel":"none",
+				"waiting_for":null,"last_contact_at":"2026-10-01T00:00:00Z",
+				"failure":{"code":"skill_unavailable","name":"review"}}
+		}`
+		descriptors := descriptorMap(NativeDescriptors())
+		for _, id := range []toolspkg.ToolID{toolspkg.ToolIDSubagentDelegate, toolspkg.ToolIDSubagentStatus} {
+			d := descriptors[id]
+			assertNativeOutputSchemaAccepts(t, d, result)
+			assertNativeOutputSchemaAccepts(t, d, strings.Replace(result, `,"name":"review"`, "", 1))
+			assertNativeOutputSchemaRejects(t, d, strings.Replace(result, `"code":"skill_unavailable",`, "", 1))
+		}
+	})
 	t.Run("Should retain public validation and idempotency metadata through descriptor conversion", func(t *testing.T) {
 		t.Parallel()
 		for _, descriptor := range subagentDescriptors() {

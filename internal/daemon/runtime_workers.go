@@ -54,6 +54,7 @@ type daemonRuntimeWorkers struct {
 	terminalWindows       *ownedWorkerGroup
 	archivedTerminals     *ownedWorkerGroup
 	credentials           *ownedWorkerGroup
+	delegations           *ownedWorkerGroup
 	sessionMoves          *ownedWorkerGroup
 	sessionStorage        *ownedWorkerGroup
 
@@ -128,6 +129,7 @@ func (w daemonRuntimeWorkers) stop(workers *workerShutdown) {
 // The device registry and remote host use the account identity until they stop.
 func (w daemonRuntimeWorkers) closeAccountServices(ctx context.Context) error {
 	consumers := workerShutdown{ctx: ctx}
+	consumers.owned("stop delegations", "delegations", w.delegations)
 	consumers.owned("stop session move recovery", "session moves", w.sessionMoves)
 	consumers.owned("stop sign-in recovery", "sign-in recovery", w.signInRecovery)
 	consumers.owned("stop phone notifications", mobilePushWorkerLabel, w.pushWorker)

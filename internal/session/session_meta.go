@@ -87,6 +87,7 @@ func (s *Session) metaLocked() store.SessionMeta {
 	meta.EffectiveWorkspaceAccess = s.EffectiveWorkspaceAccess
 	meta.EffectiveSessionApproval = s.EffectiveSessionApproval
 	meta.PermissionRules = append([]store.SessionPermissionRule(nil), s.PermissionRules...)
+	meta.ComputerPlacement = s.computerPlacement
 	meta.StartedBy, meta.CreatorLimits = s.creator.StartedBy, s.creator.Limits
 	meta.InitiatorKind, meta.InitiatorID = s.InitiatorKind, s.InitiatorID
 	meta.SetEffectivePermissions(s.EffectivePermissions)

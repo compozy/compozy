@@ -14,6 +14,7 @@ import (
 const callScopeFieldProfileID = "profile_id"
 
 type dispatchTarget struct {
+	legacyAuto bool
 	computer   ComputerCall
 	remote     *RemoteCaller
 	descriptor Descriptor
@@ -268,10 +269,13 @@ func (r *RuntimeRegistry) applyPreCallHook(
 		return req, nil
 	}
 	hookReq := req
-	if scope.RemoteCaller != nil || req.ApprovedDispatch() {
+	if scope.RemoteCaller != nil || req.ApprovedDispatch() || sourceSelectsComputer(req.ToolID) {
 		hookReq.Input = bytes.Clone(req.Input)
 	}
 	patchedReq, err := r.runPreCallHook(ctx, scope, target, hookReq)
+	if err == nil && sourceSelectsComputer(req.ToolID) {
+		err = checkSessionComputerHook(req, patchedReq)
+	}
 	if err == nil && (scope.RemoteCaller != nil || req.ApprovedDispatch()) &&
 		!bytes.Equal(req.Input, patchedReq.Input) {
 		err = NewToolError(
@@ -337,14 +341,17 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)
 		}
 	}
+	approved := patchedReq.replay
 	patchedReq.replay = nil
 	patchedReq.disposition = nil
 	if target.audit != nil {
 		target.audit.invoked = true
 	}
-	if patchedReq.ForwardComputer != "" && target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {
+	if patchedReq.ForwardComputer != "" && !sourceSelectsComputer(patchedReq.ToolID) &&
+		target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {
 		return r.invokeComputerCall(ctx, scope, target, patchedReq, started)
 	}
+	handlerCtx = r.sessionCreateContext(handlerCtx, scope, target, patchedReq.ToolID, approved)
 	handlerReq := patchedReq
 	handlerReq.operation = nil
 	patchedReq.View, handlerReq.Input = resolveResultView(target.descriptor, patchedReq.Input)
@@ -356,10 +363,8 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	}
 	// Admission snapshots must not escape into handlers that mutate and then read again.
 	providerResult, err := target.handle.Call(handlerCtx, handlerReq)
+	target.observeResult(&providerResult, patchedReq.ForwardComputer, err)
 	patchedReq.operation.observeBackend(providerResult, err)
-	if target.audit != nil {
-		target.audit.semanticError = bytes.Equal(providerResult.Metadata["is_error"], []byte("true"))
-	}
 	if contextError := contextErr(ctx, target.descriptor.ID); contextError != nil && !patchedReq.operation.hasAnswer() {
 		err = contextError
 	}

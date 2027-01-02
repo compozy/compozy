@@ -88,7 +88,7 @@ func (r *Registry) RegisterSSHComputer(
 		item := items[index]
 		_, err = scope.add(ctx, store.Computer{
 			ID: id, AccountID: owner, Name: name, Enabled: true, Platform: item.Platform, Version: item.Version,
-			TLSRootSHA: item.TLSRootSHA256, Weight: DefaultWeight, AddedAt: r.clock.Now().UTC(),
+			TLSRootSHA: item.TLSRootSHA256, Weight: ManualOnlyWeight, AddedAt: r.clock.Now().UTC(),
 			Routes: append(advertisedRoutes(item), route),
 		}, true)
 		if err != nil {

@@ -2590,6 +2590,29 @@ func TestNormalizeListQueryFinishedAutomationScope(t *testing.T) {
 
 func TestSessionMatchesListQuery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep live remote subagents when the list hides local subagents", func(t *testing.T) {
+		t.Parallel()
+		q := ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, Subagents: "exclude"}
+		row := &Info{
+			ID:    "remote",
+			Type:  SessionTypeSpawned,
+			State: StateActive,
+			Lineage: &store.SessionLineage{
+				Kind:          store.LineageKindSpawn,
+				RootSessionID: "remote",
+				SpawnDepth:    1,
+				SpawnRole:     store.SubagentSpawnRole,
+			},
+			StartedBy: store.SessionStartedBy{Kind: "computer", ComputerID: "source"},
+		}
+		if !sessionMatchesListQuery(row, &q, benchmarkSessionTime) {
+			t.Fatal("remote subagent disappeared")
+		}
+		row.StartedBy.Kind = "session"
+		if sessionMatchesListQuery(row, &q, benchmarkSessionTime) {
+			t.Fatal("local subagent appeared")
+		}
+	})
 
 	base := &Info{
 		ID:          "sess-visible",

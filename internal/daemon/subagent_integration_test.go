@@ -30,7 +30,9 @@ import (
 	compozycontract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	looppkg "github.com/compozy/compozy/internal/loop"
@@ -1922,6 +1924,7 @@ func TestSubagentRecoveryDaemonIntegration(t *testing.T) {
 // IT-022: an executed pre-create hook denies before a session exists and removes the reservation.
 // Owner: daemon integration; verifies the real hook executor, service and database boundary together.
 func TestSubagentHookDaemonIntegration(t *testing.T) {
+	t.Run("Should use the selected computer for spawn policy and worktree identity", subagentPlacementHooks)
 	t.Run("Should complete a real async settled hook after dispatch returns", func(t *testing.T) {
 		capture := filepath.Join(t.TempDir(), "settled.json")
 		script := writeDaemonHookScript(t, t.TempDir(), "settled.sh",
@@ -1968,7 +1971,7 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 			t,
 			t.TempDir(),
 			"deny.sh",
-			"#!/bin/sh\ncat > \"$1\"\nprintf '%s\\n' '{\"deny\":true,\"deny_reason\":\"fixture policy\"}'\n",
+			"#!/bin/sh\ncat > \"$1\"\nprintf x >> \"$1.count\"\nprintf '%s\\n' '{\"deny\":true,\"deny_reason\":\"fixture policy\"}'\n",
 		)
 		d, manager, workspace := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
 			cfg.Hooks.Declarations = append(
@@ -1982,6 +1985,7 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 				},
 			)
 		})
+		peer := bindSpawnPlacement(t, d, manager, workspace, true)
 		_, caller := startSubagentIntegrationParent(t, manager, workspace)
 		_, err := d.SubagentService().
 			Delegate(t.Context(), session.SubagentRequest{Caller: caller, Task: "child work", Title: "Denied"})
@@ -1989,6 +1993,22 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 		if !errors.Is(err, session.ErrSubagentCapabilityDenied) || !typed ||
 			denial.Code != "capability_denied" || denial.Message != "fixture policy" || err.Error() != "fixture policy" {
 			t.Fatal(err)
+		}
+		caller.ToolCallID = "denied-remote"
+		for range 2 {
+			_, err := d.SubagentService().Delegate(t.Context(), session.SubagentRequest{
+				Caller: caller, Task: "child work", Title: "Denied", Isolation: session.SubagentIsolationWorktree,
+				Computer: spawnPeerID, Remote: spawnTarget(t, true),
+			})
+			if !errors.Is(err, session.ErrSubagentCapabilityDenied) || err.Error() != "fixture policy" {
+				t.Fatal(err)
+			}
+		}
+		if peer.grant.Load() != nil || peer.probes != 2 {
+			t.Fatal("expected two placement attempts without remote admission")
+		}
+		if calls, err := os.ReadFile(capture + ".count"); err != nil || string(calls) != "xx" {
+			t.Fatalf("expected one local decision and one remote decision, got %q, %v", calls, err)
 		}
 		page, err := d.SubagentService().
 			List(t.Context(), store.SubagentListQuery{WorkspaceID: workspace, ParentSessionID: caller.SessionID, Limit: 10})
@@ -2003,14 +2023,342 @@ func TestSubagentHookDaemonIntegration(t *testing.T) {
 		if err := json.Unmarshal(data, &payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload.Subagent == nil || payload.Subagent.Title != "Denied" || payload.Subagent.TaskChars != 10 {
+		if payload.Subagent == nil || payload.Subagent.Isolation != session.SubagentIsolationWorktree ||
+			payload.Subagent.Title != "Denied" ||
+			payload.Subagent.TaskChars != 10 {
 			t.Fatal(payload)
 		}
 	})
 }
 
+const (
+	spawnOriginal    = "subagent-test"
+	spawnPeerID      = "spawn-peer"
+	spawnReplacement = "spawn-reviewer"
+)
+
+type spawnPlacementPeer struct {
+	grant  atomic.Pointer[delegation.Grant]
+	probes int
+}
+
+func (p *spawnPlacementPeer) Send(
+	_ context.Context,
+	target, op string,
+	call *delegation.Call,
+	_ string,
+) (delegation.Answer, error) {
+	if target != spawnPeerID || op != "admit" || call.Admission == nil {
+		return delegation.Answer{}, fmt.Errorf("unexpected delegation to %q with operation %q", target, op)
+	}
+	p.grant.Store(&call.Admission.Grant)
+	// Auto returns to the local queue. A named request settles on the source.
+	return delegation.Answer{Refusal: string(computers.AutomaticLimitReached)}, nil
+}
+
+func spawnTarget(t *testing.T, named bool) *session.RemoteTarget {
+	t.Helper()
+	var d computers.PlacementDecision
+	if named {
+		d.Chosen = computers.PlacementCandidate{ComputerID: spawnPeerID, Name: "Peer"}
+		d.Reason = delegation.Named
+	}
+	target, err := delegation.NewRemoteTarget(d, store.DefaultProfileID, "", named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return target
+}
+
+func bindSpawnPlacement(
+	t *testing.T,
+	d *Daemon,
+	m *session.Manager,
+	workspace string,
+	remote bool,
+) *spawnPlacementPeer {
+	t.Helper()
+	project, err := d.workspaceResolver.Resolve(t.Context(), workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, err := worktree.NewRealGitRunner(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "base"},
+		{"remote", "add", "origin", "https://example.org/team/spawn.git"},
+		{"update-ref", "refs/remotes/origin/main", "HEAD"},
+	} {
+		if _, stderr, err := runner.Run(t.Context(), project.RootDir, args...); err != nil {
+			t.Fatal(err, stderr)
+		}
+	}
+	peer := &spawnPlacementPeer{}
+	roster := d.SubagentService().(session.RemoteRoster)
+	roster.BindRemote(&delegation.Source{
+		DB:      d.registry.(delegation.Journals),
+		Parents: m,
+		Slots:   m,
+		Trees:   d.worktrees,
+		Roster:  roster,
+		Now:     time.Now,
+		Home:    d.homePaths.HomeDir,
+		Client:  peer,
+		Reach:   func(context.Context, *session.Info, string) bool { return true },
+		Probe: func(_ context.Context, _ *delegation.Grant, _ *delegation.Request, choice *computers.PlacementDecision, _ string, _ func(string) bool) error {
+			peer.probes++
+			candidates := []computers.PlacementCandidate{
+				{ComputerID: computers.LocalID, Name: "Here", WorkspaceID: workspace, Preference: 50, Limit: 4},
+			}
+			if remote {
+				candidates = append(
+					candidates,
+					computers.PlacementCandidate{
+						ComputerID:  spawnPeerID,
+						Name:        "Peer",
+						WorkspaceID: workspace,
+						Preference:  100,
+						Limit:       4,
+					},
+				)
+			}
+			selected, err := computers.SelectPlacement(candidates)
+			*choice = selected
+			return err
+		},
+	})
+	return peer
+}
+
+func subagentPlacementHooks(t *testing.T) {
+	for _, tc := range []struct {
+		name, folders                string
+		remote, named, replace, sent bool
+		later                        bool
+	}{
+		{name: "local winner", replace: true},
+		{name: "return to local", remote: true, sent: true},
+		{name: "folder limit", remote: true, folders: `,"workspace_paths":[]`},
+		{name: "folder limit before a tool limit", remote: true, later: true, folders: `,"workspace_paths":[]`},
+		{name: "remote grant", remote: true, named: true, sent: true},
+		{name: "automatic replacement", remote: true, replace: true},
+		{name: "named replacement", remote: true, named: true, replace: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := filepath.Join(t.TempDir(), "spawn.jsonl")
+			script := writeDaemonHookScript(t, t.TempDir(), "spawn.sh", `#!/bin/sh
+payload=$(cat)
+printf '%s\n' "$payload" >> "$1"
+if [ "$2" = true ] || printf '%s' "$payload" | grep -q '"worktree_id"'; then
+    printf '{"agent_name":"%s"}\n' "$3"
+else
+    printf '{"child_permissions":{"tools":[]%s}}\n' "$4"
+fi
+`)
+			d, manager, ws := newSubagentDaemonWithSetup(t, func(cfg *compozyconfig.Config) {
+				cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
+					Name: "check-placement", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
+					Command: script, Args: []string{capture, fmt.Sprint(tc.replace), spawnReplacement, tc.folders},
+				})
+				if tc.later {
+					// Hooks with the same source and priority run in name order.
+					cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
+						Name: "limit-tools", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
+						Command: writeDaemonHookScript(t, t.TempDir(), "tools.sh", `#!/bin/sh
+if grep -q '"worktree_id"'; then
+    printf '{}\n'
+else
+    printf '{"child_permissions":{"tools":[]}}\n'
+fi
+`),
+					})
+				}
+			}, "", func(d *Daemon) {
+				_, err := acpmock.Register(d.homePaths, acpmock.RegisterOptions{
+					FixturePath:  filepath.Join(d.homePaths.HomeDir, "subagents-fixture.json"),
+					FixtureAgent: spawnOriginal, AgentName: spawnReplacement, ProviderName: acpmock.ProviderName,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+			peer := bindSpawnPlacement(t, d, manager, ws, tc.remote)
+			_, caller := startSubagentIntegrationParent(t, manager, ws)
+			req := session.SubagentRequest{
+				Caller:    caller,
+				Task:      "child work",
+				Title:     tc.name,
+				Target:    session.SubagentTarget{Agent: spawnOriginal},
+				Isolation: session.SubagentIsolationWorktree,
+				Remote:    spawnTarget(t, tc.named),
+				Mode:      session.SubagentModeWait,
+				Timeout:   20 * time.Second,
+			}
+			if tc.named {
+				req.Computer = spawnPeerID
+			}
+			row, err := d.SubagentService().Delegate(t.Context(), req)
+			if tc.named && tc.replace {
+				if !errors.Is(err, session.ErrSubagentCapabilityDenied) {
+					t.Fatal(err)
+				}
+			} else if err != nil || row.WaitTimedOut {
+				t.Fatal(row, err)
+			}
+			g := peer.grant.Load()
+			if peer.probes != 1 || (g != nil) != tc.sent {
+				t.Fatal(peer.probes, g)
+			}
+			if g != nil && (g.Tools.Mode != store.PermissionList || len(g.Tools.Names) != 0) {
+				t.Fatalf("expected a narrowed grant at admission, got %+v", g)
+			}
+			var ids []string
+			if tc.remote {
+				ids = append(ids, "")
+			}
+			if !tc.named {
+				ids = append(ids, localSpawnWorktree(t, manager, &row, tc.sent))
+			}
+			assertSpawnWorktrees(t, capture, ids)
+		})
+	}
+}
+
+func localSpawnWorktree(t *testing.T, manager *session.Manager, row *session.Subagent, fallback bool) string {
+	t.Helper()
+	if row.ChildSessionID == nil || row.Status != store.SubagentStatusCompleted || row.RemoteJSON != "" {
+		t.Fatal(row)
+	}
+	child, err := manager.StoredStatus(t.Context(), *row.ChildSessionID)
+	if err != nil || child.AgentName != spawnReplacement || child.WorktreeID == "" ||
+		child.WorktreeID != row.WorktreeState().ID {
+		t.Fatal(child, err)
+	}
+	if fallback {
+		policy := child.Lineage.PermissionPolicy.Thaw()
+		if policy.ToolsMode != store.PermissionList || len(policy.Tools) != 0 {
+			t.Fatalf("fallback lost the source hook restriction: %+v", policy)
+		}
+	}
+	return child.WorktreeID
+}
+
+func assertSpawnWorktrees(t *testing.T, capture string, ids []string) {
+	t.Helper()
+	data, err := os.ReadFile(capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := jsonv1.NewDecoder(bytes.NewReader(data))
+	for _, id := range ids {
+		var payload hookspkg.SpawnPreCreatePayload
+		if err := decoder.Decode(
+			&payload,
+		); err != nil || payload.Subagent == nil || payload.Subagent.WorktreeID != id ||
+			payload.AgentName != spawnOriginal {
+			t.Fatalf("expected worktree %q, got %+v, %v", id, payload, err)
+		}
+	}
+	if err := decoder.Decode(&jsonv1.RawMessage{}); !errors.Is(err, io.EOF) {
+		t.Fatalf("unexpected additional spawn decision: %s", data)
+	}
+}
+
 // IT-015: descendants wake only their immediate parent; an idle child waits for its own live work.
 func TestSubagentRecursiveDaemonIntegration(t *testing.T) {
+	t.Run("Should allow an isolated grandchild when distribution has only this computer R13", func(t *testing.T) {
+		ctx := t.Context()
+		settings := compozyconfig.DefaultComputersConfig()
+		settings.LoadBalancing, settings.DistributeSubagents = true, true
+		capture := filepath.Join(t.TempDir(), "decisions")
+		script := writeDaemonHookScript(t, t.TempDir(), "restrict.sh", `#!/bin/sh
+if grep -q 'Grandchild'; then
+    printf x >> "$1"
+    printf '%s\n' '{"child_permissions":{"tools":[]}}'
+else
+    printf '%s\n' '{}'
+fi
+`)
+		d, manager, ws := newSubagentDaemonConfigured(t, func(cfg *compozyconfig.Config) {
+			cfg.Computers = settings
+			cfg.Hooks.Declarations = append(cfg.Hooks.Declarations, hookspkg.HookDecl{
+				Name: "restrict-grandchild", Event: hookspkg.HookSpawnPreCreate, Mode: hookspkg.HookModeSync,
+				Command: script, Args: []string{capture},
+			})
+		})
+		roster := d.SubagentService().(session.RemoteRoster)
+		placement := &delegation.Source{
+			DB:      d.registry.(delegation.Journals),
+			Parents: manager,
+			Trees:   d.worktrees,
+			Slots:   manager,
+			Roster:  roster,
+			Now:     time.Now,
+			Reach:   func(context.Context, *session.Info, string) bool { return false },
+		}
+		roster.BindRemote(placement)
+		project, err := d.workspaceResolver.Resolve(ctx, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runner, err := worktree.NewRealGitRunner(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-m", "base"}} {
+			if _, stderr, err := runner.Run(ctx, project.RootDir, args...); err != nil {
+				t.Fatal(err, stderr)
+			}
+		}
+		_, caller := startSubagentIntegrationParent(t, manager, ws)
+		child, err := d.SubagentService().
+			Delegate(ctx, session.SubagentRequest{Caller: caller, Task: "hold parent", Title: "Child"})
+		if err != nil || child.ChildSessionID == nil {
+			t.Fatal(child, err)
+		}
+		active, ok := manager.Get(*child.ChildSessionID)
+		if !ok {
+			t.Fatal("missing child")
+		}
+		n := daemonNativeTools{
+			deps: &daemonNativeToolsDeps{
+				Sessions:  manager,
+				Computers: func() core.ComputersService { return &distributionSettings{settings: settings} },
+			},
+		}
+		scope := toolspkg.Scope{SessionID: active.ID, WorkspaceID: ws, ProfileID: store.DefaultProfileID}
+		req := session.SubagentRequest{
+			Caller: session.SubagentCaller{
+				WorkspaceID: ws,
+				SessionID:   active.ID,
+				TurnID:      active.CurrentTurnID(),
+				ToolCallID:  "grandchild",
+			},
+			Task:      "isolated child work",
+			Title:     "Grandchild",
+			Isolation: "worktree",
+		}
+		req.Place = func(ctx context.Context, r *session.SubagentRequest) error { return n.placeSubagent(ctx, scope, r) }
+		grand, err := d.SubagentService().Delegate(ctx, req)
+		if err != nil || grand.Depth != 2 || grand.ChildSessionID == nil || grand.WorktreeState().ID == "" ||
+			grand.PlacementJSON == "" {
+			t.Fatal(grand, err)
+		}
+		if calls, err := os.ReadFile(capture); err != nil || string(calls) != "x" {
+			t.Fatalf("spawn decisions %q, %v", calls, err)
+		}
+		info, err := manager.StoredStatus(ctx, *grand.ChildSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy := info.Lineage.PermissionPolicy.Thaw()
+		if policy.ToolsMode != store.PermissionList || len(policy.Tools) != 0 {
+			t.Fatal(policy)
+		}
+	})
 	t.Run("Should wake each immediate parent in order", func(t *testing.T) {
 		d, manager, workspace := newSubagentDaemonIntegration(t)
 		_, caller := startSubagentIntegrationParent(t, manager, workspace)

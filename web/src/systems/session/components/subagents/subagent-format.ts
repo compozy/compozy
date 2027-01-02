@@ -3,18 +3,18 @@ import * as statusCopy from "@compozy/i18n/messages/session_status";
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
+import { subagentErrorText } from "../../lib/subagent-error-text";
 import { quotaWaitWord } from "../../lib/session-quota-wait";
 import {
   subagentCountLabel,
-  subagentsNeedYouLabel,
   subagentStateCountsLabel,
   type SubagentStateCounts,
 } from "./subagent-count-copy";
+import { subagentRemoteState } from "./subagent-remote-state";
 import type { SubagentView } from "./types";
 import {
-  type SubagentDotSignal,
-  subagentDot,
   isSubagentLive,
+  isSubagentOffline,
   isSubagentStoppable,
   subagentWaitsForQuota,
 } from "./subagent-status";
@@ -23,6 +23,7 @@ export {
   type SubagentDotSignal,
   subagentDot,
   isSubagentLive,
+  isSubagentOffline,
   isSubagentStoppable,
   subagentWaitsForQuota,
 } from "./subagent-status";
@@ -58,7 +59,10 @@ export interface SubagentCardLines {
  * failed → the error's first line in danger; canceled or interrupted → the
  * result (or last progress). The status word lives in the trail, never here.
  */
-export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
+export function subagentCardLines(
+  subagent: SubagentView,
+  locale: Locale = getLocale()
+): SubagentCardLines {
   // The last progress is from before the refusal. The trail says that the subagent waits.
   if (subagentWaitsForQuota(subagent)) return { lineTwo: "", lineTwoTone: "default" };
   // A resumed child is working on a later message. The delegation's frozen
@@ -71,7 +75,7 @@ export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
   if (isSubagentLive(subagent.status)) {
     text = firstLine(subagent.progress);
   } else if (failed) {
-    text = firstLine(subagent.error) || firstLine(subagent.result_preview);
+    text = firstLine(subagentErrorText(subagent, locale)) || firstLine(subagent.result_preview);
   } else if (subagent.status === "completed") {
     text = firstLine(subagent.result_preview);
   } else {
@@ -98,7 +102,7 @@ export type SubagentElapsedClock =
 /**
  * Elapsed source (UT-W06): server `started_at` to `settled_at`. A live row
  * ticks; a stale row (stream not confirmed since reconnect) freezes at its last
- * server `updated_at` instead of ticking.
+ * server `updated_at` instead of ticking, and a row of an offline computer at the last contact.
  */
 export function subagentElapsedClock(
   subagent: SubagentView,
@@ -109,6 +113,13 @@ export function subagentElapsedClock(
   const settledMs = parseMs(subagent.settled_at);
   if (settledMs !== null) return { kind: "frozen", ms: settledMs - startMs };
   if (!isSubagentLive(subagent.status)) return { kind: "none" };
+  const { computer } = subagent;
+  if (computer && computer.connection !== "connected") {
+    const contactMs = parseMs(computer.last_contact_at);
+    return contactMs === null || contactMs < startMs
+      ? { kind: "none" }
+      : { kind: "frozen", ms: contactMs - startMs };
+  }
   if (options.stale) {
     const updatedMs = parseMs(subagent.updated_at);
     return updatedMs === null ? { kind: "none" } : { kind: "frozen", ms: updatedMs - startMs };
@@ -116,8 +127,11 @@ export function subagentElapsedClock(
   return { kind: "ticking", startMs };
 }
 
-/** Word ink: `live` for work in flight, `attention` for needs-you, `settled` for finished rows. */
-export type SubagentDisplayTone = "live" | "attention" | "destructive" | "settled";
+/**
+ * Word ink: `live` for work in flight, `attention` for needs-you, `settled` for finished rows, and
+ * `unconfirmed` for work on another computer whose present state is not known.
+ */
+export type SubagentDisplayTone = "live" | "attention" | "destructive" | "settled" | "unconfirmed";
 
 /** One row's status, shared by every subagent surface (sidebar, roster, card, hover, group). */
 export interface SubagentDisplay {
@@ -126,6 +140,8 @@ export interface SubagentDisplay {
   tone: SubagentDisplayTone;
   /** Finished without needing anyone (Done, Idle, Canceled, Interrupted): the title dims. */
   settled: boolean;
+  /** The glyph does not move: nothing confirms that the work goes on. */
+  still: boolean;
   /** The trail's clock: ticking while Working, frozen once Done, otherwise none. */
   clock: SubagentElapsedClock;
 }
@@ -138,16 +154,37 @@ const display = (
   word: string,
   tone: SubagentDisplayTone,
   clock: SubagentElapsedClock = NO_CLOCK
-): SubagentDisplay => ({ glyph, word, tone, settled: tone === "settled", clock });
+): SubagentDisplay => ({
+  glyph,
+  word,
+  tone,
+  settled: tone === "settled",
+  still: tone === "unconfirmed",
+  clock,
+});
 
 /**
  * The one derived display state, in the session `StateGlyph` vocabulary for native and delegated
  * rows alike. A settled child that resumed reads Working; a delivered one gone quiet reads Idle.
+ * For a subagent on another computer, the state of that computer comes before the state of the child.
  */
 export function subagentDisplay(
   subagent: SubagentView,
   options: { stale?: boolean; now?: number } = {},
   locale: Locale = getLocale()
+): SubagentDisplay {
+  const remote = subagentRemoteState(subagent, options.now ?? Date.now(), locale);
+  const shown = remote
+    ? display(remote.glyph, remote.word, remote.tone)
+    : subagentOwnDisplay(subagent, options, locale);
+  return options.stale ? { ...shown, still: true } : shown;
+}
+
+/** The state of the child itself. */
+function subagentOwnDisplay(
+  subagent: SubagentView,
+  options: { stale?: boolean; now?: number },
+  locale: Locale
 ): SubagentDisplay {
   const { status } = subagent;
   if (subagent.attention_acknowledged)
@@ -239,7 +276,7 @@ export function subagentGroupClock(
     if (startMs === null) return { kind: "none" };
     firstStart = Math.min(firstStart, startMs);
     if (isSubagentLive(subagent.status)) {
-      if (options.stale) return { kind: "none" };
+      if (options.stale || isSubagentOffline(subagent)) return { kind: "none" };
       live = true;
       continue;
     }
@@ -279,12 +316,14 @@ export function subagentGroupSummary(
     failed: 0,
     canceled: 0,
     interrupted: 0,
+    offline: 0,
   };
   let failing = false;
   for (const subagent of subagents) {
     const { glyph } = subagentDisplay(subagent, undefined, locale);
     failing ||= glyph === "failed";
-    if (glyph === "attention") counts.waiting += 1;
+    if (isSubagentOffline(subagent)) counts.offline += 1;
+    else if (glyph === "attention") counts.waiting += 1;
     else if (subagent.status === "failed" && (glyph === "failed" || glyph === "stopped"))
       counts.failed += 1;
     else if (glyph === "done" || glyph === "idle") counts.done += 1;
@@ -292,7 +331,7 @@ export function subagentGroupSummary(
       counts[subagent.status === "canceled" ? "canceled" : "interrupted"] += 1;
     else counts.working += 1;
   }
-  const live = counts.working + counts.waiting > 0;
+  const live = counts.working + counts.waiting + counts.offline > 0;
   return {
     label: subagentCountLabel(subagents.length, locale),
     summary: subagentStateCountsLabel(counts, locale),
@@ -398,103 +437,9 @@ export function subagentCounts(
 ): SubagentCounts {
   const counts: SubagentCounts = { live: 0, total: subagents.length, failed: 0, attention: 0 };
   for (const { tone } of subagents.map(subagent => subagentDisplay(subagent, undefined, locale))) {
-    if (tone === "live" || tone === "attention") counts.live += 1;
+    if (tone !== "settled" && tone !== "destructive") counts.live += 1;
     if (tone === "attention") counts.attention += 1;
     if (tone === "destructive") counts.failed += 1;
   }
   return counts;
-}
-
-export interface SubagentChipState {
-  glyph: StateGlyphState;
-  text: string;
-  ariaLabel: string;
-}
-
-/**
- * Sidebar chip (UT-W17): hidden once everything settled without a failure or
- * pending attention. Glyph by urgency — attention > failed > running, with
- * `delegated` replacing running while the parent has no running turn. Text is
- * `live/total` while anything is live, else the total alone.
- */
-export function subagentChipState(
-  counts: SubagentCounts,
-  parentTurnRunning: boolean,
-  locale: Locale = getLocale()
-): SubagentChipState | null {
-  const { live, total, failed, attention } = counts;
-  if (total === 0 || (live === 0 && failed === 0 && attention === 0)) return null;
-  const glyph: StateGlyphState =
-    attention > 0
-      ? "attention"
-      : failed > 0
-        ? "failed"
-        : parentTurnRunning
-          ? "running"
-          : "delegated";
-  if (live > 0) {
-    return {
-      glyph,
-      text: `${live}/${total}`,
-      // COPY.md "Subagent Terms" fixes this label; the attention glyph carries "needs you".
-      ariaLabel: m.session_subagents_running_of_subagents(
-        { live, subagents: subagentCountLabel(total, locale) },
-        { locale }
-      ),
-    };
-  }
-  return {
-    glyph,
-    text: String(total),
-    ariaLabel: m.session_subagents_subagents_with_failures(
-      { subagents: subagentCountLabel(total, locale), failed },
-      { locale }
-    ),
-  };
-}
-
-export interface SubagentComposerSignal {
-  /** `idle` while nothing runs; `attention` when a live subagent needs you. */
-  state: "idle" | "running" | "attention";
-  /** The live dot on the subagents icon, as on a subagent's avatar; `null` while nothing runs. */
-  dot: SubagentDotSignal | null;
-  /** Live subagents beside the icon; `null` while nothing runs. */
-  count: number | null;
-  ariaLabel: string;
-}
-
-/**
- * Composer control: a quiet icon until a subagent runs, then the avatar's live
- * dot (running pulses; one that needs you takes the accent) and the live count.
- * Failures stay in the popover: the control reports activity, not history.
- */
-export function subagentComposerSignal(
-  counts: SubagentCounts,
-  failed = false,
-  locale: Locale = getLocale()
-): SubagentComposerSignal {
-  const { live, total, attention } = counts;
-  if (live === 0) {
-    // A failed read leaves the roster unknown, not empty.
-    const idle =
-      total === 0
-        ? m.session_subagents_subagents_none_yet({}, { locale })
-        : m.session_subagents_subagents_none_running({}, { locale });
-    return {
-      state: "idle",
-      dot: null,
-      count: null,
-      ariaLabel: failed ? m.session_subagents_subagents_couldnt_load({}, { locale }) : idle,
-    };
-  }
-  const needsYou = attention > 0 ? `, ${subagentsNeedYouLabel(attention, locale)}` : "";
-  return {
-    state: attention > 0 ? "attention" : "running",
-    dot: subagentDot(attention > 0 ? "waiting" : "running"),
-    count: live,
-    ariaLabel: m.session_subagents_subagents_live_running_needs_you(
-      { live, needs_you: needsYou },
-      { locale }
-    ),
-  };
 }

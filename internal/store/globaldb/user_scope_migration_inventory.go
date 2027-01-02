@@ -42,6 +42,8 @@ var userScopeMigrationInventory = []string{
 	"token_usage_daily",
 	"session_subagent_wakes",
 	"session_subagents",
+	// Remote delegations are created after the User-scope migration and keep the workspace that runs the work.
+	"remote_delegations",
 	"session_prompt_reply_watches",
 	"session_folders",
 	"session_placements",

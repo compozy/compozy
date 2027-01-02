@@ -908,7 +908,9 @@ agent_name = "general"
 [computers]
 local_run_agents = true
 load_balancing = false
+distribute_subagents = false
 local_load_balancing_weight = 50
+automatic_limit = 0
 ```
 
 ## `[daemon]`
@@ -1873,6 +1875,10 @@ Invalid values fail config validation with messages such as
 `session.move.phase_timeout must be between 1m and 15m` or
 `session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
 changes are `restart-required`.
+
+Remote subagents use `session.move.max_bundle_bytes` for Git transfers and `session.move.phase_timeout` for each transfer.
+Set the bundle limit on both computers. Restart both daemons after a change.
+The retry window is 14 days from settlement, independent of `session.move.retention`.
 
 ## `[agents.soul]`
 
@@ -3396,13 +3402,27 @@ If you do not recognize a device, open **Vault → 1Password** before you contin
 
 ## `[computers]`
 
-These keys apply live from the installation's global `config.toml`.
+These keys apply immediately from the installation's global `config.toml`. Use `--scope user` in the CLI.
 
 | Field                         | Default | Behavior                                                                                                                                        |
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `local_run_agents`            | `true`  | Set to `false` after adding a remote computer to turn off new local sessions, Loop runs, and automation runs. Existing records remain readable. |
 | `load_balancing`              | `false` | Enable Auto placement for new sessions in a project that has a Git origin.                                                                      |
+| `distribute_subagents`        | `false` | With `load_balancing` on, distribute subagents that have their own worktree. Changes apply to the next delegation without a restart.            |
 | `local_load_balancing_weight` | `50`    | Use `100` for Prefer, `50` for Normal, `25` for Less often, or `0` for Manual only.                                                             |
+| `automatic_limit`             | `0`     | Set the automatic limit for this computer from `1` to `100`. Use `0` for the calculated limit.                                                  |
+
+The daemon divides the logical CPU count by two. It also subtracts 4 GiB from total memory and divides the remaining GiB by two.
+It rounds both results down and uses the lower value, between 1 and 12. If memory is unknown, only the CPU count applies.
+A positive `limits.max_concurrent_agents` caps both the calculated and configured limits. Changes to `automatic_limit` apply immediately.
+
+**Enable load balancing** makes Auto available for sessions. It also permits an explicit `computer: "auto"` for a subagent.
+Enable **Use other computers for subagents** to [select a computer automatically](/docs/sessions/subagents#choose-a-computer-automatically) when the caller omits `computer`.
+Turning off load balancing hides the second switch and preserves its value.
+
+At equal preference, Auto uses this computer while it has free slots.
+If all candidates are full, the session enters the normal queue. A named computer also uses its normal queue.
+Run `compozy computer placement --workspace <name-or-id>` before you create the session.
 
 Manage a linked computer's weight through its controller entry. See [Place new sessions automatically](/docs/computers/controller#place-new-sessions-automatically).
 

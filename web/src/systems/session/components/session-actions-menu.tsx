@@ -32,6 +32,7 @@ import type { UseSessionTopbarSlotInput } from "../hooks/session-topbar-actions"
 import { sessionHasFileRoot } from "../lib/session-file-root";
 import { copySessionText } from "../lib/session-copy";
 import { sessionMenuActions } from "../lib/session-menu-actions";
+import { sessionPlacementView } from "../lib/session-placement";
 import { sessionProcessPorts, sessionRunningProcesses } from "../lib/session-processes";
 import { AlwaysOnAgentMenu } from "./always-on/always-on-agent-menu";
 import { SessionMarkSeenAction } from "./session-mark-seen-action";
@@ -61,17 +62,33 @@ interface SessionActionsMenuProps {
   prNumber?: number;
 }
 
-function SessionDetails({
+type SessionDetailsProps = Pick<
+  SessionActionsMenuProps,
+  "input" | "title" | "project" | "agent" | "computer" | "linkedWork"
+>;
+
+function DetailsRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="col-span-full grid grid-cols-subgrid items-center">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 wrap-anywhere">{children}</dd>
+    </div>
+  );
+}
+
+/** The **Session details** sheet: the parts that the topbar clips, and why Auto chose the computer. */
+export function SessionDetails({
   input,
   title,
   project,
   agent,
   computer,
   linkedWork,
-}: SessionActionsMenuProps) {
+}: SessionDetailsProps) {
   const locale = useLocale();
 
   const { session, origin } = input;
+  const placement = sessionPlacementView(session.placement, locale);
   return (
     <SheetContent side="right" className="w-full gap-0 sm:max-w-sm" aria-describedby={undefined}>
       <SheetHeader className="border-b border-line">
@@ -80,22 +97,40 @@ function SessionDetails({
       <div className="flex min-h-0 flex-col divide-y divide-line overflow-y-auto text-small-body">
         <section className="flex flex-col gap-3 p-4">
           <p className="text-body font-medium wrap-anywhere">{title}</p>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3">
-            <dt className="text-muted-foreground">
-              {session.workspace_id
-                ? m.composer_project({}, { locale })
-                : m.composer_scope({}, { locale })}
-            </dt>
-            <dd className="wrap-anywhere">{project}</dd>
-            <dt className="text-muted-foreground">{m.composer_agent({}, { locale })}</dt>
-            <dd className="flex min-w-0 flex-col items-start gap-1 wrap-anywhere">
-              {agent}
-              {origin && (
-                <SessionOriginPill origin={origin} onOpenSource={input.onOpenOriginSource} />
-              )}
-            </dd>
-            <dt className="text-muted-foreground">{m.composer_computer({}, { locale })}</dt>
-            <dd className="min-w-0 wrap-anywhere">{computer}</dd>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-3">
+            <DetailsRow
+              label={
+                session.workspace_id
+                  ? m.composer_project({}, { locale })
+                  : m.composer_scope({}, { locale })
+              }
+            >
+              {project}
+            </DetailsRow>
+            <DetailsRow label={m.composer_agent({}, { locale })}>
+              <span className="flex min-w-0 flex-col items-start gap-1">
+                {agent}
+                {origin && (
+                  <SessionOriginPill origin={origin} onOpenSource={input.onOpenOriginSource} />
+                )}
+              </span>
+            </DetailsRow>
+            <DetailsRow label={m.composer_computer({}, { locale })}>{computer}</DetailsRow>
+            {placement && (
+              <div className="col-span-full flex flex-col gap-1" data-testid="ledger-placement">
+                <dt className="text-muted-foreground">{placement.label}</dt>
+                <dd className="wrap-anywhere">{placement.reason}</dd>
+                {placement.details && (
+                  <dd
+                    className="text-eyebrow wrap-anywhere text-muted-foreground"
+                    data-testid="ledger-placement-details"
+                    title={placement.detailsTitle}
+                  >
+                    {placement.details}
+                  </dd>
+                )}
+              </div>
+            )}
           </dl>
         </section>
         <WorkDetails input={input} linkedWork={linkedWork} />

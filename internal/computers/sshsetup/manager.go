@@ -129,7 +129,7 @@ func (m *Manager) Start(ctx context.Context, req Request) (string, error) {
 		return "", err
 	}
 	name := cmp.Or(strings.TrimSpace(req.Name), t.Alias)
-	if name == "local" {
+	if name == "local" || name == "auto" {
 		return "", invalidSSHRequest()
 	}
 	return m.start(ctx, identity, &installation, store.ComputerSSHSetup{

@@ -121,6 +121,7 @@ func (n *daemonNativeTools) subagentCapabilities(
 	if err != nil {
 		return subagentFailure(err, "")
 	}
+	n.distributionCapabilities(ctx, scope, &result)
 	return subagentCapabilitiesViews.result(req.View, result)
 }
 
@@ -147,6 +148,9 @@ func (n *daemonNativeTools) subagentDelegate(
 	}
 	if err := n.validateSubagentPermissions(ctx, request); err != nil {
 		return subagentFailure(err, "")
+	}
+	request.Place = func(ctx context.Context, r *session.SubagentRequest) error {
+		return n.placeSubagent(ctx, scope, r)
 	}
 	result, err := svc.Delegate(ctx, request)
 	if err != nil {

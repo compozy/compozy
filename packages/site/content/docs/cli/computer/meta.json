@@ -2,10 +2,12 @@
     "title": "Computer",
     "pages": [
         "index",
+        "add-project",
         "available",
         "disable",
         "enable",
         "list",
+        "placement",
         "remove",
         "rename",
         "routes",

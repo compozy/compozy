@@ -7,8 +7,10 @@ import {
   sessionRouteFailure,
   sessionSeedView,
 } from "../lib/session-origin";
+import { sessionPlacementView } from "../lib/session-placement";
 import { sessionStartedBy } from "../lib/session-started-by";
 import type { SessionPayload } from "../types";
+import { SessionInspectorPlacement } from "./session-inspector-placement";
 import {
   SessionInspectorStartedBy,
   type SessionInspectorStartedByProps,
@@ -20,7 +22,8 @@ import { SessionInspectorSection, SessionInspectorSectionHead } from "./session-
  * started it, and for a continued or forked one the kind and anchor, the seed
  * the daemon used, and a bind-time `route_not_found` in the daemon's own words.
  * A session that runs through the provider proxy says so. The proxy selects an account for each
- * request, so no account is named. A session without any of these facts renders nothing.
+ * request, so no account is named. A session that Auto placed shows the
+ * reason of that choice. A session without any of these facts renders nothing.
  */
 export function SessionInspectorOriginSection({
   session,
@@ -34,7 +37,8 @@ export function SessionInspectorOriginSection({
   const origin = sessionOriginLedgerValue(session, locale);
   const startedBy = sessionStartedBy(session.started_by);
   const routed = session.runtime?.provider_route === "proxy";
-  if (origin === null && startedBy === null && !routed) return null;
+  const placement = sessionPlacementView(session.placement, locale);
+  if (origin === null && startedBy === null && !routed && !placement) return null;
   const seed = origin === null ? null : sessionSeedView(session, locale);
   const routeFailure = origin === null ? null : sessionRouteFailure(session);
   return (
@@ -78,6 +82,7 @@ export function SessionInspectorOriginSection({
             <span className="truncate text-destructive">{routeFailure}</span>
           </PropertyRow>
         ) : null}
+        {placement ? <SessionInspectorPlacement placement={placement} /> : null}
         {routed ? (
           <PropertyRow
             data-testid="ledger-account"

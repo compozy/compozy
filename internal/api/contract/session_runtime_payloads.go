@@ -19,6 +19,9 @@ const (
 
 // CreateSessionRequest is the shared session creation request payload.
 type CreateSessionRequest struct {
+	PlacementRuntime  *PlacementRuntime          `json:"placement_runtime,omitzero"`
+	ReservationID     string                     `json:"reservation_id,omitempty"`
+	Placed            *SessionPlacementInput     `json:"placed,omitzero"`
 	Computer          string                     `json:"computer,omitempty"`
 	ProjectComputerID remoteproto.ComputerID     `json:"project_computer_id,omitempty"`
 	Scope             string                     `json:"scope,omitempty"`
@@ -84,7 +87,20 @@ type ReplyWatchPayload struct {
 
 type SessionInstanceSummary store.SessionInstanceSummary
 
+type SessionPlacement struct {
+	Cause          string                 `json:"cause,omitempty"`
+	Reason         string                 `json:"reason"`
+	Message        string                 `json:"message"`
+	Occupied       int                    `json:"occupied"`
+	Limit          int                    `json:"limit"`
+	FromComputer   string                 `json:"from_computer"`
+	FromComputerID remoteproto.ComputerID `json:"from_computer_id,omitempty"`
+	StartingCommit string                 `json:"starting_commit,omitempty"`
+	FetchWarning   string                 `json:"fetch_warning,omitempty"`
+}
+
 type SessionPayload struct {
+	Placement       *SessionPlacement          `json:"placement,omitzero"`
 	StartedBy       *SessionStartedBy          `json:"started_by,omitempty"`
 	InstanceSummary *SessionInstanceSummary    `json:"instance_summary,omitempty"`
 	LabelRootID     string                     `json:"label_root_id,omitempty"`

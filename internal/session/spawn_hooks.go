@@ -74,6 +74,7 @@ func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 	opts.AgentName = strings.TrimSpace(result.AgentName)
 	opts.SpawnRole = normalizeSpawnRole(result.SpawnRole)
 	opts.TTL = time.Duration(result.TTLSeconds) * time.Second
+	opts.hookFolders = spawnHookFolders(&result)
 	narrowed := policyFromHookPermissionSet(result.ChildPermissions)
 	if err := ValidatePermissionSubset(childPolicy, narrowed); err != nil {
 		return SpawnOpts{}, nil, false, err
@@ -92,6 +93,14 @@ func (m *Manager) dispatchSpawnPreCreateWithPolicies(
 		return SpawnOpts{}, nil, false, err
 	}
 	return normalized, lineage, authorityChanged, nil
+}
+
+// spawnHookFolders returns the last folder list that a hook named, or the list in the final payload.
+func spawnHookFolders(result *hookspkg.SpawnPreCreatePayload) []string {
+	if result.NamedFolders == nil && result.ChildPermissions != nil {
+		return result.ChildPermissions.WorkspacePaths
+	}
+	return result.NamedFolders
 }
 
 func applySpawnHookPermissions(opts *SpawnOpts, childPolicy, narrowed store.SessionPermissionPolicy) bool {

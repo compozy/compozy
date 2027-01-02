@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import type { ComputerId } from "@/lib/computer-scope";
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { SubagentListResponse } from "../adapters/subagent-api";
 import type { SubagentView } from "../components/subagents/types";
 import { subagentViewFromPayload } from "../lib/subagent-payload";
@@ -11,6 +11,7 @@ import {
   sessionSubagentBranchOptions,
 } from "../lib/subagent-query-options";
 import { useLiveSubagentRoster } from "./use-session-subagents";
+import { useSubagentComputers } from "./use-subagent-computers";
 
 export interface SessionSubagentBranchModel {
   /**
@@ -104,6 +105,7 @@ export function useSessionSubagentBranch(
   parentArchived = false
 ): SessionSubagentBranchModel {
   const [limit, setLimit] = useState(SUBAGENT_BRANCH_PAGE_SIZE);
+  const withComputers = useSubagentComputers(normalizeComputerId(computerId));
   const scoped = enabled && workspaceId !== "" && sessionId !== "";
   const live = useLiveSubagentRoster(workspaceId, sessionId, scoped, computerId);
   const usesLiveRoster = live !== null;
@@ -116,7 +118,7 @@ export function useSessionSubagentBranch(
   const liveRows = live?.rows.filter(row => parentArchived || !row.archived_at);
   const loaded = sortSubagentsByUrgency(
     liveRows ?? pagedSubagentRows(scoped ? query.data?.pages : undefined)
-  );
+  ).map(withComputers);
   const { complete, current } = branchRosterRead(usesLiveRoster, query);
   const { rows, shown, remaining, allLoadedActive } = visibleSubagentRows(
     loaded,

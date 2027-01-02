@@ -15,14 +15,15 @@ import (
 )
 
 type subagentStart struct {
-	req     SubagentRequest
-	parent  *Info
-	row     store.SessionSubagent
-	opts    SpawnOpts
-	finish  func()
-	release func()
-	endWait func()
-	yield   bool
+	reservation subagentReservation
+	req         SubagentRequest
+	parent      *Info
+	row         store.SessionSubagent
+	opts        SpawnOpts
+	finish      func()
+	release     func()
+	endWait     func()
+	yield       bool
 }
 
 type subagentStartQueue struct {
@@ -39,13 +40,11 @@ type subagentStartQueue struct {
 }
 
 func newSubagentStartQueue(manager *Manager) *subagentStartQueue {
-	// Without an operator limit, track the first-turn grace only for CPU-based delegation admission.
-	slots := manager.agentLimit
-	if slots == nil {
-		slots = newAgentLimit(0)
+	if manager.agentLimit == nil {
+		manager.agentLimit = newAgentLimit(0)
 	}
 	return &subagentStartQueue{
-		manager: manager, slots: slots, startLimit: 3, queueLimit: 256,
+		manager: manager, slots: manager.agentLimit, startLimit: 3, queueLimit: 256,
 		changed: make(chan struct{}, 1), waiting: make(map[string]int),
 	}
 }
@@ -75,6 +74,26 @@ func (s *subagentService) scheduleSubagent(
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if reservation, ok := ctx.Value(subagentSlotKey{}).(subagentReservation); ok {
+		grant := reservation.grant
+		q.slots.mu.Lock()
+		current, exists := q.slots.grants[grant.ID]
+		if !exists || current.SlotRequest != grant.SlotRequest || q.slots.queued[grant.ID] {
+			q.slots.mu.Unlock()
+			return false, ErrSlotReservation
+		}
+		q.slots.queued[grant.ID] = true
+		q.slots.mu.Unlock()
+		start.reservation = reservation
+		finish := start.finish
+		start.finish = func() {
+			q.slots.mu.Lock()
+			delete(q.slots.grants, grant.ID)
+			delete(q.slots.queued, grant.ID)
+			q.slots.mu.Unlock()
+			finish()
+		}
+	}
 	if len(q.pending) == 0 && q.reserve(start) {
 		q.trackWait(start, false)
 		return false, nil
@@ -86,7 +105,9 @@ func (s *subagentService) scheduleSubagent(
 	if !ok || !parent.permitsSubagentStart(&start.opts) {
 		return false, ErrSubagentParentNotActive
 	}
-	start.opts.queuedGrant = newSubagentStartGrant(parent, start.parent, start.opts.resolvedParentAuthority)
+	if start.opts.queuedGrant == nil {
+		start.opts.queuedGrant = newSubagentStartGrant(parent, start.parent, start.opts.resolvedParentAuthority)
+	}
 	if !parent.permitsSubagentStart(&start.opts) {
 		return false, ErrSubagentParentNotActive
 	}
@@ -181,33 +202,25 @@ func (q *subagentStartQueue) reserve(start *subagentStart) bool {
 		q.lastPressureSample.Equal(load.SampledAt)) {
 		return false
 	}
-	var release func(*Session)
 	if maxWorking > 0 {
-		limit := q.slots
 		select {
-		case limit.queue <- struct{}{}:
-			defer func() { <-limit.queue }()
+		case q.slots.queue <- struct{}{}:
+			defer func() { <-q.slots.queue }()
 		default:
 			return false
 		}
-		if m.countWorkingAgents(limit, "") >= maxWorking {
-			return false
-		}
-		limit.mu.Lock()
-		limit.starting++
-		limit.mu.Unlock()
-		release = m.agentSlotRelease(limit)
+	}
+	slot, held := m.queueSlot(start.reservation, maxWorking)
+	if !held {
+		return false
 	}
 	if load.Pressured {
 		q.lastPressureSample = load.SampledAt
 	}
 	q.starting++
-	start.opts.subagentSlotReserved = true
+	start.opts.subagentSlot = slot
 	start.release = func() {
-		if release != nil {
-			child, _ := m.Get(subagentChildSessionID(start.row.ParentSessionID, start.row.ID))
-			release(child)
-		}
+		slot.release(nil)
 		q.mu.Lock()
 		q.starting--
 		q.mu.Unlock()
@@ -390,14 +403,18 @@ func (q *subagentStartQueue) trackWait(start *subagentStart, queued bool) {
 	if start.req.Mode != SubagentModeWait {
 		return
 	}
-	parent := start.row.ParentSessionID
+	start.yield, start.endWait = q.trackParentWait(start.row.ParentSessionID, queued)
+}
+
+func (q *subagentStartQueue) trackParentWait(parent string, queued bool) (bool, func()) {
 	_, capacity := q.capacity()
 	if queued && capacity > 0 && q.waiting[parent] == 0 && len(q.waiting)+1 >= capacity {
-		start.yield = true
-		return
+		return true, nil
 	}
 	q.waiting[parent]++
-	start.endWait = func() {
+	endWait := q.manager.TrackSlotWait(parent)
+	return false, func() {
+		endWait()
 		q.mu.Lock()
 		defer q.mu.Unlock()
 		q.waiting[parent]--
@@ -405,4 +422,24 @@ func (q *subagentStartQueue) trackWait(start *subagentStart, queued bool) {
 			delete(q.waiting, parent)
 		}
 	}
+}
+
+// A remote waiter already tracks its automatic slot. Join the local waiters only after takeover.
+func (s *subagentService) waitForFallback(row *store.SessionSubagent, current *Subagent) (bool, func()) {
+	if current.RemoteJSON != "" {
+		return remoteSlotWait(current), nil
+	}
+	if row.RemoteJSON == "" || current.Status != store.SubagentStatusQueued || s.starts == nil {
+		return false, nil
+	}
+	defer s.lock(row.ParentSessionID)()
+	q := s.starts
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, start := range q.pending {
+		if start.row.ID == row.ID && start.row.CreatedAt.Equal(row.CreatedAt) {
+			return q.trackParentWait(row.ParentSessionID, true)
+		}
+	}
+	return false, nil
 }

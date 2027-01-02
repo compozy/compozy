@@ -61,24 +61,54 @@ type LocalComputer struct {
 	Version             string                 `json:"version,omitempty"`
 	RunAgents           bool                   `json:"run_agents"`
 	LoadBalancing       bool                   `json:"load_balancing"`
+	DistributeSubagents bool                   `json:"distribute_subagents"`
 	LoadBalancingWeight int                    `json:"load_balancing_weight"`
 }
 
 type PatchLocalComputerRequest struct {
 	RunAgents           *bool `json:"run_agents,omitempty"`
 	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	DistributeSubagents *bool `json:"distribute_subagents,omitempty"`
 	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
 }
 
+type PlacementRuntime struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 type ComputerPlacementRequest struct {
-	Workspace         string                 `json:"workspace"`
-	ProjectComputerID remoteproto.ComputerID `json:"project_computer_id,omitempty"`
+	AgentName         string                     `json:"agent_name,omitempty"`
+	PlacementRuntime  *PlacementRuntime          `json:"placement_runtime,omitzero"`
+	Worktree          string                     `json:"worktree,omitempty"`
+	NewWorktree       *NewSessionWorktreeRequest `json:"new_worktree,omitzero"`
+	FolderID          string                     `json:"folder_id,omitempty"`
+	ParentSessionID   string                     `json:"parent_session_id,omitempty"`
+	Workspace         string                     `json:"workspace"`
+	ProjectComputerID remoteproto.ComputerID     `json:"project_computer_id,omitempty"`
+}
+
+type PlacementAgents struct {
+	Occupied int `json:"occupied"`
+	Limit    int `json:"limit"`
+}
+
+type ComputerPlacementCandidate struct {
+	ComputerID remoteproto.ComputerID `json:"computer_id"`
+	Name       string                 `json:"name"`
+	Preference int                    `json:"preference"`
+	Agents     *PlacementAgents       `json:"agents"`
+	State      string                 `json:"state"`
 }
 
 type ComputerPlacementResponse struct {
-	ComputerID  remoteproto.ComputerID `json:"computer_id"`
-	Name        string                 `json:"name"`
-	WorkspaceID string                 `json:"workspace_id"`
+	Cause       string                       `json:"cause,omitempty"`
+	Reason      string                       `json:"reason"`
+	Message     string                       `json:"message"`
+	Candidates  []ComputerPlacementCandidate `json:"candidates"`
+	ComputerID  remoteproto.ComputerID       `json:"computer_id"`
+	Name        string                       `json:"name"`
+	WorkspaceID string                       `json:"workspace_id"`
 }
 
 type ComputerListResponse struct {

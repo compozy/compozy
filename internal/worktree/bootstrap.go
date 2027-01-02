@@ -36,7 +36,7 @@ func (s *Service) copyBootstrapFiles(
 	ctx context.Context,
 	workspace Workspace,
 	item Worktree,
-	explicitPath bool,
+	explicitPath bool, pack *FilePack,
 ) error {
 	settings, root := s.worktreeSettings(workspace)
 	if len(settings.CopyList) == 0 {
@@ -50,8 +50,12 @@ func (s *Service) copyBootstrapFiles(
 	if err != nil {
 		return err
 	}
-	missing := 0
+	missing, excluded := 0, 0
 	for _, relative := range files {
+		if pack != nil && pack.includes(filepath.ToSlash(relative)) {
+			excluded++
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("worktree: copy bootstrap files: %w", err)
 		}
@@ -68,7 +72,7 @@ func (s *Service) copyBootstrapFiles(
 		ctx,
 		"worktree bootstrap files copied",
 		logWorktreeIDKey, item.ID,
-		"files", len(files)-missing,
+		"files", len(files)-missing-excluded,
 		"missing", missing,
 		"duration_ms", time.Since(started).Milliseconds(),
 	)
@@ -230,6 +234,9 @@ func (s *Service) runSetup(
 ) (SetupState, string) {
 	settings, root := s.worktreeSettings(workspace)
 	command := strings.TrimSpace(settings.SetupCommand)
+	if !delegationSetupAllowed(ctx, command) {
+		return SetupFailed, "The setup command requires full access."
+	}
 	if command == "" {
 		return SetupNone, ""
 	}

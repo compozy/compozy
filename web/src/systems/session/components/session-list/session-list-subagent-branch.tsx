@@ -3,20 +3,33 @@ import { useLocale } from "@compozy/i18n/react";
 import { use, type MouseEvent } from "react";
 import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import { computerCanOperateSessions, useComputers } from "@/systems/computers";
-import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
 import { Button, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
+import { useSubagentBranchRows } from "../../hooks/use-subagent-branch-rows";
 import { useSubagentBranchVerbs } from "../../hooks/use-subagent-branch-verbs";
-import { subagentNavigationTarget } from "../../lib/subagent-navigation";
+import { canOpenSubagent, subagentSessionRowKey } from "../../lib/subagent-navigation";
 import { SUBAGENT_BRANCH_PAGE_SIZE } from "../../lib/subagent-query-options";
 import type { SessionListTarget } from "../../types";
 import type { SubagentView } from "../subagents/types";
 import { SessionListBranchMore } from "./session-list-branch-more";
 import { SessionSubagentRowsSkeleton } from "./session-list-skeleton";
 import { SessionListSubagentRow } from "./session-list-subagent-row";
+
+/** Says why an open branch has no rows: each subagent is in the section of its computer. */
+function SubagentsShownElsewhere({ count }: { count: number }) {
+  const locale = useLocale();
+  if (count === 0) return null;
+  return (
+    <TreeBranchNode className="px-2 py-1.5 text-transcript-caption text-subtle">
+      {count === 1
+        ? m.session_sidebar_subagent_shown_under_its_computer({}, { locale })
+        : m.session_sidebar_subagents_shown_under_their_computer({}, { locale })}
+    </TreeBranchNode>
+  );
+}
 
 export interface SessionListSubagentBranchProps {
   workspaceId: string;
@@ -76,14 +89,12 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived
   );
-  // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
-  const rows = shownRowKeys?.size
-    ? branch.rows.filter(
-        subagent =>
-          subagent.child_session_id === null ||
-          !shownRowKeys.has(sessionRowKeyFor({ id: subagent.child_session_id, computerId }))
-      )
-    : branch.rows;
+  const { rows, shownElsewhere, targetOf } = useSubagentBranchRows({
+    subagents: branch.rows,
+    workspaceId,
+    computerId,
+    shownRowKeys,
+  });
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch. Selection reaches only the rows the
   // branch shows; the complete roster still reconciles every row it holds.
@@ -108,12 +119,12 @@ export function SessionListSubagentBranch({
       );
       return;
     }
-    const target = subagentNavigationTarget(subagent, workspaceId, computerId);
+    const target = targetOf(subagent, workspaceId);
     if (!target) return;
     onSelectSession({
       id: target.sessionId,
       agent_name: target.agentName,
-      workspace_id: workspaceId,
+      workspace_id: target.workspaceId,
       ...(target.computerId ? { computerId: target.computerId } : {}),
       ...(target.subagentId ? { subagentId: target.subagentId } : {}),
     });
@@ -138,17 +149,18 @@ export function SessionListSubagentBranch({
             verbs={verbsOf(subagent)}
             bulk={bulkOf(subagent)}
             current={
-              subagent.child_session_id !== null &&
-              sessionRowKeyFor({ id: subagent.child_session_id, computerId }) === currentSessionId
+              subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId) ===
+              (currentSessionId ?? "")
             }
             onOpen={
-              drawer || subagentNavigationTarget(subagent, workspaceId)
+              canOpenSubagent(subagent, targetOf(subagent, workspaceId), drawer !== null)
                 ? event => open(subagent, event)
                 : undefined
             }
           />
         ))
       )}
+      <SubagentsShownElsewhere count={shownElsewhere} />
       {branch.failed ? (
         <TreeBranchNode className="flex items-center gap-2 px-2 py-1.5">
           <span className="text-transcript-caption text-subtle">

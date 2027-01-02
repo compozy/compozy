@@ -41,6 +41,9 @@ type Snapshot struct {
 	NextRefreshAt *time.Time
 	Refreshing    bool // a collection for this target is in flight
 	Error         *UsageError
+
+	// Only this envelope read confirmed the account identity.
+	AccountVerified bool `json:"-"`
 }
 
 type Source struct {

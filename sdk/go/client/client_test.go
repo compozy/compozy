@@ -448,6 +448,33 @@ func TestClientGeneratedOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preview placement with an optional profile", func(t *testing.T) {
+		t.Parallel()
+		for _, profile := range []string{"", "team"} {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query().Get("profile"); got != profile {
+					t.Errorf("profile = %q, want %q", got, profile)
+				}
+				writeResponse(t, w, `{"reason":"local_pressure","cause":"memory_busy"}`)
+			})
+			body := ComputerPlacementRequest{Workspace: "project"}
+			var out *ComputerPlacementResponse
+			var err error
+			if profile == "" {
+				out, err = c.PreviewComputerPlacement(t.Context(), body)
+			} else {
+				out, err = c.PreviewComputerPlacementWithParams(
+					t.Context(),
+					PreviewComputerPlacementParams{Profile: &profile},
+					body,
+				)
+			}
+			if err != nil || out.Cause != "memory_busy" {
+				t.Fatalf("preview = %+v, %v", out, err)
+			}
+		}
+	})
+
 	// Invariant: the original no-options workspace list call remains source-compatible.
 	t.Run("Should list workspaces with or without the archived filter", func(t *testing.T) {
 		t.Parallel()

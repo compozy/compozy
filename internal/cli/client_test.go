@@ -104,6 +104,151 @@ type stagedResponseReader struct {
 	terminalErr error
 }
 
+func TestComputerPlacementPreview(t *testing.T) {
+	t.Parallel()
+	const answer = `{"computer_id":"cmp_one","name":"ctrl-1","workspace_id":"ws-91b2","reason":"local_full",
+ "message":"This computer is at its automatic limit (12 of 12 agents).","candidates":[
+ {"computer_id":"cmp_one","name":"ctrl-1","preference":50,"agents":{"occupied":3,"limit":8},"state":"selected"},
+ {"computer_id":"local","name":"mac-studio","preference":50,
+ "agents":{"occupied":12,"limit":12},"state":"automatic_limit_reached"},
+ {"computer_id":"cmp_two","name":"macbook","preference":50,"agents":{"occupied":0,"limit":6},"state":"on_battery"},
+ {"computer_id":"cmp_three","name":"omarchy","preference":0,"agents":null,"state":"manual_only"}]}`
+	client := &daemonClient{
+		target: LocalClientTarget("/tmp/compozy.sock"),
+		httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/api/profiles":
+				return newHTTPResponse(
+					http.StatusOK,
+					`[{"name":"default","state":"active"},{"name":"dev","state":"active"}]`,
+				), nil
+			case "/api/profiles/selection":
+				return newHTTPResponse(http.StatusOK, "[]"), nil
+			case "/api/workspaces/current-project":
+				return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"compozy"}}`), nil
+			}
+			var req contract.ComputerPlacementRequest
+			if err := json.NewDecoder(r.Body).
+				Decode(&req); err != nil || r.Method != http.MethodPost ||
+				r.URL.Path != "/api/computers/placement" {
+				t.Errorf("preview request = %v, %v", r, err)
+			}
+			if req.Workspace == "unknown" {
+				if r.URL.Query().Get("profile") != "dev" {
+					t.Errorf("profile query = %s", r.URL.RawQuery)
+				}
+				return newHTTPResponse(
+					http.StatusConflict,
+					`{"code":"no_eligible_computer","error":"No computer can run this project.","details":{"omarchy":"manual_only"}}`,
+				), nil
+			}
+			if req.Workspace != "compozy" {
+				t.Errorf("workspace = %q", req.Workspace)
+			}
+			return newHTTPResponse(http.StatusOK, answer), nil
+		})},
+	}
+	args := []string{"computer", "placement", "--workspace", "compozy"}
+	t.Run("Should infer the preview workspace from the environment [UT-032]", func(t *testing.T) {
+		deps := newTestDeps(t, client)
+		deps.getenv = func(key string) string {
+			if key == workspaceEnvName {
+				return "current-project"
+			}
+			return ""
+		}
+		out, _, err := executeRootCommand(t, deps, "computer", "placement")
+		if err != nil || !strings.Contains(out, "Auto: ctrl-1") {
+			t.Fatalf("inferred preview = %q, %v", out, err)
+		}
+	})
+	t.Run("Should print the selected computer and all candidate states [UT-032]", func(t *testing.T) {
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+		want := "Auto: ctrl-1 This computer is at its automatic limit (12 of 12 agents). " +
+			"COMPUTER AGENTS PREFERENCE STATE ctrl-1 3/8 Normal Selected mac-studio 12/12 Normal " +
+			"Full (this computer) macbook 0/6 Normal On battery omarchy - Manual only Manual only"
+		if err != nil || strings.Join(strings.Fields(out), " ") != want {
+			t.Fatalf("human preview = %q, %v", out, err)
+		}
+	})
+	t.Run("Should preserve the JSON response [UT-032]", func(t *testing.T) {
+		out, _, err := executeRootCommand(t, newTestDeps(t, client), append(args, "-o", "json")...)
+		var got, want any
+		if err != nil || json.Unmarshal([]byte(out), &got) != nil || json.Unmarshal([]byte(answer), &want) != nil ||
+			!reflect.DeepEqual(got, want) {
+			t.Fatalf("JSON preview = %s, %v", out, err)
+		}
+	})
+	t.Run("Should exit with code one for an unknown project [UT-032]", func(t *testing.T) {
+		var stderr bytes.Buffer
+		code := executeContextWithDeps(
+			t.Context(),
+			newTestDeps(t, client),
+			[]string{"computer", "placement", "--workspace", "unknown", "--profile", "dev"},
+			io.Discard,
+			&stderr,
+		)
+		if code != 1 || !strings.Contains(stderr.String(), "no_eligible_computer") ||
+			!strings.Contains(stderr.String(), "omarchy: manual_only") {
+			t.Fatalf("exit %d, %s", code, stderr.String())
+		}
+	})
+}
+
+func TestSessionCreateAutoSelection(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, computers, prefix string
+	}{
+		{"Should send a replay key to the controller before placement [IT-002]", `{"computers":[]}`, ""},
+		{"Should preserve a computer named auto [UT-049]", `{"computers":[{"id":"cmp_one","name":"auto"}]}`, "/c/cmp_one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var req contract.CreateSessionRequest
+			transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case contract.ComputersPath:
+					return newHTTPResponse(http.StatusOK, tc.computers), nil
+				case tc.prefix + "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case tc.prefix + "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, "[]"), nil
+				case tc.prefix + "/api/workspaces/project":
+					return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"ws-one"}}`), nil
+				case tc.prefix + "/api/sessions":
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						return nil, err
+					}
+					return newHTTPResponse(http.StatusCreated, `{"session":{"id":"sess-one"}}`), nil
+				default:
+					return nil, fmt.Errorf("unexpected URL %s", r.URL)
+				}
+			})
+			deps := newTestDeps(t, nil)
+			deps.newClient = func(target ClientTarget) (DaemonClient, error) {
+				return &daemonClient{target: target, httpClient: &http.Client{Transport: transport}}, nil
+			}
+			out, stderr, err := executeRootCommand(t, deps, "session", "new", "--workspace", "project",
+				"--computer", "auto", "--new-worktree=topic", "-o", "json")
+			if !json.Valid([]byte(out)) || strings.Contains(out, "v0.10.0") {
+				t.Fatalf("session JSON = %q, %v", out, err)
+			}
+			if tc.prefix == "" && stderr != "" ||
+				tc.prefix != "" && (!strings.Contains(stderr, "cmp_one") || !strings.Contains(stderr, "v0.10.0")) {
+				t.Fatalf("computer warning = %q", stderr)
+			}
+			if err != nil || req.Workspace != "ws-one" || req.NewWorktree == nil || req.NewWorktree.Name != "topic" {
+				t.Fatalf("session request = %+v, %v", req, err)
+			}
+			if tc.prefix == "" && (req.Computer != "auto" || req.IdempotencyKey == "") ||
+				tc.prefix != "" && req.Computer != "" {
+				t.Fatalf("selection = %+v", req)
+			}
+		})
+	}
+}
+
 func TestUnixSocketClientCmdPaletteMethods(t *testing.T) {
 	t.Parallel()
 
@@ -6313,4 +6458,111 @@ func TestSupportDownloadLanguage(t *testing.T) {
 			t.Fatalf("human download error = %q", got)
 		}
 	})
+}
+
+func TestComputerAddProject(t *testing.T) {
+	t.Parallel()
+	const fields = `{"computer_id":"cmp_two","name":"ctrl-2","workspace_id":"ws_remote","path":"/code/compozy",`
+	const success = fields + `"preference":0,"created":true,` +
+		`"missing":[{"state":"provider_unavailable","name":"claude"}]}`
+	const older = fields + `"preference":50,"created":null,"missing":null}`
+	const scopeMessage = "This device cannot add projects on ctrl-2: settings:write is missing."
+	const gitMessage = "ctrl-2 could not clone compozy: access denied."
+	t.Run("Should add the project of the current directory [UT-039]", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		client := computerProjectFixtureClient(t, http.StatusCreated, success)
+		transport := client.httpClient.Transport
+		client.httpClient.Transport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/api/workspaces":
+				return newHTTPResponse(200, fmt.Sprintf(`{"workspaces":[{"id":"ws_local","root_dir":%q}]}`, dir)), nil
+			case "/api/workspaces/ws_local":
+				return newHTTPResponse(200, `{"workspace":{"id":"ws_local","name":"compozy"}}`), nil
+			default:
+				return transport.RoundTrip(r)
+			}
+		})
+		deps := newTestDeps(t, client)
+		deps.getwd = func() (string, error) { return dir, nil }
+		out, _, err := executeRootCommand(t, deps, "computer", "add-project", "ctrl-2")
+		if err != nil || !strings.Contains(out, "Added compozy to ctrl-2") {
+			t.Fatalf("inferred project = %q, %v", out, err)
+		}
+	})
+	args := []string{"computer", "add-project", "ctrl-2", "--workspace", "compozy"}
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body, want string
+	}{
+		{"Should describe missing sign-in and Manual only [UT-039]", 201, success,
+			"Added compozy to ctrl-2 at /code/compozy.\n" +
+				"Still missing: claude is not signed in on ctrl-2.\n" +
+				"ctrl-2 is set to Manual only. Auto does not use it."},
+		{"Should describe an existing project [UT-039]", 200,
+			strings.Replace(success, `"created":true`, `"created":false`, 1),
+			"ctrl-2 already has compozy at /code/compozy."},
+		{"Should preserve unknown fields on an older target [UT-039]", 200, older,
+			"compozy is on ctrl-2 at /code/compozy. Update CompozyOS on ctrl-2 to see what is missing."},
+		{"Should report a missing permission [UT-039]", 403,
+			`{"code":"remote_scope_denied","error":"` + scopeMessage + `"}`, scopeMessage},
+		{"Should report a clone error [UT-039]", 502,
+			`{"code":"move_clone_failed","error":"` + gitMessage + `"}`, gitMessage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := computerProjectFixtureClient(t, tc.status, tc.body)
+			var out, stderr bytes.Buffer
+			code := executeContextWithDeps(t.Context(), newTestDeps(t, client), args, &out, &stderr)
+			if tc.status >= 400 {
+				if code != 1 || !strings.Contains(stderr.String(), tc.want) {
+					t.Fatalf("exit %d, stderr %s", code, &stderr)
+				}
+				return
+			}
+			if code != 0 || !strings.Contains(out.String(), tc.want) {
+				t.Fatalf("exit %d, stdout %s, stderr %s", code, &out, &stderr)
+			}
+			raw, _, err := executeRootCommand(t, newTestDeps(t, client), append(args, "-o", "json")...)
+			var got, want map[string]any
+			if err != nil || json.Unmarshal([]byte(raw), &got) != nil || json.Unmarshal([]byte(tc.body), &want) != nil {
+				t.Fatalf("JSON = %s, %v", raw, err)
+			}
+			want["resolution_source"] = workspaceResolutionFlag
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("JSON = %s, want %v", raw, want)
+			}
+		})
+	}
+}
+
+func computerProjectFixtureClient(t *testing.T, status int, body string) *daemonClient {
+	t.Helper()
+	return &daemonClient{
+		target: LocalClientTarget("/tmp/compozy.sock"),
+		httpClient: &http.Client{
+			Timeout: 30 * time.Second,
+			Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/workspaces/compozy":
+					return newHTTPResponse(200, `{"workspace":{"id":"ws_local","name":"compozy"}}`), nil
+				case contract.ComputersPath:
+					return newHTTPResponse(200, `{"computers":[{"id":"cmp_two","name":"ctrl-2"}]}`), nil
+				case "/api/computers/cmp_two/projects":
+					var req contract.AddComputerProjectRequest
+					deadline, ok := r.Context().Deadline()
+					if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&req) != nil ||
+						req.WorkspaceID != "ws_local" ||
+						!ok ||
+						time.Until(deadline) < 40*time.Second {
+						t.Errorf("unexpected project request %v, deadline %v", req, deadline)
+					}
+					return newHTTPResponse(status, body), nil
+				default:
+					return nil, fmt.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}),
+		},
+	}
 }

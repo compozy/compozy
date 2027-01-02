@@ -133,18 +133,10 @@ func (s *subagentService) removeSubagent(
 	for {
 		unlock := s.lock(row.ParentSessionID)
 		if !removed {
-			current, err := s.store.GetSubagent(ctx, target.workspace, target.id)
+			current, err := s.rereadForDelete(ctx, row)
 			if err != nil {
 				unlock()
-				if errors.Is(err, store.ErrSubagentNotFound) {
-					return nil, nil, ErrSubagentNotFound
-				}
-				return nil, nil, fmt.Errorf("subagent delete: reread %q: %w", target.id, err)
-			}
-			// A concurrent delete can release the idempotency key while we wait.
-			if !current.CreatedAt.Equal(row.CreatedAt) || current.RequestFingerprint != row.RequestFingerprint {
-				unlock()
-				return nil, nil, ErrSubagentNotFound
+				return nil, nil, err
 			}
 			if current.Isolation == SubagentIsolationWorktree {
 				// The worker needs the parent lock to settle after rollback. Keep
@@ -179,12 +171,33 @@ func (s *subagentService) removeSubagent(
 				return nil, nil, fmt.Errorf("subagent delete: remove row %q: %w", target.id, err)
 			}
 		}
+		if row.FilesJSON != "" || row.RemoteJSON != "" {
+			s.clearSubagentArtifacts(ctx, row.ID)
+		}
 		s.cancelQueuedStart(row.ID)
 		wakeErr := s.rewriteDeletedWake(ctx, row.ParentSessionID)
 		settleErr := s.settleParent(ctx, row.ParentSessionID)
 		unlock()
 		return wakeErr, settleErr, nil
 	}
+}
+
+// A concurrent delete can release the idempotency key before we acquire the parent lock.
+func (s *subagentService) rereadForDelete(
+	ctx context.Context,
+	row *store.SessionSubagent,
+) (store.SessionSubagent, error) {
+	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return store.SessionSubagent{}, ErrSubagentNotFound
+	}
+	if err != nil {
+		return store.SessionSubagent{}, fmt.Errorf("subagent delete: reread %q: %w", row.ID, err)
+	}
+	if !current.CreatedAt.Equal(row.CreatedAt) || current.RequestFingerprint != row.RequestFingerprint {
+		return store.SessionSubagent{}, ErrSubagentNotFound
+	}
+	return current, nil
 }
 
 // deleteActorScope resolves who owns the deletion: an operator acts on the

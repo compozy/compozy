@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	remoteConfigKey  = "remote"
-	remoteEnabledKey = "enabled"
+	remoteConfigKey = "remote"
+	enabledKey      = "enabled"
 )
 
 func WithCloudflaredInstaller(install func(context.Context, string) (string, error)) Option {
@@ -164,9 +164,9 @@ func (d *Daemon) persistRemoteConfig(
 			path  []string
 			value *bool
 		}{
-			{[]string{remoteConfigKey, remoteEnabledKey}, patch.Enabled},
-			{[]string{remoteConfigKey, "direct", remoteEnabledKey}, patch.Direct},
-			{[]string{remoteConfigKey, "cloud_route", remoteEnabledKey}, patch.CloudRoute},
+			{[]string{remoteConfigKey, enabledKey}, patch.Enabled},
+			{[]string{remoteConfigKey, "direct", enabledKey}, patch.Direct},
+			{[]string{remoteConfigKey, "cloud_route", enabledKey}, patch.CloudRoute},
 			{[]string{remoteConfigKey, "require_device_approval"}, patch.RequireDeviceApproval},
 		}
 		for _, change := range changes {

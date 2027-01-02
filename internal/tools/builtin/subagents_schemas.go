@@ -7,9 +7,28 @@ const subagentLabelsDescription = "Optional labels: 16 keys max, 32/256-byte key
 	"Keys and values are trimmed; trimmed keys must be nonempty and unique. " +
 	"Reserved keys are rejected: subagent_id, parent_session_id, workspace_id, event, timestamp, status."
 
+const subagentFilesDescription = "Worktree only. Send files or folders that the starting commit ignores. " +
+	"Search the current directory, checkout root, then project root. Each direction permits 500 files and 50 MiB. " +
+	"Exclude credentials, links and agent configuration."
+
+const subagentReturnFilesDescription = "Worktree only. List paths relative to the new worktree. " +
+	"Changed inputs also return. Missing paths are optional. Read file_return for the separate output folder."
+
+const subagentDistributionSchema = `{"type":"object","additionalProperties":false,
+ "required":["enabled","requires_isolation","computers"],"properties":{
+ "enabled":{"type":"boolean"},"requires_isolation":{"type":"string","enum":["worktree"]},
+ "computers":{"type":"array","items":{"type":"object","additionalProperties":false,
+ "required":["name","free_slots"],"properties":{
+ "name":{"type":"string"},"free_slots":{"type":"integer","minimum":0}}}}}}`
+
 const subagentDelegateInputSchema = `{
   "type": "object",
   "properties": {
+    "computer": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Use local, auto with load balancing, or a computer name or ID. Remote work needs a worktree."
+    },
     "signal_keys": {
       "type": "array",
       "maxItems": 100,
@@ -196,6 +215,14 @@ const subagentDelegateInputSchema = `{
         "worktree"
       ],
       "description": "Shared uses the caller checkout (default); worktree creates a separate branch and checkout."
+    },
+    "files": {
+      "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
+      "description": "` + subagentFilesDescription + `"
+    },
+    "return_files": {
+      "type": "array", "maxItems": 64, "items": {"type": "string", "minLength": 1},
+      "description": "` + subagentReturnFilesDescription + `"
     },
     "base_ref": {
       "type": "string",

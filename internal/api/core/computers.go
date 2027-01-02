@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 type ComputersService interface {
@@ -66,7 +67,8 @@ func (h *BaseHandlers) PatchLocalComputer(c *gin.Context) {
 		return
 	}
 	config, err := h.Computers.PatchLocalSettings(c.Request.Context(), computers.LocalSettingsPatch{
-		RunAgents: input.RunAgents, LoadBalancing: input.LoadBalancing, Weight: input.LoadBalancingWeight,
+		DistributeSubagents: input.DistributeSubagents,
+		RunAgents:           input.RunAgents, LoadBalancing: input.LoadBalancing, Weight: input.LoadBalancingWeight,
 	})
 	h.computerResult(c, http.StatusOK, localComputerDTO(config, h.Computers.LocalDescriptor()), err)
 }
@@ -77,6 +79,7 @@ func localComputerDTO(cfg config.ComputersConfig, d remoteproto.Descriptor) cont
 		DeviceKind: d.DeviceKind, Model: d.Model,
 		RunAgents:           cfg.LocalRunAgents,
 		LoadBalancing:       cfg.LoadBalancing,
+		DistributeSubagents: cfg.DistributeSubagents,
 		LoadBalancingWeight: cfg.LocalLoadBalancingWeight,
 	}
 }
@@ -216,8 +219,12 @@ func (h *BaseHandlers) computerResult(c *gin.Context, status int, body any, err 
 		if errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrResponseTimeout) {
 			ginutil.ExpectFailure(c)
 		}
+		message := fault.Message
+		if fault.Details[computers.AutoPlacement] == "load_balancing_disabled" {
+			message = uilocale.FromRequest(c.Request).Text("native_placement_disabled")
+		}
 		c.AbortWithStatusJSON(FailureStatus(c, fault.Status, err), contract.ErrorPayload{
-			Code: fault.Code, Error: fault.Message, Details: fault.Details,
+			Code: fault.Code, Error: message, Details: fault.Details,
 		})
 		return
 	}

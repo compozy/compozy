@@ -30,7 +30,12 @@ describe("Automation job editor Run on (UT-094)", () => {
   it("UT-094: Should omit Auto in Run on and post saved job to apiClientFor('cmp_7f3k2q9x') /api/automation/jobs", async () => {
     const user = userEvent.setup();
     vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [
         {
           account_id: "acct_1",
@@ -140,7 +145,12 @@ describe("Automation job editor Run on (UT-094)", () => {
   it("omits Auto even when load balancing is enabled, omits This computer when local execution is off, and shows target computer host timezone beside schedule time", async () => {
     const user = userEvent.setup();
     vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
-      local: { run_agents: false, load_balancing: true, load_balancing_weight: 50 },
+      local: {
+        run_agents: false,
+        load_balancing: true,
+        distribute_subagents: false,
+        load_balancing_weight: 50,
+      },
       computers: [
         {
           account_id: "acct_1",

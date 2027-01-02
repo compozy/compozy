@@ -35,7 +35,7 @@ Consulte [Veja as sessões por computador](/docs/sessions#view-sessions-by-compu
 
 - Execute `compozy computer routes devbox` para ver as rotas disponíveis. Remova um endereço descoberto com `compozy computer routes devbox remove direct:10.0.0.42:47823`.
 - Execute `compozy computer disable devbox` para pausar as conexões a partir deste controlador. Execute `compozy computer enable devbox` para retomá-las.
-- Execute `compozy computer rename devbox "Build box"` para renomear um computador. A conta salva o novo nome primeiro para que todos os controladores e dispositivos o vejam. Se o Compozy Cloud recusar o nome, a entrada local mantém o nome anterior. Os nomes devem ter de 1 a 128 bytes, sem caracteres de controle. O nome `local` é reservado. Execute `compozy computer rename local "Studio"` para renomear este computador.
+- Execute `compozy computer rename devbox "Build box"` para renomear um computador. A conta salva o novo nome primeiro para que todos os controladores e dispositivos o vejam. Se o Compozy Cloud recusar o nome, a entrada local mantém o nome anterior. Os nomes devem ter de 1 a 128 bytes, sem caracteres de controle. Os nomes `local` e `auto` são reservados. Execute `compozy computer rename local "Studio"` para renomear este computador.
 - Execute `compozy computer remove devbox` para remover a entrada e as rotas deste controlador. Acrescente `--unlink` para desvincular o computador da conta e liberar a vaga. Os agentes já em execução nele continuam funcionando.
 
 Use `--computer local` para acessar o daemon local.
@@ -54,11 +54,65 @@ Para mudar a configuração de outro computador, execute `compozy config` em um 
 
 Ative `computers.load_balancing` no controlador e registre o mesmo repositório Git em cada computador que pode executar o projeto. Defina a preferência de cada computador como **Preferencial** (100), **Normal** (50), **Com menos frequência** (25) ou **Apenas manual** (0).
 
-O modo automático considera computadores ativados e conectados que tenham um workspace para o repositório. Para amostras de até 15 segundos, o uso de CPU deve ficar abaixo de 95% e a memória disponível, acima de 5%. A pontuação multiplica o peso da preferência, o número de CPUs lógicas, a fração de CPU livre e a fração de memória disponível. Se nenhum computador elegível tiver uma amostra recente e completa, vence o maior peso. Em caso de empate nessa seleção, este computador tem prioridade. Depois, vale a ordem dos nomes.
+O balanceamento de carga começa desativado. Para [escolher um computador para subagentes](/docs/sessions/subagents#choose-a-computer-automatically), ative também **Usar outros computadores para subagentes**.
+Só subagentes com worktree própria podem usar outro computador. O trabalho compartilhado fica aqui.
+
+Novos computadores vinculados começam em **Apenas manual**, inclusive via SSH. Este computador começa em **Normal**. As preferências existentes permanecem iguais.
+Cada reserva, início ou turno ativo ocupa uma vaga. Uma sessão nova mantém a vaga até o primeiro turno
+começar, por até um minuto. As demais sessões ociosas e agentes que só aguardam seus subagents não ocupam vagas automáticas.
+
+Use `compozy computer placement --workspace <nome-ou-id>` para ver a escolha, o motivo e as vagas de cada computador.
+A prévia não reserva uma vaga. No projeto, execute `compozy session new --computer auto` para consultar a capacidade de novo e iniciar a sessão.
+Até a v0.10.0, um computador que já tenha o nome `auto` tem prioridade nesse comando. Use o ID para selecioná-lo explicitamente.
+
+O modo automático exige o mesmo repositório, o agente e o ambiente de execução solicitado.
+Entre computadores com vagas, vence a maior preferência. Em caso de empate, este computador tem prioridade.
+Depois, vale a menor proporção de vagas ocupadas, o maior número de vagas livres e a ordem dos nomes.
+
+O controlador ignora computadores remotos sem `placement/1` ou sem resposta em dois segundos.
+Ele também ignora computadores na bateria, com menos de 10 GB livres ou com carga de CPU de 95% ou mais.
+O mesmo vale para 5% ou menos de memória livre. Uma leitura desconhecida não exclui o computador.
+Nessas condições, este computador conta como cheio. Se todos os computadores elegíveis estiverem cheios, a sessão entra na fila local quando possível.
+Se este computador não puder executar o projeto, a sessão entra na fila do computador elegível com a menor proporção de vagas ocupadas.
+
+Consulte `reason` na prévia ou em `session.placement` após a criação.
+
+- `local_available` indica uma vaga neste computador. `preferred_computer` indica que um computador vinculado tem preferência maior.
+- `local_full` indica que este computador atingiu o limite automático e outro tem uma vaga.
+- `local_pressure`, `local_on_battery` e `local_low_disk` explicam a escolha de outro computador. Para `local_pressure`, o campo `cause` identifica CPU ou memória.
+- `local_execution_disabled` indica que a execução local está desativada. `local_unavailable` indica que este computador não pode executar o trabalho. Consulte o estado do candidato.
+- `all_full` indica que o computador escolhido atingiu o limite automático. Com `no_other_computer`, o trabalho fica aqui apesar da carga, da pouca memória, do pouco espaço ou do uso da bateria.
+  Nos dois casos, a sessão entra na fila normal sem reserva.
+- `local_resource` mantém a sessão no computador da worktree, da pasta ou da sessão pai.
+
+Com `new_worktree`, o destino busca a branch padrão em `origin`. Essa operação pode levar vários minutos.
+Se a busca falhar, a sessão usa o último commit obtido. Consulte `starting_commit` e `fetch_warning` em `session.placement`.
+Uma worktree existente, uma pasta ou uma sessão pai mantém o trabalho no computador de origem.
 
 Um computador com conexão SSH ativa continua elegível quando o status exibe um aviso sobre o serviço.
 
-Após adicionar um computador remoto, defina `computers.local_run_agents` como `false`. Você ainda pode ler as sessões, os Loops e o histórico de automações existentes. Novas sessões locais, execuções de Loops e execuções de automações retornam `local_execution_disabled`.
+Para impedir novos trabalhos locais, adicione um computador remoto primeiro. Depois, defina `computers.local_run_agents` como `false`. Você ainda pode ler as sessões, os Loops e o histórico de automações existentes. Novas sessões locais, execuções de Loops e execuções de automações retornam `local_execution_disabled`.
+
+### Veja o limite e o motivo no app
+
+**Configurações → Computadores → Balanceamento de carga** mostra uma linha para este computador e para cada computador vinculado. Um computador conectado mostra seus agentes e seu limite, por exemplo "Agentes: 3 de 8". A linha também informa quando o computador está offline, usa a bateria, tem pouco espaço livre em disco ou precisa de uma atualização.
+
+Defina **Limite automático** com um número de 1 a 100. O campo vazio ou o valor 0 usa o limite calculado, que aparece como texto de exemplo no campo. Quando `limits.max_concurrent_agents` é menor, a linha mostra o número menor. Para mudar o limite de um computador vinculado, este dispositivo precisa da permissão `settings:write` nesse computador. Sem ela, o limite é somente para leitura.
+
+Em **Nova sessão**, selecione **Automático** em **Executar em**. O painel mostra por que o modo automático seleciona um computador e, em seguida, o estado de cada computador. Depois que a sessão começa, **Detalhes da sessão → Executa aqui porque** mantém o motivo e o commit inicial de uma nova worktree.
+
+### Adicione um projeto a outro computador
+
+O modo Automático não pode usar um computador que não tem o projeto. Para adicionar o projeto a partir deste computador, use um destes lugares:
+
+- Em **Nova sessão**, selecione **Automático**. A linha com "Projeto não encontrado" tem **Adicionar projeto**.
+- Em **Configurações → Computadores**, abra os detalhes do computador. Em **Status**, o grupo **Projetos** lista os projetos deste computador que o outro não tem.
+
+O outro computador clona o projeto do origin com o próprio acesso ao Git. O controlador não envia alterações locais, credenciais do Git nem logins de provedores. A preferência do outro computador continua a mesma. Projetos grandes podem levar alguns minutos.
+
+Depois do clone, **Projetos** mostra a pasta e o que ainda falta, por exemplo "Falta entrar em claude no computador devbox." Se o clone falhar, a linha mostra a mensagem do Git. Corrija o problema e selecione **Tentar de novo**.
+
+Use um computador conectado com as permissões `sessions:operate`, `settings:write` e `files:write`. Use um projeto com `origin` HTTPS ou SSH na raiz registrada. Sem esse remote, **Projetos** mostra "Sem origin".
 
 ## Mova uma sessão para outro computador
 
@@ -101,18 +155,85 @@ Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no 
 
 ### Endpoints de seleção de computador
 
-| Solicitação                                              | Resultado                                                                                                                                                                                                      |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/host/resources`                                | Número de CPUs lógicas, carga normalizada de CPU, memória física total e disponível em bytes e horário da amostra. Leituras indisponíveis de CPU ou memória retornam `null`. O túnel exige `sessions:operate`. |
-| `PATCH /api/computers/local`                             | Atualiza `run_agents`, `load_balancing` ou `load_balancing_weight` no controlador. `GET /api/computers` retorna esses valores em `local`.                                                                      |
-| `PATCH /api/computers/{id}`                              | Atualiza `load_balancing_weight`, `enabled` ou `name` de um computador adicionado. Uma mudança em `name` renomeia o computador na conta antes de salvar o nome aqui.                                           |
-| `POST /api/computers/placement`                          | Resolve o `workspace` de um rascunho para `{computer_id, name, workspace_id}`. Informe `project_computer_id` se o workspace do rascunho pertencer a um computador vinculado.                                   |
-| `POST /api/sessions` com `computer` definido como `auto` | Seleciona novamente o computador e cria a sessão no workspace escolhido. A resposta inclui `computer_id`.                                                                                                      |
+| Solicitação                                              | Resultado                                                                                                                                                            |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/host/resources`                                | Retorna CPU, memória, horário da amostra, vagas, bateria e espaço livre em bytes. Leituras indisponíveis retornam `null`. O túnel exige `sessions:operate`.          |
+| `GET`, `PATCH /api/host/limits`                          | Consulte os limites ou altere `automatic_limit` de 0 a 100. Uma alteração remota exige `settings:write`.                                                             |
+| `POST /api/host/capacity`                                | O operador local ou um controlador vinculado com `sessions:operate` consulta o projeto e os recursos solicitados. Celulares não têm acesso.                          |
+| `POST /api/host/reservations`                            | Um controlador vinculado com `sessions:operate` reserva uma vaga por 60 segundos. Reutilize o mesmo `request_id` ao repetir a chamada. Celulares não têm acesso.     |
+| `DELETE /api/host/reservations/{id}`                     | Somente o dispositivo que criou a reserva pode liberar a vaga antes do uso.                                                                                          |
+| `PATCH /api/computers/local`                             | Atualiza `run_agents`, `load_balancing`, `distribute_subagents` ou `load_balancing_weight` no controlador. `GET /api/computers` retorna esses valores em `local`.    |
+| `PATCH /api/computers/{id}`                              | Atualiza `load_balancing_weight`, `enabled` ou `name` de um computador adicionado. Uma mudança em `name` renomeia o computador na conta antes de salvar o nome aqui. |
+| `POST /api/computers/placement`                          | Retorna a escolha, `reason`, `cause` opcional, `message` e `candidates`.                                                                                             |
+| `POST /api/sessions` com `computer` definido como `auto` | Retorna `computer_id` e a escolha original em `session.placement`.                                                                                                   |
+
+Em `POST /api/host/capacity`, envie `workspace_id` somente ao computador do projeto selecionado.
+Ele compara o checkout com `repository_key`. Os outros computadores usam apenas a chave do repositório.
+
+Use o mesmo `profile`, `workspace`, `project_computer_id`, `agent_name` e `placement_runtime` na prévia e na criação.
+O campo `placement_runtime` informa o provider e o modelo para a escolha. O primeiro prompt configura a sessão.
+O Auto gera uma chave para `session new` se você omitir `--idempotency-key`.
+Se a CLI mostrar um comando para repetir a tentativa, use esse comando em até dez minutos. Ele contém a chave original.
+Na API, repita a mesma chamada com a mesma `idempotency_key` somente quando `retryable` for verdadeiro.
+O destino guarda a chave encaminhada por 32 minutos. Esse prazo cobre duas solicitações de worktree e os dez minutos para nova tentativa.
+Se o timeout da solicitação exceder o tempo restante, o controlador não envia outra solicitação.
+Se `session_create_unconfirmed` não permitir nova tentativa, consulte as sessões existentes antes de tentar novamente.
+O controlador mantém o destino mesmo se a carga mudar. Se o destino não responder, a API retorna `503 session_create_unconfirmed`.
+Uma falha confirmada antes da criação libera a chave. Se a reserva terminou e a sessão não existe, o modo automático seleciona de novo.
+Reiniciar um dos daemons encerra essa garantia. Sem chave, consulte as sessões existentes antes de tentar novamente.
+Uma reserva inválida para o dispositivo retorna `403 invalid_reservation`.
 
 Quando não há computador elegível no modo automático, a seleção retorna `409 no_eligible_computer` com os códigos dos motivos em `details`. Se o controlador puder avaliar o projeto, cada código terá como chave o ID do computador.
+
+### Adicione um projeto pela CLI ou API
+
+Em qualquer plano, o operador local pode executar `compozy computer add-project devbox --workspace my-project -o json`.
+Vincule os dois computadores à mesma conta. Permita agentes locais no destino.
+Conceda a este dispositivo as permissões `sessions:operate`, `settings:write` e `files:write` no destino.
+
+Por HTTP ou UDS, envie `POST /api/computers/{id}/projects` com o ID do workspace local, por exemplo `{"workspace_id":"ws_example"}`.
+O destino usa as próprias credenciais do Git e a pasta definida em `session.move.clone_root`.
+O controlador envia o origin sem credenciais. Ele não envia as alterações locais.
+
+Um novo clone retorna `201` e `created: true`. Um projeto existente retorna `200` e `created: false`.
+As duas respostas incluem o ID do workspace de destino, o caminho e a preferência.
+Cada item de `missing` indica o estado e o nome do agente padrão, do provedor ou do modelo indisponível.
+A preferência zero mantém o computador em **Apenas manual**.
+
+Nas versões atuais, repita a solicitação se a resposta se perder. Solicitações simultâneas usam o mesmo clone.
+Se o projeto já existir e a consulta de capacidade falhar, repita a solicitação para ver o que falta.
+
+Um destino antigo sem `project-add/1` retorna `200` com `created` e `missing` iguais a `null`.
+Atualize esse computador antes de tentar de novo. Após uma interrupção, uma versão antiga pode clonar o projeto duas vezes.
 
 ### Ferramentas nativas
 
 Use `compozy__computer_list` para listar os computadores do controlador e `compozy__computer_status` com `id` para consultar um deles. Gerencie entradas com `compozy__computer_add` ou `compozy__computer_remove`. A ferramenta `compozy__computer_rename` recebe `id` e `name`. Para este computador, use `local` como `id`. As ferramentas `compozy__account_device_list` e `compozy__account_device_rename` listam e renomeiam os dispositivos conectados à conta. Use `compozy__remote_status` e `compozy__account_status` para consultar o estado do acesso remoto e da conta nesta instalação.
 
 Uma ferramenta nativa com `remote_scope` aceita o nome ou o ID de um computador em `computer`. Chame `compozy__session_list` com `{"computer":"devbox"}` para listar as sessões em Usuário no destino. Para listar as sessões de um projeto, informe em `workspace` o nome ou ID do workspace naquele computador. O controlador aplica a política de ferramentas, os hooks e as aprovações da sessão de origem. O destino aplica as permissões do dispositivo e a política do operador. O resultado da ferramenta mantém o formato original e `_meta.computer_id` identifica o destino.
+
+#### Permita que um agente selecione o computador
+
+Ative o **Balanceamento de carga**. Chame `compozy__session_create` com o projeto no computador de origem.
+
+```json
+{ "workspace": "backend", "agent": "reviewer", "computer": "auto" }
+```
+
+O modo automático ignora computadores fora do alcance da sessão sem pedir acesso. Uma restrição de pastas mantém a sessão neste computador.
+Omita `computer` ou use `"local"` para criar a sessão aqui. Use o nome ou o ID para escolher um computador específico.
+
+Consulte `_meta.computer_id` e `session.placement`. O motivo e a ocupação das vagas descrevem a escolha original.
+O campo `from_computer_id` só aparece quando o destino verifica a identidade do computador de origem.
+Se receber `session_create_unconfirmed`, o agente deve primeiro listar as sessões no computador indicado.
+Uma nova chamada do agente recebe outro ID e pode criar uma segunda sessão.
+Por dez minutos, só a camada de transporte pode repetir a chamada e obter a mesma sessão.
+Ela precisa manter o remetente e o ID da chamada.
+Reiniciar qualquer um dos daemons encerra essa garantia.
+
+Se um computador vinculado já tiver o nome exato `auto`, esse nome ainda seleciona o computador até a v0.10.0.
+Use o ID do aviso. Não é possível usar esse nome ao adicionar ou renomear um computador.
+
+Passe os IDs do computador e da sessão para `compozy__session_prompt` com `notify_on_complete: true`.
+Cada pergunta ou pedido de aprovação em aberto acorda o agente uma vez. O agente ainda recebe a resposta final.
+Confira a solicitação pendente nesse computador antes de responder com `compozy__session_clarify_answer` ou `compozy__session_approve`.

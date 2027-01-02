@@ -1,11 +1,12 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
+import http from "node:http";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { test as base } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 import { ArtifactCollector } from "./artifacts";
 import { BrowserArtifactSession } from "./browser-artifact-session";
@@ -166,7 +167,7 @@ export const test = base.extend<{ scenario: Scenario; lab: RemoteComputersLab }>
   },
 });
 
-export { expect } from "@playwright/test";
+export { expect };
 
 interface ComputerStatus {
   status?: string;
@@ -254,4 +255,97 @@ export async function cliSessionPrompt(
     },
     timeout: options.timeout ?? 15_000,
   });
+}
+
+export async function hostUdsJson<T>(
+  socketPath: string,
+  method: "GET" | "PATCH" | "POST",
+  reqPath: string,
+  body?: unknown
+): Promise<{ status: number; data: T }> {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return await new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        socketPath,
+        path: reqPath,
+        method,
+        headers: {
+          Accept: "application/json",
+          ...(payload
+            ? {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+              }
+            : {}),
+        },
+      },
+      res => {
+        const chunks: Buffer[] = [];
+        res.on("data", chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          try {
+            resolve({
+              status: res.statusCode ?? 0,
+              data: (text ? JSON.parse(text) : {}) as T,
+            });
+          } catch (err) {
+            reject(new Error(`Invalid JSON from host UDS ${reqPath} (${res.statusCode}): ${err}`));
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+export async function setHostRemoteEnabled(socketPath: string, enabled: boolean): Promise<void> {
+  const res = await hostUdsJson<{ enabled?: boolean }>(socketPath, "PATCH", "/api/remote", {
+    enabled,
+  });
+  expect(res.status).toBeGreaterThanOrEqual(200);
+  expect(res.status).toBeLessThan(300);
+  expect(res.data.enabled).toBe(enabled);
+}
+
+export async function reconnectComputer(
+  page: Page,
+  hostSocket: string,
+  computerId: string
+): Promise<void> {
+  await setHostRemoteEnabled(hostSocket, true);
+  await waitForComputerStatus(page, computerId, "connected");
+}
+
+export async function waitForComputerStatus(
+  page: Page,
+  computerId: string,
+  expected: "connected" | "offline"
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get("/api/computers");
+        if (!res.ok()) return `http_${res.status()}`;
+        const body = (await res.json()) as {
+          computers?: Array<{
+            id: string;
+            status: string;
+            enabled?: boolean;
+            diagnosis?: { code?: string };
+          }>;
+        };
+        const peer = body.computers?.find(item => item.id === computerId);
+        if (!peer) return "missing";
+        if (peer.status === expected) return expected;
+        return `${peer.status}(enabled=${String(peer.enabled)},diag=${peer.diagnosis?.code ?? "none"})`;
+      },
+      // Re-enabling a host with ephemeral listener (`127.0.0.1:0`) publishes a new direct port;
+      // the controller's `watchScope` refreshes cloud routes on `betterRouteInterval` (60s).
+      { timeout: expected === "connected" ? 75_000 : 25_000, intervals: [250, 500, 1_000] }
+    )
+    .toBe(expected);
 }

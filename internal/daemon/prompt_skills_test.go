@@ -1232,3 +1232,39 @@ func TestSessionCommandToolGrantPlan(t *testing.T) {
 		}
 	})
 }
+
+func TestDelegatedSkillLimit(t *testing.T) {
+	t.Parallel()
+	root := &session.Info{
+		ID: "root",
+		Lineage: &store.SessionLineage{
+			RootSessionID:    "root",
+			SpawnDepth:       1,
+			Kind:             store.LineageKindSpawn,
+			SpawnRole:        store.SubagentSpawnRole,
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{}),
+		},
+	}
+	child := &session.Info{
+		ID: "child",
+		Lineage: &store.SessionLineage{
+			RootSessionID:   "root",
+			ParentSessionID: "root",
+			PermissionPolicy: store.FreezePermissionPolicy(
+				store.SessionPermissionPolicy{Skills: []string{"target-only"}},
+			),
+		},
+	}
+	lookup := func(_ context.Context, id string) (*session.Info, error) {
+		if id == root.ID {
+			return root, nil
+		}
+		return child, nil
+	}
+	for _, id := range []string{root.ID, child.ID} {
+		limit, err := delegatedSkillLimit(t.Context(), id, lookup)
+		if err != nil || limit == nil || len(*limit) != 0 {
+			t.Fatalf("UT-044: %s has skills outside its remote grant: %v %v", id, limit, err)
+		}
+	}
+}

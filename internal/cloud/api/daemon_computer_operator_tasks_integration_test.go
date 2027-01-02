@@ -314,6 +314,11 @@ func computerInvokePath(id toolspkg.ToolID) string { return "/api/tools/" + id.S
 
 func prepareOperatorProject(t *testing.T, root string) string {
 	t.Helper()
+	return prepareOperatorProjectWithIgnore(t, root, "")
+}
+
+func prepareOperatorProjectWithIgnore(t *testing.T, root, gitignore string) string {
+	t.Helper()
 	project := filepath.Join(root, "project")
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatal(err)
@@ -322,8 +327,14 @@ func prepareOperatorProject(t *testing.T, root string) string {
 	if err := os.WriteFile(path, []byte("before\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	add := []string{"add", "notes.txt"}
+	if gitignore != "" {
+		const rules = ".gitignore"
+		writeMoveFixtureFile(t, filepath.Join(project, rules), gitignore)
+		add = append(add, rules)
+	}
 	for _, args := range [][]string{
-		{"init", "-b", "main"}, {"add", "notes.txt"},
+		{"init", "-b", "main"}, add,
 		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-m", "initial"},
 	} {
 		cmd := exec.CommandContext(t.Context(), "git", args...)
@@ -444,7 +455,7 @@ func holdReachTurn(t *testing.T, d daemonAccountFixture, id string) func() {
 	}
 }
 
-func writeOperatorAgentFixture(t *testing.T, path string) {
+func writeOperatorAgentFixture(t *testing.T, path string, extra ...acpmock.TurnFixture) {
 	t.Helper()
 	fixture := acpmock.Fixture{Version: acpmock.FixtureVersion, Agents: []acpmock.AgentFixture{{
 		Name: operatorTaskAgent, Provider: acpmock.ProviderName, Permissions: "approve-all",
@@ -464,6 +475,7 @@ func writeOperatorAgentFixture(t *testing.T, path string) {
 			Steps: []acpmock.Step{{Kind: acpmock.StepKindAssistant, Text: "ok"}},
 		}},
 	}}}
+	fixture.Agents[0].Turns = append(extra, fixture.Agents[0].Turns...)
 	data, err := json.Marshal(fixture)
 	if err != nil {
 		t.Fatal(err)

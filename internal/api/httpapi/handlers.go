@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/compozy/compozy/internal/credential"
@@ -85,6 +86,7 @@ type handlerConfig struct {
 	account               core.AccountService
 	remote                core.RemoteHostService
 	computers             core.ComputersService
+	sessionCreateRegistry *core.SessionCreateRegistry
 	credentials           *credential.Engine
 	credentialSources     credential.Connections
 	moveCoordinator       *sessionmove.Coordinator
@@ -137,6 +139,7 @@ type handlerConfig struct {
 
 // Handlers expose request/response and SSE endpoints for the Compozy API.
 type Handlers struct {
+	delegationPeer http.Handler
 	*core.BaseHandlers
 	staticFS        fs.FS
 	hostedCloudMeta []byte
@@ -258,6 +261,7 @@ func coreHandlerDependencies(cfg *handlerConfig) *core.BaseHandlerConfig {
 		Account:                cfg.account,
 		Remote:                 cfg.remote,
 		Computers:              cfg.computers,
+		SessionCreateRegistry:  cfg.sessionCreateRegistry,
 		Credentials:            cfg.credentials,
 		CredentialSources:      cfg.credentialSources,
 		MoveCoordinator:        cfg.moveCoordinator,

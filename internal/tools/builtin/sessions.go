@@ -137,7 +137,10 @@ func sessionCreateDescriptor() toolspkg.Descriptor {
 		"Session Create",
 		"Create an unbound logical user session in the effective profile: the caller session's "+
 			"profile for agent calls, or the operator's resolved profile for operator calls. "+
-			"Select its runtime on the first prompt.",
+			"Select its runtime on the first prompt. Use computer=auto to select a computer with Load balancing. "+
+			"The result includes the placement reason. If the computer does not confirm creation, list its sessions first. "+
+			"Only a transport retry with the same tool call ID returns the same session within 10 minutes. "+
+			"A restart on either computer ends this guarantee.",
 		sessionCreateInputSchema,
 		toolspkg.RiskMutating,
 		false,
@@ -167,7 +170,8 @@ func sessionPromptDescriptor() toolspkg.Descriptor {
 			"self-targeting is rejected. session.messaging.max_hops limits forwarding (default 8). Answering the session "+
 			"that started your current turn, or replying with in_reply_to, keeps the hop. Each sender→target "+
 			"pair has a rate budget (message_rate_limited when exceeded). Set notify_on_complete to wake when "+
-			"the turn that consumes your message settles. If the wake says it is interim, the reply watch "+
+			"the turn that consumes your message settles. A remote session also sends one interim wake per "+
+			"open question or approval request. After an interim wake, the reply watch "+
 			"stays outstanding and a follow-up wakes you when the target settles. Use monitor_create with "+
 			"kind=session as well when you need an independent lifecycle or timeout wake. "+
 			"For in_reply_to, use the message ID from the sender header. "+missingReplyIDInstruction+
@@ -372,6 +376,7 @@ const sessionPromptInputSchema = `{
 	`Only an agent session can request this. ` +
 	`Keep the returned message_id for remote messages. A computer_offline error means the message did not enter the queue. ` +
 	`After acceptance, a pending answer can wait for reconnection until the watch expires. ` +
+	`Each open remote question or approval request sends one interim wake. ` +
 	`The answer is interim if the target still awaits other work. ` +
 	`This includes monitors, delegations, scheduled waits and replies from other sessions except yours. ` +
 	`Queued wakes and wakes in progress also count. The next wake carries the latest top-level answer after that work ends. ` +

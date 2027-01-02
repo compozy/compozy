@@ -181,5 +181,8 @@
     "session_inspector_started_by": "Iniciada por",
     "session_inspector_another_session": "Outra sessão",
     "session_inspector_account": "Conta",
-    "session_inspector_account_provider_proxy": "Pelo proxy dos provedores"
+    "session_inspector_account_provider_proxy": "Pelo proxy dos provedores",
+    "session_inspector_runs_here_because": "Executa aqui porque",
+    "session_inspector_starting_commit": "Commit inicial {commit}",
+    "session_inspector_fetch_warning": "Não foi possível atualizar a partir de origin."
 }

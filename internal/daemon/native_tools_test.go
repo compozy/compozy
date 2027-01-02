@@ -51,6 +51,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	"github.com/compozy/compozy/internal/credential"
+	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/events"
@@ -14965,6 +14966,56 @@ func isInvalidSubagentRequest(err error) bool {
 
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
+	t.Run("Should expose the remote failure code and missing item in the native result", func(t *testing.T) {
+		t.Parallel()
+		row := session.Subagent{
+			Status:     store.SubagentStatusFailed,
+			Error:      new("The requested model writer is unavailable on lab."),
+			RemoteJSON: `{"computer_id":"B","name":"lab","failure":{"code":"model_unavailable","name":"writer"}}`,
+		}
+		raw, err := json.Marshal(subagentPayload(&row))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got contract.SubagentPayload
+		if err := json.Unmarshal(raw, &got); err != nil || got.Computer == nil || got.Computer.Failure == nil ||
+			got.Computer.Failure.Code != "model_unavailable" || got.Computer.Failure.Name != "writer" ||
+			got.Error == nil || *got.Error != *row.Error {
+			t.Fatalf("native result %s, error %v", raw, err)
+		}
+	})
+	t.Run("Should keep file selections separate from handoff names UT-034", func(t *testing.T) {
+		t.Parallel()
+		var in nativeSubagentDelegateInput
+		if err := json.Unmarshal(
+			[]byte(
+				`{"task":"work","isolation":"worktree","files":["spec"],"return_files":["qa"],"handoff":{"files":["notes"]}}`,
+			),
+			&in,
+		); err != nil {
+			t.Fatal(err)
+		}
+		req, err := in.request(session.SubagentCaller{ToolCallID: "call"})
+		if err != nil || !reflect.DeepEqual(req.Files, []string{"spec"}) ||
+			!reflect.DeepEqual(req.ReturnFiles, []string{"qa"}) ||
+			req.Handoff == nil ||
+			!reflect.DeepEqual(req.Handoff.Files, []string{"notes"}) {
+			t.Fatal(req, err)
+		}
+		row := session.Subagent{
+			FileReturnJSON: `{"state":"pending"}`,
+			FilesJSON:      `{"missing_handoff":["notes"]}`,
+		}
+		got := subagentPayload(&row)
+		if got["file_return"] == nil || got["hint"] != "These files did not travel: notes. Add them to files." {
+			t.Fatal(got)
+		}
+		row.ResultTruncated = true
+		truncated := subagentPayload(&row)
+		if !reflect.DeepEqual(truncated["hints"], []string{truncated["hint"].(string), got["hint"].(string)}) {
+			t.Fatal(truncated)
+		}
+	})
 	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
 		t.Parallel()
 		label := func(value string) *string { return &value }
@@ -15418,10 +15469,35 @@ func TestNativeSubagentBindings(t *testing.T) {
 	})
 	t.Run("Should map domain failure codes and exact public messages", func(t *testing.T) {
 		t.Parallel()
+		views := []computers.View{{ID: "peer-id", Name: "lab"}}
+		name, err := namedSubagentComputer(views, "peer-id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, missing := namedSubagentComputer(views, "removed-id")
+		constraint := func(checkIn, folders bool, gitErr error) error {
+			req := &session.SubagentRequest{Computer: "peer-id", Isolation: session.SubagentIsolationWorktree}
+			_, err := delegation.LocalConstraint(req, name, false, checkIn, folders, gitErr)
+			return err
+		}
+		const denied = "lab cannot run this subagent: not_permitted. Nothing was started."
 		for _, tc := range []struct {
 			err           error
 			code, message string
 		}{
+			{constraint(true, false, nil), "computer_not_ready", denied},
+			{constraint(false, true, nil), "computer_not_ready", denied},
+			{delegation.NotReady(name, "not_permitted"), "computer_not_ready", denied},
+			{constraint(false, false, worktree.ErrMoveNoOrigin), "computer_not_ready",
+				"lab cannot run this subagent: no_origin. Nothing was started."},
+			{delegation.NotReady(name, "computer_offline"), "computer_not_ready",
+				"lab cannot run this subagent: computer_offline. Nothing was started."},
+			{missing, "computer_not_ready",
+				"The selected computer cannot run this subagent: computer_offline. Nothing was started."},
+			{&worktree.ErrCodeTooLarge{Size: 312 << 20, Limit: 200 << 20}, "code_too_large",
+				"The commits need 312 MB and the limit is 200 MB (session.move.max_bundle_bytes). Nothing was started."},
+			{session.ExpiredReturn(&store.SessionSubagent{RemoteJSON: `{"computer_id":"peer-id","name":"lab"}`}),
+				"return_expired", "lab no longer keeps this return. Its worktree can still have the commits."},
 			{session.ErrSubagentParentNotActive, "parent_not_active", "Subagents require an active turn in the calling session."},
 			{session.ErrSubagentNotFound, "subagent_not_found", "Subagent sub-1 not found."},
 			{session.ErrSubagentNotCancelable, "subagent_not_cancelable", "Provider-native subagents cannot be canceled; stop the parent turn instead."},
@@ -15506,6 +15582,7 @@ func TestNativeSubagentBindings(t *testing.T) {
 				},
 			},
 		}
+		checkDistributionCapabilities(t, n)
 		for _, tc := range []struct {
 			id          toolspkg.ToolID
 			input, want string
@@ -22792,5 +22869,166 @@ func TestNativeRemoteMonitorAdmission(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+func TestNativePlacementReach(t *testing.T) {
+	t.Run("Should apply live switches to each new delegation and keep shared work here (IT-010)", func(t *testing.T) {
+		t.Parallel()
+		settings := &distributionSettings{settings: compozyconfig.DefaultComputersConfig()}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{
+			Computers: func() core.ComputersService { return settings },
+			Sessions: &apitest.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return &session.Info{ID: "parent"}, nil },
+			},
+		}}
+		scope := toolspkg.Scope{SessionID: "parent", ProfileID: store.DefaultProfileID}
+		for _, tc := range []struct {
+			balance, distribute       bool
+			computer, isolation, want string
+		}{
+			{false, true, "", "worktree", "here"},
+			{false, true, "auto", "worktree", "disabled"},
+			{true, false, "", "worktree", "here"},
+			{true, false, "auto", "worktree", "choose"},
+			{true, true, "", "worktree", "choose"},
+			{true, true, "", "shared", "shared_checkout"},
+			{true, true, "local", "worktree", "here"},
+			{true, false, "", "worktree", "here"},
+		} {
+			settings.settings.LoadBalancing = tc.balance
+			settings.settings.DistributeSubagents = tc.distribute
+			req := session.SubagentRequest{Computer: tc.computer, Isolation: tc.isolation}
+			err := n.placeSubagent(t.Context(), scope, &req)
+			failure, denied := errors.AsType[*session.SubagentError](err)
+			got := "here"
+			switch {
+			case denied && failure.Code == "no_eligible_computer":
+				got = "disabled"
+			case err != nil:
+				t.Fatal(err)
+			case req.Remote != nil && req.Remote.Local.Reason != "":
+				got = req.Remote.Local.Reason
+			case req.Remote != nil:
+				got = "choose"
+			}
+			if got != tc.want {
+				t.Fatalf("switches %+v: %s", tc, got)
+			}
+		}
+	})
+
+	t.Parallel()
+	t.Run("Should skip denied computers before a probe without a reach request [UT-017]", func(t *testing.T) {
+		t.Parallel()
+		policy := &recordingNativeWorkspaceAccessPolicy{decision: workspaceaccess.Decision{PromptEligible: true}}
+		n := daemonNativeTools{deps: &daemonNativeToolsDeps{WorkspaceAccess: policy}}
+		scope := toolspkg.Scope{SessionID: "source", WorkspaceID: "project"}
+		candidates := func(context.Context, computers.PlacementRequest) ([]computers.PlacementCandidate, error) {
+			return []computers.PlacementCandidate{{ComputerID: "peer", Preference: 50}}, nil
+		}
+		calls := 0
+		service := computers.PlacementService{
+			Candidates: candidates,
+			Capacity: func(_ context.Context, _ computers.PlacementRequest, c *computers.PlacementCandidate) {
+				calls++
+				c.WorkspaceID, c.Limit = "peer-project", 1
+			},
+		}
+		request := computers.PlacementRequest{Reach: n.placementReach(t.Context(), scope, false)}
+		d, err := service.Preview(t.Context(), request)
+		if err == nil || calls != 0 || len(d.Candidates) != 1 || d.Candidates[0].State != "not_permitted" ||
+			policy.calls != 1 || policy.last.Target.ComputerID != "peer" || policy.last.Actor.SessionID != scope.SessionID {
+			t.Fatalf("denied preview=%+v err=%v probes=%d policy=%+v", d, err, calls, policy)
+		}
+		policy.decision = workspaceaccess.Decision{Allowed: true, Source: workspaceaccess.SourceSessionConsent}
+		d, err = service.Preview(t.Context(), request)
+		if err != nil || calls != 1 || d.Chosen.ComputerID != "peer" {
+			t.Fatalf("permitted preview=%+v err=%v", d, err)
+		}
+		confined := n.placementReach(t.Context(), scope, true)
+		if !confined(computers.LocalID) || confined("peer") {
+			t.Fatal("a folder limit did not keep work local")
+		}
+	})
+}
+
+type subagentAuthoritySessions struct {
+	*apitest.StubSessionManager
+	policy store.SessionPermissionPolicy
+}
+
+func (s *subagentAuthoritySessions) EffectiveMCPAuthority(
+	context.Context,
+	string,
+) (store.SessionPermissionPolicy, error) {
+	p := s.policy
+	p.MCPServers = store.BoundMCPServers(p, []string{"linear"})
+	return p, nil
+}
+
+func TestNativeSubagentInheritedServers(t *testing.T) {
+	t.Parallel()
+	sessions := &subagentAuthoritySessions{
+		StubSessionManager: &apitest.StubSessionManager{StatusFn: func(context.Context, string) (*session.Info, error) {
+			return &session.Info{ID: "parent", EffectivePermissions: "approve-reads"}, nil
+		}},
+	}
+	n := &daemonNativeTools{deps: &daemonNativeToolsDeps{Sessions: sessions}}
+	req := session.SubagentRequest{Narrowing: &session.SubagentPermissionNarrowing{MCPServers: []string{"linear"}}}
+	sessions.policy.MCPServersMode = store.PermissionInherit
+	if err := n.validateSubagentPermissions(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	sessions.policy.MCPServersMode = store.PermissionList
+	if err := n.validateSubagentPermissions(t.Context(), req); err == nil {
+		t.Fatal("UT-052: explicit empty list permitted a server")
+	}
+	sessions.policy.MCPServersMode = store.PermissionInherit
+	sessions.policy.AncestorMCPCeiling = new([]string{})
+	if err := n.validateSubagentPermissions(t.Context(), req); err == nil {
+		t.Fatal("UT-052: empty ancestor ceiling permitted a server")
+	}
+}
+
+type distributionSettings struct {
+	core.ComputersService
+	settings compozyconfig.ComputersConfig
+}
+
+func (s *distributionSettings) LocalSettings() compozyconfig.ComputersConfig { return s.settings }
+
+func checkDistributionCapabilities(t *testing.T, n *daemonNativeTools) {
+	t.Helper()
+	previous := n.deps.Computers
+	defer func() { n.deps.Computers = previous }()
+	for _, tc := range []struct{ balance, distribute, want bool }{
+		{false, false, false}, {true, false, false}, {false, true, false}, {true, true, true},
+	} {
+		settings := compozyconfig.DefaultComputersConfig()
+		settings.LoadBalancing, settings.DistributeSubagents = tc.balance, tc.distribute
+		n.deps.Computers = func() core.ComputersService { return &distributionSettings{settings: settings} }
+		result, err := n.subagentCapabilities(
+			t.Context(),
+			toolspkg.Scope{SessionID: "parent", WorkspaceID: "ws"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSubagentCapabilities,
+				TurnID: "turn",
+				Input:  json.RawMessage(`{}`),
+			},
+		)
+		var payload struct {
+			Distribution struct {
+				Enabled   bool                       `json:"enabled"`
+				Isolation string                     `json:"requires_isolation"`
+				Computers []session.SubagentCapacity `json:"computers"`
+			} `json:"distribution"`
+		}
+		if err != nil || json.Unmarshal(result.Structured, &payload) != nil ||
+			payload.Distribution.Enabled != tc.want ||
+			payload.Distribution.Isolation != session.SubagentIsolationWorktree ||
+			payload.Distribution.Computers == nil {
+			t.Fatalf("UT-030: switches %+v: %s, %v", tc, result.Structured, err)
+		}
 	}
 }

@@ -117,6 +117,9 @@ func (s *Session) activateWithProcess(
 	if !canTransition(s.State, StateActive) {
 		return fmt.Errorf("%w: %s -> %s", ErrInvalidStateTransition, s.State, StateActive)
 	}
+	if s.State == StateStarting {
+		s.agentStart.activatedAt = now
+	}
 	s.State = StateActive
 	if proc == nil {
 		s.RuntimeStatus = RuntimeStatusUnbound

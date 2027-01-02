@@ -180,6 +180,7 @@ func sessionInfoFromMeta(meta *store.SessionMeta) *Info {
 		RuntimeRecovery:          meta.RuntimeRecoveryValue(),
 		SelectedRuntime:          runtimeSelectionFromSessionStore(selectedRuntime),
 		RuntimeSelectionRevision: selectionRevision,
+		ComputerPlacement:        meta.ComputerPlacement,
 		StartedBy:                meta.StartedBy,
 		EffectiveWorkspaceAccess: meta.EffectiveWorkspaceAccess,
 		EffectiveSessionApproval: meta.EffectiveSessionApproval,

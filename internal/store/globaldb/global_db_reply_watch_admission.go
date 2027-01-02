@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -86,7 +87,7 @@ func reserveReplayPromptReports(
 	return nil
 }
 
-func replyWatchFromSQL(row sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, error) {
+func replyWatchFromSQL(row *sqlcgen.SessionPromptReplyWatch) (store.ReplyWatch, error) {
 	w := store.ReplyWatch{
 		LastRevision:      row.LastRevision,
 		RequestID:         row.RequestID,
@@ -167,8 +168,10 @@ func RegisterRemoteReplyWatchTx(ctx context.Context, tx store.DBTX, w store.Repl
 	return err
 }
 
-func remoteSenderWatch(w sqlcgen.SessionPromptReplyWatch) bool {
-	return w.Role == store.ReplyWatchRoleRemote
+func localReplyWatches(rows []sqlcgen.SessionPromptReplyWatch) []sqlcgen.SessionPromptReplyWatch {
+	return slices.DeleteFunc(rows, func(w sqlcgen.SessionPromptReplyWatch) bool {
+		return w.Role == store.ReplyWatchRoleRemote
+	})
 }
 
 // The original admission is the display snapshot. Never publish the internal sender key.
@@ -197,7 +200,7 @@ func mapReplyWatches(rows []sqlcgen.SessionPromptReplyWatch, err error) ([]store
 	}
 	out := make([]store.ReplyWatch, 0, len(rows))
 	for i := range rows {
-		watch, err := replyWatchFromSQL(rows[i])
+		watch, err := replyWatchFromSQL(&rows[i])
 		if err != nil {
 			return nil, err
 		}

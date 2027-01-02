@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,14 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
-	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -60,12 +63,20 @@ func (h *BaseHandlers) CreateSession(c *gin.Context) {
 		h.respondError(c, statusForCreateSessionValidationError(err), err)
 		return
 	}
-	if !h.admitMobileCreateSession(c, req) {
+	if !validHostPlacement(c, &req) || !h.admitMobileCreateSession(c, req) {
 		return
 	}
-	selected, ok := h.placeSessionCreation(c, &req)
-	if ok {
-		h.createLocalSession(c, req, selected)
+	if req.Computer == computers.AutoPlacement {
+		h.createAutoSession(c, req)
+		return
+	}
+	if (req.Computer != "" && req.Computer != string(computers.LocalID)) || req.ProjectComputerID != "" ||
+		req.PlacementRuntime != nil {
+		invalidComputerBody(c)
+		return
+	}
+	if req.Placed != nil || h.admitLocalSessionCreation(c) {
+		h.createLocalSession(c, req, "", false)
 	}
 }
 
@@ -73,11 +84,12 @@ func (h *BaseHandlers) createLocalSession(
 	c *gin.Context,
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
-) {
+	replay bool,
+) placementAttempt {
 	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
-		return
+		return placementAttempt{}
 	}
 	if h.SessionAcceptance == nil {
 		h.respondError(
@@ -85,26 +97,49 @@ func (h *BaseHandlers) createLocalSession(
 			http.StatusServiceUnavailable,
 			errors.New("api: asynchronous session acceptance is unavailable"),
 		)
-		return
+		return placementAttempt{}
 	}
 	mutationScope, err := h.resolveProfileMutationScope(c)
 	if err != nil {
 		h.respondProfileReadScopeError(c, err)
-		return
+		return placementAttempt{}
 	}
 	// The parent can come from the caller, so a repeat must have the same one.
 	req.ParentSessionID = parent.sessionID
-	settle, claimed := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
-	if !claimed {
-		return
+	settle, outcome := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
+	if settle == nil {
+		return placementAttempt{outcome: outcome}
 	}
 	var info *session.Info
 	var folderID string
 	defer func() { settle(info, folderID) }()
-	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
-	if info != nil {
-		h.respondCreatedSession(c, info, folderID, computerID)
+	if replay {
+		// A local replay without a stored session cannot reuse its consumed slot.
+		return placementAttempt{outcome: placementStale}
 	}
+	if computerID == "" && req.Placed != nil && req.NewWorktree != nil && strings.TrimSpace(req.IdempotencyKey) != "" {
+		ctx, cancel := claimedWorktreeContext(c.Request.Context())
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+	}
+	if req.Placed != nil && h.Computers != nil && !h.Computers.LocalSettings().LocalRunAgents {
+		if req.Computer == computers.AutoPlacement {
+			return placementAttempt{refusal: hostExecutionOff}
+		}
+		h.admitLocalSessionCreation(c)
+		return placementAttempt{}
+	}
+	release, ok, refused := h.beginHostSession(c, &req)
+	if !ok {
+		return placementAttempt{refusal: refused}
+	}
+	defer release()
+	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
+	if info == nil {
+		return placementAttempt{}
+	}
+	h.respondCreatedSession(c, info, folderID, computerID)
+	return placementAttempt{outcome: placementAccepted}
 }
 
 // acceptLocalSession creates the session of a checked request. It responds and returns nil when the
@@ -129,14 +164,15 @@ func (h *BaseHandlers) acceptLocalSession(
 	}
 
 	opts := session.CreateOpts{
-		Scope:         workspacepkg.ScopeKind(req.Scope),
-		ProfileID:     mutationScope.ProfileID,
-		AgentName:     req.AgentName,
-		Name:          req.Name,
-		Workspace:     req.Workspace,
-		WorkspacePath: req.WorkspacePath,
-		Worktree:      worktreeTarget.ID,
-		Type:          session.SessionTypeUser,
+		ComputerPlacement: h.createdPlacement(&req, worktreeTarget),
+		Scope:             workspacepkg.ScopeKind(req.Scope),
+		ProfileID:         mutationScope.ProfileID,
+		AgentName:         req.AgentName,
+		Name:              req.Name,
+		Workspace:         req.Workspace,
+		WorkspacePath:     req.WorkspacePath,
+		Worktree:          worktreeTarget.ID,
+		Type:              session.SessionTypeUser,
 	}
 	if !h.linkCreateSessionParent(c, &opts, parent, mutationScope, req.LineageKind) {
 		return nil, ""
@@ -187,7 +223,25 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 	if err != nil {
 		return materializedSessionWorktree{}, err
 	}
+	var target materializedSessionWorktree
+	if req.Placed != nil && req.Placed.Reason != placementNamed {
+		fetcher, ok := h.Worktrees.(interface {
+			PlacementBase(context.Context, string, string) (string, bool, error)
+		})
+		if !ok {
+			return target, errors.New("api: automatic worktree creation is unavailable")
+		}
+		target.StartingCommit, target.FetchFailed, err = fetcher.PlacementBase(
+			c.Request.Context(),
+			workspaceID,
+			profileID,
+		)
+		if err != nil {
+			return target, err
+		}
+	}
 	item, err := h.Worktrees.CreateReady(c.Request.Context(), workspaceID, worktree.CreateOptions{
+		BaseRef:   target.StartingCommit,
 		ProfileID: profileID,
 		Name:      strings.TrimSpace(req.NewWorktree.Name),
 		Origin:    worktree.OriginManual,
@@ -195,7 +249,8 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 	if err != nil {
 		return materializedSessionWorktree{}, err
 	}
-	return materializedSessionWorktree{ID: item.ID, WorkspaceID: workspaceID, Created: true}, nil
+	target.ID, target.WorkspaceID, target.Created = item.ID, workspaceID, true
+	return target, nil
 }
 
 // GetSession returns one session snapshot.

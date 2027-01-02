@@ -261,7 +261,7 @@ func settleCompletedLoopExecution(
 	resultPayload := normalizeExecJSON(mutation.Result())
 	affected, err := sqlcgen.New(exec).SettleLoopExecution(ctx, sqlcgen.SettleLoopExecutionParams{
 		Status:         string(execution.StatusCompleted),
-		ResultJson:     nullableExecRawJSON(resultPayload),
+		ResultJSON:     nullableExecRawJSON(resultPayload),
 		FailureKind:    "",
 		TokensUsed:     mutation.TokensUsed(),
 		EndedAt:        nullableExecTime(mutation.At()),

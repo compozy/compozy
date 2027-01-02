@@ -113,7 +113,7 @@ func (m *Manager) acceptReservedSessionStart(
 	session.followUpMode = m.busyInputDefaultMode
 	session.steerBoundaryTimeout = m.busyInput.SteerBoundaryTimeout
 	session.pendingDeriveReceipt = cloneDerivationReceipt(spec.deriveReceipt)
-	if err := m.registerStarting(session); err != nil {
+	if err := m.registerSlot(acceptCtx, session); err != nil {
 		cleanupErr := m.cleanupFailedStart(storage.createdDir, storage.recorder, nil)
 		return nil, errors.Join(err, cleanupErr)
 	}

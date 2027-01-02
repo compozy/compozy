@@ -443,7 +443,8 @@ func requireSessionLayoutMember(
 	if err := guardSessionReplacement(ctx, q, sessionID, false); err != nil {
 		return err
 	}
-	if owner.SpawnRole.Valid && owner.SpawnRole.String == store.SubagentSpawnRole {
+	if owner.SpawnRole.Valid && owner.SpawnRole.String == store.SubagentSpawnRole &&
+		(owner.StartedByKind != computerOrigin || owner.ParentSessionID.Valid) {
 		return fmt.Errorf("%w: %s", store.ErrSessionLayoutSubagent, sessionID)
 	}
 	return nil

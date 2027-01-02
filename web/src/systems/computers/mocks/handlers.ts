@@ -1,15 +1,23 @@
 import { http, HttpResponse } from "msw";
 
 import type {
+  AddComputerProjectResponse,
   AvailableComputersResponse,
   ComputerListResponse,
   ComputerSSHHostsResponse,
+  HostLimitsResponse,
+  PatchHostLimitsRequest,
   RemoteDevicesResponse,
   RemoteStatusPayload,
 } from "../types";
 
 export const DEFAULT_COMPUTERS_LIST: ComputerListResponse = {
-  local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+  local: {
+    run_agents: true,
+    load_balancing: false,
+    distribute_subagents: false,
+    load_balancing_weight: 50,
+  },
   computers: [
     {
       id: "cmp_devbox",
@@ -117,6 +125,21 @@ export const DEFAULT_REMOTE_DEVICES: RemoteDevicesResponse = {
   ],
 };
 
+function hostLimits(configured: number, calculated: number): HostLimitsResponse {
+  return {
+    configured,
+    calculated,
+    max_concurrent_agents: 20,
+    effective: configured || calculated,
+    limit_source: configured > 0 ? "configured" : "calculated",
+  };
+}
+
+async function requestedLimit(request: Request): Promise<number> {
+  const body = (await request.json()) as PatchHostLimitsRequest;
+  return body.automatic_limit ?? 0;
+}
+
 export const computersHandlers = [
   http.get("/api/migration-notices", () => HttpResponse.json({ notices: [] })),
   http.get("/api/computers", () => HttpResponse.json(DEFAULT_COMPUTERS_LIST)),
@@ -139,11 +162,25 @@ export const computersHandlers = [
       computer_id: DEFAULT_COMPUTERS_LIST.computers[0]?.id ?? "local",
       name: DEFAULT_COMPUTERS_LIST.computers[0]?.name ?? "This computer",
       workspace_id: "ws_devbox_api",
+      reason: "local_full",
+      message: "This computer is at its automatic limit (4 of 4 agents).",
+      candidates: [
+        {
+          computer_id: DEFAULT_COMPUTERS_LIST.computers[0]?.id ?? "local",
+          name: DEFAULT_COMPUTERS_LIST.computers[0]?.name ?? "This computer",
+          preference: 50,
+          agents: { occupied: 0, limit: 6 },
+          state: "selected",
+        },
+      ],
     })
   ),
   http.get("/api/host/resources", () =>
     HttpResponse.json({
       cpu_count: 8,
+      agents: { occupied: 0, limit: 4, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.22,
       mem_total: 32 * 1024 * 1024 * 1024,
       mem_available: 18 * 1024 * 1024 * 1024,
@@ -153,11 +190,22 @@ export const computersHandlers = [
   http.get("/c/:computerId/api/host/resources", () =>
     HttpResponse.json({
       cpu_count: 16,
+      agents: { occupied: 0, limit: 8, limit_source: "calculated" },
+      on_battery: null,
+      disk_available: null,
       cpu_util: 0.18,
       mem_total: 64 * 1024 * 1024 * 1024,
       mem_available: 42 * 1024 * 1024 * 1024,
       sampled_at: new Date().toISOString(),
     })
+  ),
+  http.get("/api/host/limits", () => HttpResponse.json(hostLimits(0, 4))),
+  http.patch("/api/host/limits", async ({ request }) =>
+    HttpResponse.json(hostLimits(await requestedLimit(request), 4))
+  ),
+  http.get("/c/:computerId/api/host/limits", () => HttpResponse.json(hostLimits(0, 8))),
+  http.patch("/c/:computerId/api/host/limits", async ({ request }) =>
+    HttpResponse.json(hostLimits(await requestedLimit(request), 8))
   ),
   http.get("/api/computers/:id", ({ params }) => {
     const found = DEFAULT_COMPUTERS_LIST.computers.find(c => c.id === params.id);
@@ -165,6 +213,24 @@ export const computersHandlers = [
       return HttpResponse.json({ error: "Not found" }, { status: 404 });
     }
     return HttpResponse.json(found);
+  }),
+  http.post("/api/computers/:id/projects", ({ params }) => {
+    const found = DEFAULT_COMPUTERS_LIST.computers.find(c => c.id === params.id);
+    if (!found) {
+      return HttpResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    return HttpResponse.json<AddComputerProjectResponse>(
+      {
+        computer_id: found.id,
+        name: found.name,
+        workspace_id: "ws_devbox",
+        path: "/home/dev/Code/compozy",
+        created: true,
+        preference: found.load_balancing_weight,
+        missing: [],
+      },
+      { status: 201 }
+    );
   }),
   http.patch("/api/computers/:id", async ({ params, request }) => {
     const body = (await request.json()) as Record<string, unknown>;

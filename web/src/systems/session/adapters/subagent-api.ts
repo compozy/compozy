@@ -139,6 +139,33 @@ export async function cancelSubagent(
   );
 }
 
+/**
+ * Asks the other computer to send the commits and files that did not come back. The daemon answers
+ * at once with the parts as pending, and refuses it after the last day (409 `return_expired`).
+ */
+export async function returnSubagent(
+  workspaceId: string,
+  subagentId: string,
+  profile: string,
+  computerId?: ComputerId
+): Promise<SubagentPayload> {
+  const { data, error, response } = await apiClientFor(computerId).POST(
+    "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return",
+    {
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), subagent_id: subagentId },
+        query: { profile },
+      },
+    }
+  );
+  const fallback = m.session_api_failed_to_return_subagent_subagent_id(
+    { subagent_id: subagentId },
+    { locale: getLocale() }
+  );
+  if (apiRequestFailed(response, error)) throwSessionRequestError(response, error, fallback);
+  return requireResponseData(data, response, fallback);
+}
+
 export type SubagentActionResponse = OperationResponse<"archiveSubagent", 200>;
 
 type SubagentLifecycleRoute =

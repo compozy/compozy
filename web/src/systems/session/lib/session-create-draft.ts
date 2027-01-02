@@ -1,4 +1,9 @@
-import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import {
+  isRemoteComputerId,
+  LOCAL_COMPUTER_ID,
+  normalizeComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 
 import {
   ROOT_ENVIRONMENT_TARGET,
@@ -39,7 +44,9 @@ export const EMPTY_SESSION_CREATE_DRAFT: SessionCreateDialogDraft = {
 
 /**
  * Changes the draft's target computer before send. Once the draft has been sent,
- * the target computer is immutable and `setSessionDraftComputer` is a no-op (UT-082).
+ * the target computer is immutable and `setSessionDraftComputer` is a no-op (UT-082). The project,
+ * the worktree and the folder belong to one computer. Auto starts from this computer, so a change
+ * between both keeps them.
  */
 export function setSessionDraftComputer(
   current: SessionCreateDialogDraft,
@@ -48,6 +55,9 @@ export function setSessionDraftComputer(
   if (current.sent) return current;
   const nextComputerId = normalizeComputerId(computerId);
   if (current.computerId === nextComputerId) return current;
+  if (!isRemoteComputerId(current.computerId) && !isRemoteComputerId(nextComputerId)) {
+    return { ...current, computerId: nextComputerId };
+  }
   return {
     ...current,
     computerId: nextComputerId,

@@ -1659,7 +1659,7 @@ func (q *Queries) ListCaseLiveAdmissions(ctx context.Context, caseID string) ([]
 			&i.RuntimeAcpOptionsJson,
 			&i.TurnID,
 			&i.EventID,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.IndeterminateReason,
 			&i.CreatedAt,
 			&i.DispatchCommittedAt,
@@ -1829,7 +1829,7 @@ func (q *Queries) ListCaseLiveQueue(ctx context.Context, caseID string) ([]Sessi
 }
 
 const listCaseLiveSessions = `-- name: ListCaseLiveSessions :many
-SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.pending_credential_count, s.started_by_kind, s.started_by_computer_id, s.started_by_name, s.started_by_session_id, s.started_by_workspace_id, s.started_by_profile_id, s.started_by_title, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?)
+SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.pending_credential_count, s.started_by_kind, s.started_by_computer_id, s.started_by_name, s.started_by_session_id, s.started_by_workspace_id, s.started_by_profile_id, s.started_by_title, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq, s.placement_json FROM sessions s WHERE s.id IN (SELECT session_id FROM case_attempts WHERE case_id = ?)
 `
 
 func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Session, error) {
@@ -1947,6 +1947,7 @@ func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Se
 			&i.AnnotationLeft,
 			&i.StopActor,
 			&i.StopSeq,
+			&i.PlacementJson,
 		); err != nil {
 			return nil, err
 		}
@@ -1962,7 +1963,7 @@ func (q *Queries) ListCaseLiveSessions(ctx context.Context, caseID string) ([]Se
 }
 
 const listCaseLiveSubagents = `-- name: ListCaseLiveSubagents :many
-SELECT s.id, s.workspace_id, s.parent_session_id, s.parent_turn_id, s.parent_tool_call_id, s.child_session_id, s.origin, s.provider_tool_call_id, s.idempotency_key, s.request_fingerprint, s.title, s.role, s.task_chars, s.pending_task, s.runtime_agent, s.runtime_provider, s.runtime_model, s.runtime_reasoning_effort, s.runtime_speed, s.depth, s.status, s.work_state, s.progress, s.result, s.result_truncated, s.error, s.wake_policy, s.delivery, s.wake_message_id, s.acknowledged_turn_id, s.started_at, s.settled_at, s.created_at, s.updated_at, s.isolation, s.worktree_id, s.worktree_name, s.worktree_branch, s.worktree_base_ref, s.worktree_path, s.worktree_base_sha, s.worktree_cleanup, s.git_head_sha, s.git_commits_ahead, s.git_dirty_files, s.git_observed_at, s.pr_status, s.pr_url, s.pr_number, s.child_activity, s.usage_total_tokens, s.usage_tool_uses, s.usage_run_id, s.native_resume_seq, s.labels_json, s.failure_seen_at FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?)
+SELECT s.id, s.workspace_id, s.parent_session_id, s.parent_turn_id, s.parent_tool_call_id, s.child_session_id, s.origin, s.provider_tool_call_id, s.idempotency_key, s.request_fingerprint, s.title, s.role, s.task_chars, s.pending_task, s.runtime_agent, s.runtime_provider, s.runtime_model, s.runtime_reasoning_effort, s.runtime_speed, s.depth, s.status, s.work_state, s.progress, s.result, s.result_truncated, s.error, s.wake_policy, s.delivery, s.wake_message_id, s.acknowledged_turn_id, s.started_at, s.settled_at, s.created_at, s.updated_at, s.isolation, s.worktree_id, s.worktree_name, s.worktree_branch, s.worktree_base_ref, s.worktree_path, s.worktree_base_sha, s.worktree_cleanup, s.git_head_sha, s.git_commits_ahead, s.git_dirty_files, s.git_observed_at, s.pr_status, s.pr_url, s.pr_number, s.child_activity, s.usage_total_tokens, s.usage_tool_uses, s.usage_run_id, s.native_resume_seq, s.labels_json, s.failure_seen_at, s.files_json, s.file_return_json, s.placement_json, s.remote_json FROM session_subagents s WHERE s.id IN (SELECT subagent_id FROM case_attempts WHERE case_id = ?)
 `
 
 func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]SessionSubagent, error) {
@@ -2031,6 +2032,10 @@ func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]S
 			&i.NativeResumeSeq,
 			&i.LabelsJson,
 			&i.FailureSeenAt,
+			&i.FilesJson,
+			&i.FileReturnJson,
+			&i.PlacementJson,
+			&i.RemoteJson,
 		); err != nil {
 			return nil, err
 		}
@@ -2046,7 +2051,7 @@ func (q *Queries) ListCaseLiveSubagents(ctx context.Context, caseID string) ([]S
 }
 
 const listCaseMessageSenders = `-- name: ListCaseMessageSenders :many
-SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.pending_credential_count, s.started_by_kind, s.started_by_computer_id, s.started_by_name, s.started_by_session_id, s.started_by_workspace_id, s.started_by_profile_id, s.started_by_title, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq FROM sessions s WHERE s.id IN (
+SELECT s.id, s.profile_id, s.name, s.agent_name, s.provider, s.model, s.reasoning_effort, s.speed, s.acp_options_json, s.speed_resolution_json, s.runtime_status, s.runtime_transition, s.runtime_failure, s.runtime_generation, s.runtime_recovery_json, s.selected_provider, s.selected_model, s.selected_reasoning_effort, s.selected_speed, s.selected_acp_options_json, s.runtime_selection_revision, s.workspace_id, s.scope, s.worktree_id, s.session_type, s.state, s.archived_at, s.acp_session_id, s.stop_reason, s.stop_escalated, s.stop_verification_failed, s.stop_detail, s.subprocess_pid, s.subprocess_started_at, s.last_update_at, s.stall_state, s.stall_reason, s.activity_json, s.attached_to, s.attach_expires_at, s.transcript_epoch, s.pending_permission_count, s.pending_clarify_count, s.blocker_revision, s.blocker_ack_revision, s.attention_revision, s.last_settled_revision, s.last_seen_revision, s.last_seen_at, s.attention_changed_at, s.created_at, s.updated_at, s.failure_kind, s.failure_summary, s.crash_bundle_path, s.parent_session_id, s.root_session_id, s.spawn_depth, s.spawn_role, s.ttl_expires_at, s.auto_stop_on_parent, s.notify_creator, s.spawn_budget_json, s.permission_policy_json, s.soul_snapshot_id, s.soul_digest, s.parent_soul_digest, s.input_generation, s.creation_digest, s.policy_spec_digest, s.creation_profile_ref, s.lineage_kind, s.origin_message_id, s.origin_agent_name, s.effective_workspace_access, s.branch, s.ended_early_turn_id, s.parked_at, s.park_reason, s.park_until, s.later_returned_at, s.instance_id, s.initiator_kind, s.initiator_id, s.failure_seen_at, s.pinned_at, s.pin_position, s.pending_credential_count, s.started_by_kind, s.started_by_computer_id, s.started_by_name, s.started_by_session_id, s.started_by_workspace_id, s.started_by_profile_id, s.started_by_title, s.annotation_namespace, s.annotation_key, s.annotation_kind, s.annotation_name, s.annotation_fold, s.annotation_intent, s.annotation_outcome, s.annotation_left, s.stop_actor, s.stop_seq, s.placement_json FROM sessions s WHERE s.id IN (
  SELECT caller_session_id FROM case_attempts WHERE case_id = ? AND kind = 'prompted'
 )
 `
@@ -2166,6 +2171,7 @@ func (q *Queries) ListCaseMessageSenders(ctx context.Context, caseID string) ([]
 			&i.AnnotationLeft,
 			&i.StopActor,
 			&i.StopSeq,
+			&i.PlacementJson,
 		); err != nil {
 			return nil, err
 		}

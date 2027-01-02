@@ -4,19 +4,30 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { getLocalePreference, setLocalePreference, type Locale } from "@compozy/i18n";
 import { toast, UIProvider } from "@compozy/ui";
 
 import { agentKeys } from "@/systems/agent";
 import { AgentIdentityProvider } from "@/systems/agent/components/agent-identity-provider";
 
+import { subagentRemoteFields } from "../../../lib/subagent-remote-payload";
 import { SessionInspectorSubagentsSection } from "../session-inspector-subagents-section";
 import { SubagentCard } from "../subagent-card";
 import { SubagentSeenAction } from "../subagent-seen-action";
 import { SubagentComposerControl } from "../subagent-composer-control";
 import { SubagentDeleteDialog } from "../subagent-delete-dialog";
+import { SubagentHoverContent } from "../subagent-hover-content";
 import { SubagentOriginDivider } from "../subagent-origin-divider";
+import { SubagentRowTrail } from "../subagent-row-trail";
 import { SubagentWaitingBanner } from "../subagent-waiting-banner";
-import type { SubagentStatus, SubagentView, SubagentWorktreeView } from "../types";
+import type {
+  SubagentCodeReturnView,
+  SubagentComputerView,
+  SubagentFileReturnView,
+  SubagentStatus,
+  SubagentView,
+  SubagentWorktreeView,
+} from "../types";
 
 beforeEach(() => {
   vi.spyOn(toast, "error").mockReturnValue("toast");
@@ -26,7 +37,7 @@ beforeEach(() => {
 // Suite: subagent presentational components.
 // Invariant: rendered copy, roles and controls of the card, hover card, divider, banner, chip,
 // composer control (issue #766) and inspector roster follow `_uiux.md` S1–S5, S9, S10 (and
-// agent-collaboration S5 worktree facts); elapsed ticks from server timestamps on a shared ticker
+// agent-collaboration S5 worktree facts, computer-distribution S4 and S5); elapsed ticks from server timestamps on a shared ticker
 // without re-rendering React. Owning layer: session subagent components (props in, callbacks out).
 // Canonical suite: this file. Boundary OUT: sonner toast.
 const NO_RUNTIME = { agent: "", provider: "", model: "", reasoning_effort: "", speed: "" };
@@ -986,6 +997,324 @@ describe("Isolated subagent worktree facts (UT-070, UT-071, UT-072)", () => {
     const shared = screen.getByRole("button", { name: "Open Review retry config" });
     expect(shared.querySelector('[data-slot="subagent-branch"]')).toBeNull();
     expect(screen.getAllByRole("link")).toHaveLength(1);
+  });
+});
+
+const studio: SubagentComputerView = {
+  id: "cmp_studio",
+  name: "studio",
+  session_id: "sess-far",
+  workspace_id: "ws-far",
+  connection: "connected",
+  start: "confirmed",
+  stop_requested: false,
+  waiting_for: null,
+  account_label: null,
+  last_contact_at: null,
+  absent: null,
+};
+
+const remote = (computer: Partial<SubagentComputerView> = {}, rest: Partial<SubagentView> = {}) =>
+  subagent({ child_session_id: null, ...rest, computer: { ...studio, ...computer } });
+
+const codeReturn = (overrides: Partial<SubagentCodeReturnView> = {}): SubagentCodeReturnView => ({
+  state: "returned",
+  ref: "refs/compozy/subagents/sub-1",
+  commits: 2,
+  changed_files: ["docs/plan.md"],
+  changed_files_total: 1,
+  uncommitted_files: 0,
+  merge: "clean",
+  expires_at: null,
+  ...overrides,
+});
+
+const fileReturn = (overrides: Partial<SubagentFileReturnView> = {}): SubagentFileReturnView => ({
+  state: "returned",
+  path: "/work/returned/sub-1",
+  files: ["reports/audit.md"],
+  files_total: 1,
+  bytes: 2_048,
+  skipped: [],
+  expires_at: null,
+  ...overrides,
+});
+
+describe("Subagent on another computer (UT-028)", () => {
+  it.each<[string, SubagentView, string | RegExp]>([
+    ["not sent yet", remote({ start: "pending" }, { status: "queued" }), "Sending to studio"],
+    ["start unknown", remote({ start: "unknown" }, { status: "queued" }), "Start not confirmed"],
+    [
+      "waiting for a slot",
+      remote({ waiting_for: "slot" }, { status: "queued" }),
+      "Queued on studio",
+    ],
+    ["working", remote(), "Working"],
+    [
+      "waiting for its subagents",
+      remote({ waiting_for: "subagents" }, { status: "waiting" }),
+      "Waiting on subagents",
+    ],
+    [
+      "waiting for an approval",
+      remote({ waiting_for: "approval" }, { status: "waiting" }),
+      "Needs you",
+    ],
+    [
+      "waiting for an answer",
+      remote({ waiting_for: "question" }, { status: "waiting" }),
+      "Needs you",
+    ],
+    [
+      "returning its results",
+      remote({}, { code_return: codeReturn({ state: "pending", ref: null }) }),
+      "Returning results",
+    ],
+    ["stopping", remote({ stop_requested: true }), "Stopping…"],
+    [
+      "offline",
+      remote({ connection: "offline", last_contact_at: at(0) }),
+      /^Offline · last contact \S/,
+    ],
+    [
+      "offline with a requested stop",
+      remote({ connection: "offline", stop_requested: true, last_contact_at: at(0) }),
+      "Stopping when studio is back",
+    ],
+    [
+      "removed with a requested stop",
+      remote({ connection: "removed", stop_requested: true }),
+      "studio is no longer linked",
+    ],
+    [
+      "interrupted because the link ended",
+      remote({ connection: "removed" }, { status: "interrupted", settled_at: at(30) }),
+      "studio is no longer linked",
+    ],
+    [
+      "done before the computer went offline",
+      remote({ connection: "offline" }, { status: "completed", settled_at: at(30) }),
+      "Done",
+    ],
+  ])("Should put the computer before the state word when the child is %s", (_, row, word) => {
+    const { container } = renderUI(<SubagentRowTrail subagent={row} />);
+    const trail = container.querySelector<HTMLElement>('[data-slot="subagent-status"]')!;
+    const tag = within(trail).getByText("studio");
+    const state = within(trail).getByText(word);
+    expect(tag.compareDocumentPosition(state) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("Should name no computer on the row of a local subagent", () => {
+    const { container } = renderUI(<SubagentRowTrail subagent={subagent()} />);
+    const trail = container.querySelector('[data-slot="subagent-status"]');
+    expect(trail?.textContent).toMatch(/^Working/);
+  });
+});
+
+// Invariant: a failure with a known code has one sentence in the language of the app, and each other
+// failure keeps the text of the daemon, in the card, its preview, the roster and the detail.
+describe("Failure of a subagent on another computer", () => {
+  const DAEMON_TEXT = "Text of the daemon.";
+  const previous = getLocalePreference();
+
+  afterEach(() => {
+    act(() => setLocalePreference(previous));
+  });
+
+  it.each<[string, { code: string; name?: string } | undefined, Locale, string]>([
+    ["a known code", { code: "computer_not_ready" }, "en", "studio cannot run this subagent."],
+    [
+      "a known code with a name",
+      { code: "skill_unavailable", name: "qa-report" },
+      "en",
+      "studio cannot run this subagent: Skill not found (qa-report).",
+    ],
+    [
+      "a known code with a name in Portuguese",
+      { code: "skill_unavailable", name: "qa-report" },
+      "pt-BR",
+      "studio não pode executar este subagente: Skill não encontrada (qa-report).",
+    ],
+    [
+      "a file conflict with its path",
+      { code: "file_path_conflict", name: "docs/plan.md" },
+      "en",
+      "The file docs/plan.md on studio conflicts with the file in the request.",
+    ],
+    [
+      "a file conflict without a path in Portuguese",
+      { code: "file_path_conflict" },
+      "pt-BR",
+      "Um arquivo em studio entra em conflito com um arquivo da solicitação.",
+    ],
+    [
+      "a denied spawn hook in Portuguese",
+      { code: "spawn_hook_denied" },
+      "pt-BR",
+      "Um hook de spawn em studio recusou este subagente.",
+    ],
+    ["an unknown code", { code: "later_code", name: "qa-report" }, "en", DAEMON_TEXT],
+    ["no code", undefined, "en", DAEMON_TEXT],
+  ])("Should show the same text in the four places for %s", (_, failure, locale, text) => {
+    setLocalePreference(locale);
+    const wire = { id: "cmp_studio", name: "studio", connection: "connected", failure };
+    const { computer } = subagentRemoteFields({ computer: wire } as never);
+    const row = subagent({
+      child_session_id: null,
+      status: "failed",
+      error: DAEMON_TEXT,
+      settled_at: at(30),
+      computer,
+    });
+    renderUI(
+      <>
+        <section data-testid="card">
+          <SubagentCard subagent={row} />
+        </section>
+        <section data-testid="preview">
+          <SubagentHoverContent subagent={row} />
+        </section>
+        <section data-testid="roster">
+          <SessionInspectorSubagentsSection subagents={[row]} />
+        </section>
+        <SubagentComposerControl
+          counts={{ live: 0, total: 1, failed: 1, attention: 0 }}
+          defaultOpen
+          defaultSelectedId={row.id}
+          subagents={[row]}
+        />
+      </>
+    );
+    for (const place of ["card", "preview", "roster"]) {
+      expect(within(screen.getByTestId(place)).getByText(text)).toBeInTheDocument();
+    }
+    const detail = document.querySelector<HTMLElement>('[data-slot="subagent-detail"]')!;
+    expect(within(detail).getByText(text)).toBeInTheDocument();
+  });
+});
+
+describe("Subagent detail on another computer (UT-028, UT-041)", () => {
+  const detail = (row: SubagentView, onReturn?: (row: SubagentView) => Promise<unknown>) => {
+    renderUI(
+      <SubagentComposerControl
+        counts={{ live: 1, total: 1, failed: 0, attention: 0 }}
+        defaultOpen
+        defaultSelectedId={row.id}
+        onReturn={onReturn}
+        subagents={[row]}
+      />
+    );
+    return document.querySelector<HTMLElement>('[data-slot="subagent-detail"]')!;
+  };
+  const later = () => new Date(Date.now() + 5 * 24 * 60 * 60 * 1_000).toISOString();
+
+  it("Should show the account only when its name is known", () => {
+    const placement = { reason: "named", message: "Text of the daemon." };
+    const known = detail(remote({ account_label: "Team plan" }, { placement }));
+    expect(within(known).getByText("Account")).toBeInTheDocument();
+    expect(within(known).getByText("Team plan")).toBeInTheDocument();
+    // The web writes the reason in the language of the app.
+    expect(within(known).getByText("Selected by name.")).toBeInTheDocument();
+    expect(within(known).queryByText("Text of the daemon.")).not.toBeInTheDocument();
+  });
+
+  it("Should have no account row when the name is not known", () => {
+    const unknown = detail(remote());
+    expect(within(unknown).getByText("Computer")).toBeInTheDocument();
+    expect(within(unknown).queryByText("Account")).not.toBeInTheDocument();
+  });
+
+  it("Should list the absent tools in one row and count the names that are not sent", () => {
+    const facts = detail(
+      remote({
+        absent: {
+          skills: ["deploy", "release"],
+          skills_total: 4,
+          mcp_servers: ["figma"],
+          mcp_servers_total: 1,
+        },
+      })
+    );
+    expect(within(facts).getAllByText("Not on studio")).toHaveLength(1);
+    const row = within(facts).getByText(/^Skills: /);
+    expect(row).toHaveTextContent(/deploy, release.*2/);
+    expect(row).toHaveTextContent("MCP servers: figma");
+  });
+
+  it("Should show the commits that came back and warn about conflicts", () => {
+    const row = remote(
+      {},
+      {
+        status: "completed",
+        settled_at: at(60),
+        code_return: codeReturn({ merge: "conflicts", uncommitted_files: 3 }),
+      }
+    );
+    const code = within(detail(row)).getByRole("region", { name: "Code" });
+    expect(code).toHaveTextContent("2 commits · 1 changed file");
+    expect(code).toHaveTextContent("docs/plan.md");
+    expect(code).toHaveTextContent("Conflicts with this checkout");
+    expect(code).toHaveTextContent("3 uncommitted files stayed on studio");
+    expect(within(code).getByRole("button", { name: "Copy ref" })).toBeInTheDocument();
+    expect(within(code).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("Should show the returned files of a local subagent with its skipped files", () => {
+    const row = subagent({
+      status: "completed",
+      settled_at: at(60),
+      file_return: fileReturn({ skipped: [{ path: ".env", reason: "credential" }] }),
+    });
+    const files = within(detail(row)).getByRole("region", { name: "Files" });
+    expect(files).toHaveTextContent("1 file · 2 KB");
+    expect(files).toHaveTextContent("reports/audit.md");
+    expect(files).toHaveTextContent("1 file skipped");
+    expect(files).toHaveTextContent(/\.env.*Credential/);
+    expect(within(files).getByRole("button", { name: "Copy folder path" })).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<SubagentFileReturnView>, string]>([
+    ["too large", { state: "too_large" }, "The files stayed on studio"],
+    ["failed", { state: "failed" }, "The files did not come back"],
+  ])("Should offer another try while files that %s can still return", async (_, state, text) => {
+    const user = userEvent.setup();
+    const onReturn = vi.fn(() => Promise.resolve());
+    const empty = { path: null, files: [], files_total: 0, bytes: 0 };
+    const row = remote(
+      {},
+      {
+        status: "completed",
+        settled_at: at(60),
+        file_return: fileReturn({ ...empty, ...state, expires_at: later() }),
+      }
+    );
+    const files = within(detail(row, onReturn)).getByRole("region", { name: "Files" });
+    expect(files).toHaveTextContent(text);
+    expect(files).toHaveTextContent(/Until \S/);
+    await user.click(within(files).getByRole("button", { name: "Try again" }));
+    expect(onReturn).toHaveBeenCalledWith(row);
+  });
+
+  it("Should offer no other try after the last day", () => {
+    const row = remote(
+      {},
+      {
+        status: "completed",
+        settled_at: at(60),
+        code_return: codeReturn({ state: "failed", ref: null, expires_at: at(120) }),
+      }
+    );
+    const code = within(detail(row, vi.fn())).getByRole("region", { name: "Code" });
+    expect(code).toHaveTextContent("The commits did not come back");
+    expect(code).toHaveTextContent("studio no longer keeps them.");
+    expect(within(code).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("Should have no Code and no Files group when nothing was asked for", () => {
+    const row = remote({}, { status: "completed", settled_at: at(60) });
+    const facts = within(detail(row));
+    expect(facts.queryByRole("region", { name: "Code" })).not.toBeInTheDocument();
+    expect(facts.queryByRole("region", { name: "Files" })).not.toBeInTheDocument();
   });
 });
 

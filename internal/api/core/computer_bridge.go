@@ -59,7 +59,7 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 	ginutil.AddRequestAttrs(c, slog.String("computer_id", ginutil.RequestLabel(id)))
 	prefix := "/c/" + url.PathEscape(id)
 	escaped, ok := strings.CutPrefix(request.URL.EscapedPath(), prefix)
-	if !ok || !strings.HasPrefix(escaped, "/") || id == "local" {
+	if !ok || !strings.HasPrefix(escaped, "/") || id == string(computers.LocalID) {
 		h.computerResult(c, 0, nil, computers.ErrNotFound)
 		return
 	}

@@ -34,12 +34,14 @@ const (
 // the agent's proposal tool through the hosted native tools, then holds that same turn at the
 // propose barrier (E2E-003). "spawn" holds the turn at the spawn barrier, then opens a
 // session-owned terminal: a move admitted during the hold sees a new writer at the turn end
-// (E2E-006). Move writers come from session terminals and attributed processes, not from a
+// (E2E-006). "delegate" gives a subagent to the linked computer. Its "remote-commit" turn holds at
+// the delegate-release barrier, then commits one file in its own worktree
+// (computer-distribution E2E-002). Move writers come from session terminals and attributed processes, not from a
 // background child of a released ACP terminal (`bindSessionMoveRuntime`).
 const moveFixtureTemplate = `{
   "version":2,
   "agents":[{"name":"ssh-fixture-agent","provider":"acpmock","permissions":"approve-all",
-  "tools":["compozy__session_computer_move_propose","compozy__terminal_exec"],
+  "tools":["compozy__session_computer_move_propose","compozy__terminal_exec","compozy__subagent_delegate"],
   "turns":[
     {"name":"side","match":{"raw_user_text_contains":"<compozy_side_chat>"},"steps":[{"kind":"assistant","text":"side chat ready"}]},
     {"name":"echo","match":{"user_text":"echo"},"steps":[{"kind":"assistant","text":"echo from the source"}]},
@@ -56,6 +58,16 @@ const moveFixtureTemplate = `{
       {"kind":"native_tool_call","tool_id":"compozy__terminal_exec","tool_call_id":"e2e-move-watcher",
         "raw_input":{"command":"sh","args":["-c","printf 'watcher ready\\n'; exec sleep 300"],"visible":true,"yield_ms":250}},
       {"kind":"assistant","text":"spawned a watcher"}]},
+    {"name":"delegate","match":{"user_text":"delegate"},"steps":[
+      {"kind":"native_tool_call","tool_id":"compozy__subagent_delegate","tool_call_id":"e2e-remote-delegate",
+        "raw_input":{"task":"Remote commit: add the release checklist.","title":"Add the release checklist",
+          "computer":{{computer}},"isolation":"worktree","target":{"agent":"ssh-fixture-agent"}}},
+      {"kind":"assistant","text":"A subagent works on the other computer."}]},
+    {"name":"remote-commit","match":{"user_text_contains":"Remote commit"},"steps":[
+      {"kind":"command_exec","command":"sh","args":["-c",{{delegate_barrier}}],"expect_exit_code":0},
+      {"kind":"assistant","text":"Committed the release checklist."}]},
+    {"name":"subagent-wake","match":{"turn_source":"synthetic","raw_user_text_contains":"Add the release checklist"},
+      "steps":[{"kind":"assistant","text":"The subagent result arrived."}]},
     {"name":"arrival","match":{"raw_user_text_contains":"<compozy-environment-change>"},
       "steps":[{"kind":"assistant","text":"Arrived. Continuing here."}]}
   ]}]
@@ -72,6 +84,9 @@ const (
 	// moveHoldStarted marks the "hold" turn as running. moveHoldRelease ends that turn.
 	moveHoldStarted = "hold-started"
 	moveHoldRelease = "hold-release"
+	// moveDelegateStarted marks the remote subagent as running. moveDelegateRelease lets it commit.
+	moveDelegateStarted = "delegate-started"
+	moveDelegateRelease = "delegate-release"
 	// moveSetupHold makes the target's worktree setup wait: it touches moveSetupStarted, then waits
 	// for moveSetupRelease. Without moveSetupHold the setup does nothing.
 	moveSetupHold    = "setup-hold"
@@ -79,7 +94,8 @@ const (
 	moveSetupRelease = "setup-release"
 )
 
-func moveFixture(f *fixture, barriers string) string {
+// moveFixture renders the turns. linked is the computer that the "delegate" turn names.
+func moveFixture(f *fixture, barriers string, linked remoteproto.ComputerID) string {
 	f.Helper()
 	encode := func(script string) string {
 		raw, err := json.Marshal(script)
@@ -89,6 +105,11 @@ func moveFixture(f *fixture, barriers string) string {
 		return string(raw)
 	}
 	return strings.NewReplacer(
+		"{{computer}}", encode(string(linked)),
+		"{{delegate_barrier}}", encode(fmt.Sprintf(
+			"touch %s; %s; printf 'Ship it\\n' > CHECKLIST.md && git add CHECKLIST.md && "+
+				"git commit -q -m 'docs: add the release checklist'",
+			shellQuote(filepath.Join(barriers, moveDelegateStarted)), moveBarrierWait(barriers, moveDelegateRelease))),
 		"{{propose_barrier}}", encode(moveBarrierWait(barriers, moveProposeRelease)),
 		"{{spawn_barrier}}", encode(moveBarrierWait(barriers, moveSpawnRelease)),
 		"{{hold_barrier}}", encode(fmt.Sprintf("touch %s; %s",
@@ -123,7 +144,7 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	cloudURL := startCloudWith(f, db, "", nil, moveDirectoryHandler).Server.URL
 	barriers := f.TempDir()
 	mock := filepath.Join(f.TempDir(), "move.json")
-	writeFile(f, mock, moveFixture(f, barriers))
+	writeFile(f, mock, moveFixture(f, barriers, ""))
 	origin := startMoveOrigin(f)
 
 	host := prepareDaemon(f, true)
@@ -145,6 +166,8 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	awaitDirectLease(f, controller)
 	cliJSON[contract.Computer](f, controller, cloudURL, "computer", "add", "account", string(hostLink.ComputerID))
 	awaitComputerConnected(f, controller, hostLink.ComputerID)
+	// No agent runs yet. The host has its ID only after the link, and each agent start reads the file.
+	writeFile(f, mock, moveFixture(f, barriers, hostLink.ComputerID))
 
 	targetProject := cloneMoveProject(f, origin, host.OperatorHome)
 	cliJSON[map[string]any](f, host, cloudURL, "workspace", "add", targetProject)

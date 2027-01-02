@@ -324,7 +324,7 @@ func buildTerminalCommandSettleParams(
 	}
 	switch command.Kind() {
 	case execution.TerminalCommandCompleted:
-		params.ResultJson = nullableExecRawJSON(normalizeExecJSON(command.ResultPayload()))
+		params.ResultJSON = nullableExecRawJSON(normalizeExecJSON(command.ResultPayload()))
 	case execution.TerminalCommandFailed:
 		if f := command.FailureIntent(); f != nil {
 			failure := *f

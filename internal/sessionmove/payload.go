@@ -76,7 +76,7 @@ func (p *Peer) Prepare(
 	local := p.Identity()
 	if !grant.Local && grant.AccountID != local.AccountID {
 		return session.MovePreparedReceipt{}, refusal(
-			"move_scope_missing",
+			moveScopeMissingCode,
 			"The controller belongs to another account.",
 		)
 	}

@@ -11,6 +11,7 @@ import type {
 import { primarySessionFixture, sessionRuntimeWithModel } from "@/systems/session/mocks/fixtures";
 import type { SessionPayload } from "@/systems/session/types";
 
+import type { PlacementCandidateView } from "../lib/placement-candidates";
 import {
   COMPUTERS_PRO,
   LOCAL_COMPUTER,
@@ -18,7 +19,6 @@ import {
   makeScaleComputers,
   type ComputerFixture,
   type ComputerIconKind,
-  type ComputerLoadFixture,
   type ComputerPlatform,
   type UnifiedSessionFixture,
 } from "./remote-computers-fixtures";
@@ -147,9 +147,8 @@ export function projectsForTarget(target: string): readonly ComputerProjectOptio
 }
 
 /**
- * Computes which computer `Auto` resolves to for a given project name, matching
- * `_user_stories.md` US-015 (prefers eligible connected computer with highest
- * weighted free capacity; skips Manual only, offline, incompatible, and Needs Pro).
+ * Stands in for the daemon in the prototypes: this computer when it has the project, else the first
+ * eligible computer. The product shows the answer of `POST /api/computers/placement`.
  */
 export function resolveAutoComputer(
   projectName: string,
@@ -159,77 +158,37 @@ export function resolveAutoComputer(
   computerId: string;
   computerName: string;
   reason: string;
-  candidates: Array<{
-    id: string;
-    name: string;
-    load: ComputerLoadFixture | null;
-    weightLabel: string;
-    winner: boolean;
-  }>;
+  candidates: PlacementCandidateView[];
 } | null {
-  type Candidate = {
-    id: string;
-    name: string;
-    score: number;
-    load: ComputerLoadFixture | null;
-    weight: number;
-  };
-  const list: Candidate[] = [];
-
-  if (
-    localComputer.localRunAgents &&
+  const eligible = [
+    ...(localComputer.localRunAgents &&
     localComputer.loadBalancingWeight > 0 &&
     localComputer.projects.includes(projectName)
-  ) {
-    const cpuFree = 1 - localComputer.load.cpuUtil;
-    const memFree = localComputer.load.memAvailableBytes / localComputer.load.memTotalBytes;
-    list.push({
-      id: "local",
-      name: "This computer",
-      score: ((cpuFree + memFree) / 2) * localComputer.loadBalancingWeight,
-      load: localComputer.load,
-      weight: localComputer.loadBalancingWeight,
-    });
-  }
-
-  for (const computer of computers) {
-    if (
-      !computer.enabled ||
-      (computer.status !== "connected" && computer.status !== "needs_attention") ||
-      computer.loadBalancingWeight <= 0 ||
-      !computer.projects.includes(projectName)
-    ) {
-      continue;
-    }
-    const cpuUtil = computer.load?.cpuUtil ?? 0.5;
-    const memFreeRatio = computer.load
-      ? computer.load.memAvailableBytes / computer.load.memTotalBytes
-      : 0.5;
-    list.push({
-      id: computer.id,
-      name: computer.name,
-      score: ((1 - cpuUtil + memFreeRatio) / 2) * computer.loadBalancingWeight,
-      load: computer.load,
-      weight: computer.loadBalancingWeight,
-    });
-  }
-
-  if (list.length === 0) return null;
-  list.sort((a, b) => b.score - a.score);
-  const best = list[0]!;
-  const weightText = (w: number) =>
-    w >= 100 ? "Prefer" : w >= 50 ? "Normal" : w >= 25 ? "Less often" : "Manual only";
-
+      ? [{ id: "local", name: "This computer" }]
+      : []),
+    ...computers.filter(
+      computer =>
+        computer.enabled &&
+        (computer.status === "connected" || computer.status === "needs_attention") &&
+        computer.loadBalancingWeight > 0 &&
+        computer.projects.includes(projectName)
+    ),
+  ];
+  const [chosen] = eligible;
+  if (!chosen) return null;
   return {
-    computerId: best.id,
-    computerName: best.name,
-    reason: "Picks the least busy computer",
-    candidates: list.map((item, idx) => ({
-      id: item.id,
-      name: item.name,
-      load: item.load,
-      weightLabel: weightText(item.weight),
-      winner: idx === 0,
+    computerId: chosen.id,
+    computerName: chosen.name,
+    reason:
+      chosen.id === "local"
+        ? "This computer has room (4 of 12 agents)."
+        : "Running agents on this computer is off.",
+    candidates: eligible.map(({ id, name }) => ({
+      id,
+      name,
+      chosen: id === chosen.id,
+      detail: id === "local" ? "4 of 12 agents" : "3 of 8 agents",
+      state: id === chosen.id ? "selected" : "available",
     })),
   };
 }

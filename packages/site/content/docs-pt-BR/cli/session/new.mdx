@@ -17,6 +17,9 @@ compozy session new [flags]
   # Iniciar uma sessão no workspace atual com o agente padrão configurado
   compozy session new
 
+  # Deixar o Auto escolher um computador para o workspace atual
+  compozy session new --computer auto
+
   # Iniciar uma sessão nomeada para um workspace registrado e um agente específicos
   compozy session new --workspace checkout-api --agent reviewer --name review-api
 
@@ -41,6 +44,7 @@ compozy session new [flags]
       --folder string                              Criar a sessão no fim desta pasta de sessões
       --from-session string                        Use um ID de sessão, "auto" para a sessão gerenciada atual ou "none" para o operador. O padrão é "auto" em uma sessão gerenciada e "none" nos demais casos
   -h, --help                                       ajuda para new
+      --idempotency-key string                     Chave estável para nova tentativa (o Auto gera uma se omitida)
       --lineage-kind string                        Relação com --parent: provenance (padrão) ou recovery
       --name string                                Rótulo opcional da sessão
       --new-worktree string[="__compozy_auto__"]   Criar uma worktree antes de iniciar. O nome é opcional

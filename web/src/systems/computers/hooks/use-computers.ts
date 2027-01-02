@@ -89,6 +89,7 @@ export function useComputers({
     local,
     localView,
     loadBalancingEnabled,
+    distributeSubagents: Boolean(local?.distribute_subagents),
     localLoadBalancingWeight: local?.load_balancing_weight ?? 50,
     hostResources,
   };

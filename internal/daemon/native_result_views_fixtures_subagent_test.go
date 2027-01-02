@@ -46,6 +46,7 @@ func nativeResultViewFixturesSubagent(t *testing.T) []nativeResultViewFixture {
 				"permission_mode",
 				"depth",
 				"live_subagents",
+				"distribution.enabled", "distribution.requires_isolation", "distribution.computers",
 				"agents.0.name",
 				"agents.0.can_delegate",
 				"agents.0.constraints",

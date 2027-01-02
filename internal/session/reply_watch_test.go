@@ -5350,3 +5350,92 @@ func (l *reconnectingReplyLink) Ack(
 		return ctx.Err()
 	}
 }
+
+// A remote watch must survive each receipt while the consuming turn is still active.
+func TestRemoteReplyInteractions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report each open request once and still deliver the final result (UT-015)", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, db, service, _, target := newReplyWatchHarness(t)
+		w := admitRemoteReplyTest(t, h, db, target, "interactions")
+		state := &promptTurnDispatchState{turnID: "active-turn", runID: "active-run", generation: 1}
+		if err := db.BindReplyWatch(ctx, w.ID, state.turnID, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.publishOrReplaceActivePromptRun(target, state); err != nil {
+			t.Fatal(err)
+		}
+		open := func(id, kind, turn string) {
+			t.Helper()
+			if _, err := h.manager.createPendingInteraction(ctx, store.PendingInteractionCreate{
+				SessionID: target.ID, InteractionID: id, Kind: kind, ProviderRequestID: id,
+				Title: "Need input", TurnID: turn, CreatedAt: h.manager.now(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		answer := func(id string) {
+			t.Helper()
+			if _, err := h.manager.commitTransitionPendingInteraction(
+				ctx,
+				target.ID,
+				store.PendingInteractionTransition{
+					InteractionID: id,
+					Status:        store.PendingInteractionStatusResolved,
+					Resolution:    "allow",
+					ResolvedBy:    "operator",
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := service.(*replyWatchService)
+		poll := func(after int64) []remoteproto.RemoteReply {
+			t.Helper()
+			page, err := s.replyPage(ctx, "cmp:source", []remoteproto.ReplyCursor{{WatchID: w.ID, LastRevision: after}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return page.Replies
+		}
+		open("resolved-first", store.PendingInteractionKindPermission, state.turnID)
+		answer("resolved-first")
+		if got := poll(0); len(got) != 0 {
+			t.Fatalf("resolved request caused a wake: %+v", got)
+		}
+		open("question", store.PendingInteractionKindClarify, "clarify:question")
+		for range 2 {
+			got := poll(0)
+			if len(got) != 1 || !got[0].Interim || got[0].Revision != 1 || !strings.Contains(got[0].Text, "question") {
+				t.Fatalf("question before receipt: %+v", got)
+			}
+		}
+		if err := s.AckRemoteReply(ctx, "cmp:source", w.ID, 1); err != nil {
+			t.Fatal(err)
+		}
+		restarted, err := NewReplyWatchService(db, h.manager)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = restarted.(*replyWatchService)
+		if got := poll(0); len(got) != 0 {
+			t.Fatalf("question repeated after receipt: %+v", got)
+		}
+		answer("question")
+		open("approval", store.PendingInteractionKindPermission, state.turnID)
+		if got := poll(
+			1,
+		); len(got) != 1 || !got[0].Interim || got[0].Revision != 2 ||
+			got[0].From.SessionID != target.ID {
+			t.Fatalf("approval while the turn is open: %+v", got)
+		}
+		answer("approval")
+		h.manager.clearActivePromptRunForState(target, state)
+		fireRemoteReplyTest(t, db, s, w, false)
+		got := poll(1)
+		if len(got) != 2 || got[0].Revision != 2 || !got[0].Interim || got[1].Revision != 3 || !got[1].Final {
+			t.Fatalf("lost receipt and final reply: %+v", got)
+		}
+	})
+}

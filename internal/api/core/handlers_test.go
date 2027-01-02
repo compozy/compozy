@@ -635,6 +635,11 @@ func TestBaseHandlersSessionTree(t *testing.T) {
 func TestBaseHandlersSessionEndpoints(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should reject a canceled worktree retry after key expiry [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		core.CheckReceivedWorktreeRetry(testutil.RemoteRequestContext(t, remoteproto.ScopeSessions), t)
+	})
+
 	for _, tc := range []struct {
 		name        string
 		workspaceID string
@@ -2943,6 +2948,31 @@ func TestRenameSessionHandler(t *testing.T) {
 		assertAPIErrorResponse(t, response, http.StatusNotFound, "workspace-scoped resource not found")
 		if renameCalls != 1 {
 			t.Fatalf("Rename() calls = %d, want 1", renameCalls)
+		}
+	})
+	t.Run("Should rename a target session without a local parent R11", func(t *testing.T) {
+		base.Type = session.SessionTypeSpawned
+		base.Lineage = &store.SessionLineage{
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			RootSessionID: base.ID,
+			SpawnDepth:    1,
+		}
+		base.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+		response := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPatch,
+			"/workspaces/ws-rename/sessions/sess-rename",
+			[]byte(`{"name":"Checkout retries"}`),
+		)
+		var payload contract.SessionResponse
+		if err := json.Unmarshal(
+			response.Body.Bytes(),
+			&payload,
+		); err != nil || response.Code != http.StatusOK ||
+			payload.Session.Name != "Checkout retries" {
+			t.Fatalf("target rename = %d, %s, %v", response.Code, response.Body, err)
 		}
 	})
 }

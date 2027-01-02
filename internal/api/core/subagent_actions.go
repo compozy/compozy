@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
@@ -59,7 +61,7 @@ func (h *BaseHandlers) respondSubagentMutation(c *gin.Context, row *session.Suba
 		h.respondSubagentError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, contract.SubagentFromDomain(row))
+	c.JSON(http.StatusOK, contract.LocalizedSubagent(row, uilocale.FromRequest(c.Request)))
 }
 
 func (h *BaseHandlers) subagentMutationActor(
@@ -123,5 +125,41 @@ func subagentActionErrorCode(err error) string {
 		return "subagent_not_renamable"
 	default:
 		return ""
+	}
+}
+
+func (h *BaseHandlers) ReturnSubagent(c *gin.Context) {
+	row, ok := h.authorizedSubagent(c, true)
+	if !ok {
+		return
+	}
+	actor, ok := h.subagentMutationActor(c, row.WorkspaceID, "subagent.return")
+	if !ok {
+		return
+	}
+	if actor.Caller != nil && actor.Caller.SessionID != row.ParentSessionID {
+		h.respondSubagentError(c, session.ErrSubagentNotFound)
+		return
+	}
+	service, ok := h.Subagents.(interface {
+		RetryReturn(context.Context, string, string) (session.Subagent, error)
+	})
+	if !ok {
+		subagentError(c, http.StatusServiceUnavailable, "feature_unavailable", "Subagent returns are unavailable.")
+		return
+	}
+	ctx, cancel := sessionChangeContext(c)
+	defer cancel()
+	result, err := service.RetryReturn(ctx, row.WorkspaceID, row.ID)
+	switch {
+	case errors.Is(err, session.ErrReturnExpired):
+		detail := session.ExpiredReturn(&row.SessionSubagent)
+		subagentError(c, http.StatusConflict, detail.Code, detail.Message)
+	case errors.Is(err, session.ErrReturnNotNeeded):
+		subagentError(c, http.StatusConflict, "return_not_needed", "No subagent return needs a retry.")
+	case err != nil:
+		h.respondSubagentError(c, err)
+	default:
+		c.JSON(http.StatusAccepted, contract.LocalizedSubagent(&result, uilocale.FromRequest(c.Request)))
 	}
 }

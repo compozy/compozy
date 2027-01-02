@@ -14,6 +14,10 @@ import (
 // neither the others nor startup. It returns an error when it cannot read the inventory, or when a
 // caller ends the work.
 func (s *Service) RecoverCreations(ctx context.Context) error {
+	return s.RecoverUnownedCreations(ctx, nil)
+}
+
+func (s *Service) RecoverUnownedCreations(ctx context.Context, owned map[string]bool) error {
 	rows, err := s.store.ListRecoverable(ctx)
 	if err != nil {
 		return fmt.Errorf("worktree: list recoverable rows: %w", err)
@@ -21,6 +25,9 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 	_, capabilityErr := s.capability.Check(ctx)
 	var recoverErr error
 	for _, item := range rows {
+		if owned[item.ID] {
+			continue
+		}
 		workspace, workspaceErr := s.resolveWorkspace(ctx, item.WorkspaceID)
 		if workspaceErr != nil {
 			continue
@@ -38,7 +45,7 @@ func (s *Service) RecoverCreations(ctx context.Context) error {
 	}
 
 	for _, operation := range running {
-		if ExitAction(operation.Action) == ExitActionDeliver {
+		if owned[operation.WorktreeID] || ExitAction(operation.Action) == ExitActionDeliver {
 			continue
 		}
 		item, itemErr := s.store.Get(ctx, operation.WorkspaceID, operation.WorktreeID)

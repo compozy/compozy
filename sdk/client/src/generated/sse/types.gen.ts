@@ -1513,6 +1513,56 @@ export type SettingsLogTailEventPayload = {
   line: string;
 };
 
+export type SubagentAbsentPayload = {
+  mcp_servers: Array<string>;
+  mcp_servers_total: number;
+  skills: Array<string>;
+  skills_total: number;
+};
+
+export type SubagentCodeReturnPayload = {
+  base_sha?: string;
+  changed_files?: Array<string>;
+  changed_files_total: number;
+  commits: number;
+  expires_at?: string | null;
+  head_sha?: string;
+  merge: string;
+  ref?: string;
+  state: string;
+  uncommitted_files: number;
+};
+
+export type SubagentComputerPayload = {
+  absent?: SubagentAbsentPayload | null;
+  account_label?: string;
+  cancel: string;
+  connection: string;
+  failure?: SubagentFailurePayload | null;
+  id: string;
+  last_contact_at: string;
+  name: string;
+  session_id?: string;
+  start: string;
+  waiting_for: string | null;
+  workspace_id?: string;
+};
+
+export type SubagentFailurePayload = {
+  code: string;
+  name?: string;
+};
+
+export type SubagentFileReturnPayload = {
+  bytes: number;
+  expires_at?: string | null;
+  files?: Array<string>;
+  files_total: number;
+  path?: string;
+  skipped?: Array<SubagentSkippedFilePayload>;
+  state: string;
+};
+
 export type SubagentPayload = {
   archived_at: string | null;
   attention_acknowledgeable?: boolean;
@@ -1520,12 +1570,16 @@ export type SubagentPayload = {
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
+  code_return?: SubagentCodeReturnPayload | null;
+  computer?: SubagentComputerPayload | null;
   created_at: string;
   delivery: string;
   depth: number;
   error: string | null;
   failure_seen?: boolean;
+  file_return?: SubagentFileReturnPayload | null;
   hint?: string;
+  hints?: Array<string>;
   isolation: string;
   labels?: {
     [key: string]: string;
@@ -1533,6 +1587,7 @@ export type SubagentPayload = {
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;
+  placement?: SubagentPlacementPayload | null;
   progress: string;
   provider_tool_call_id: string | null;
   result: string | null;
@@ -1555,6 +1610,12 @@ export type SubagentPayload = {
   worktree?: SubagentWorktreePayload | null;
 };
 
+export type SubagentPlacementPayload = {
+  cause?: string;
+  message: string;
+  reason: string;
+};
+
 export type SubagentPullRequestPayload = {
   number: number;
   state: string;
@@ -1572,6 +1633,11 @@ export type SubagentRuntimePayload = {
   provider: string;
   reasoning_effort: string;
   speed: string;
+};
+
+export type SubagentSkippedFilePayload = {
+  path: string;
+  reason: string;
 };
 
 export type SubagentUpdatedEvent = {

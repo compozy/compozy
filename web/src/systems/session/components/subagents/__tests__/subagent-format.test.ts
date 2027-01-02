@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   subagentCardLines,
-  subagentChipState,
-  subagentComposerSignal,
   subagentCounts,
   subagentDisplay,
   subagentElapsedClock,
@@ -17,6 +15,7 @@ import {
   subagentRuntimeLabel,
   subagentWaitingBannerRows,
 } from "../subagent-format";
+import { subagentChipState, subagentComposerSignal } from "../subagent-activity-signal";
 import { sortSubagentsByUrgency } from "../../../lib/subagent-roster";
 import { subagentHoverPreview } from "../subagent-hover-preview";
 import {

@@ -12,6 +12,7 @@ import { ChevronRight, GitBranch } from "@compozy/ui/icons";
 import { HoverCard, HoverCardContent, HoverCardTrigger, Icon, cn } from "@compozy/ui";
 
 import { SubagentAvatar } from "./subagent-avatar";
+import { isSubagentOpenable } from "./subagent-status";
 import {
   isSubagentLive,
   subagentCardLines,
@@ -20,6 +21,7 @@ import {
   type SubagentLineTwoTone,
 } from "./subagent-format";
 import { SubagentHoverContent } from "./subagent-hover-content";
+import { subagentStateDescription } from "./subagent-remote-state";
 import { SubagentPullRequestLink, SubagentRowTrail } from "./subagent-row-trail";
 import { middleTruncate, subagentPullRequest, subagentWorktree } from "./subagent-worktree-format";
 import type { SubagentLocationView, SubagentView } from "./types";
@@ -68,8 +70,8 @@ function subagentCardMode(
   canOpen: boolean,
   hasNested: boolean
 ): SubagentCardMode {
-  if (canOpen) return "drill";
-  if (subagent.child_session_id !== null) return "static";
+  if (canOpen && isSubagentOpenable(subagent)) return "drill";
+  if (subagent.child_session_id !== null || subagent.computer) return "static";
   if (hasNested) return "disclosure";
   return "static";
 }
@@ -125,7 +127,8 @@ function SubagentCardMain({
   settled: boolean;
   notice?: string;
 }) {
-  const lines = subagentCardLines(subagent);
+  const locale = useLocale();
+  const lines = subagentCardLines(subagent, locale);
   const branch = subagentWorktree(subagent)?.branch;
   return (
     <>
@@ -227,7 +230,8 @@ function subagentCardStatus(subagent: SubagentView, display: SubagentDisplay, lo
     else if (subagent.delivery === "disposed")
       notice = m.session_subagents_parent_notification_skipped({}, { locale });
   }
-  const word = notice ? `${display.word} · ${notice}` : display.word;
+  const state = subagentStateDescription(subagent, display.word, locale);
+  const word = notice ? `${state} · ${notice}` : state;
   return { activitySettled, notice, word };
 }
 
@@ -245,7 +249,12 @@ function SubagentCardTrail({
   const pullRequest = subagentPullRequest(subagent);
   return (
     <>
-      <span className="inline-flex shrink-0 items-center gap-2">
+      <span
+        className={cn(
+          "inline-flex items-center gap-2",
+          subagent.computer ? "min-w-0 justify-end" : "shrink-0"
+        )}
+      >
         <SubagentSeenSlot subagent={subagent} />
         {pullRequest ? <SubagentPullRequestLink pr={pullRequest} /> : null}
         <SubagentRowTrail subagent={subagent} stale={stale} glyph />

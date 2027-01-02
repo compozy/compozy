@@ -50,6 +50,7 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().StringVar(&query.Cursor, "cursor", "", "Continue from an opaque next_cursor")
 	cmd.AddCommand(
 		newSubagentShowCommand(deps),
+		newSubagentReturnCommand(deps),
 		newSubagentCancelCommand(deps),
 		newSubagentDeleteCommand(deps),
 		newSubagentArchiveCommand(deps, true),
@@ -57,26 +58,6 @@ func newSessionSubagentsCommand(deps commandDeps) *cobra.Command {
 		newSubagentRenameCommand(deps),
 	)
 	return cmd
-}
-
-func newSubagentShowCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
-		Use: "show <subagent-id>", Short: "Show a subagent and its result", Args: exactOneNonBlankArg(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client, workspaceID, err := subagentCommandClient(cmd, deps)
-			if err != nil {
-				return err
-			}
-			row, err := client.GetSubagent(cmd.Context(), workspaceID, strings.TrimSpace(args[0]))
-			if err != nil {
-				return err
-			}
-			return writeCommandOutput(
-				cmd,
-				subagentOutput(row, func() (string, error) { return subagentDetails(row, deps.now()), nil }),
-			)
-		},
-	}
 }
 
 type subagentCommandAction func(
@@ -279,7 +260,8 @@ func subagentTable(page contract.SubagentListPayload, now time.Time) (string, er
 	if _, err := fmt.Fprintln(writer, humanLabel("ID\tTITLE\tRUNTIME\tSTATUS\tELAPSED")); err != nil {
 		return "", err
 	}
-	for _, row := range page.Subagents {
+	for i := range page.Subagents {
+		row := &page.Subagents[i]
 		if _, err := fmt.Fprintf(
 			writer,
 			"%s\t%s\t%s/%s\t%s\t%s\n",
@@ -299,7 +281,7 @@ func subagentTable(page contract.SubagentListPayload, now time.Time) (string, er
 	return output.String(), nil
 }
 
-func subagentElapsed(row contract.SubagentPayload, now time.Time) string {
+func subagentElapsed(row *contract.SubagentPayload, now time.Time) string {
 	if row.StartedAt == nil {
 		return "—"
 	}
@@ -317,7 +299,7 @@ func subagentElapsed(row contract.SubagentPayload, now time.Time) string {
 	return fmt.Sprintf("%dm %ds", seconds/60, seconds%60)
 }
 
-func subagentDetails(row contract.SubagentPayload, now time.Time) string {
+func subagentDetails(row *contract.SubagentPayload, now time.Time) string {
 	child := "—"
 	if row.ChildSessionID != nil {
 		child = *row.ChildSessionID
@@ -361,7 +343,30 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 		humanLabel(row.Delivery),
 	)
 	output += humanLabel("Isolation     ") + humanLabel(row.Isolation) + "\n"
+	output += remoteSubagentDetails(row)
 	output += subagentWorktreeDetails(row.Worktree)
+	if files := row.FileReturn; files != nil {
+		count := subagentQuantity(files.FilesTotal, "1 file", "%s files")
+		output += fmt.Sprintf(
+			humanLabel("Files         %s · %s · %s\n"),
+			humanState("subagent_files.", files.State), count, humanBytes(files.Bytes),
+		)
+		if files.Path != "" {
+			output += humanLabel("Folder        ") + files.Path + "\n"
+		}
+		var skipped strings.Builder
+		for _, skip := range files.Skipped {
+			fmt.Fprintf(&skipped,
+				humanLabel("Skipped       %s (%s)\n"),
+				skip.Path,
+				humanState("subagent_files.", skip.Reason),
+			)
+		}
+		output += skipped.String()
+		if files.ExpiresAt != nil {
+			output += humanLabel("Retry until   ") + files.ExpiresAt.Local().Format(humanLabel(time.DateTime)) + "\n"
+		}
+	}
 	output += humanLabel("Started       ") + started + "\n"
 	if row.Result != nil {
 		output += humanLabel("\nResult\n") + *row.Result + "\n"
@@ -369,7 +374,7 @@ func subagentDetails(row contract.SubagentPayload, now time.Time) string {
 	if row.Error != nil {
 		output += humanLabel("\nError\n") + *row.Error + "\n"
 	}
-	return output
+	return output + absentSubagentDetails(row)
 }
 
 func subagentWorktreeDetails(wt *contract.SubagentWorktreePayload) string {
@@ -438,14 +443,29 @@ func subagentToon(value any) string {
 		if row.Result != nil {
 			result = *row.Result
 		}
+		if row.FileReturn != nil {
+			return renderToonObject(
+				"subagent",
+				[]string{
+					subagentIDKey,
+					cliOutputTitleKey,
+					automationStatusKey,
+					clientResultKey,
+					"file_return",
+					cliPathKey,
+				},
+				[]string{row.SubagentID, row.Title, row.Status, result, row.FileReturn.State, row.FileReturn.Path},
+			)
+		}
 		return renderToonObject(
 			"subagent",
-			[]string{subagentIDKey, cliOutputTitleKey, automationStatusKey, "result"},
+			[]string{subagentIDKey, cliOutputTitleKey, automationStatusKey, clientResultKey},
 			[]string{row.SubagentID, row.Title, row.Status, result},
 		)
 	case contract.SubagentListPayload:
 		rows := make([][]string, 0, len(row.Subagents))
-		for _, item := range row.Subagents {
+		for i := range row.Subagents {
+			item := &row.Subagents[i]
 			rows = append(
 				rows,
 				[]string{item.SubagentID, item.Title, item.Runtime.Provider + "/" + item.Runtime.Model, item.Status},

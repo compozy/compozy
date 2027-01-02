@@ -47,6 +47,8 @@ export interface ComputerDetailsPanelProps {
   editablePermissions?: boolean;
   currentDeviceName?: string;
   providerContent?: ReactNode;
+  /** The **Projects** group of the Status tab. */
+  projectsContent?: ReactNode;
   providersLoading?: boolean;
   providersError?: Error | null;
   onRetryProviders?: () => void;
@@ -78,6 +80,7 @@ export function ComputerDetailsPanel({
   editablePermissions = false,
   currentDeviceName,
   providerContent,
+  projectsContent,
   providersLoading = false,
   providersError = null,
   onRetryProviders,
@@ -211,6 +214,7 @@ export function ComputerDetailsPanel({
               computer={liveComputer}
               onRetry={onRetryConnection}
               onSelectTab={next => panel.setActiveTab(next)}
+              projectsContent={projectsContent}
             />
           ) : null}
 

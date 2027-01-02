@@ -260,6 +260,10 @@ func (r *spawnReaper) reapSpawnedCandidate(
 	parents map[string]*session.Info,
 ) (spawnReapCandidate, bool) {
 	lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
+	if lineage.RemoteSubagentRoot(info.ID) {
+		// The parent runs on another computer, and the delegation journal owns this stop.
+		return spawnReapCandidate{}, false
+	}
 	if lineage.ParentSessionID == "" {
 		info.Lineage = lineage
 		return spawnReapCandidate{child: info, reason: spawnReapReasonOrphaned}, true

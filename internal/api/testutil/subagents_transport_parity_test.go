@@ -36,8 +36,14 @@ func TestSubagentHTTPUDSParity(t *testing.T) {
 		status                             int
 	}{
 		{"list", "GET", "/api/workspaces/ws-public/sessions/parent/subagents", "", `"next_cursor":null`, 200},
+		{"file return", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"file_return":{"state":"returned"`, 200},
+		{"file return in list", "GET", "/api/workspaces/ws-public/sessions/parent/subagents", "", `"file_return":{"state":"pending"`, 200},
 		{"show", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"result_preview":"answer"`, 200},
 		{"cancel", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", `{"reason":"done"}`, `"status":"cancel_requested"`, 202},
+		{"return", "POST", "/api/workspaces/ws-public/subagents/sub-1/return", "", `"subagent_id":"sub-1"`, 202},
+		{"expired return", "POST", "/api/workspaces/ws-public/subagents/expired/return", "", `"code":"return_expired"`, 409},
+		{"foreign return", "POST", "/api/workspaces/ws-public/subagents/foreign/return",
+			"", `"code":"subagent_not_found"`, 404},
 		{"cancel without body", "POST", "/api/workspaces/ws-public/subagents/sub-1/cancel", "", `"status":"cancel_requested"`, 202},
 		{"created timestamp", "GET", "/api/workspaces/ws-public/subagents/sub-1", "", `"created_at":"2026-10-09T00:00:00Z"`, 200},
 		{"cancel terminal", "POST", "/api/workspaces/ws-public/subagents/completed/cancel", `{"reason":"done"}`, `"status":"completed"`, 202},
@@ -214,6 +220,7 @@ func (s *subagentParityService) Get(_ context.Context, workspaceID, id string) (
 		return session.Subagent{}, session.ErrSubagentNotFound
 	}
 	row := store.SessionSubagent{
+		FileReturnJSON:  `{"state":"returned","path":"/files","files_total":1,"bytes":12}`,
 		ID:              id,
 		WorkspaceID:     workspaceID,
 		ParentSessionID: "parent",
@@ -254,7 +261,12 @@ func (s *subagentParityService) List(_ context.Context, q store.SubagentListQuer
 	}
 	return store.SubagentPage{
 		Items: []store.SessionSubagent{
-			{ID: string(q.Archive), ParentSessionID: q.ParentSessionID, WorkspaceID: q.WorkspaceID},
+			{
+				FileReturnJSON:  `{"state":"pending"}`,
+				ID:              string(q.Archive),
+				ParentSessionID: q.ParentSessionID,
+				WorkspaceID:     q.WorkspaceID,
+			},
 		},
 	}, nil
 }
@@ -506,4 +518,11 @@ func TestSubagentSessionFacets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (s *subagentParityService) RetryReturn(ctx context.Context, workspace, id string) (session.Subagent, error) {
+	if id == "expired" {
+		return session.Subagent{}, session.ErrReturnExpired
+	}
+	return s.Get(ctx, workspace, id)
 }

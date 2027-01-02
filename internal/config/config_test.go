@@ -4388,3 +4388,32 @@ codex = "direct"
 		})
 	}
 }
+
+func TestAutomaticLimit(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name    string
+		value   int
+		invalid bool
+	}{
+		{"Should reject a negative limit (UT-013)", -1, true},
+		{"Should reset to the calculated limit (UT-013)", 0, false},
+		{"Should accept one hundred agents (UT-013)", 100, false},
+		{"Should reject more than one hundred agents (UT-013)", 101, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultComputersConfig()
+			cfg.AutomaticLimit = 7
+			computersOverlay{AutomaticLimit: &tt.value}.apply(&cfg)
+			if cfg.AutomaticLimit != tt.value || cfg.LocalLoadBalancingWeight != 50 {
+				t.Fatalf("computer settings = %+v", cfg)
+			}
+			err := cfg.Validate()
+			if (err != nil) != tt.invalid ||
+				(err != nil && !strings.Contains(err.Error(), "computers.automatic_limit")) {
+				t.Fatalf("validation = %v", err)
+			}
+		})
+	}
+}

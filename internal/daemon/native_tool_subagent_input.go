@@ -17,9 +17,10 @@ type nativeSubagentIDInput struct {
 }
 
 const (
-	subagentIDPayloadKey      = "subagent_id"
-	parentSessionIDPayloadKey = "parent_session_id"
-	subagentStatusPayloadKey  = "status"
+	subagentInvalidRequestCode = "invalid_request"
+	subagentIDPayloadKey       = "subagent_id"
+	parentSessionIDPayloadKey  = "parent_session_id"
+	subagentStatusPayloadKey   = "status"
 )
 
 type nativeSubagentCancelInput struct {
@@ -44,6 +45,9 @@ type nativeSubagentHandoffInput struct {
 }
 
 type nativeSubagentDelegateInput struct {
+	Computer        string                      `json:"computer,omitempty"`
+	Files           []string                    `json:"files"`
+	ReturnFiles     []string                    `json:"return_files"`
 	PriorSubagentID string                      `json:"prior_subagent_id"`
 	SignalKeys      []string                    `json:"signal_keys"`
 	Handoff         *nativeSubagentHandoffInput `json:"handoff"`
@@ -103,6 +107,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		}
 	}
 	return session.SubagentRequest{
+		Computer: strings.TrimSpace(in.Computer), Files: in.Files, ReturnFiles: in.ReturnFiles,
 		SignalKeys:      in.SignalKeys,
 		PriorSubagentID: strings.TrimSpace(in.PriorSubagentID),
 		Handoff:         handoff,
@@ -132,7 +137,11 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 
 func (in nativeSubagentDelegateInput) validate() error {
 	invalid := func(message string) error {
-		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+		return &session.SubagentError{
+			Code:    subagentInvalidRequestCode,
+			Message: message,
+			Err:     session.ErrSubagentInvalidRequest,
+		}
 	}
 	if err := validateSubagentLabels(in.Labels); err != nil {
 		return err
@@ -215,7 +224,11 @@ func (in nativeSubagentDelegateInput) validatePinnedRuntimePolicy(
 
 func validateSubagentLabels(labels map[string]*string) error {
 	invalid := func(message string) error {
-		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+		return &session.SubagentError{
+			Code:    subagentInvalidRequestCode,
+			Message: message,
+			Err:     session.ErrSubagentInvalidRequest,
+		}
 	}
 	if len(labels) > 16 {
 		return invalid("labels exceeds 16 keys.")

@@ -59,6 +59,27 @@ func registrySubagentOperations() []OperationSpec {
 			Responses: append(subagentResponses(202, contract.SubagentCancelPayload{}),
 				ResponseSpec{Status: 409, Description: "Subagent is not cancelable", Body: contract.ErrorPayload{}}),
 		},
+		{
+			Method:      httpMethodPost,
+			Path:        subagentPath + "/return",
+			AppAccess:   AppAccessAllowed,
+			OperationID: "returnSubagent",
+			Summary:     "Retry failed subagent returns",
+			Tags:        []string{specSessionsKey},
+			Transports:  []Transport{TransportHTTP, TransportUDS},
+			Parameters: withProfileSelector(
+				pathParam("workspace_id", "Workspace id"),
+				pathParam("subagent_id", "Subagent id"),
+			),
+			Responses: append(
+				subagentResponses(202, contract.SubagentPayload{}),
+				ResponseSpec{
+					Status:      409,
+					Description: "Subagent return expired or unnecessary",
+					Body:        contract.ErrorPayload{},
+				},
+			),
+		},
 		deleteSubagentOperation(subagentPath),
 	}
 }

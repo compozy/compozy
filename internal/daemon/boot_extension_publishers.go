@@ -100,6 +100,9 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 	state.info = info
 	if state.remoteOperator != nil {
 		// Publish only after the same late-bound services are ready on local HTTP and UDS.
+		if err := d.bootDelegations(ctx, state, cleanup); err != nil {
+			return err
+		}
 		state.remoteOperator.swap(httpapi.NewRemoteOperatorHandler(false, httpServerOptions(&state.deps)...))
 	}
 	return nil

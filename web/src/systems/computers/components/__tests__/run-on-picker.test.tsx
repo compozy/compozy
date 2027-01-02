@@ -21,10 +21,8 @@ import { SessionCreateDialog } from "@/systems/session/components/session-create
 import type { ComputerFixture, LocalComputerFixture } from "../../lib/remote-computers-types";
 import { useComputerWorkspaces } from "../../hooks/use-computer-workspaces";
 import { runOnOptions } from "../../lib/computer-view";
-import {
-  describeNoEligibleComputerReason,
-  resolveEffectiveRunOnTarget,
-} from "../../lib/placement-view";
+import { placementExclusionViews } from "../../lib/placement-candidates";
+import { resolveEffectiveRunOnTarget } from "../../lib/placement-view";
 import { RunOnNotices } from "../run-on-notices";
 import { RunOnPicker } from "../run-on-picker";
 
@@ -307,7 +305,7 @@ describe("RunOnPicker (UT-081, UT-083, UT-084)", () => {
         autoResolution={{
           computerId: "cmp_7f3k2q9x",
           computerName: "devbox",
-          reason: "Picks the least busy computer",
+          reason: "This computer is at its automatic limit (12 of 12 agents).",
         }}
         computers={[DEVBOX_CONNECTED]}
         loadBalancingEnabled={false}
@@ -331,11 +329,11 @@ describe("RunOnPicker (UT-081, UT-083, UT-084)", () => {
         notice={
           <RunOnNotices
             autoNoEligible
-            autoNoEligibleReason={describeNoEligibleComputerReason("trainer", {
-              local: "local_execution_disabled",
-              cmp_7f3k2q9x: "manual_only",
-            })}
-            projectName="trainer"
+            autoCandidates={placementExclusionViews(
+              { local: "local_execution_disabled", cmp_7f3k2q9x: "manual_only" },
+              [manualOnlyDevbox],
+              "en"
+            )}
           />
         }
         onAgentChange={() => undefined}
@@ -368,6 +366,10 @@ describe("RunOnPicker (UT-081, UT-083, UT-084)", () => {
 
     expect(screen.getByTestId("auto-no-eligible-alert")).toHaveTextContent(
       "No computer can run this project."
+    );
+    expect(screen.getByTestId("auto-candidate-local")).toHaveTextContent("Running agents is off");
+    expect(screen.getByTestId("auto-candidate-cmp_7f3k2q9x")).toHaveTextContent(
+      "devboxManual only"
     );
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
 

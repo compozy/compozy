@@ -9,9 +9,11 @@ import (
 const sessionWorktreeRollbackTimeout = 30 * time.Second
 
 type materializedSessionWorktree struct {
-	ID          string
-	WorkspaceID string
-	Created     bool
+	StartingCommit string
+	FetchFailed    bool
+	ID             string
+	WorkspaceID    string
+	Created        bool
 }
 
 func (h *BaseHandlers) rollbackMaterializedSessionWorktree(

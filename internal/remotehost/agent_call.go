@@ -54,6 +54,7 @@ type VerifiedCaller struct {
 
 // RemoteCaller and Input must contain the exact JSON values from the wire.
 type CallerRequest struct {
+	delegation    bool
 	ToolID        string
 	RemoteCaller  []byte
 	Input         []byte
@@ -159,8 +160,12 @@ func (h *Host) signCall(
 		return "", ErrCallerUnavailable
 	}
 	defer clear(key)
-	token, err := remoteproto.SignAgentCall(key, remoteproto.AgentCallProof{
-		Protocol:         remoteproto.AgentReachProtocol,
+	sign, protocol := remoteproto.SignAgentCall, remoteproto.AgentReachProtocol
+	if req.delegation {
+		sign, protocol = remoteproto.SignDelegation, remoteproto.DelegationProtocol
+	}
+	token, err := sign(key, remoteproto.AgentCallProof{
+		Protocol:         protocol,
 		AccountID:        identity.AccountID,
 		SourceComputerID: identity.ComputerID,
 		TargetComputerID: target,
@@ -239,7 +244,11 @@ func (h *Host) verifyCall(
 		}
 		return verified, nil
 	}
-	parsed, err := remoteproto.ParseAgentCall(req.ComputerProof, remoteproto.AgentCallBinding{
+	parse := remoteproto.ParseAgentCall
+	if req.delegation {
+		parse = remoteproto.ParseDelegation
+	}
+	parsed, err := parse(req.ComputerProof, remoteproto.AgentCallBinding{
 		AccountID:        identity.AccountID,
 		TargetComputerID: identity.ComputerID,
 		DeviceID:         p.DeviceID,
@@ -306,4 +315,41 @@ func (h *Host) reserveCall(ctx context.Context, proof remoteproto.AgentCallProof
 	}
 	state.seen[proof.ID] = proof.LastValidSecond()
 	return nil
+}
+
+func (h *Host) SignDelegation(
+	ctx context.Context,
+	target remoteproto.ComputerID,
+	operation, nonce string,
+	input []byte,
+) (string, error) {
+	return h.signCall(
+		ctx,
+		target,
+		CallerRequest{delegation: true, ToolID: operation, RemoteCaller: []byte(nonce), Input: input},
+		CallerComputer,
+	)
+}
+
+func (h *Host) VerifyDelegation(
+	ctx context.Context,
+	p Principal,
+	operation, nonce, proof string,
+	input []byte,
+) (VerifiedCaller, error) {
+	if proof == "" || p.Browser {
+		return VerifiedCaller{}, ErrCallerInvalid
+	}
+	return h.verifyCall(
+		ctx,
+		p,
+		CallerRequest{
+			delegation:    true,
+			ToolID:        operation,
+			RemoteCaller:  []byte(nonce),
+			Input:         input,
+			ComputerProof: proof,
+		},
+		nonce,
+	)
 }

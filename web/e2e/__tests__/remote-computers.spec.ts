@@ -1,15 +1,26 @@
-import http from "node:http";
+import { access, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 import { sessionWindowSelectors } from "../fixtures/selectors";
-import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
+import {
+  appWindow,
+  openCommandPalette,
+  sessionSidebar,
+  setGlobalScope,
+  windowID,
+} from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
   cliOnboardingComplete,
   cliSessionPrompt,
   expect,
+  hostUdsJson,
+  reconnectComputer,
+  setHostRemoteEnabled,
   test,
+  waitForComputerStatus,
 } from "../fixtures/remote-computers";
 
 async function openSettings(page: Page, section: "computers" | "account"): Promise<Locator> {
@@ -17,16 +28,6 @@ async function openSettings(page: Page, section: "computers" | "account"): Promi
   const settings = appWindow(page, "settings");
   await expect(settings).toBeVisible();
   return settings;
-}
-
-async function sessionSidebar(session: Locator): Promise<Locator> {
-  const sidebar = session.getByTestId("session-sidebar");
-  await expect(sidebar).toBeAttached();
-  if ((await sidebar.getAttribute("data-state")) === "closed") {
-    await session.getByRole("button", { name: "Open sessions sidebar" }).click();
-  }
-  await expect(sidebar).toHaveAttribute("data-state", "open");
-  return sidebar;
 }
 
 async function installPurchaseTurnstile(context: BrowserContext) {
@@ -55,99 +56,6 @@ async function installStripeCheckout(context: BrowserContext, stripeURL?: string
     });
     await route.fulfill({ response });
   });
-}
-
-async function hostUdsJson<T>(
-  socketPath: string,
-  method: "GET" | "PATCH" | "POST",
-  reqPath: string,
-  body?: unknown
-): Promise<{ status: number; data: T }> {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  return await new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        socketPath,
-        path: reqPath,
-        method,
-        headers: {
-          Accept: "application/json",
-          ...(payload
-            ? {
-                "Content-Type": "application/json",
-                "Content-Length": Buffer.byteLength(payload),
-              }
-            : {}),
-        },
-      },
-      res => {
-        const chunks: Buffer[] = [];
-        res.on("data", chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-        res.on("end", () => {
-          const text = Buffer.concat(chunks).toString("utf8");
-          try {
-            resolve({
-              status: res.statusCode ?? 0,
-              data: (text ? JSON.parse(text) : {}) as T,
-            });
-          } catch (err) {
-            reject(new Error(`Invalid JSON from host UDS ${reqPath} (${res.statusCode}): ${err}`));
-          }
-        });
-      }
-    );
-    req.on("error", reject);
-    if (payload) req.write(payload);
-    req.end();
-  });
-}
-
-async function setHostRemoteEnabled(socketPath: string, enabled: boolean): Promise<void> {
-  const res = await hostUdsJson<{ enabled?: boolean }>(socketPath, "PATCH", "/api/remote", {
-    enabled,
-  });
-  expect(res.status).toBeGreaterThanOrEqual(200);
-  expect(res.status).toBeLessThan(300);
-  expect(res.data.enabled).toBe(enabled);
-}
-
-async function reconnectComputer(
-  page: Page,
-  hostSocket: string,
-  computerId: string
-): Promise<void> {
-  await setHostRemoteEnabled(hostSocket, true);
-  await waitForComputerStatus(page, computerId, "connected");
-}
-
-async function waitForComputerStatus(
-  page: Page,
-  computerId: string,
-  expected: "connected" | "offline"
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const res = await page.request.get("/api/computers");
-        if (!res.ok()) return `http_${res.status()}`;
-        const body = (await res.json()) as {
-          computers?: Array<{
-            id: string;
-            status: string;
-            enabled?: boolean;
-            diagnosis?: { code?: string };
-          }>;
-        };
-        const peer = body.computers?.find(item => item.id === computerId);
-        if (!peer) return "missing";
-        if (peer.status === expected) return expected;
-        return `${peer.status}(enabled=${String(peer.enabled)},diag=${peer.diagnosis?.code ?? "none"})`;
-      },
-      // Re-enabling a host with ephemeral listener (`127.0.0.1:0`) publishes a new direct port;
-      // the controller's `watchScope` refreshes cloud routes on `betterRouteInterval` (60s).
-      { timeout: expected === "connected" ? 75_000 : 25_000, intervals: [250, 500, 1_000] }
-    )
-    .toBe(expected);
 }
 
 async function readControllerDeviceScopes(
@@ -706,6 +614,104 @@ test.describe("Map of two computers", () => {
       )
       .toEqual({ status: "resolved", decision: "allow-once" });
     await expect.poll(pendingOnHost, { timeout: 15_000 }).toEqual([]);
+  });
+});
+
+test.describe("Auto with Load balancing", () => {
+  // This lab links two daemons with the same project. Its "hold" turn runs until the test ends it.
+  test.use({ scenario: "session-move", locale: "en-US" });
+
+  test("computer-distribution E2E-001 Auto uses the other computer at the automatic limit and keeps the reason", async ({
+    page,
+    lab,
+  }) => {
+    test.setTimeout(300_000);
+    const host = lab.computers[0];
+    const {
+      barrier_dir: barriers,
+      session_id: busy,
+      source_computer: source,
+      workspace_id: workspace,
+    } = lab;
+    if (!host?.id || !barriers || !busy || !source || !workspace) {
+      throw new Error("Auto requires the linked project, a local session and its barriers.");
+    }
+    const reason = "This computer is at its automatic limit (1 of 1 agents).";
+
+    // One agent of this computer stays in a turn for the whole case. The prompt returns at its end.
+    const turn = Promise.allSettled([cliSessionPrompt(lab, busy, "hold", { timeout: 280_000 })]);
+    try {
+      await expect
+        .poll(
+          () =>
+            access(join(barriers, "hold-started")).then(
+              () => true,
+              () => false
+            ),
+          { timeout: 30_000 }
+        )
+        .toBe(true);
+
+      const settings = await openSettings(page, "computers");
+      const balancing = settings.getByTestId("computers-load-balancing");
+      await balancing.getByTestId("settings-advanced-toggle").click();
+      await balancing.getByRole("switch", { name: "Enable load balancing" }).click();
+      const preference = balancing.getByTestId(`load-balancing-weight-${host.id}`);
+      await expect(preference).toBeEnabled();
+      await preference.selectOption({ label: "Normal" });
+      await expect(preference).toHaveValue("50");
+
+      const limit = balancing
+        .getByTestId("load-balancing-limit-local")
+        .getByRole("textbox", { name: /^Automatic limit/ });
+      await expect(limit).toHaveValue("");
+      await limit.fill("1");
+      await limit.press("Enter");
+      await expect(balancing.getByTestId("load-balancing-agents-local")).toHaveText(
+        "1 of 1 agents",
+        { timeout: 45_000 }
+      );
+
+      // The open session gives its project to the new one.
+      await page.goto(`/session/${busy}?workspace=${workspace}`, { waitUntil: "domcontentloaded" });
+      await expect(appWindow(page, "session")).toBeVisible();
+      await page.getByRole("menuitem", { name: "Session", exact: true }).click();
+      await page.getByRole("menuitem", { name: /^New session/ }).click();
+      const create = page.getByTestId("session-create-dialog");
+      await create.getByTestId("session-create-mode-advanced").click();
+      await create.getByTestId("session-create-agent-select").click();
+      await page.getByTestId("agent-command-item-ssh-fixture-agent").click();
+      await create.getByTestId("session-create-run-on").click();
+      await page.getByTestId("session-create-run-on-item-auto").click();
+
+      // The preview reads again every 10 seconds, so a short load peak does not decide the case.
+      await expect(create.getByTestId("auto-resolution-reason")).toHaveText(reason, {
+        timeout: 60_000,
+      });
+      const candidates = create.getByTestId("auto-resolution-panel").getByRole("listitem");
+      await expect(candidates.first()).toContainText(host.name);
+      await expect(candidates.first()).toContainText("Chosen");
+      await expect(create.getByTestId("auto-candidate-local")).toContainText(
+        "Full · 1 of 1 agents"
+      );
+      await create.getByTestId("session-create-submit").click();
+
+      const placed = page.locator(
+        `[data-slot="os-window-surface"][data-app="session"][data-instance-key^="${host.id}:"]`
+      );
+      await expect(placed).toBeVisible({ timeout: 45_000 });
+      const details = await sessionWindowSelectors(placed).openSessionDetails();
+      await expect(details.getByTestId(`session-computer-chip-${host.id}`)).toBeVisible();
+      const placement = details.getByTestId("ledger-placement");
+      await expect(placement).toContainText("Runs here because");
+      // On the other computer, the details name the computer that made the choice.
+      await expect(placement).toContainText(
+        `${source} was at its automatic limit (1 of 1 agents).`
+      );
+    } finally {
+      await writeFile(join(barriers, "hold-release"), "");
+      await turn;
+    }
   });
 });
 

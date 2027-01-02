@@ -203,6 +203,49 @@ describe("useSessionTopbarSlot", () => {
     view.rerender(publisher({ ...session, state: "stopped" }));
     expect(dialog).toBeVisible();
   });
+  it.each([
+    {
+      name: "the reason and the starting commit",
+      fetchWarning: undefined,
+      details: "Starting commit a1b2c3d",
+    },
+    {
+      name: "the fetch warning after the starting commit",
+      fetchWarning: "Text of the daemon.",
+      details: "Starting commit a1b2c3d · Could not update from origin.",
+    },
+  ])("Shows $name of an Auto session in the details", async ({ fetchWarning, details }) => {
+    renderWithTopbar(
+      <SessionPublisher
+        onStop={vi.fn()}
+        session={{
+          ...primarySessionFixture,
+          placement: {
+            reason: "local_full",
+            message: "Text of the daemon.",
+            occupied: 1,
+            limit: 1,
+            from_computer: "office-mac",
+            starting_commit: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            fetch_warning: fetchWarning,
+          },
+        }}
+      />
+    );
+    fireEvent.click(openActions().getByText("Session details"));
+    const dialog = await screen.findByRole("dialog", { name: "Session details" });
+    const row = within(dialog).getByTestId("ledger-placement");
+    expect(within(row).getByRole("term")).toHaveTextContent("Runs here because");
+    expect(row).toHaveTextContent("office-mac was at its automatic limit (1 of 1 agents).");
+    expect(within(row).getByTestId("ledger-placement-details").textContent).toBe(details);
+  });
+  it("Shows no placement in the details of a session that Auto did not place", async () => {
+    renderWithTopbar(<SessionPublisher onStop={vi.fn()} />);
+    fireEvent.click(openActions().getByText("Session details"));
+    const dialog = await screen.findByRole("dialog", { name: "Session details" });
+    expect(within(dialog).getByText("Computer")).toBeInTheDocument();
+    expect(within(dialog).queryByTestId("ledger-placement")).toBeNull();
+  });
   it("Shows the open side chat count and attention in the session menu", async () => {
     const user = userEvent.setup();
     const onToggle = vi.fn();

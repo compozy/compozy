@@ -33,6 +33,7 @@ import (
 
 // BaseHandlerConfig configures a shared handler set for one transport.
 type BaseHandlerConfig struct {
+	SessionCreateRegistry        *SessionCreateRegistry
 	AgentInstances               *AgentInstanceAPI
 	TransportName                string
 	MaskInternalErrors           bool
@@ -268,8 +269,7 @@ type BaseHandlers struct {
 	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
 	voiceModels  *localmodel.Store
 	filePreviews *filePreviewGrants
-	// sessionCreates holds the recent keyed create requests of this transport.
-	sessionCreates sessionCreateReplays
+	*SessionCreateRegistry
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.
@@ -285,6 +285,10 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers
+	handlers.SessionCreateRegistry = cfg.SessionCreateRegistry
+	if handlers.SessionCreateRegistry == nil {
+		handlers.SessionCreateRegistry = &SessionCreateRegistry{}
+	}
 	handlers.Credentials = cfg.Credentials
 	handlers.CredentialSources = cfg.CredentialSources
 	handlers.MoveCoordinator = cfg.MoveCoordinator

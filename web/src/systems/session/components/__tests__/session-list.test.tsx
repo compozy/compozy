@@ -23,6 +23,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { createDeferred } from "@/test/event-recorder";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
@@ -104,7 +105,9 @@ import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListChildBranch } from "../session-list/session-list-child-branch";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { SessionListShownRowsProvider } from "../session-list/session-list-shown-rows-provider";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
+import { SessionListThreadList } from "../session-list/session-list-thread-list";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import {
   sessionListHeaderCount,
@@ -233,6 +236,32 @@ const sessions = [
     state: "stopped" as const,
   },
 ];
+/** A subagent whose parent runs on another computer: this computer holds no parent row for it. */
+function remoteRootSession(patch: Partial<SessionPayload> = {}): SessionPayload {
+  return {
+    ...sessions[1]!,
+    id: "far",
+    name: "Far work",
+    lineage: {
+      spawn_role: "subagent",
+      root_session_id: "far",
+      kind: "spawn",
+      spawn_depth: 1,
+      auto_stop_on_parent: false,
+      notify_creator: false,
+      spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+      permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+    },
+    started_by: {
+      kind: "computer",
+      computer_id: "cmp_laptop",
+      computer_name: "laptop",
+      session_id: "lead",
+      title: "Ship the release",
+    },
+    ...patch,
+  };
+}
 type MenuUser = ReturnType<typeof userEvent.setup>;
 
 /**
@@ -328,6 +357,8 @@ function renderList(
     /** The desktop shell the rail opens windows through; absent outside the shell. */
     shell?: OsShellHandle;
     drawer?: React.ContextType<typeof SubagentDrawerContext>;
+    /** Opens the label picker; absent where no host can edit labels. */
+    openLabels?: React.ContextType<typeof SessionLabelPickerContext>;
     /** The session window is phone width, as its split measures it. */
     phone?: boolean;
   } = {}
@@ -406,7 +437,9 @@ function renderList(
           <SubagentDrawerContext value={overrides.drawer ?? null}>
             <SessionClearContext value={overrides.clear ?? null}>
               <SessionWindowPhoneContext value={overrides.phone ?? false}>
-                {node}
+                <SessionLabelPickerContext value={overrides.openLabels ?? null}>
+                  {node}
+                </SessionLabelPickerContext>
               </SessionWindowPhoneContext>
             </SessionClearContext>
           </SubagentDrawerContext>
@@ -1989,6 +2022,160 @@ describe("SessionList subagents", () => {
       "Subagent of a deleted session"
     );
   });
+
+  // computer-distribution S6: a list without the parent names it, also while its computer is away.
+  it("Should name the parent of a subagent that a session on another computer started", () => {
+    const child = (id: string, started_by: SessionPayload["started_by"]) =>
+      row(id, {
+        lineage: { ...lineage(id, "subagent"), parent_session_id: undefined },
+        started_by,
+      });
+    renderList({
+      sessions: [
+        child("far", {
+          kind: "computer",
+          computer_id: "cmp_laptop",
+          computer_name: "laptop",
+          session_id: "lead",
+          title: "Ship the release",
+        }),
+        child("hidden", { hidden: true }),
+      ],
+    });
+    expect(screen.getByTestId("session-sidebar-session-far")).toHaveTextContent(
+      "Subagent of Ship the release on laptop"
+    );
+    expect(screen.getByTestId("session-sidebar-session-hidden")).toHaveTextContent(
+      "Subagent of another session"
+    );
+  });
+
+  // Invariant: a session has one place in the list. The section of its own computer wins over the
+  // branch of its parent, and the branch lists it again when that row is not on screen.
+  const remoteChild = (index: number) =>
+    row(`child-${index}`, {
+      name: `Subagent ${index}`,
+      computerId: "cmp_devbox",
+      lineage: { ...lineage(`child-${index}`, "subagent"), parent_session_id: undefined },
+      started_by: {
+        kind: "computer",
+        computer_id: "cmp_laptop",
+        computer_name: "laptop",
+        session_id: "parent",
+        title: "Ship the release",
+      },
+    });
+  const remoteSubagent = (index: number) => ({
+    ...wireSubagent(index, "running"),
+    child_session_id: "",
+    computer: {
+      id: "cmp_devbox",
+      name: "devbox",
+      session_id: `child-${index}`,
+      workspace_id: "ws_devbox",
+      connection: "connected",
+      start: "confirmed",
+    },
+  });
+  const serveSubagents = (subagents: unknown[], ready?: Promise<void>) =>
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const { pathname } = new URL((input as Request).url);
+      if (!pathname.endsWith("/sessions/parent/subagents")) {
+        return new Response("not found", { status: 404 });
+      }
+      await ready;
+      return Response.json({ subagents });
+    });
+  /** The parent in the section of this computer, and its subagents in the section of theirs. */
+  const renderSections = (parent: SessionPayload, children: SessionPayload[]) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+    seedRuntimeCatalog(client);
+    seedRuntimeCatalog(client, "cmp_devbox");
+    const openParent = new Set([parent.id]);
+    const sessionActions = sessionLifecycleActionsFixture();
+    const section = (rows: SessionPayload[]) => (
+      <SessionListThreadList
+        threads={buildSessionListThreads(rows, "")}
+        collapsedThreads={openParent}
+        subagentThreads={openParent}
+        onThreadBranchChange={vi.fn()}
+        onSelectSession={vi.fn()}
+        sessionActions={sessionActions}
+        testIdPrefix="session-sidebar"
+        emptyMessage={null}
+      />
+    );
+    const tree = (remote: SessionPayload[]) => (
+      <QueryClientProvider client={client}>
+        <AgentIdentityProvider>
+          <SessionListShownRowsProvider>
+            <SessionListSubagentActionsHost>
+              {section([parent])}
+              {section(remote)}
+            </SessionListSubagentActionsHost>
+          </SessionListShownRowsProvider>
+        </AgentIdentityProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(children));
+    return { showRemote: (remote: SessionPayload[]) => rerender(tree(remote)) };
+  };
+
+  it("Should list a subagent of another computer once while its own row is on screen", async () => {
+    const parent = row("parent", summary(1, 2));
+    const child = remoteChild(1);
+    serveSubagents([remoteSubagent(1), wireSubagent(2, "running")]);
+    const { showRemote } = renderSections(parent, [child]);
+
+    const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+    expect(await within(branch).findByText("Subagent 2")).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+    expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument();
+    expect(within(branch).queryByText(/^Shown under/)).not.toBeInTheDocument();
+
+    showRemote([]);
+    expect(screen.queryByTestId("session-sidebar-session-child-1")).not.toBeInTheDocument();
+    expect(await within(branch).findByText("Subagent 1")).toBeInTheDocument();
+
+    showRemote([child]);
+    await waitFor(() => expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+  });
+
+  it.each([
+    ["en", 1, "Shown under its computer."],
+    ["en", 2, "Shown under their computer."],
+    ["pt-BR", 1, "Exibido no computador dele."],
+    ["pt-BR", 2, "Exibidos no computador de cada um."],
+  ] as const)(
+    "Should say where the subagents are when the open branch has no rows (%s, %i)",
+    async (locale, total, text) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const parent = row("parent", summary(total, total));
+        const indexes = Array.from({ length: total }, (_, offset) => offset + 1);
+        const ready = createDeferred<void>();
+        serveSubagents(indexes.map(remoteSubagent), ready.promise);
+        const { showRemote } = renderSections(parent, indexes.map(remoteChild));
+
+        const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+        ready.resolve();
+        expect(await within(branch).findByText(text)).toBeVisible();
+        expect(branch.querySelector('[data-slot="session-subagent-row"]')).toBeNull();
+
+        showRemote([]);
+        await waitFor(() =>
+          expect(branch.querySelectorAll('[data-slot="session-subagent-row"]')).toHaveLength(total)
+        );
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
+    }
+  );
 
   it("reads no subagent cache for a folded branch across list re-renders", () => {
     const parent = row("parent", summary(1, 2));
@@ -3873,6 +4060,49 @@ describe("SessionList Pinned", () => {
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     expect(screen.queryByTestId("session-row-pin-sub")).not.toBeInTheDocument();
   });
+
+  // Invariant (computer-distribution D7): the computer of a remote subagent holds it as a root, so
+  // it pins, unpins and takes a place among the pins as each other root does.
+  it("Should pin, reorder and unpin a subagent whose parent runs on another computer", async () => {
+    const user = userEvent.setup();
+    const far = remoteRootSession();
+    const pinnedFar = { ...far, pinned_at: "2026-11-18T10:00:00Z" };
+    const pinPath = `/api/workspaces/${far.workspace_id}/sessions/far/pin?profile=${far.profile_name}`;
+    const pathOf = (input: unknown) =>
+      input instanceof Request ? new URL(input.url).pathname : String(input);
+    // A row on another computer also reads the computer registry.
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      if (pathOf(input) === "/api/computers") {
+        return Response.json({ ...DEFAULT_COMPUTERS_LIST, computers: [] });
+      }
+      if (!(input instanceof Request) || !pathOf(input).endsWith("/pin")) {
+        return Response.json({ error: "not found" }, { status: 404 });
+      }
+      return Response.json({ session: input.method === "DELETE" ? far : pinnedFar });
+    });
+    const pinRequests = () =>
+      vi.mocked(globalThis.fetch).mock.calls.flatMap(([input]) => {
+        if (!(input instanceof Request) || !pathOf(input).endsWith("/pin")) return [];
+        return [`${input.method} ${pathOf(input)}${new URL(input.url).search}`];
+      });
+    const { update } = renderList({
+      sessions: [far],
+      view: { ...view, pinned: pinnedRead([pinned]) },
+    });
+    await user.click(screen.getByTestId("session-row-pin-far"));
+    await waitFor(() => expect(pinRequests()).toEqual([`POST ${pinPath}`]));
+
+    const reorder = vi.fn();
+    update([], { ...view, pinned: { ...pinnedRead([pinned, pinnedFar]), reorder } });
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-far"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-far"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["far", "pinned"]);
+
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await user.click(await screen.findByTestId("session-row-unpin-far"));
+    await waitFor(() => expect(pinRequests()).toEqual([`POST ${pinPath}`, `DELETE ${pinPath}`]));
+  });
 });
 
 // Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
@@ -5425,6 +5655,41 @@ describe("SessionList folders and manual order", () => {
     fireEvent.drop(rowContainer("r2"));
     expect(layout.reorderSessions).toHaveBeenCalledWith(null, ["r2", "r1"]);
     expect(screen.queryByTestId("session-sidebar-drop-after-r2")).not.toBeInTheDocument();
+  });
+
+  // Invariant (computer-distribution D7): a remote subagent is a root of this computer, so Manual
+  // sort orders it by menu and by drag. A subagent with a parent here has no position of its own.
+  it("Should order a subagent whose parent runs on another computer in Manual sort", async () => {
+    const user = userEvent.setup();
+    const reorderSessions = vi.fn();
+    const layout = fakeLayout({ reorderSessions });
+    const far = remoteRootSession();
+    const near = remoteRootSession({
+      id: "near",
+      name: "Near work",
+      lineage: { ...far.lineage!, parent_session_id: "gone", root_session_id: "gone" },
+      started_by: undefined,
+    });
+    renderList({
+      sessions: [layoutRows[0]!, far, near],
+      view: { ...view, sort: "manual", layout },
+    });
+
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-far"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-far"));
+    expect(reorderSessions).toHaveBeenCalledExactlyOnceWith(null, ["far", "r1"]);
+
+    reorderSessions.mockClear();
+    fireEvent.dragStart(rowContainer("r1"));
+    fireEvent.dragOver(rowContainer("far"));
+    fireEvent.drop(rowContainer("far"));
+    expect(reorderSessions).toHaveBeenCalledExactlyOnceWith(null, ["far", "r1"]);
+
+    fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-near"));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-up-near")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-move-near")).not.toBeInTheDocument();
   });
 
   it("Should move by drag into a folder and back out under any sort, but not reorder", () => {
@@ -8624,6 +8889,51 @@ describe("SessionList loading", () => {
 
     fetchMock.mockRestore();
     qc.clear();
+  });
+
+  // Invariant (computer-distribution D8): a subagent whose parent runs on another computer has no
+  // label root, so its menu and a selection of it alone have no Labels, and a mixed selection
+  // sends only the sessions that own labels to the picker.
+  it("Should offer no labels for a subagent without a label root", async () => {
+    const user = userEvent.setup();
+    const openLabels = vi.fn();
+    const far = remoteRootSession({ label_root_id: undefined, session_labels: undefined });
+    const root: SessionPayload = {
+      ...sessions[1]!,
+      id: "labeled",
+      name: "Labeled work",
+      lineage: undefined,
+      label_root_id: "labeled",
+      session_labels: [],
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response("not found", { status: 404 }));
+    renderList({ sessions: [far, root], openLabels });
+
+    fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-far"));
+    expect(await screen.findByTestId("session-row-menu-rename-far")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-labels-far")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("checkbox", { name: "Select Far work" }));
+    expect(screen.getByTestId("session-sidebar-selection-count")).toHaveTextContent("1 selected");
+    expect(screen.queryByTestId("session-sidebar-selection-labels")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("session-sidebar-session-labeled"));
+    await user.click(screen.getByTestId("session-sidebar-selection-labels"));
+    expect(openLabels).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        targets: [expect.objectContaining({ id: "labeled" })],
+        skippedCount: 1,
+      })
+    );
+    const requested = fetchMock.mock.calls.map(([input]) =>
+      input instanceof Request ? input.url : String(input)
+    );
+    expect(requested.filter(url => url.includes("/sessions/far/labels"))).toEqual([]);
+    fetchMock.mockRestore();
   });
 
   it("Should find a label without its accents and pick the spelling that was typed", async () => {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -49,7 +48,7 @@ func insertReplyWatchTx(
 	key := sqlcgen.GetReplyWatchByMessageParams{TargetSessionID: w.TargetSessionID, MessageID: w.MessageID}
 	row, err := q.GetReplyWatchByMessage(ctx, key)
 	if err == nil {
-		return validateReplyWatchReplay(row, w)
+		return validateReplyWatchReplay(&row, w)
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return store.ReplyWatch{}, err
@@ -90,11 +89,11 @@ func insertReplyWatchTx(
 	if err != nil {
 		return store.ReplyWatch{}, err
 	}
-	return validateReplyWatchReplay(row, w)
+	return validateReplyWatchReplay(&row, w)
 }
 
 func validateReplyWatchReplay(
-	row sqlcgen.SessionPromptReplyWatch,
+	row *sqlcgen.SessionPromptReplyWatch,
 	w store.ReplyWatchRegistration,
 ) (store.ReplyWatch, error) {
 	if row.RequestID != w.RequestID || row.Role != w.Role || row.SenderKey != w.SenderKey ||
@@ -149,7 +148,7 @@ func (g *SessionRepo) ReplyWatchByMessage(
 	if err != nil {
 		return store.ReplyWatch{}, false, err
 	}
-	w, err := replyWatchFromSQL(row)
+	w, err := replyWatchFromSQL(&row)
 	return w, err == nil, err
 }
 
@@ -158,7 +157,7 @@ func (g *SessionRepo) GetReplyWatch(ctx context.Context, id string) (store.Reply
 	if err != nil {
 		return store.ReplyWatch{}, err
 	}
-	return replyWatchFromSQL(row)
+	return replyWatchFromSQL(&row)
 }
 
 func (g *SessionRepo) ListReplyWatches(ctx context.Context, f store.ReplyWatchFilter) ([]store.ReplyWatch, error) {
@@ -169,7 +168,7 @@ func (g *SessionRepo) ListReplyWatches(ctx context.Context, f store.ReplyWatchFi
 		TargetFilter:    f.TargetSessionID,
 	})
 	if f.SenderSessionID != "" {
-		rows = slices.DeleteFunc(rows, remoteSenderWatch)
+		rows = localReplyWatches(rows)
 	}
 	return mapReplyWatches(rows, err)
 }
@@ -177,7 +176,7 @@ func (g *SessionRepo) ListReplyWatches(ctx context.Context, f store.ReplyWatchFi
 // ListPendingReplyWatchesBySender reads one sender's armed and fired watches through its index.
 func (g *SessionRepo) ListPendingReplyWatchesBySender(ctx context.Context, sender string) ([]store.ReplyWatch, error) {
 	rows, err := g.readQueries.ListPendingReplyWatchesBySender(ctx, sender)
-	return mapReplyWatches(slices.DeleteFunc(rows, remoteSenderWatch), err)
+	return mapReplyWatches(localReplyWatches(rows), err)
 }
 
 func (g *SessionRepo) ListPendingReplyWatchesByTarget(ctx context.Context, target string) ([]store.ReplyWatch, error) {
@@ -315,7 +314,7 @@ func (g *SessionRepo) DeliverReplyWatch(
 		if err != nil {
 			return err
 		}
-		watch, err := replyWatchFromSQL(w)
+		watch, err := replyWatchFromSQL(&w)
 		if err != nil {
 			return err
 		}
@@ -382,7 +381,7 @@ func loadReplyDeliveryGroup(
 		if err != nil {
 			return nil, err
 		}
-		other, err := replyWatchFromSQL(row)
+		other, err := replyWatchFromSQL(&row)
 		if err != nil {
 			return nil, err
 		}

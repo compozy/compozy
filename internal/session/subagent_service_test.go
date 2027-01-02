@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,13 +25,24 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 // Invariant: delegation validates its semantic request before any effect; owner: session service.
 func TestSubagentRequest(t *testing.T) {
 	t.Parallel()
+	t.Run("Should require worktree isolation for either file list UT-034", func(t *testing.T) {
+		t.Parallel()
+		for _, req := range []SubagentRequest{{Files: []string{"one"}}, {ReturnFiles: []string{"two"}}} {
+			err := normalizeIsolation(&req)
+			if detail, ok := errors.AsType[*SubagentError](err); !ok || detail.Code != "files_require_worktree" {
+				t.Fatal(err)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, task string
 		valid      bool
@@ -552,6 +564,209 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 	})
 }
 
+// The peer pauses before start. The service owns admission, cancellation and the real local queue.
+type fallbackPeer struct {
+	RemoteDelegator
+	db       *globaldb.GlobalDB
+	dispatch func(context.Context, string) error
+}
+
+func (p *fallbackPeer) Plan(_ context.Context, row *store.SessionSubagent, _ *RemoteTarget) (DelegationPlan, error) {
+	return DelegationPlan{
+		Reserve: func(ctx context.Context, _ *SubagentPermissionNarrowing) (store.SessionSubagent, bool, error) {
+			now := store.FormatTimestamp(row.CreatedAt)
+			row.RemoteJSON = `{"computer_id":"peer"}`
+			return p.db.ReserveRemoteSubagent(ctx, row, &store.SourceDelegation{
+				DelegationID: "attempt", SubagentID: row.ID, Attached: 1, ComputerID: "peer",
+				Phase: "sending", CreatedAt: now, UpdatedAt: now, LastContactAt: now,
+			})
+		},
+	}, nil
+}
+
+func (p *fallbackPeer) Dispatch(ctx context.Context, id string) error {
+	if p.dispatch != nil {
+		return p.dispatch(ctx, id)
+	}
+	return nil
+}
+
+func (p *fallbackPeer) local(ctx context.Context, s *subagentService, req SubagentRequest, id string) error {
+	j, err := p.db.AttachedDelegation(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.ScheduleLocal(ctx, SubagentRequest{
+		Caller: req.Caller, Isolation: SubagentIsolationWorktree, BaseRef: "head",
+	}, id, func() (*store.SessionSubagent, error) {
+		next := j
+		next.Attached, next.Phase = 0, "closed"
+		var saved *store.SessionSubagent
+		err := p.db.SaveSourceDelegation(ctx, &j, &next, func(row *store.SessionSubagent) error {
+			row.RemoteJSON = ""
+			row.PlacementJSON = `{"reason":"all_full"}`
+			saved = row
+			return nil
+		})
+		return saved, err
+	})
+}
+
+type failFirstQueueRead struct {
+	store.SubagentStore
+	failed bool
+}
+
+func (db *failFirstQueueRead) GetSubagent(ctx context.Context, ws, id string) (store.SessionSubagent, error) {
+	if !db.failed {
+		db.failed = true
+		return store.SessionSubagent{}, context.DeadlineExceeded
+	}
+	return db.SubagentStore.GetSubagent(ctx, ws, id)
+}
+
+func fallbackAfterTurn(t *testing.T, s *subagentService, peer *fallbackPeer, req SubagentRequest,
+	id, scenario string, parent *Session) {
+	t.Helper()
+	ctx := t.Context()
+	manager := s.starts.manager
+	switch scenario {
+	case "new runtime":
+		parent.RuntimeGeneration++
+		if err := peer.local(ctx, s, req, id); !errors.Is(err, ErrSubagentParentNotActive) {
+			t.Fatalf("replacement runtime: %v", err)
+		}
+		if _, err := peer.db.AttachedDelegation(ctx, id); err != nil {
+			t.Fatalf("lost remote ownership: %v", err)
+		}
+		return
+	case "queued":
+		_, release, err := manager.BeginSlot(ctx, "local", "", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+	default:
+		slot, err := manager.ReserveSlot(SlotRequest{Owner: "local", RequestID: id}, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = WithSubagentSlot(ctx, slot, 1)
+	}
+	if scenario == "read failure" {
+		s.store = &failFirstQueueRead{SubagentStore: peer.db}
+	}
+	if err := peer.local(ctx, s, req, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertLocalFallback(t *testing.T, s *subagentService, runtime *subagentTestRuntime, id, scenario string) {
+	t.Helper()
+	row, err := s.Get(t.Context(), "ws", id)
+	if err != nil || row.ID != id || row.RemoteJSON != "" || s.inFlight(id) || len(s.fallbacks) != 0 ||
+		s.starts.manager.OccupiedSlots() != 0 {
+		t.Fatalf("local ownership: %+v, %v", row, err)
+	}
+	switch scenario {
+	case "full queue", "worktree failure", "read failure":
+		if row.Status != store.SubagentStatusFailed || row.SettledAt == nil || row.WakeMessageID == nil ||
+			len(runtime.queues) != 1 || len(runtime.spawned) != 0 {
+			t.Fatalf("failed fallback: %+v, wakes %d", row, len(runtime.queues))
+		}
+	default:
+		if row.Status != store.SubagentStatusRunning || len(runtime.spawned) != 1 || len(runtime.admitted) != 1 ||
+			runtime.spawned[0].queuedGrant == nil || !strings.Contains(runtime.admitted[id], "Review this change") {
+			t.Fatalf("local start: %+v, starts %d, prompts %v", row, len(runtime.spawned), runtime.admitted)
+		}
+		if scenario == "wait" {
+			settleTestChild(t, s, runtime, &row)
+			if len(runtime.queues) != 1 {
+				t.Fatalf("completion wakes after yield = %d", len(runtime.queues))
+			}
+		}
+	}
+}
+
+// Replay the persisted capture with a fresh service and an already claimed wake.
+func retryCapturedFiles(t *testing.T, files subagentFiles, captured *store.SessionSubagent, expired bool) {
+	t.Helper()
+	ctx := t.Context()
+	h := newDeriveHarness(t)
+	parent := createSession(t, h.harness)
+	t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+	row, _, err := h.db.ReserveSubagent(ctx, &store.SessionSubagent{
+		ID: captured.ID, WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+		Origin: store.SubagentOriginDelegated, IdempotencyKey: "return", RequestFingerprint: "return",
+		WakePolicy: store.SubagentWakePolicySettledOnly, Depth: 1, Isolation: SubagentIsolationWorktree,
+		FilesJSON: captured.FilesJSON, CreatedAt: captured.CreatedAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, changed, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+		ID:             row.ID,
+		Status:         captured.Status,
+		Result:         new("answer"),
+		SettledAt:      *captured.SettledAt,
+		FileReturnJSON: captured.FileReturnJSON,
+	})
+	if err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if _, err := h.db.OpenOrJoinWake(ctx, parent.ID, []string{row.ID}, "original-wake"); err != nil {
+		t.Fatal(err)
+	}
+	s, _, _ := newSubagentTestService(t)
+	s.store, s.files = h.db, files
+	deadline := captured.SettledAt.Add(14 * 24 * time.Hour)
+	s.now = func() time.Time {
+		if expired {
+			return deadline
+		}
+		return deadline.Add(-time.Second)
+	}
+	before, err := h.db.GetSubagentByID(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.RetryReturn(ctx, row.WorkspaceID, row.ID)
+	if expired {
+		if !errors.Is(err, ErrReturnExpired) {
+			t.Fatal(err)
+		}
+	} else {
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := SubagentFileReturn(&got.SessionSubagent)
+		if result == nil || result.State != fileReturnReturned || result.ExpiresAt != nil || result.FilesTotal != 1 ||
+			result.Bytes != 5 {
+			t.Fatal(result)
+		}
+		assertMoveRecoveryFile(t, filepath.Join(result.Path, "pkg", "report"), "after")
+		if _, err := s.RetryReturn(ctx, row.WorkspaceID, row.ID); !errors.Is(err, ErrReturnNotNeeded) {
+			t.Fatal(err)
+		}
+		if err := h.db.PublishLocalSubagentFiles(ctx, &before, "stale"); !errors.Is(err, store.ErrSubagentNotFound) {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(files.root, row.ID, retainedFilesDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	saved, err := h.db.GetSubagentByID(ctx, row.ID)
+	if err != nil || saved.Status != before.Status || saved.Result == nil || *saved.Result != "answer" ||
+		saved.SettledAt == nil || !saved.SettledAt.Equal(*before.SettledAt) || !saved.UpdatedAt.Equal(before.UpdatedAt) ||
+		saved.Delivery != before.Delivery || saved.WakeMessageID == nil || *saved.WakeMessageID != "original-wake" {
+		t.Fatal(saved, err)
+	}
+	wakes, err := h.db.ListOpenWakes(ctx)
+	if err != nil || len(wakes) != 1 || wakes[0].WakeMessageID != "original-wake" {
+		t.Fatal(wakes, err)
+	}
+}
+
 // Delegation owns one durable reservation and one cancelable start for each idempotency key.
 func TestSubagentStartAdmission(t *testing.T) {
 	t.Parallel()
@@ -570,6 +785,348 @@ func TestSubagentStartAdmission(t *testing.T) {
 		return s, runtime, parent
 	}
 
+	for _, scenario := range []string{
+		"immediate", "queued", "wait", "full queue", "worktree failure", "read failure", "new runtime",
+	} {
+		t.Run("Should keep one accepted local fallback: "+scenario+" (UT-050, IT-010, IT-018)", func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			s, runtime, parent := newService(t, 1)
+			h := &harness{workspaceID: "ws", workspaceName: "Project", workspace: t.TempDir()}
+			registerManagerInputQueueWorkspace(t, db, h)
+			registerManagerInputQueueSession(t, db, h, parent)
+			registerManagerInputQueueSession(t, db, h, &Session{ID: "child-1"})
+			s.store = db
+			peer := &fallbackPeer{db: db}
+			s.BindRemote(peer)
+			tree := &subagentWorktreeStub{}
+			switch scenario {
+			case "worktree failure":
+				tree.provisionErr = testSubagentError()
+			case "immediate", "queued", "wait":
+				tree.worktree = SubagentWorktree{ID: "isolated", BaseRef: "head"}
+			}
+			s.worktrees = tree
+			// Only the test releases the queue after it inspects the pending reservation.
+			s.starts.running = true
+			var workers sync.WaitGroup
+			s.launch = workers.Go
+			if scenario == "full queue" {
+				WithSubagentStartLimits(1, 1)(s)
+				blocker := subagentTestRequest()
+				blocker.IdempotencyKey = "blocker"
+				requireSubagent(t, s, blocker)
+			}
+			req := subagentTestRequest()
+			req.Isolation = SubagentIsolationWorktree
+			req.Remote = &RemoteTarget{}
+			if scenario == "wait" {
+				req.Mode, req.Timeout = SubagentModeWait, 5*time.Second
+				peer.dispatch = func(ctx context.Context, id string) error {
+					return peer.local(ctx, s, req, id)
+				}
+			}
+			accepted := requireSubagent(t, s, req)
+			workers.Wait()
+			if accepted.Status != store.SubagentStatusQueued || accepted.WaitTimedOut ||
+				accepted.WakePolicy != store.SubagentWakePolicyAlways {
+				t.Fatalf("accepted result: %+v", accepted)
+			}
+			parent.setCurrentTurnID("")
+			snap := runtime.snapshots[parent.ID]
+			snap.Active, snap.TurnID = false, ""
+			runtime.snapshots[parent.ID] = snap
+			if scenario != "wait" {
+				fallbackAfterTurn(t, s, peer, req, accepted.ID, scenario, parent)
+				workers.Wait()
+			}
+			if scenario == "new runtime" {
+				return
+			}
+			if scenario == "queued" || scenario == "wait" {
+				if len(s.starts.pending) != 1 || len(runtime.spawned) != 0 {
+					t.Fatalf("pending %d, spawned %d", len(s.starts.pending), len(runtime.spawned))
+				}
+				s.drainSubagentStarts()
+				workers.Wait()
+			}
+			assertLocalFallback(t, s, runtime, accepted.ID, scenario)
+		})
+	}
+
+	t.Run("Should queue automatic work once when all slots are full (IT-010)", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, runtime, parent := newService(t, 1)
+			s.worktrees = &subagentWorktreeStub{worktree: SubagentWorktree{ID: "isolated"}}
+			req := subagentTestRequest()
+			req.Isolation = SubagentIsolationWorktree
+			req.Place = func(_ context.Context, r *SubagentRequest) error {
+				r.Remote = &RemoteTarget{Local: store.ComputerPlacement{Reason: "all_full"}}
+				return nil
+			}
+			row := requireSubagent(t, s, req)
+			again := requireSubagent(t, s, req)
+			synctest.Wait()
+			if row.Status != store.SubagentStatusQueued || again.ID != row.ID || len(s.starts.pending) != 1 ||
+				row.PlacementJSON == "" || len(runtime.spawned) != 0 {
+				t.Fatalf("expected one queued row, got %+v and %+v", row, again)
+			}
+			parent.setCurrentTurnID("")
+			time.Sleep(agentLimitPollInterval)
+			synctest.Wait()
+			if len(runtime.spawned) != 1 || len(runtime.admitted) != 1 || len(s.starts.pending) != 0 {
+				t.Fatalf(
+					"starts %d, prompts %d, queued %d",
+					len(runtime.spawned),
+					len(runtime.admitted),
+					len(s.starts.pending),
+				)
+			}
+		})
+	})
+
+	const interruptedCapture = "interrupted settlement"
+	const captureFile = "capture failure"
+	const captureDirectory = "capture directory collision"
+	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", captureFile, captureDirectory, interruptedCapture} {
+		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053 UT-036", func(t *testing.T) {
+			t.Parallel()
+			s, runtime, _ := newService(t, 1)
+			// Hold the queue until the test supplies the next scheduling or boot event.
+			s.starts.running = true
+			root, child, home := t.TempDir(), t.TempDir(), t.TempDir()
+			runner, err := worktree.NewRealGitRunner(10 * time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			git := func(args ...string) string { return runMoveRecoveryGit(t, runner, root, args...) }
+			git("init", "-b", "main")
+			if err = os.WriteFile(filepath.Join(root, ".gitignore"), []byte("report\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			git("add", ".gitignore")
+			git(
+				"-c",
+				"user.name=Tester",
+				"-c",
+				"user.email=test@example.test",
+				"-c",
+				"commit.gpgsign=false",
+				"commit",
+				"-m",
+				"ignore report",
+			)
+			sha := git("rev-parse", "HEAD")
+			git("worktree", "add", "--detach", child, sha)
+			service := worktree.NewService(
+				nil,
+				runner,
+				worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+			)
+			t.Cleanup(service.Close)
+			WithSubagentFiles(home, func() *worktree.Service { return service })(s)
+			parent := runtime.snapshots["parent"]
+			parent.Info.Workspace = root
+			parent.CWD = filepath.Join(root, "pkg")
+			if err = os.Mkdir(parent.CWD, 0700); err != nil {
+				t.Fatal(err)
+			}
+			runtime.snapshots["parent"] = parent
+			wt := &subagentWorktreeStub{}
+			s.worktrees = wt
+			req := subagentTestRequest()
+			req.Isolation = SubagentIsolationWorktree
+			if action != "restart without files" {
+				req.Files = []string{"report"}
+			}
+			src := filepath.Join(parent.CWD, "report")
+			if err = os.WriteFile(src, []byte("first"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			row := requireSubagent(t, s, req)
+			if row.Status != store.SubagentStatusQueued || len(s.starts.pending) != 1 {
+				t.Fatal(row)
+			}
+			folder := filepath.Join(home, "subagents", row.ID)
+			if req.Files != nil {
+				assertMoveRecoveryFile(t, filepath.Join(folder, "in", "pkg", "report"), "first")
+			}
+			if err = os.Remove(src); err != nil {
+				t.Fatal(err)
+			}
+			if again := requireSubagent(t, s, req); again.ID != row.ID {
+				t.Fatal(again)
+			}
+			actor := SubagentActor{Kind: SubagentActorOperator}
+			switch action {
+			case "restart", "restart without files":
+				s.starts.remove(row.ID)
+				orphan := filepath.Join(home, "subagents", "sub-0000000000000000")
+				if err = os.MkdirAll(filepath.Join(orphan, "in"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err = s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("orphaned pack survived recovery", err)
+				}
+				got, err := s.store.GetSubagentByID(t.Context(), row.ID)
+				if err != nil || got.Status != store.SubagentStatusFailed || got.Error == nil ||
+					*got.Error != "delegation interrupted" ||
+					got.Delivery == store.SubagentDeliveryNone {
+					t.Fatal(got, err)
+				}
+			case "cancel":
+				if _, err = s.Cancel(t.Context(), actor, row.ID, ""); err != nil {
+					t.Fatal(err)
+				}
+			case "delete":
+				if err = s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				wt.worktree = SubagentWorktree{ID: "wt", Path: child, BaseSHA: sha, Branch: "files", BaseRef: sha}
+				start := s.starts.pending[0]
+				s.starts.pending = nil
+				s.runQueuedSubagent(start, nil)
+				running, err := s.Get(t.Context(), "ws", row.ID)
+				if err != nil || running.ChildSessionID == nil || len(wt.requests) != 1 ||
+					wt.requests[0].BaseRef != sha ||
+					!strings.Contains(runtime.admitted[row.ID], "report") {
+					t.Fatal(running, err)
+				}
+				dest := filepath.Join(child, "pkg", "report")
+				assertMoveRecoveryFile(t, dest, "first")
+				if err = s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(dest, []byte("after"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if action == "too large" {
+					if err = os.Truncate(dest, worktree.MaxPackBytes+1); err != nil {
+						t.Fatal(err)
+					}
+				}
+				conflict := filepath.Join(folder, retainedFilesDir)
+				switch action {
+				case interruptedCapture:
+					// Discard the first settlement write after capture, before files can publish.
+					blocked := filepath.Join(folder, returnedFilesDir)
+					if err := os.WriteFile(blocked, []byte("busy"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(dest, []byte("earlier"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					_ = s.collectFiles(t.Context(), &running.SessionSubagent, s.now())
+					assertMoveRecoveryFile(t, filepath.Join(conflict, "pkg", "report"), "earlier")
+					if err := os.Remove(blocked); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(dest, []byte("after"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case captureDirectory:
+					// Even a directory with matching output bytes belongs to the original writer.
+					if err := os.MkdirAll(filepath.Join(conflict, "pkg"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(
+						filepath.Join(conflict, "pkg", "report"),
+						[]byte("after"),
+						0600,
+					); err != nil {
+						t.Fatal(err)
+					}
+					conflict = filepath.Join(conflict, "keep")
+					fallthrough
+				case captureFile:
+					if err := os.WriteFile(conflict, []byte("existing"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case "return failure", "expired return":
+					if err := os.WriteFile(
+						filepath.Join(folder, returnedFilesDir),
+						[]byte("existing"),
+						0600,
+					); err != nil {
+						t.Fatal(err)
+					}
+				}
+				settleTestChild(t, s, runtime, &running)
+				got, err := s.store.GetSubagentByID(t.Context(), row.ID)
+				if err != nil || got.Status != store.SubagentStatusCompleted {
+					t.Fatal(got, err)
+				}
+				files := SubagentFileReturn(&got)
+				if action == captureFile || action == captureDirectory {
+					assertMoveRecoveryFile(t, conflict, "existing")
+					if files == nil || files.State != "failed" || files.ExpiresAt != nil {
+						t.Fatal(files)
+					}
+					if _, err := s.RetryReturn(t.Context(), "ws", row.ID); !errors.Is(err, ErrReturnNotNeeded) {
+						t.Fatal(err)
+					}
+					if err := s.Recover(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					assertMoveRecoveryFile(t, conflict, "existing")
+					restarted, _, _ := newSubagentTestService(t)
+					restarted.files, restarted.store = s.files, s.store
+					restarted.now = func() time.Time { return got.SettledAt.Add(15 * 24 * time.Hour) }
+					restarted.sweepSubagentPack(t.Context(), row.ID)
+					assertMoveRecoveryFile(t, conflict, "existing")
+					break
+				}
+				if action == "return failure" || action == "expired return" {
+					if files == nil || files.State != "failed" || files.ExpiresAt == nil || got.SettledAt == nil ||
+						files.ExpiresAt.Sub(*got.SettledAt) != 14*24*time.Hour {
+						t.Fatal(files)
+					}
+					assertMoveRecoveryFile(t, filepath.Join(folder, "files"), "existing")
+					if err := os.WriteFile(dest, []byte("modified after settlement"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Remove(filepath.Join(folder, "files")); err != nil {
+						t.Fatal(err)
+					}
+					retryCapturedFiles(t, s.files, &got, action == "expired return")
+					break
+				}
+				if files == nil || files.ExpiresAt != nil {
+					t.Fatal(files)
+				}
+				if action == "too large" {
+					if files.State != "too_large" || files.Path != child {
+						t.Fatal(files)
+					}
+					if _, err = os.Stat(filepath.Join(folder, "files")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal(err)
+					}
+				} else {
+					if files.State != "returned" || files.FilesTotal != 1 || files.Bytes != 5 {
+						t.Fatal(files)
+					}
+					assertMoveRecoveryFile(t, filepath.Join(folder, "files", "pkg", "report"), "after")
+					if _, err := os.Stat(conflict); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("capture after settlement: %v", err)
+					}
+					if err = s.Delete(t.Context(), actor, "ws", row.ID, SubagentDeleteOptions{}); err != nil {
+						t.Fatal(err)
+					}
+					if _, err = os.Stat(folder); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal(err)
+					}
+				}
+			}
+			if _, err = os.Stat(filepath.Join(folder, "in")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+		})
+	}
 	t.Run("Should retain 50 requests in order across a parent turn and skip canceled requests", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -1043,6 +1600,39 @@ func TestSubagentStartAdmission(t *testing.T) {
 
 // Invariant: one semantic request owns one child, failure cleanup, and one terminal event; owner: service.
 func TestSubagentDelegate(t *testing.T) {
+	t.Run("Should release the parent during placement and select once for concurrent replays", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			svc, _, _ := newSubagentTestService(t)
+			req := subagentTestRequest()
+			resume := make(chan struct{})
+			calls := 0
+			req.Place = func(_ context.Context, r *SubagentRequest) error {
+				calls++
+				<-resume
+				r.Remote = &RemoteTarget{Local: store.ComputerPlacement{Reason: "shared_checkout"}}
+				return nil
+			}
+			type result struct {
+				row Subagent
+				err error
+			}
+			replies := make(chan result, 2)
+			for range 2 {
+				go func() { row, err := svc.Delegate(t.Context(), req); replies <- result{row, err} }()
+			}
+			synctest.Wait()
+			unlock := svc.lock(req.Caller.SessionID)
+			unlock()
+			close(resume)
+			first, second := <-replies, <-replies
+			if first.err != nil || second.err != nil || calls != 1 || first.row.ID != second.row.ID ||
+				first.row.PlacementJSON == "" || second.row.PlacementJSON != first.row.PlacementJSON {
+				t.Fatalf("selection count %d, results %+v and %+v", calls, first, second)
+			}
+		})
+	})
+
 	t.Run("Should return held from wait mode without waiting for a paused child", func(t *testing.T) {
 		t.Parallel()
 		service, _, runtime := newSubagentTestService(t)
@@ -1317,6 +1907,40 @@ func TestSubagentDelegate(t *testing.T) {
 			t.Fatal(err, db.rows)
 		}
 	})
+	t.Run("Should count the grant depth for both kinds of children on the target R20", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime := newSubagentTestService(t)
+		parent := runtime.snapshots["parent"].Info
+		parent.Type = SessionTypeSpawned
+		parent.Lineage = &store.SessionLineage{
+			RootSessionID: parent.ID,
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    3,
+		}
+		parent.StartedBy = store.SessionStartedBy{Kind: "computer", ComputerID: "source", SessionID: "sender"}
+		req := subagentTestRequest()
+		caps, err := s.Capabilities(t.Context(), req.Caller)
+		if err != nil || caps.Depth != 3 {
+			t.Fatalf("target capabilities = %#v, %v", caps, err)
+		}
+		child := requireSubagent(t, s, req)
+		if child.Depth != 4 {
+			t.Fatal(child.Depth)
+		}
+		event := NativeSubagentEvent{
+			WorkspaceID:        "ws",
+			ParentTurnID:       "turn",
+			ProviderToolCallID: "native",
+			ToolName:           "Agent",
+		}
+		if err := s.OnNativeToolEvent(t.Context(), parent.ID, event); err != nil {
+			t.Fatal(err)
+		}
+		if row := db.rows[subagentID(parent.ID, "native")]; row.Depth != 4 {
+			t.Fatal(row)
+		}
+	})
 	t.Run("Should support recursive depth and no live cap UT-013 UT-014", func(t *testing.T) {
 		t.Parallel()
 		s, db, runtime := newSubagentTestService(t)
@@ -1555,6 +2179,42 @@ func (r deadlineSubagentResultReader) Result(ctx context.Context, child string) 
 		return subagentTurnResult{}, err
 	}
 	return r.subagentRuntime.Result(ctx, child)
+}
+
+func (h *profileMoveHarness) createRemoteSubagentRoot(t *testing.T) (string, store.SessionStartedBy) {
+	t.Helper()
+	const id = "sess-target"
+	by := store.SessionStartedBy{
+		Kind:       "computer",
+		ComputerID: "source",
+		SessionID:  "sender",
+		Title:      "Source parent",
+	}
+	err := h.manager.CreateRemoteChild(t.Context(), &CreateOpts{
+		Workspace:        h.workspaceID,
+		AgentName:        "coder",
+		Name:             "Review",
+		DesiredSessionID: id,
+		Type:             SessionTypeSpawned,
+		Creator: Creator{
+			StartedBy: by,
+			Limits:    &store.CreatorLimits{Level: "approve-reads", PathsMode: store.PermissionInherit},
+		},
+		Lineage: &store.SessionLineage{
+			RootSessionID: id,
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    1,
+			// A grant never limits the folders of its child, so the worktree is the only boundary.
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
+			}),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, by
 }
 
 func TestSubagentLifecycle(t *testing.T) {
@@ -1881,6 +2541,30 @@ func TestSubagentLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should rename an active and stopped target without a local roster R11", func(t *testing.T) {
+		t.Parallel()
+		h := newProfileMoveHarness(t)
+		ctx := t.Context()
+		id, by := h.createRemoteSubagentRoot(t)
+		for _, name := range []string{"Active review", "Stopped review"} {
+			if name == "Stopped review" {
+				if err := h.manager.Stop(ctx, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			renamed, err := h.manager.Rename(ctx, h.workspaceID, id, name)
+			if err != nil || renamed.Name != name {
+				t.Fatalf("rename = %#v, %v", renamed, err)
+			}
+			meta, err := h.manager.readMetaWithContext(ctx, id)
+			if err != nil || meta.Name != name || meta.StartedBy != by {
+				t.Fatalf("metadata = %#v, %v", meta, err)
+			}
+			if _, err := h.db.GetSubagentByChild(ctx, id); !errors.Is(err, store.ErrSubagentNotFound) {
+				t.Fatalf("local roster = %v", err)
+			}
+		}
+	})
 	t.Run("Should persist one title through both rename surfaces", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -2638,6 +3322,32 @@ func TestSubagentLifecycleBoundaries(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should release only the observed completed turn when idle release is enabled", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			child := &Session{ID: "child", currentTurnID: "first", currentPromptDone: make(chan struct{})}
+			manager := &Manager{sessions: map[string]*Session{child.ID: child}}
+			service := &subagentService{
+				ctx:     t.Context(),
+				runtime: managerSubagentRuntime{m: manager},
+				launch:  func(run func()) { run() },
+			}
+			info := &Info{State: StateActive, RuntimeGeneration: child.RuntimeGeneration}
+			turn := &subagentTurnResult{TurnID: child.currentTurnID, Completed: true}
+			release := service.completedRelease(child.ID, store.SubagentStatusCompleted, info, turn)
+			if release == nil {
+				t.Fatal("missing completed turn release")
+			}
+			release()
+			manager.supervision.IdleReleaseAfter = time.Hour
+			child.currentTurnID = "second"
+			turn.TurnID = child.currentTurnID
+			release()
+			if child.currentPromptDone == nil || child.currentTurnID != "second" {
+				t.Fatal("changed the later turn")
+			}
+		})
+	})
 	t.Run("Should identify the child and turn when the completion wait expires", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
@@ -7969,7 +8679,7 @@ func TestSubagentIsolatedWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Isolation = "worktree"
-		row, _, err := s.reserveDelegation(t.Context(), req, SubagentTarget{}, 0, "fingerprint")
+		row, _, err := s.store.ReserveSubagent(t.Context(), s.delegationRow(req, SubagentTarget{}, 0, "fingerprint"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -8085,7 +8795,10 @@ func TestSubagentIsolationRecoveryMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			req.Isolation = "worktree"
-			row, _, err := s.reserveDelegation(t.Context(), req, SubagentTarget{}, 0, "fingerprint")
+			row, _, err := s.store.ReserveSubagent(
+				t.Context(),
+				s.delegationRow(req, SubagentTarget{}, 0, "fingerprint"),
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -8734,6 +9447,473 @@ func TestSideBoundaryAtStartup(t *testing.T) {
 					t.Fatalf("creation profile changed at startup = %s, %v", after, err)
 				}
 			}
+		}
+	})
+}
+
+type journalOwnedSubagents struct{ store.SubagentStore }
+
+func (journalOwnedSubagents) SourceDelegations(context.Context) ([]store.SourceDelegation, error) {
+	return []store.SourceDelegation{
+		{SubagentID: "remote", Attached: 1, Phase: "running"},
+		{SubagentID: "uncertain", Attached: 1, Phase: "starting"},
+		{SubagentID: "orphan", Attached: 0, Phase: "admitting"},
+		{SubagentID: "fallback", Attached: 0, Phase: "admitting"},
+	}, nil
+}
+func (journalOwnedSubagents) TargetDelegations(context.Context) ([]store.TargetDelegation, error) {
+	return []store.TargetDelegation{{SessionID: "owned", Phase: "starting"}}, nil
+}
+func (journalOwnedSubagents) ListOrphanSubagentSessions(context.Context) ([]string, error) {
+	return []string{"owned"}, nil
+}
+
+func TestRemoteJournalRecovery(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	s.store = journalOwnedSubagents{db}
+	s.worktrees = &subagentWorktreeStub{}
+	local := orphanedDelegationRow()
+	local.ID = "fallback"
+	local.Isolation = SubagentIsolationWorktree
+	local.Status = store.SubagentStatusQueued
+	local.CreatedAt = s.now().Add(-time.Minute)
+	local.StartedAt = nil
+	local.PlacementJSON = `{"reason":"all_full"}`
+	db.rows[local.ID] = local
+	for _, id := range []string{"remote", "uncertain", "orphan"} {
+		row := orphanedDelegationRow()
+		row.ID = id
+		if id == "uncertain" {
+			row.Status = store.SubagentStatusQueued
+			row.StartedAt = nil
+			row.RemoteJSON = `{"start":"unknown"}`
+		}
+		db.rows[id] = row
+	}
+	if err := s.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.rows[local.ID]; got.Status != store.SubagentStatusFailed || got.SettledAt == nil ||
+		got.RemoteJSON != "" {
+		t.Fatalf("UT-050: detached wait did not settle locally: %+v", got)
+	}
+	if db.rows["remote"].Status != store.SubagentStatusRunning ||
+		db.rows["uncertain"].Status != store.SubagentStatusQueued ||
+		db.rows["orphan"].Status != store.SubagentStatusFailed {
+		t.Fatal("UT-018: local recovery crossed a journal boundary")
+	}
+}
+
+func TestRemoteSlotWait(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	row := orphanedDelegationRow()
+	row.WakePolicy = store.SubagentWakePolicySettledOnly
+	row.RemoteJSON = `{"waiting_for":"slot"}`
+	db.rows[row.ID] = row
+	current, err := s.wait(t.Context(), &row, time.Minute)
+	if err != nil || current.WaitTimedOut || current.WakePolicy != store.SubagentWakePolicyAlways {
+		t.Fatalf("remote wait: %+v %v", current, err)
+	}
+}
+
+func TestRemoteTerminalDelivery(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	row := orphanedDelegationRow()
+	row.Status = store.SubagentStatusInterrupted
+	row.RemoteJSON = `{"connection":"removed"}`
+	now := time.Now().UTC()
+	row.SettledAt = &now
+	row.CreatedAt = now.Add(-time.Minute)
+	db.rows[row.ID] = row
+	old := row
+	old.CreatedAt = now.Add(-time.Hour)
+	s.RemoteChanged(t.Context(), &old)
+	if len(db.wakes) != 0 {
+		t.Fatal("late reply woke a replacement")
+	}
+	s.RemoteChanged(t.Context(), &row)
+	if len(db.wakes) != 1 || db.rows[row.ID].WakeMessageID == nil {
+		t.Fatal("UT-019: missing wake after removal")
+	}
+}
+
+type failFirstRosterRead struct {
+	store.SubagentStore
+	failed bool
+}
+
+func (db *failFirstRosterRead) GetSubagentByID(ctx context.Context, id string) (store.SessionSubagent, error) {
+	if !db.failed {
+		db.failed = true
+		return store.SessionSubagent{}, context.DeadlineExceeded
+	}
+	return db.SubagentStore.GetSubagentByID(ctx, id)
+}
+
+func TestRemoteResultDelivery(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []string{"idle", "waiting", "disposed", "replaced"} {
+		t.Run("Should retry one failed terminal read with the parent "+scenario+" (R16)", func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, db, runtime := newSubagentTestService(t)
+				s.store = &failFirstRosterRead{SubagentStore: db}
+				hook := &subagentRecordingHook{}
+				s.settled = hook
+				parent := runtime.snapshots["parent"]
+				parent.Active = scenario == "waiting"
+				runtime.snapshots["parent"] = parent
+				row := orphanedDelegationRow()
+				row.Status = store.SubagentStatusCompleted
+				row.RemoteJSON = `{"start":"confirmed"}`
+				row.Result = new("answer")
+				row.SettledAt = new(time.Now().UTC())
+				if parent.Active {
+					row.WakePolicy = store.SubagentWakePolicySettledOnly
+				}
+				db.rows[row.ID] = row
+				s.RemoteChanged(t.Context(), &row)
+				synctest.Wait()
+				// The retry goroutine still runs, so the store lock orders this access with its reads and writes.
+				db.mu.Lock()
+				wakes := len(db.wakes)
+				db.mu.Unlock()
+				if wakes != 0 || len(hook.recorded()) != 0 {
+					t.Fatal("published before reconciling the row")
+				}
+				wantWakes, wantHooks := 0, 1
+				switch scenario {
+				case "idle":
+					wantWakes = 1
+				case "disposed":
+					row.Delivery = store.SubagentDeliveryDisposed
+				case "replaced":
+					row.SettledAt = new(row.SettledAt.Add(time.Second))
+					row.Delivery = store.SubagentDeliveryAcknowledged
+					wantHooks = 0
+				}
+				db.mu.Lock()
+				db.rows[row.ID] = row
+				db.mu.Unlock()
+				time.Sleep(3 * s.recoveryRetryDelay)
+				synctest.Wait()
+				if len(db.wakes) != wantWakes || len(hook.recorded()) != wantHooks || len(s.wakeRetries) != 0 {
+					t.Fatalf("wakes %d, hooks %d, retries %d", len(db.wakes), len(hook.recorded()), len(s.wakeRetries))
+				}
+			})
+		})
+	}
+	t.Run("Should acknowledge a synchronous result before the turn ends (UT-048)", func(t *testing.T) {
+		t.Parallel()
+		s, db, _ := newSubagentTestService(t)
+		row := orphanedDelegationRow()
+		row.Status = store.SubagentStatusCompleted
+		row.RemoteJSON = `{"start":"confirmed"}`
+		row.Result = new("answer")
+		row.SettledAt = new(time.Now().UTC())
+		row.WakePolicy = store.SubagentWakePolicySettledOnly
+		db.rows[row.ID] = row
+		s.RemoteChanged(t.Context(), &row)
+		got, err := s.wait(t.Context(), &row, time.Minute)
+		if err != nil || got.Delivery != store.SubagentDeliveryAcknowledged || len(db.wakes) != 0 {
+			t.Fatalf("delivery %q, wakes %d: %v", got.Delivery, len(db.wakes), err)
+		}
+	})
+	t.Run("Should release both parents when the remote children wait for a slot (IT-018)", func(t *testing.T) {
+		t.Parallel()
+		type peer struct {
+			m   *Manager
+			s   *subagentService
+			db  *memorySubagents
+			rt  *subagentTestRuntime
+			end func()
+		}
+		var peers [2]peer
+		for i := range peers {
+			p := &peers[i]
+			p.m = &Manager{now: time.Now, agentLimit: newAgentLimit(1), sessions: map[string]*Session{
+				"parent": {ID: "parent", State: StateActive, currentTurnID: "turn"},
+			}}
+			p.s, p.db, p.rt = newSubagentTestService(t)
+			p.end = p.m.TrackSlotWait("parent")
+		}
+		for i := range peers {
+			p, target := &peers[i], peers[1-i].m
+			_, _, err := target.TryDelegationSlot(t.Context(), "computer:peer", "", 1)
+			if _, limited := errors.AsType[*AgentLimitError](err); !limited {
+				t.Fatalf("expected the remote hard limit: %v", err)
+			}
+			row := orphanedDelegationRow()
+			row.WakePolicy = store.SubagentWakePolicySettledOnly
+			row.RemoteJSON = `{"waiting_for":"slot"}`
+			p.db.rows[row.ID] = row
+			got, err := p.s.wait(t.Context(), &row, time.Second)
+			if err != nil || got.WaitTimedOut || got.WakePolicy != store.SubagentWakePolicyAlways {
+				t.Fatalf("wait: %v", err)
+			}
+			p.end()
+		}
+		for i := range peers {
+			p := &peers[i]
+			p.m.sessions["parent"].currentTurnID = ""
+			snapshot := p.rt.snapshots["parent"]
+			snapshot.Active = false
+			p.rt.snapshots["parent"] = snapshot
+		}
+		for i := range peers {
+			s, db := peers[i].s, peers[i].db
+			target := peers[1-i].m
+			_, release, err := target.TryDelegationSlot(t.Context(), "computer:peer", "", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target.AgentSlotAvailable() {
+				t.Fatal("the child did not occupy the slot")
+			}
+			release()
+			row := db.rows["orphan"]
+			row.Status = store.SubagentStatusCompleted
+			row.SettledAt = new(time.Now().UTC())
+			row.RemoteJSON = `{"start":"confirmed"}`
+			db.rows[row.ID] = row
+			s.RemoteChanged(t.Context(), &row)
+			s.RemoteUpdated(t.Context(), &row)
+			if len(db.wakes) != 1 {
+				t.Fatalf("wakes %d", len(db.wakes))
+			}
+		}
+	})
+}
+
+func TestRemotePriorReplay(t *testing.T) {
+	t.Parallel()
+	s, db, _ := newSubagentTestService(t)
+	prior := orphanedDelegationRow()
+	prior.RemoteJSON = `{"checkout":"/repo","code_return":{"state":"returned","head_sha":"abc123",` +
+		`"ref":"refs/compozy/subagents/orphan"}}`
+	prior.Worktree = &store.SubagentWorktreeState{Branch: "wrong-branch"}
+	db.rows[prior.ID] = prior
+	req := subagentTestRequest()
+	req.PriorSubagentID = prior.ID
+	req.Isolation = SubagentIsolationWorktree
+	original := req
+	fp, _, found, err := s.priorReplay(t.Context(), &req, "next")
+	if err != nil || found || req.BaseRef != "abc123" {
+		t.Fatalf("UT-056: base %q: %v", req.BaseRef, err)
+	}
+	db.rows["next"] = store.SessionSubagent{ID: "next", WorkspaceID: prior.WorkspaceID, RequestFingerprint: fp}
+	delete(db.rows, prior.ID)
+	if _, _, found, err := s.priorReplay(t.Context(), &original, "next"); err != nil || !found {
+		t.Fatalf("replay: %v", err)
+	}
+	prior.RemoteJSON = `{"code_return":{"state":"failed"}}`
+	db.rows[prior.ID] = prior
+	if err := s.resolvePriorDelegation(t.Context(), &original); !errors.Is(err, ErrPriorCodeNotReturned) {
+		t.Fatalf("missing code: %v", err)
+	}
+	original.BaseRef = "explicit"
+	if err := s.resolvePriorDelegation(t.Context(), &original); err != nil || original.BaseRef != "explicit" {
+		t.Fatalf("override: %v", err)
+	}
+}
+
+func TestRemoteChildInteraction(t *testing.T) {
+	t.Parallel()
+	active := &Info{State: StateActive}
+	steps := []struct {
+		info               *Info
+		quota, descendants bool
+		waiting            string
+	}{
+		{&Info{State: StateActive, PendingPermission: true}, false, false, "approval"},
+		{active, false, false, ""},
+		{&Info{State: StateActive, PendingClarifyCount: 1}, false, false, "question"},
+		{active, false, false, ""},
+		{active, true, false, "quota"},
+		{active, false, true, "subagents"},
+		{&Info{State: StateActive, EndedEarlyTurnID: "interrupted"}, false, false, ""},
+		{&Info{State: StateStopped, PendingPermissionCount: 1}, false, false, ""},
+	}
+	for _, step := range steps {
+		snapshot := subagentSnapshot{Info: step.info, WaitingForQuota: step.quota}
+		got := remoteWaitState(&snapshot, step.descendants)
+		if got.WaitingFor != step.waiting || (got.Status == store.SubagentStatusWaiting) != (step.waiting != "") {
+			t.Fatalf("IT-026, UT-048: got %+v, want %q", got, step.waiting)
+		}
+	}
+}
+
+func TestRemoteRefRecovery(t *testing.T) {
+	t.Parallel()
+	const id = "sub-0123456789abcdef"
+	const ref = "refs/compozy/subagents/" + id
+	root, home := t.TempDir(), t.TempDir()
+	runner, err := worktree.NewRealGitRunner(10 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) string { return runMoveRecoveryGit(t, runner, root, args...) }
+	git("init", "-b", "main")
+	git(
+		"-c",
+		"user.name=Tester",
+		"-c",
+		"user.email=test@example.test",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"returned",
+	)
+	head := git("rev-parse", "HEAD")
+	service := worktree.NewService(
+		nil,
+		runner,
+		worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+	)
+	t.Cleanup(service.Close)
+	t.Run(
+		"Should keep the prior commit until the queued worktree exists and sweep abandoned pins UT-056",
+		func(t *testing.T) {
+			ctx := t.Context()
+			const pins = "refs/compozy/delegations/"
+			head := git(
+				"-c",
+				"user.name=Tester",
+				"-c",
+				"user.email=test@example.test",
+				"commit-tree",
+				"HEAD^{tree}",
+				"-p",
+				"HEAD",
+				"-m",
+				"remote-only",
+			)
+			s, db, _ := newSubagentTestService(t)
+			trees := WithSubagentFiles(home, func() *worktree.Service { return service })
+			trees(s)
+			req := subagentTestRequest()
+			req.Isolation, req.PriorSubagentID = SubagentIsolationWorktree, id
+			prior := orphanedDelegationRow()
+			prior.ID = id
+			prior.RemoteJSON = fmt.Sprintf(
+				`{"checkout":"/gone","code_return":{"state":"returned","head_sha":%q,"ref":%q}}`,
+				head,
+				ref,
+			)
+			db.rows[id] = prior
+			git("update-ref", ref, head)
+			if err := s.resolvePriorDelegation(ctx, &req); err != nil {
+				t.Fatal(err)
+			}
+			release, err := s.pinPrior(ctx, &req, "default", "next")
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish := s.trackFlight("next")
+			defer finish()
+			delete(db.rows, id)
+			if err := removeRemoteRef(ctx, service, "ws", "default", id, head); err != nil {
+				t.Fatal(err)
+			}
+			s.sweepUnownedFiles(ctx, nil)
+			if git("for-each-ref", "--format=%(objectname)", pins) != head || git("for-each-ref", ref) != "" {
+				t.Fatal("the queued start lost its independent pin")
+			}
+			child := t.TempDir()
+			git("worktree", "add", "--detach", child, req.BaseRef)
+			release()
+			finish()
+			if git("for-each-ref", pins) != "" || runMoveRecoveryGit(t, runner, child, "rev-parse", "HEAD") != head {
+				t.Fatal("the worktree must own the commit after start")
+			}
+			if _, err := s.pinPrior(ctx, &req, "default", "abandoned"); err != nil {
+				t.Fatal(err)
+			}
+			restarted, _, _ := newSubagentTestService(t)
+			trees(restarted)
+			if err := restarted.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := os.ReadDir(filepath.Join(home, "subagents"))
+			if err != nil || len(entries) != 0 || git("for-each-ref", pins) != "" {
+				t.Fatalf("orphaned pin: %v %v", entries, err)
+			}
+		},
+	)
+	t.Run("Should remove abandoned prior folders with a missing marker or project root", func(t *testing.T) {
+		home := t.TempDir()
+		root := filepath.Join(home, "missing")
+		trees := worktree.NewService(
+			nil,
+			runner,
+			worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+		)
+		t.Cleanup(trees.Close)
+		s, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return trees })(s)
+		owner := priorOwner{Workspace: "ws", Profile: "default", Parent: "parent", ID: "next"}
+		raw, err := json.Marshal(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeRefOwner(s.files.root, priorPrefix+"gone", priorMarker, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(s.files.root, priorPrefix+"empty"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(s.files.root)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("orphaned folders: %v %v", entries, err)
+		}
+	})
+	t.Run("Should remove the ref from the project after the parent worktree disappears", func(t *testing.T) {
+		child := t.TempDir()
+		git("worktree", "add", "--detach", child, head)
+		runMoveRecoveryGit(t, runner, child, "update-ref", ref, head)
+		git("worktree", "remove", child)
+		if err := removeRemoteRef(t.Context(), service, "ws", "default", id, head); err != nil {
+			t.Fatal(err)
+		}
+		if git("for-each-ref", "--format=%(refname)", ref) != "" {
+			t.Fatal("orphaned return ref")
+		}
+	})
+	t.Run("Should retry a parent cascade after restart without the original row or journal", func(t *testing.T) {
+		if err := TrackRemoteRef(home, id, "ws", "default", head); err != nil {
+			t.Fatal(err)
+		}
+		git("update-ref", ref, head)
+		path := filepath.Join(home, "subagents", id, "files")
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		s, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return nil })(s)
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil || git("rev-parse", ref) != head {
+			t.Fatalf("lost cleanup record: %v", err)
+		}
+		restarted, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return service })(restarted)
+		if err := restarted.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(
+			filepath.Dir(path),
+		); !errors.Is(err, os.ErrNotExist) ||
+			git("for-each-ref", "--format=%(refname)", ref) != "" {
+			t.Fatalf("orphaned ref or files: %v", err)
 		}
 	})
 }

@@ -649,6 +649,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -1003,6 +1004,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -1342,6 +1344,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -1578,6 +1581,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -2336,6 +2340,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -2555,6 +2560,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -2680,7 +2686,12 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       computers: "separate",
     });
     qc.setQueryData(computersListOptions(true).queryKey, {
-      local: { run_agents: true, load_balancing: false, load_balancing_weight: 1 },
+      local: {
+        run_agents: true,
+        load_balancing: false,
+        distribute_subagents: false,
+        load_balancing_weight: 1,
+      },
       computers: [
         {
           id: peerId,
@@ -2966,6 +2977,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -3268,6 +3280,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -3490,6 +3503,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [
@@ -3755,6 +3769,7 @@ describe("Kanban board label gating, multi-profile/peer reads, sort, Hide childr
       local: {
         run_agents: true,
         load_balancing: false,
+        distribute_subagents: false,
         load_balancing_weight: 1,
       },
       computers: [

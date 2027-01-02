@@ -160,6 +160,10 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
+	PlacementJSON  string `json:"-"`
+	RemoteJSON     string `json:"-"`
+	FilesJSON      string `json:"-"`
+	FileReturnJSON string `json:"-"`
 	// PriorSubagentID is admission-only provenance; repair cannot reconstruct it.
 	PriorSubagentID       string   `json:"-"`
 	SignalKeys            []string `json:"-"`
@@ -352,6 +356,7 @@ type NativeReplayCursor struct {
 
 // SubagentFinalize settles a row to a terminal status.
 type SubagentFinalize struct {
+	FileReturnJSON  string
 	WorktreeFacts   *SubagentWorktreeFacts
 	ID              string
 	Status          string

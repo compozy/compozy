@@ -12,11 +12,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithLogger(deps.Logger),
 		httpapi.WithStartedAt(deps.StartedAt),
 		httpapi.WithSessionManager(deps.Sessions),
-		httpapi.WithSubagentService(deps.Subagents),
-		httpapi.WithSessionMonitorService(deps.SessionMonitors),
-		httpapi.WithSessionProcessService(deps.SessionProcesses),
-		httpapi.WithSessionComponentService(deps.SessionComponents),
-		httpapi.WithSessionSearchIndex(deps.SessionSearchIndex),
 		httpapi.WithDaemonDrainController(deps.DrainController),
 		httpapi.WithSessionCatalog(deps.Registry),
 		httpapi.WithSchedulerService(deps.Scheduler),
@@ -37,7 +32,6 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithToolApprovalGrantService(deps.ApprovalGrants),
 		httpapi.WithApprovalCoordinator(deps.ApprovalCoordinator),
 		httpapi.WithCmdPalette(deps.CmdPalette),
-		httpapi.WithSessionPanels(deps.SessionPanels),
 		httpapi.WithClarifyBroker(deps.Clarify),
 		httpapi.WithSettingsService(deps.Settings),
 		httpapi.WithProviderAuthSuccess(deps.OnProviderAuthSuccess),
@@ -61,6 +55,7 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithAccountService(deps.Account),
 		httpapi.WithRemoteHost(deps.Remote),
 		httpapi.WithComputers(deps.Computers),
+		httpapi.WithSessionCreateRegistry(deps.CreateRegistry),
 		httpapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
 		httpapi.WithProviderProxyService(deps.ProviderProxy),
 		httpapi.WithProviderUsageService(deps.ProviderUsage),
@@ -82,10 +77,22 @@ func httpServerOptions(deps *RuntimeDeps) []httpapi.Option {
 		httpapi.WithSkillsRegistry(deps.SkillsRegistry),
 		httpapi.WithSkillResourceSyncer(deps.SkillResources),
 	}
+	options = append(options, httpSessionServiceOptions(deps)...)
 	options = append(options, httpRuntimeOptions(deps)...)
 	options = append(options, httpClockOptions(deps)...)
 	options = append(options, httpRemoteAccessOptions(deps)...)
 	return append(options, httpProjectFileOptions(deps)...)
+}
+
+func httpSessionServiceOptions(deps *RuntimeDeps) []httpapi.Option {
+	return []httpapi.Option{
+		httpapi.WithSubagentService(deps.Subagents),
+		httpapi.WithSessionMonitorService(deps.SessionMonitors),
+		httpapi.WithSessionProcessService(deps.SessionProcesses),
+		httpapi.WithSessionComponentService(deps.SessionComponents),
+		httpapi.WithSessionSearchIndex(deps.SessionSearchIndex),
+		httpapi.WithSessionPanels(deps.SessionPanels),
+	}
 }
 
 func httpRuntimeOptions(deps *RuntimeDeps) []httpapi.Option {
@@ -160,6 +167,7 @@ func udsServerOptions(deps *RuntimeDeps) []udsapi.Option {
 		udsapi.WithAccountService(deps.Account),
 		udsapi.WithRemoteHost(deps.Remote),
 		udsapi.WithComputers(deps.Computers),
+		udsapi.WithSessionCreateRegistry(deps.CreateRegistry),
 		udsapi.WithCredentials(deps.Credentials),
 		udsapi.WithCredentialSources(deps.CredentialSources),
 		udsapi.WithSessionMoveCoordinator(deps.MoveCoordinator),
@@ -221,7 +229,7 @@ func udsRuntimeOptions(deps *RuntimeDeps) []udsapi.Option {
 }
 
 func httpRemoteAccessOptions(deps *RuntimeDeps) []httpapi.Option {
-	options := []httpapi.Option{}
+	options := []httpapi.Option{httpapi.WithDelegationPeer(deps.DelegationPeer)}
 	options = append(options, httpapi.WithMigrationNoticeStore(deps.MigrationNotices))
 	if deps.Ingress != nil {
 		options = append(options, httpapi.WithIngressService(deps.Ingress))

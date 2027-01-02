@@ -11,7 +11,7 @@ function barSegment(subagent: SubagentView, locale: Locale) {
   if (tone === "destructive") return { rank: 2, tone: "bg-destructive" };
   if (glyph === "stopped") return { rank: 1, tone: "bg-fg/30" };
   if (settled) return { rank: 0, tone: "bg-success" };
-  if (glyph === "queued") return { rank: 4, tone: "bg-fg/15" };
+  if (tone === "unconfirmed" || glyph === "queued") return { rank: 4, tone: "bg-fg/15" };
   return { rank: 3, tone: "app-motion-safe:animate-pulse bg-success/50" };
 }
 

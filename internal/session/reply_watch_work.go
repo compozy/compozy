@@ -213,3 +213,39 @@ func replyWakeLabel(meta *acp.PromptSyntheticMeta, sender string) string {
 	}
 	return ""
 }
+
+func (s *replyWatchService) replyToOpenInteractions(ctx context.Context, w *store.ReplyWatch, turn string) error {
+	if w.Role != store.ReplyWatchRoleRemote {
+		return nil
+	}
+	if s.remote.db == nil {
+		return errRemoteRepliesUnavailable
+	}
+	open, err := s.manager.PendingInteractions(ctx, w.TargetSessionID, []string{store.PendingInteractionStatusPending})
+	if err != nil {
+		return err
+	}
+	for i := range open {
+		request := &open[i]
+		if request.ExpiresAt != nil && !s.manager.now().Before(*request.ExpiresAt) {
+			continue
+		}
+		// Clarifications use a request-specific turn ID. Permissions normally carry the active turn ID.
+		need := "an answer"
+		if request.Kind == store.PendingInteractionKindPermission {
+			if request.TurnID != "" && request.TurnID != turn {
+				continue
+			}
+			need = "an approval"
+		}
+		text := fmt.Sprintf("Request %q needs %s. %s", request.InteractionID, need, request.Title)
+		added, err := s.remote.db.DeliverRemoteInteraction(ctx, w, request, text)
+		if err != nil {
+			return err
+		}
+		if added {
+			s.signalRemoteReply()
+		}
+	}
+	return nil
+}

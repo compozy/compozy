@@ -290,6 +290,20 @@ export type ActorIdentity = {
   ref: string;
 };
 
+export type AddComputerProjectRequest = {
+  workspace_id: string;
+};
+
+export type AddComputerProjectResponse = {
+  computer_id: string;
+  created: boolean | null;
+  missing: Array<ComputerProjectMissing> | null;
+  name: string;
+  path: string;
+  preference: number;
+  workspace_id: string;
+};
+
 export type AddComputerRequest = {
   computer_id?: string;
   host?: string;
@@ -331,6 +345,7 @@ export type AddProjectRequest = {
   origin_url: string;
   profile_id?: string;
   protocol: string;
+  report_created?: boolean;
   repository_key: string;
 };
 
@@ -3050,6 +3065,7 @@ export type ComputerMoveProgress = {
 };
 
 export type ComputerMoveProject = {
+  created?: boolean | null;
   path: string;
   workspace_id: string;
 };
@@ -3160,15 +3176,38 @@ export type ComputerMoveWritersPayload = {
   revision: number;
 };
 
+export type ComputerPlacementCandidate = {
+  agents: PlacementAgents | null;
+  computer_id: string;
+  name: string;
+  preference: number;
+  state: string;
+};
+
 export type ComputerPlacementRequest = {
+  agent_name?: string;
+  folder_id?: string;
+  new_worktree?: NewSessionWorktreeRequest | null;
+  parent_session_id?: string;
+  placement_runtime?: PlacementRuntime | null;
   project_computer_id?: string;
   workspace: string;
+  worktree?: string;
 };
 
 export type ComputerPlacementResponse = {
+  candidates: Array<ComputerPlacementCandidate>;
+  cause?: string;
   computer_id: string;
+  message: string;
   name: string;
+  reason: string;
   workspace_id: string;
+};
+
+export type ComputerProjectMissing = {
+  name: string;
+  state: string;
 };
 
 export type ComputerRoute = {
@@ -3695,7 +3734,10 @@ export type CreateSessionRequest = {
   name?: string;
   new_worktree?: NewSessionWorktreeRequest | null;
   parent_session_id?: string;
+  placed?: SessionPlacementInput | null;
+  placement_runtime?: PlacementRuntime | null;
   project_computer_id?: string;
+  reservation_id?: string;
   scope?: string;
   workspace?: string;
   workspace_path?: string;
@@ -6226,11 +6268,76 @@ export type HookRunsResponse = {
   runs: Array<HookRunPayload>;
 };
 
+export type HostAgentSlots = {
+  limit: number;
+  limit_source: string;
+  occupied: number;
+};
+
+export type HostCapacityRequest = {
+  agent_name?: string;
+  mcp_servers?: Array<string>;
+  model?: string;
+  optional_mcp_servers?: Array<string>;
+  optional_skills?: Array<string>;
+  profile?: string;
+  provider?: string;
+  repository_key: string;
+  skills?: Array<HostRequiredSkill>;
+  workspace_id?: string;
+};
+
+export type HostCapacityResponse = {
+  absent_mcp_servers: Array<string>;
+  absent_skills: Array<string>;
+  account_label?: string;
+  has_setup_command: boolean;
+  missing: Array<HostMissingItem>;
+  resources: HostResourcesResponse;
+  sample_age_ms: number | null;
+  state: string;
+  workspace_id?: string;
+};
+
+export type HostLimitsResponse = {
+  calculated: number;
+  configured: number;
+  effective: number;
+  limit_source: string;
+  max_concurrent_agents: number;
+};
+
+export type HostMissingItem = {
+  name?: string;
+  state: string;
+};
+
+export type HostRequiredSkill = {
+  in_commit: boolean;
+  name: string;
+};
+
+export type HostReservationConflict = {
+  state: string;
+};
+
+export type HostReservationRequest = {
+  request_id: string;
+};
+
+export type HostReservationResponse = {
+  expires_at: string;
+  reservation_id: string;
+};
+
 export type HostResourcesResponse = {
+  agents: HostAgentSlots;
   cpu_count: number;
   cpu_util: number | null;
+  disk_available: number | null;
   mem_available: number | null;
   mem_total: number | null;
+  on_battery: boolean | null;
   sampled_at: string;
 };
 
@@ -6521,6 +6628,7 @@ export type KindDescriptor = {
 
 export type LocalComputer = {
   device_kind?: string;
+  distribute_subagents: boolean;
   id?: string;
   load_balancing: boolean;
   load_balancing_weight: number;
@@ -9530,7 +9638,12 @@ export type PatchComputerRequest = {
   name?: string | null;
 };
 
+export type PatchHostLimitsRequest = {
+  automatic_limit: number | null;
+};
+
 export type PatchLocalComputerRequest = {
+  distribute_subagents?: boolean | null;
   load_balancing?: boolean | null;
   load_balancing_weight?: number | null;
   run_agents?: boolean | null;
@@ -9656,6 +9769,16 @@ export type Pick = {
 
 export type PickFilesEffect = {
   directories?: boolean;
+};
+
+export type PlacementAgents = {
+  limit: number;
+  occupied: number;
+};
+
+export type PlacementRuntime = {
+  model: string;
+  provider: string;
 };
 
 export type Predicate = {
@@ -12872,6 +12995,7 @@ export type SessionPayload = {
   pending_interactions: Array<PendingInteractionPayload>;
   permission_mode_degraded: boolean;
   pinned_at?: string | null;
+  placement?: SessionPlacement | null;
   process_summary?: SessionProcessSummaryPayload | null;
   profile_archived?: boolean;
   profile_color?: string;
@@ -12937,6 +13061,26 @@ export type SessionPermissionPolicy = {
   tools_mode?: string;
   workspace_paths: Array<string>;
   workspace_paths_mode?: string;
+};
+
+export type SessionPlacement = {
+  cause?: string;
+  fetch_warning?: string;
+  from_computer: string;
+  from_computer_id?: string;
+  limit: number;
+  message: string;
+  occupied: number;
+  reason: string;
+  starting_commit?: string;
+};
+
+export type SessionPlacementInput = {
+  cause?: string;
+  from_computer: string;
+  limit: number;
+  occupied: number;
+  reason: string;
 };
 
 export type SessionPresenceRequest = {
@@ -15953,6 +16097,13 @@ export type StuckLoopExecutionPayload = {
   status: string;
 };
 
+export type SubagentAbsentPayload = {
+  mcp_servers: Array<string>;
+  mcp_servers_total: number;
+  skills: Array<string>;
+  skills_total: number;
+};
+
 export type SubagentCancelPayload = {
   status: string;
   subagent_id: string;
@@ -15960,6 +16111,49 @@ export type SubagentCancelPayload = {
 
 export type SubagentCancelRequest = {
   reason: string;
+};
+
+export type SubagentCodeReturnPayload = {
+  base_sha?: string;
+  changed_files?: Array<string>;
+  changed_files_total: number;
+  commits: number;
+  expires_at?: string | null;
+  head_sha?: string;
+  merge: string;
+  ref?: string;
+  state: string;
+  uncommitted_files: number;
+};
+
+export type SubagentComputerPayload = {
+  absent?: SubagentAbsentPayload | null;
+  account_label?: string;
+  cancel: string;
+  connection: string;
+  failure?: SubagentFailurePayload | null;
+  id: string;
+  last_contact_at: string;
+  name: string;
+  session_id?: string;
+  start: string;
+  waiting_for: string | null;
+  workspace_id?: string;
+};
+
+export type SubagentFailurePayload = {
+  code: string;
+  name?: string;
+};
+
+export type SubagentFileReturnPayload = {
+  bytes: number;
+  expires_at?: string | null;
+  files?: Array<string>;
+  files_total: number;
+  path?: string;
+  skipped?: Array<SubagentSkippedFilePayload>;
+  state: string;
 };
 
 export type SubagentListPayload = {
@@ -15974,12 +16168,16 @@ export type SubagentPayload = {
   attention_dismissible?: boolean;
   child_activity?: "working" | "idle" | "stopped";
   child_session_id: string | null;
+  code_return?: SubagentCodeReturnPayload | null;
+  computer?: SubagentComputerPayload | null;
   created_at: string;
   delivery: string;
   depth: number;
   error: string | null;
   failure_seen?: boolean;
+  file_return?: SubagentFileReturnPayload | null;
   hint?: string;
+  hints?: Array<string>;
   isolation: string;
   labels?: {
     [key: string]: string;
@@ -15987,6 +16185,7 @@ export type SubagentPayload = {
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;
+  placement?: SubagentPlacementPayload | null;
   progress: string;
   provider_tool_call_id: string | null;
   result: string | null;
@@ -16009,6 +16208,12 @@ export type SubagentPayload = {
   worktree?: SubagentWorktreePayload | null;
 };
 
+export type SubagentPlacementPayload = {
+  cause?: string;
+  message: string;
+  reason: string;
+};
+
 export type SubagentPullRequestPayload = {
   number: number;
   state: string;
@@ -16025,6 +16230,11 @@ export type SubagentRuntimePayload = {
   provider: string;
   reasoning_effort: string;
   speed: string;
+};
+
+export type SubagentSkippedFilePayload = {
+  path: string;
+  reason: string;
 };
 
 export type SubagentSummaryPayload = {
@@ -30306,7 +30516,12 @@ export type PreviewComputerPlacementData = {
    */
   body: ComputerPlacementRequest;
   path?: never;
-  query?: never;
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
   url: "/api/computers/placement";
 };
 
@@ -30782,6 +30997,84 @@ export type PatchComputerResponses = {
 };
 
 export type PatchComputerResponse = PatchComputerResponses[keyof PatchComputerResponses];
+
+export type AddComputerProjectData = {
+  /**
+   * JSON request body
+   */
+  body: AddComputerProjectRequest;
+  path: {
+    /**
+     * Computer ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/computers/{id}/projects";
+};
+
+export type AddComputerProjectErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Internal Server Error
+   */
+  500: ErrorPayload;
+  /**
+   * Bad Gateway
+   */
+  502: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+  /**
+   * Gateway Timeout
+   */
+  504: ErrorPayload;
+};
+
+export type AddComputerProjectError = AddComputerProjectErrors[keyof AddComputerProjectErrors];
+
+export type AddComputerProjectResponses = {
+  /**
+   * Project on the linked computer
+   */
+  200: AddComputerProjectResponse;
+  /**
+   * Project cloned and registered
+   */
+  201: AddComputerProjectResponse;
+};
+
+export type AddComputerProjectResponse2 =
+  AddComputerProjectResponses[keyof AddComputerProjectResponses];
 
 export type RemoveComputerRouteData = {
   body?: never;
@@ -33839,6 +34132,285 @@ export type GetHookEventsResponses = {
 };
 
 export type GetHookEventsResponse = GetHookEventsResponses[keyof GetHookEventsResponses];
+
+export type ReadHostCapacityData = {
+  /**
+   * JSON request body
+   */
+  body: HostCapacityRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/capacity";
+};
+
+export type ReadHostCapacityErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReadHostCapacityError = ReadHostCapacityErrors[keyof ReadHostCapacityErrors];
+
+export type ReadHostCapacityResponses = {
+  /**
+   * Capacity and missing requirements
+   */
+  200: HostCapacityResponse;
+};
+
+export type ReadHostCapacityResponse = ReadHostCapacityResponses[keyof ReadHostCapacityResponses];
+
+export type GetHostLimitsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/host/limits";
+};
+
+export type GetHostLimitsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type GetHostLimitsError = GetHostLimitsErrors[keyof GetHostLimitsErrors];
+
+export type GetHostLimitsResponses = {
+  /**
+   * Agent limits
+   */
+  200: HostLimitsResponse;
+};
+
+export type GetHostLimitsResponse = GetHostLimitsResponses[keyof GetHostLimitsResponses];
+
+export type PatchHostLimitsData = {
+  /**
+   * JSON request body
+   */
+  body: PatchHostLimitsRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/limits";
+};
+
+export type PatchHostLimitsErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type PatchHostLimitsError = PatchHostLimitsErrors[keyof PatchHostLimitsErrors];
+
+export type PatchHostLimitsResponses = {
+  /**
+   * Updated agent limits
+   */
+  200: HostLimitsResponse;
+};
+
+export type PatchHostLimitsResponse = PatchHostLimitsResponses[keyof PatchHostLimitsResponses];
+
+export type ReserveHostSlotData = {
+  /**
+   * JSON request body
+   */
+  body: HostReservationRequest;
+  path?: never;
+  query?: never;
+  url: "/api/host/reservations";
+};
+
+export type ReserveHostSlotErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Computer cannot accept automatic work
+   */
+  409: HostReservationConflict;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReserveHostSlotError = ReserveHostSlotErrors[keyof ReserveHostSlotErrors];
+
+export type ReserveHostSlotResponses = {
+  /**
+   * Reserved agent slot
+   */
+  201: HostReservationResponse;
+};
+
+export type ReserveHostSlotResponse = ReserveHostSlotResponses[keyof ReserveHostSlotResponses];
+
+export type ReleaseHostSlotData = {
+  body?: never;
+  path: {
+    /**
+     * Reservation ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/host/reservations/{id}";
+};
+
+export type ReleaseHostSlotErrors = {
+  /**
+   * Bad Request
+   */
+  400: ErrorPayload;
+  /**
+   * Unauthorized
+   */
+  401: ErrorPayload;
+  /**
+   * Payment Required
+   */
+  402: ErrorPayload;
+  /**
+   * Forbidden
+   */
+  403: ErrorPayload;
+  /**
+   * Not Found
+   */
+  404: ErrorPayload;
+  /**
+   * Conflict
+   */
+  409: ErrorPayload;
+  /**
+   * Too Many Requests
+   */
+  429: ErrorPayload;
+  /**
+   * Service Unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReleaseHostSlotError = ReleaseHostSlotErrors[keyof ReleaseHostSlotErrors];
+
+export type ReleaseHostSlotResponses = {
+  /**
+   * Reservation released
+   */
+  204: void;
+};
+
+export type ReleaseHostSlotResponse = ReleaseHostSlotResponses[keyof ReleaseHostSlotResponses];
 
 export type GetHostResourcesData = {
   body?: never;
@@ -40747,7 +41319,7 @@ export type ListSessionsData = {
      */
     model_match?: "is" | "is_not";
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**
@@ -41169,7 +41741,7 @@ export type ListSessionFacetsData = {
      */
     annotation_key?: string;
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**
@@ -56526,7 +57098,7 @@ export type ListWorkspaceSessionsData = {
      */
     model_match?: "is" | "is_not";
     /**
-     * Subagent session visibility (default include)
+     * Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents.
      */
     subagents?: "include" | "exclude" | "only";
     /**
@@ -63685,6 +64257,65 @@ export type CancelSubagentResponses = {
 };
 
 export type CancelSubagentResponse = CancelSubagentResponses[keyof CancelSubagentResponses];
+
+export type ReturnSubagentData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Subagent id
+     */
+    subagent_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return";
+};
+
+export type ReturnSubagentErrors = {
+  /**
+   * Invalid request
+   */
+  400: ErrorPayload;
+  /**
+   * Capability denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session or subagent not found
+   */
+  404: ErrorPayload;
+  /**
+   * Subagent return expired or unnecessary
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Subagents unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ReturnSubagentError = ReturnSubagentErrors[keyof ReturnSubagentErrors];
+
+export type ReturnSubagentResponses = {
+  /**
+   * Success
+   */
+  202: SubagentPayload;
+};
+
+export type ReturnSubagentResponse = ReturnSubagentResponses[keyof ReturnSubagentResponses];
 
 export type UnarchiveSubagentData = {
   body?: never;

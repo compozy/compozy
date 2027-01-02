@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/internal/workspaceaccess"
-	"github.com/gin-gonic/gin"
 )
 
 // ApplyCreators associates visible rows by ID because the catalog can omit internal sessions.
@@ -39,6 +41,7 @@ func (h *BaseHandlers) sessionPayloadForCaller(
 	if err != nil {
 		return contract.SessionPayload{}, err
 	}
+	payload.Placement = sessionPlacement(uilocale.FromRequest(c.Request), info.ComputerPlacement)
 	payload.StartedBy = h.creatorViewer(c).StartedBy(ctx, info.StartedBy)
 	return payload, nil
 }

@@ -202,7 +202,7 @@ func (s *Service) PromptStartupSection(
 	if err != nil {
 		return "", err
 	}
-	sections, err = s.appendSubagentSection(ctx, sections, startup.WorkspaceID, startup.SessionID)
+	sections, err = s.appendSubagentSection(ctx, sections, startup.WorkspaceID, startup.SessionID, startup.Lineage)
 	if err != nil {
 		return "", err
 	}
@@ -246,7 +246,7 @@ func (s *Service) Augment(
 	}
 	var compacted, reminder bool
 	sections, compacted, reminder = s.promptSections.compact(info, sections, boundary, observation)
-	sections, err = s.appendSubagentSection(ctx, sections, info.WorkspaceID, info.ID)
+	sections, err = s.appendSubagentSection(ctx, sections, info.WorkspaceID, info.ID, info.Lineage)
 	if err != nil {
 		return "", err
 	}

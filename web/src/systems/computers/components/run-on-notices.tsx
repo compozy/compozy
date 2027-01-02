@@ -4,18 +4,20 @@ import { RefreshCw, Scale, TriangleAlert, WifiOff } from "@compozy/ui/icons";
 
 import { Alert, AlertActions, AlertDescription, Button, cn, Pill, Spinner } from "@compozy/ui";
 
-import type { AutoPlacementCandidateView } from "../lib/placement-view";
-import { ComputerLoadMeter } from "./computer-load-meter";
+import type { PlacementCandidateView } from "../lib/placement-candidates";
+import { AddProjectAction, AddProjectError } from "./add-project-action";
 
 export interface RunOnNoticesProps {
-  /** Project name shown inside Auto placement panels and warnings. */
-  projectName?: string | null;
-  /** Candidates shown when `Run on: Auto` resolved to an eligible computer. */
-  autoCandidates?: readonly AutoPlacementCandidateView[];
-  /** True when `Run on: Auto` resolved to `409 no_eligible_computer` (UT-106). */
+  /** Why Auto selects the computer. */
+  autoReason?: string | null;
+  /** The candidates of the daemon, in its order. */
+  autoCandidates?: readonly PlacementCandidateView[];
+  /** Adds the project to a candidate that has `addProject`. */
+  onAddProject?: (computerId: string) => void;
+  /** True when no computer can run the session. `autoCandidates` then says why. */
   autoNoEligible?: boolean;
-  /** Plain-language explanation paired with `No computer can run this project.`. */
-  autoNoEligibleReason?: string | null;
+  /** Why the daemon could not answer. The create can still work. */
+  autoError?: string | null;
   /** Offline computer selected for drafting (`_uiux.md` U4, UT-083). */
   offlineComputer?: { id: string; name: string } | null;
   isReconnectingOffline?: boolean;
@@ -29,10 +31,11 @@ export interface RunOnNoticesProps {
  * (`_uiux.md` U4, `remote-computers-05-run-on` parity).
  */
 export function RunOnNotices({
-  projectName,
-  autoCandidates,
+  autoReason = null,
+  autoCandidates = [],
+  onAddProject,
   autoNoEligible = false,
-  autoNoEligibleReason,
+  autoError = null,
   offlineComputer = null,
   isReconnectingOffline = false,
   onReconnectOffline,
@@ -40,14 +43,31 @@ export function RunOnNotices({
 }: RunOnNoticesProps) {
   const locale = useLocale();
 
-  if (!autoCandidates?.length && !autoNoEligible && !offlineComputer && !localExecutionBlocked) {
+  if (!autoReason && !autoNoEligible && !autoError && !offlineComputer && !localExecutionBlocked) {
     return null;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {autoCandidates?.length ? (
-        <RunOnCandidates candidates={autoCandidates} projectName={projectName} />
+      {autoReason ? (
+        <div
+          className="flex flex-col gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5"
+          data-testid="auto-resolution-panel"
+        >
+          <p
+            aria-live="polite"
+            className="flex items-start gap-1.5 text-eyebrow font-medium text-fg"
+            data-testid="auto-resolution-reason"
+          >
+            <Scale aria-hidden="true" className="mt-px size-3.5 shrink-0 text-subtle" />
+            <span className="min-w-0 wrap-anywhere">{autoReason}</span>
+          </p>
+          <PlacementCandidates
+            candidates={autoCandidates}
+            className="border-t border-line-soft pt-2"
+            onAddProject={onAddProject}
+          />
+        </div>
       ) : null}
 
       {autoNoEligible ? (
@@ -57,8 +77,24 @@ export function RunOnNotices({
             <span className="font-medium text-fg">
               {m.computers_no_computer_can_run_this_project({}, { locale })}
             </span>{" "}
-            {autoNoEligibleReason ||
-              m.computers_pick_another_project_or_choose_a_specific_computer({}, { locale })}
+            {m.computers_pick_another_project_or_choose_a_specific_computer({}, { locale })}
+            <PlacementCandidates
+              candidates={autoCandidates}
+              className="mt-2"
+              onAddProject={onAddProject}
+            />
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {autoError ? (
+        <Alert data-testid="auto-preview-error" variant="warning">
+          <TriangleAlert aria-hidden="true" className="size-4" />
+          <AlertDescription>
+            <span className="font-medium text-fg">
+              {m.computers_auto_preview_failed({}, { locale })}
+            </span>{" "}
+            {autoError}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -111,51 +147,57 @@ export function RunOnNotices({
   );
 }
 
-function RunOnCandidates({
+function PlacementCandidates({
   candidates,
-  projectName,
+  className,
+  onAddProject,
 }: {
-  candidates: readonly AutoPlacementCandidateView[];
-  projectName?: string | null;
+  candidates: readonly PlacementCandidateView[];
+  className?: string;
+  onAddProject?: (computerId: string) => void;
 }) {
   const locale = useLocale();
+  if (candidates.length === 0) return null;
 
   return (
-    <div
-      className="flex flex-col gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5"
-      data-testid="auto-resolution-panel"
+    <ul
+      aria-label={m.computers_computers({}, { locale })}
+      className={cn("flex flex-col gap-1.5", className)}
     >
-      <div className="flex items-center gap-1.5 text-eyebrow font-medium text-fg">
-        <Scale aria-hidden="true" className="size-3.5 text-subtle" />
-        <span>
-          {m.computers_eligible_computers_for({}, { locale })}
-          {projectName || m.computers_this_project({}, { locale })}
-        </span>
-      </div>
-      <div className="flex flex-col gap-1.5 border-t border-line-soft pt-2">
-        {candidates.map(candidate => (
-          <div
-            className={cn(
-              "flex items-center justify-between gap-2 text-eyebrow",
-              candidate.winner ? "text-fg" : "text-muted-foreground"
-            )}
-            key={candidate.id}
-          >
-            <span className="flex min-w-0 items-center gap-1.5 truncate">
-              <span className={cn("truncate", candidate.winner && "font-medium")}>
+      {candidates.map(candidate => (
+        <li
+          className={cn(
+            "flex flex-col gap-1 text-eyebrow",
+            candidate.chosen ? "text-fg" : "text-muted-foreground"
+          )}
+          data-testid={`auto-candidate-${candidate.id}`}
+          key={candidate.id}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("truncate", candidate.chosen && "font-medium")}>
                 {candidate.name}
               </span>
-              {candidate.winner ? (
+              {candidate.chosen ? (
                 <Pill form="tint" size="sm" tone="success">
                   {m.computers_chosen({}, { locale })}
                 </Pill>
               ) : null}
-              <span className="shrink-0 text-badge text-faint">{candidate.weightLabel}</span>
             </span>
-            <ComputerLoadMeter computerName={candidate.name} load={candidate.load} />
+            <span className="flex shrink-0 items-center gap-2 tabular-nums">
+              {candidate.addProject?.status === "adding" ? null : candidate.detail}
+              {candidate.addProject && onAddProject ? (
+                <AddProjectAction
+                  onAdd={() => onAddProject(candidate.id)}
+                  state={candidate.addProject}
+                  subject={candidate.name}
+                />
+              ) : null}
+            </span>
           </div>
-        ))}
-      </div>
-    </div>
+          {candidate.addProject ? <AddProjectError state={candidate.addProject} /> : null}
+        </li>
+      ))}
+    </ul>
   );
 }

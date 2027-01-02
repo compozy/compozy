@@ -202,6 +202,12 @@ func subagentWakeText(rows []store.SessionSubagent) string {
 				line += "; PR status unknown."
 			}
 		}
+		if files := SubagentFileReturn(row); files != nil {
+			line += " Files: " + files.State + "."
+			if files.Path != "" {
+				line += fmt.Sprintf(" Folder: %q.", files.Path)
+			}
+		}
 		lines = append(lines, line)
 	}
 	suffix := "Call compozy__subagent_status to read each result."

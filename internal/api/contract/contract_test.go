@@ -2117,3 +2117,67 @@ func TestSubagentWorktreePayload(t *testing.T) {
 		}
 	})
 }
+
+func TestRemoteSubagentPayload(t *testing.T) {
+	t.Run("Should limit optional names and keep both lists as arrays", func(t *testing.T) {
+		t.Parallel()
+		for _, field := range []string{"absent_skills", "absent_mcp_servers"} {
+			raw := `{"computer_id":"B","` + field + `":[` + strings.Repeat(`"item",`, 20) + `"last"]}`
+			p := contract.SubagentFromDomain(&session.Subagent{RemoteJSON: raw, Status: store.SubagentStatusCompleted})
+			if p.Computer == nil || p.Computer.Absent == nil {
+				t.Fatal("missing availability")
+			}
+			a := p.Computer.Absent
+			names, empty, total, zero := a.Skills, a.MCPServers, a.SkillsTotal, a.MCPServersTotal
+			if field == "absent_mcp_servers" {
+				names, empty, total, zero = empty, names, zero, total
+			}
+			if len(names) != 20 || total != 21 || empty == nil || len(empty) != 0 || zero != 0 {
+				t.Fatalf("absent: %+v", a)
+			}
+		}
+	})
+	t.Parallel()
+	row := session.Subagent{
+		ResultTruncated: true,
+		Status:          store.SubagentStatusRunning,
+		RemoteJSON: `{"computer_id":"B","name":"lab","session_id":"child","workspace_id":"project",` +
+			`"connection":"connected","start":"confirmed","code_return":{"state":"pending"}}`,
+		PlacementJSON: `{"reason":"local_full","occupied":3,"limit":3}`,
+		FilesJSON:     `{"missing_handoff":["qa/report"]}`,
+	}
+	p := contract.SubagentFromDomain(&row)
+	if p.ChildSessionID != nil || p.CodeReturn == nil || p.Computer == nil || p.Computer.WaitingFor != nil ||
+		p.Computer.Failure != nil ||
+		p.Placement == nil ||
+		!strings.Contains(p.Placement.Message, "3 of 3") ||
+		!strings.Contains(p.Hint, "child, workspace=project, computer=lab") ||
+		len(p.Hints) != 2 {
+		t.Fatalf("UT-055: %+v", p)
+	}
+	t.Run("Should include the missing item with the remote failure code", func(t *testing.T) {
+		failed := session.Subagent{
+			Status:     store.SubagentStatusFailed,
+			RemoteJSON: `{"computer_id":"B","name":"lab","failure":{"code":"skill_unavailable","name":"review"}}`,
+			Error:      new("The requested skill review is unavailable on lab."),
+		}
+		got := contract.SubagentFromDomain(&failed)
+		if got.Computer == nil || got.Computer.Failure == nil || got.Computer.Failure.Code != "skill_unavailable" ||
+			got.Computer.Failure.Name != "review" || got.Error == nil || *got.Error != *failed.Error {
+			t.Fatalf("failed subagent: %+v", got)
+		}
+	})
+	for _, tc := range []struct {
+		count string
+		hint  string
+	}{
+		{"1", "1 uncommitted file of this checkout is not in the subagent's starting commit."},
+		{"3", "3 uncommitted files of this checkout are not in the subagent's starting commit."},
+	} {
+		row.RemoteJSON = `{"computer_id":"B","uncommitted_files":` + tc.count + `}`
+		got := contract.SubagentFromDomain(&row)
+		if len(got.Hints) != 3 || got.Hints[2] != tc.hint {
+			t.Fatalf("dirty hints: %v", got.Hints)
+		}
+	}
+}

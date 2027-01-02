@@ -2524,7 +2524,7 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    /** Update local execution and load balancing */
+    /** Update local execution, load balancing, and subagent distribution */
     patch: operations["patchLocalComputer"];
     trace?: never;
   };
@@ -2631,6 +2631,23 @@ export interface paths {
     head?: never;
     /** Update a computer in this controller; a new name is saved on the account first */
     patch: operations["patchComputer"];
+    trace?: never;
+  };
+  "/api/computers/{id}/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add a local project to a linked computer */
+    post: operations["addComputerProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/computers/{id}/routes/{route_id}": {
@@ -3403,6 +3420,75 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/host/capacity": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check the requested project and runtime on this computer */
+    post: operations["readHostCapacity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/host/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the agent limits on this computer */
+    get: operations["getHostLimits"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Set the automatic agent limit on this computer */
+    patch: operations["patchHostLimits"];
+    trace?: never;
+  };
+  "/api/host/reservations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reserve one agent slot for a linked controller */
+    post: operations["reserveHostSlot"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/host/reservations/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Release an unused reservation on this computer */
+    delete: operations["releaseHostSlot"];
     options?: never;
     head?: never;
     patch?: never;
@@ -10847,6 +10933,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/subagents/{subagent_id}/return": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Retry failed subagent returns */
+    post: operations["returnSubagent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/subagents/{subagent_id}/unarchive": {
     parameters: {
       query?: never;
@@ -12044,6 +12147,18 @@ export interface components {
       kind: "human" | "agent_session" | "automation" | "extension" | "daemon";
       ref: string;
     };
+    AddComputerProjectRequest: {
+      workspace_id: string;
+    };
+    AddComputerProjectResponse: {
+      computer_id: string;
+      created: boolean | null;
+      missing: components["schemas"]["ComputerProjectMissing"][] | null;
+      name: string;
+      path: string;
+      preference: number;
+      workspace_id: string;
+    };
     AddComputerRequest: {
       computer_id?: string;
       host?: string;
@@ -12082,6 +12197,7 @@ export interface components {
       origin_url: string;
       profile_id?: string;
       protocol: string;
+      report_created?: boolean;
       repository_key: string;
     };
     AdmitRequest: {
@@ -14765,6 +14881,7 @@ export interface components {
       prepare_step: string;
     };
     ComputerMoveProject: {
+      created?: boolean | null;
       path: string;
       workspace_id: string;
     };
@@ -14870,14 +14987,35 @@ export interface components {
       /** Format: int64 */
       revision: number;
     };
-    ComputerPlacementRequest: {
-      project_computer_id?: string;
-      workspace: string;
-    };
-    ComputerPlacementResponse: {
+    ComputerPlacementCandidate: {
+      agents: components["schemas"]["PlacementAgents"] | null;
       computer_id: string;
       name: string;
+      preference: number;
+      state: string;
+    };
+    ComputerPlacementRequest: {
+      agent_name?: string;
+      folder_id?: string;
+      new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
+      parent_session_id?: string;
+      placement_runtime?: components["schemas"]["PlacementRuntime"] | null;
+      project_computer_id?: string;
+      workspace: string;
+      worktree?: string;
+    };
+    ComputerPlacementResponse: {
+      candidates: components["schemas"]["ComputerPlacementCandidate"][];
+      cause?: string;
+      computer_id: string;
+      message: string;
+      name: string;
+      reason: string;
       workspace_id: string;
+    };
+    ComputerProjectMissing: {
+      name: string;
+      state: string;
     };
     ComputerRoute: {
       address: string;
@@ -15426,7 +15564,10 @@ export interface components {
       name?: string;
       new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
       parent_session_id?: string;
+      placed?: components["schemas"]["SessionPlacementInput"] | null;
+      placement_runtime?: components["schemas"]["PlacementRuntime"] | null;
       project_computer_id?: string;
+      reservation_id?: string;
       scope?: string;
       workspace?: string;
       workspace_path?: string;
@@ -17944,14 +18085,73 @@ export interface components {
     HookRunsResponse: {
       runs: components["schemas"]["HookRunPayload"][];
     };
+    HostAgentSlots: {
+      limit: number;
+      limit_source: string;
+      occupied: number;
+    };
+    HostCapacityRequest: {
+      agent_name?: string;
+      mcp_servers?: string[];
+      model?: string;
+      optional_mcp_servers?: string[];
+      optional_skills?: string[];
+      profile?: string;
+      provider?: string;
+      repository_key: string;
+      skills?: components["schemas"]["HostRequiredSkill"][];
+      workspace_id?: string;
+    };
+    HostCapacityResponse: {
+      absent_mcp_servers: string[];
+      absent_skills: string[];
+      account_label?: string;
+      has_setup_command: boolean;
+      missing: components["schemas"]["HostMissingItem"][];
+      resources: components["schemas"]["HostResourcesResponse"];
+      /** Format: int64 */
+      sample_age_ms: number | null;
+      state: string;
+      workspace_id?: string;
+    };
+    HostLimitsResponse: {
+      calculated: number;
+      configured: number;
+      effective: number;
+      limit_source: string;
+      max_concurrent_agents: number;
+    };
+    HostMissingItem: {
+      name?: string;
+      state: string;
+    };
+    HostRequiredSkill: {
+      in_commit: boolean;
+      name: string;
+    };
+    HostReservationConflict: {
+      state: string;
+    };
+    HostReservationRequest: {
+      request_id: string;
+    };
+    HostReservationResponse: {
+      /** Format: date-time */
+      expires_at: string;
+      reservation_id: string;
+    };
     HostResourcesResponse: {
+      agents: components["schemas"]["HostAgentSlots"];
       cpu_count: number;
       /** Format: double */
       cpu_util: number | null;
       /** Format: uint64 */
+      disk_available: number | null;
+      /** Format: uint64 */
       mem_available: number | null;
       /** Format: uint64 */
       mem_total: number | null;
+      on_battery: boolean | null;
       /** Format: date-time */
       sampled_at: string;
     };
@@ -18233,6 +18433,7 @@ export interface components {
     };
     LocalComputer: {
       device_kind?: string;
+      distribute_subagents: boolean;
       id?: string;
       load_balancing: boolean;
       load_balancing_weight: number;
@@ -21304,7 +21505,11 @@ export interface components {
       load_balancing_weight?: number | null;
       name?: string | null;
     };
+    PatchHostLimitsRequest: {
+      automatic_limit: number | null;
+    };
     PatchLocalComputerRequest: {
+      distribute_subagents?: boolean | null;
       load_balancing?: boolean | null;
       load_balancing_weight?: number | null;
       run_agents?: boolean | null;
@@ -21432,6 +21637,14 @@ export interface components {
     };
     PickFilesEffect: {
       directories?: boolean;
+    };
+    PlacementAgents: {
+      limit: number;
+      occupied: number;
+    };
+    PlacementRuntime: {
+      model: string;
+      provider: string;
     };
     Predicate: {
       key: string;
@@ -24671,6 +24884,7 @@ export interface components {
       permission_mode_degraded: boolean;
       /** Format: date-time */
       pinned_at?: string | null;
+      placement?: components["schemas"]["SessionPlacement"] | null;
       process_summary?: components["schemas"]["SessionProcessSummaryPayload"] | null;
       profile_archived?: boolean;
       profile_color?: string;
@@ -24743,6 +24957,24 @@ export interface components {
       tools_mode?: string;
       workspace_paths: string[];
       workspace_paths_mode?: string;
+    };
+    SessionPlacement: {
+      cause?: string;
+      fetch_warning?: string;
+      from_computer: string;
+      from_computer_id?: string;
+      limit: number;
+      message: string;
+      occupied: number;
+      reason: string;
+      starting_commit?: string;
+    };
+    SessionPlacementInput: {
+      cause?: string;
+      from_computer: string;
+      limit: number;
+      occupied: number;
+      reason: string;
     };
     SessionPresenceRequest: {
       lease_id?: string;
@@ -27767,12 +27999,60 @@ export interface components {
       session_id?: string;
       status: string;
     };
+    SubagentAbsentPayload: {
+      mcp_servers: string[];
+      mcp_servers_total: number;
+      skills: string[];
+      skills_total: number;
+    };
     SubagentCancelPayload: {
       status: string;
       subagent_id: string;
     };
     SubagentCancelRequest: {
       reason: string;
+    };
+    SubagentCodeReturnPayload: {
+      base_sha?: string;
+      changed_files?: string[];
+      changed_files_total: number;
+      commits: number;
+      /** Format: date-time */
+      expires_at?: string | null;
+      head_sha?: string;
+      merge: string;
+      ref?: string;
+      state: string;
+      uncommitted_files: number;
+    };
+    SubagentComputerPayload: {
+      absent?: components["schemas"]["SubagentAbsentPayload"] | null;
+      account_label?: string;
+      cancel: string;
+      connection: string;
+      failure?: components["schemas"]["SubagentFailurePayload"] | null;
+      id: string;
+      last_contact_at: string;
+      name: string;
+      session_id?: string;
+      start: string;
+      waiting_for: string | null;
+      workspace_id?: string;
+    };
+    SubagentFailurePayload: {
+      code: string;
+      name?: string;
+    };
+    SubagentFileReturnPayload: {
+      /** Format: int64 */
+      bytes: number;
+      /** Format: date-time */
+      expires_at?: string | null;
+      files?: string[];
+      files_total: number;
+      path?: string;
+      skipped?: components["schemas"]["SubagentSkippedFilePayload"][];
+      state: string;
     };
     SubagentListPayload: {
       next_cursor: string | null;
@@ -27787,13 +28067,17 @@ export interface components {
       /** @enum {string} */
       child_activity?: "working" | "idle" | "stopped";
       child_session_id: string | null;
+      code_return?: components["schemas"]["SubagentCodeReturnPayload"] | null;
+      computer?: components["schemas"]["SubagentComputerPayload"] | null;
       /** Format: date-time */
       created_at: string;
       delivery: string;
       depth: number;
       error: string | null;
       failure_seen?: boolean;
+      file_return?: components["schemas"]["SubagentFileReturnPayload"] | null;
       hint?: string;
+      hints?: string[];
       isolation: string;
       labels?: {
         [key: string]: string;
@@ -27801,6 +28085,7 @@ export interface components {
       origin: string;
       parent_session_id: string;
       parent_turn_id: string;
+      placement?: components["schemas"]["SubagentPlacementPayload"] | null;
       progress: string;
       provider_tool_call_id: string | null;
       result: string | null;
@@ -27826,6 +28111,11 @@ export interface components {
       workspace_id: string;
       worktree?: components["schemas"]["SubagentWorktreePayload"] | null;
     };
+    SubagentPlacementPayload: {
+      cause?: string;
+      message: string;
+      reason: string;
+    };
     SubagentPullRequestPayload: {
       number: number;
       state: string;
@@ -27844,6 +28134,10 @@ export interface components {
       provider: string;
       reasoning_effort: string;
       speed: string;
+    };
+    SubagentSkippedFilePayload: {
+      path: string;
+      reason: string;
     };
     SubagentSummaryPayload: {
       attention: number;
@@ -47669,7 +47963,10 @@ export interface operations {
   };
   previewComputerPlacement: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -48540,6 +48837,142 @@ export interface operations {
       };
       /** @description Service Unavailable */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  addComputerProject: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Computer ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddComputerProjectRequest"];
+      };
+    };
+    responses: {
+      /** @description Project on the linked computer */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AddComputerProjectResponse"];
+        };
+      };
+      /** @description Project cloned and registered */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AddComputerProjectResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Bad Gateway */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Gateway Timeout */
+      504: {
         headers: {
           [name: string]: unknown;
         };
@@ -52679,6 +53112,482 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readHostCapacity: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HostCapacityRequest"];
+      };
+    };
+    responses: {
+      /** @description Capacity and missing requirements */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HostCapacityResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  getHostLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Agent limits */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HostLimitsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  patchHostLimits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PatchHostLimitsRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated agent limits */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HostLimitsResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  reserveHostSlot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HostReservationRequest"];
+      };
+    };
+    responses: {
+      /** @description Reserved agent slot */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HostReservationResponse"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Computer cannot accept automatic work */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HostReservationConflict"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  releaseHostSlot: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Reservation ID */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Reservation released */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Payment Required */
+      402: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -62667,7 +63576,7 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";
@@ -63176,7 +64085,7 @@ export interface operations {
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";
@@ -83590,7 +84499,7 @@ export interface operations {
         model?: string[];
         /** @description Model match mode */
         model_match?: "is" | "is_not";
-        /** @description Subagent session visibility (default include) */
+        /** @description Subagent visibility defaults to include. Use exclude to hide local subagents and keep those started by another computer. Use only for all subagents. */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
         children?: "include" | "exclude";
@@ -92403,6 +93312,88 @@ export interface operations {
         };
       };
       /** @description Subagent is not cancelable */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagents unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  returnSubagent: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Subagent id */
+        subagent_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubagentPayload"];
+        };
+      };
+      /** @description Invalid request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Capability denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session or subagent not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Subagent return expired or unnecessary */
       409: {
         headers: {
           [name: string]: unknown;

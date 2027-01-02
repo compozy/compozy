@@ -95,6 +95,9 @@ export function subagentSkipReason(
   const live = isSubagentLive(subagent.status);
   switch (verb) {
     case "stop":
+      if (live && subagent.computer?.stop_requested) {
+        return m.session_list_stop_already_requested({}, { locale });
+      }
       return live && !archived ? null : m.session_list_not_running({}, { locale });
     case "archive":
       // The daemon archives a settled subagent whose child runs no turn; it stops an idle child

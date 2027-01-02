@@ -11,6 +11,10 @@ import (
 )
 
 func (s *subagentService) Recover(ctx context.Context) error {
+	owners, err := s.remoteOwners(ctx)
+	if err != nil {
+		return err
+	}
 	if err := s.recoverIsolationCleanup(ctx); err != nil {
 		return err
 	}
@@ -22,7 +26,8 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	}
 	for i := range stale {
 		row := &stale[i]
-		if s.inFlight(row.ID) || (row.ChildSessionID != nil && RestartResumeBlocked(ctx, *row.ChildSessionID)) {
+		if owners.rows[row.ID] || s.inFlight(row.ID) ||
+			(row.ChildSessionID != nil && RestartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}
 		if row.Isolation == SubagentIsolationWorktree {
@@ -35,7 +40,7 @@ func (s *subagentService) Recover(ctx context.Context) error {
 		}
 		s.recoveryResult(ctx, row.ID, "stale_reservation", s.failRecovered(ctx, row, child))
 	}
-	if err := s.recoverRunning(ctx); err != nil {
+	if err := s.recoverRunningExcept(ctx, owners.rows); err != nil {
 		return err
 	}
 	s.recoveryResult(ctx, "", "child_activity", s.recoverChildActivity(ctx))
@@ -52,20 +57,24 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.sweepUnownedFiles(ctx, owners.rows)
 	for _, child := range orphans {
+		if owners.children[child] {
+			continue
+		}
 		s.recoveryResult(ctx, child, "orphan_stopped", s.runtime.Stop(ctx, child))
 	}
 	return nil
 }
 
-func (s *subagentService) recoverRunning(ctx context.Context) error {
+func (s *subagentService) recoverRunningExcept(ctx context.Context, owned map[string]bool) error {
 	rows, err := s.store.ListUnfinalizedDelegated(ctx)
 	if err != nil {
 		return err
 	}
 	for i := range rows {
 		row := &rows[i]
-		if row.Status == store.SubagentStatusQueued ||
+		if owned[row.ID] || row.Status == store.SubagentStatusQueued ||
 			(row.ChildSessionID != nil && RestartResumeBlocked(ctx, *row.ChildSessionID)) {
 			continue
 		}

@@ -59,6 +59,20 @@ func (d browserSessionDirectory) fact(ctx context.Context, info *session.Info) (
 	if info.Lineage == nil || info.Lineage.SpawnRole != store.SubagentSpawnRole {
 		return fact, nil
 	}
+	if info.Lineage.RemoteSubagentRoot(info.ID) {
+		journal, ok := d.state.registry.(interface {
+			HasLiveTargetDelegation(context.Context, string) (bool, error)
+		})
+		if !ok {
+			return browser.SessionFact{}, errors.New("browser: delegation store unavailable")
+		}
+		live, err := journal.HasLiveTargetDelegation(ctx, info.ID)
+		if err != nil {
+			return browser.SessionFact{}, err
+		}
+		fact.Finished = !live && !info.Prompting
+		return fact, nil
+	}
 	repo, ok := d.state.registry.(interface {
 		GetSubagentByChild(context.Context, string) (store.SessionSubagent, error)
 	})

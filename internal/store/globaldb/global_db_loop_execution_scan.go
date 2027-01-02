@@ -38,7 +38,7 @@ func scanLoopExecutionRow(scanner interface{ Scan(...any) error }) (loopExecutio
 		&r.ClaimedByKind, &r.ClaimedByRef, &r.ClaimToken, &r.ClaimTokenHash,
 		&r.LeaseUntil, &r.HeartbeatAt, &r.SessionID, &r.WorktreeID,
 		&r.ResolvedWorktreeMode, &r.ResolvedWorktreeRef, &r.OriginKind, &r.OriginRef,
-		&r.IdempotencyKey, &r.Priority, &r.MetadataJson, &r.ResultJson, &r.Error,
+		&r.IdempotencyKey, &r.Priority, &r.MetadataJson, &r.ResultJSON, &r.Error,
 		&r.TokensUsed, &r.QueuedAt, &r.ClaimedAt, &r.StartedAt, &r.EndedAt, &r.LoopName,
 	)
 	return r, err
@@ -56,7 +56,7 @@ func scanLoopExecutionListRow(scanner interface{ Scan(...any) error }) (loopExec
 		&r.ClaimedByKind, &r.ClaimedByRef, &r.ClaimToken, &r.ClaimTokenHash,
 		&r.LeaseUntil, &r.HeartbeatAt, &r.SessionID, &r.WorktreeID,
 		&r.ResolvedWorktreeMode, &r.ResolvedWorktreeRef, &r.OriginKind, &r.OriginRef,
-		&r.IdempotencyKey, &r.Priority, &r.MetadataJson, &r.ResultJson, &r.Error,
+		&r.IdempotencyKey, &r.Priority, &r.MetadataJson, &r.ResultJSON, &r.Error,
 		&r.TokensUsed, &r.QueuedAt, &r.ClaimedAt, &r.StartedAt, &r.EndedAt, &r.LoopName,
 		&hasResult,
 	)
@@ -194,8 +194,8 @@ func hydrateExecutionNullables(exec *execution.Execution, row *loopExecutionRow)
 		exec.Metadata = json.RawMessage(row.MetadataJson.String)
 		exec.AgentName, exec.DesignationGroupID = extractExecMetadataFields(exec.Metadata)
 	}
-	if row.ResultJson.Valid && len(bytes.TrimSpace([]byte(row.ResultJson.String))) > 0 {
-		exec.SetResult(json.RawMessage(row.ResultJson.String))
+	if row.ResultJSON.Valid && len(bytes.TrimSpace([]byte(row.ResultJSON.String))) > 0 {
+		exec.SetResult(json.RawMessage(row.ResultJSON.String))
 	}
 }
 

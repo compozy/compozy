@@ -1020,6 +1020,18 @@ func TestManagerSpawnHooksCarryLineageAndCannotWidenPermissions(t *testing.T) {
 func TestSpawnGovernanceUsesOnlyContiguousSpawnedLineage(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should count remote ancestors against the spawn limit", func(t *testing.T) {
+		t.Parallel()
+		parent := &Info{ID: "child", Type: SessionTypeSpawned, Lineage: &store.SessionLineage{
+			RootSessionID: "child", SpawnDepth: 3, SpawnRole: store.SubagentSpawnRole, Kind: store.LineageKindSpawn}}
+		depth, err := resolveSpawnGovernance(parent, nil)
+		if err != nil || depth.depth != 3 || depth.rootID != parent.ID {
+			t.Fatalf("remote depth: %+v %v", depth, err)
+		}
+		if restartResumeOwns(parent.Type, parent.Lineage) {
+			t.Fatal("generic restart adopted the remote child")
+		}
+	})
 	t.Run("Should start governed depth at one below a system provenance parent", func(t *testing.T) {
 		t.Parallel()
 

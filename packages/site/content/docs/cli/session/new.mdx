@@ -17,6 +17,9 @@ compozy session new [flags]
   # Start a session in the current workspace using the configured default agent
   compozy session new
 
+  # Let Auto select a computer for the current workspace
+  compozy session new --computer auto
+
   # Start a named session for a specific registered workspace and agent
   compozy session new --workspace checkout-api --agent reviewer --name review-api
 
@@ -41,6 +44,7 @@ compozy session new [flags]
       --folder string                              Create the session at the end of this session folder
       --from-session string                        Use a session ID, "auto" for the current managed session, or "none" for the operator. The default is "auto" inside a managed session and "none" elsewhere
   -h, --help                                       help for new
+      --idempotency-key string                     Stable retry key (Auto generates one when omitted)
       --lineage-kind string                        Relation to --parent: provenance (default) or recovery
       --name string                                Optional session label
       --new-worktree string[="__compozy_auto__"]   Create a worktree before starting; optionally provide its name

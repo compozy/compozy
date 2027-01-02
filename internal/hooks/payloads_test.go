@@ -708,6 +708,31 @@ func TestInputMentionsFromDomain(t *testing.T) {
 }
 
 func TestSubagentHookPayloads(t *testing.T) {
+	t.Run("Should emit a null wait and both arrays at remote settlement", func(t *testing.T) {
+		t.Parallel()
+		for _, absent := range []SubagentAbsentPayload{
+			{Skills: []string{"review"}, SkillsTotal: 1, MCPServers: []string{}},
+			{Skills: []string{}, MCPServers: []string{"search"}, MCPServersTotal: 1},
+		} {
+			p := SubagentSettledPayload{Computer: &SubagentComputerPayload{ID: "target", Absent: &absent}}
+			raw, err := json.Marshal(p.cloneForAsync())
+			if err != nil || !strings.Contains(string(raw), `"waiting_for":null`) ||
+				!strings.Contains(string(raw), `"skills":[`) || !strings.Contains(string(raw), `"mcp_servers":[`) {
+				t.Fatalf("remote settlement: %s %v", raw, err)
+			}
+		}
+	})
+	t.Run("Should isolate remote failure details for asynchronous hooks", func(t *testing.T) {
+		t.Parallel()
+		settled := SubagentSettledPayload{Computer: &SubagentComputerPayload{
+			Failure: &SubagentFailurePayload{Code: "agent_unavailable", Name: "reviewer"},
+		}}
+		clone := settled.cloneForAsync()
+		clone.Computer.Failure.Name = "other"
+		if settled.Computer.Failure.Name != "reviewer" {
+			t.Fatal("async clone changed the original remote failure")
+		}
+	})
 	t.Run("Should serialize delegation and settlement payloads", func(t *testing.T) {
 		t.Parallel()
 		pre := SpawnPreCreatePayload{
@@ -728,6 +753,10 @@ func TestSubagentHookPayloads(t *testing.T) {
 			t.Fatalf("payload = %s", raw)
 		}
 		settled := SubagentSettledPayload{
+			FileReturn: &SubagentFileReturnPayload{
+				State: "returned", Files: []string{"report"}, FilesTotal: 1, Bytes: 4,
+				Skipped: []SubagentSkippedFilePayload{{Path: ".env", Reason: "credential"}},
+			},
 			Event:           HookSubagentSettled,
 			WorkspaceID:     "ws",
 			SubagentID:      "sub",
@@ -799,6 +828,8 @@ func TestSubagentHookPayloads(t *testing.T) {
 			t.Fatalf("decode old payload: %v", err)
 		}
 		cloned := settled.cloneForAsync()
+		cloned.FileReturn.Files[0] = "changed"
+		cloned.FileReturn.Skipped[0].Reason = "link"
 		cloned.Worktree.ID = "changed"
 		*cloned.Worktree.CommitsAhead = 99
 		*cloned.Worktree.DirtyFiles = 99

@@ -2,6 +2,7 @@ import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 // Facts a roster row shows beyond its status: who runs it and what it is doing now.
 
+import { subagentErrorText } from "../../lib/subagent-error-text";
 import {
   firstLine,
   isSubagentLive,
@@ -87,16 +88,20 @@ export function subagentLiveLine(
 ): SubagentLiveLine | null {
   const display = subagentDisplay(subagent, options, locale);
   if (display.tone === "destructive") {
-    const text = firstLine(subagent.error) || firstLine(subagent.result_preview);
+    const text =
+      firstLine(subagentErrorText(subagent, locale)) || firstLine(subagent.result_preview);
     return text ? { verb: "", text, tone: "destructive" } : null;
   }
+  if (display.tone === "unconfirmed") return { verb: "", text: display.word, tone: "default" };
   if (display.glyph === "stopped") return { verb: "", text: display.word, tone: "default" };
   if (display.tone !== "live" && display.tone !== "attention") return null;
   if (subagentWaitsForQuota(subagent)) return { verb: "", text: display.word, tone: "default" };
   // A settled child working again stops updating `progress`, so its text would be frozen.
   if (!isSubagentLive(subagent.status)) return { verb: "", text: display.word, tone: "default" };
   const progress = firstLine(subagent.progress);
-  if (!progress) return { verb: "", text: display.word, tone: "default" };
+  // The computer of the child says more than its last progress: it waits, stops or sends its work.
+  const settling = subagent.computer && display.clock.kind === "none";
+  if (!progress || settling) return { verb: "", text: display.word, tone: "default" };
   const [, verb = "", rest = ""] = /^(\S+ing)(?:\s+(.*))?$/.exec(progress) ?? [];
   return verb
     ? { verb, text: rest, tone: "default" }

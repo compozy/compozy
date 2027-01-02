@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
@@ -924,6 +925,25 @@ func TestSessionPromptRejectsInvalidSpeed(t *testing.T) {
 func TestSessionNewWorkspaceOptions(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should offer the original Auto key only within the retry window [IT-002]", func(t *testing.T) {
+		t.Parallel()
+		cmd := newSessionCreateCommand(newTestDeps(t, nil))
+		if err := cmd.ParseFlags([]string{"--new-worktree", "--name", "two words"}); err != nil {
+			t.Fatal(err)
+		}
+		req := CreateSessionRequest{Workspace: "ws-one", IdempotencyKey: "original"}
+		api := &daemonAPIError{payload: contract.ErrorPayload{Code: "session_create_unconfirmed", Error: "Unconfirmed"}}
+		if got := autoCreateFailure(cmd, &req, api); got != api || strings.Contains(got.Error(), "original") {
+			t.Fatalf("expired key: %v", got)
+		}
+		api.payload.Retryable = true
+		got := autoCreateFailure(cmd, &req, api)
+		if !strings.Contains(got.Error(), "--new-worktree ") ||
+			!strings.Contains(got.Error(), "--idempotency-key original") {
+			t.Fatalf("missing retry command: %v", got)
+		}
+	})
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -940,6 +960,11 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 			request: CreateSessionRequest{Workspace: workspaceaccess.UserSelector},
 		},
 
+		{
+			name:    "Should forward the supplied session retry key [IT-002]",
+			args:    []string{"session", "new", "--workspace", "ws_abc", "--idempotency-key", "retry", "-o", "json"},
+			request: CreateSessionRequest{Workspace: "ws_abc", IdempotencyKey: "retry"},
+		},
 		{
 			name: "Should use a registered workspace",
 			args: []string{"session", "new", "--workspace", "ws_abc", "-o", "json"},
@@ -999,6 +1024,7 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 				createSessionFn: func(_ context.Context, request CreateSessionRequest) (SessionRecord, error) {
 					if request.AgentName != tt.request.AgentName ||
 						request.Workspace != tt.request.Workspace ||
+						request.IdempotencyKey != tt.request.IdempotencyKey ||
 						request.WorkspacePath != tt.request.WorkspacePath ||
 						request.Worktree != tt.request.Worktree ||
 						!reflect.DeepEqual(request.NewWorktree, tt.request.NewWorktree) {
@@ -6939,13 +6965,68 @@ func TestWaitSessionCompaction(t *testing.T) {
 
 // UT-046/UT-047: session subagent commands preserve documented output and errors.
 func TestSubagentLanguage(t *testing.T) {
+	t.Run("Should show a failed code return and its accepted retry in both languages", func(t *testing.T) {
+		for _, tc := range []struct{ lang, failed, pending, files, absent, layout string }{
+			{"en", "failed", "pending", "4 files", "Absent        MCP servers: linear", time.DateTime},
+			{cliPortuguese, "falhou", "pendente", "4 arquivos", "Ausentes      servidores MCP: linear", "02/01/2006 15:04:05"},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			row := subagentCLIRecord()
+			row.ParentSessionID = "parent"
+			row.Computer = &hooks.SubagentComputerPayload{
+				Name:       "lab",
+				Connection: "connected",
+				Absent:     &hooks.SubagentAbsentPayload{MCPServers: []string{"linear"}},
+			}
+			row.CodeReturn = &hooks.SubagentCodeReturnPayload{
+				State:             "failed",
+				Commits:           1,
+				ChangedFilesTotal: 4,
+				Merge:             "unknown",
+				ExpiresAt:         new(fixedTestNow),
+			}
+			client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{}), remote: &row}
+			for _, step := range []struct{ cmd, state string }{{"show", tc.failed}, {"return", tc.pending}} {
+				code, out, stderr := executeRootCommandWithExit(
+					t,
+					newTestDeps(t, client),
+					"session",
+					"subagents",
+					step.cmd,
+					"parent",
+					"sub-1",
+				)
+				if code != 0 || !strings.Contains(out, step.state+" · 1 commit · "+tc.files) ||
+					!strings.Contains(out, fixedTestNow.Local().Format(tc.layout)) ||
+					!strings.HasSuffix(strings.TrimSpace(out), tc.absent) || strings.Contains(out, "skills:") {
+					t.Fatalf("%s %s: exit=%d stdout=%q stderr=%q", tc.lang, step.cmd, code, out, stderr)
+				}
+			}
+		}
+	})
+	t.Run("Should translate file return details and preserve the folder UT-036", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		row := subagentCLIRecord()
+		row.FileReturn = &hooks.SubagentFileReturnPayload{
+			State:      "returned",
+			Path:       "/home/returned",
+			FilesTotal: 1,
+			Bytes:      5,
+		}
+		got := subagentDetails(&row, fixedTestNow)
+		for _, want := range []string{"Arquivos", "recebidos", "1 arquivo", "/home/returned"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("details = %q, missing %q", got, want)
+			}
+		}
+	})
 	t.Run("Should translate the child activity and preserve titles, branches and result text", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		row := subagentCLIRecord()
 		row.Title, row.Status, row.WorkState = "active", "completed", "result_available"
 		row.ChildSessionID, row.ChildActivity, row.Result = new("child-1"), "idle", new("running")
 		row.Worktree = &contract.SubagentWorktreePayload{Branch: "waiting", CommitsAhead: new(1)}
-		text := subagentDetails(row, fixedTestNow)
+		text := subagentDetails(&row, fixedTestNow)
 		for _, want := range []string{"active", "concluído", "resultado disponível", "child-1 (ociosa)",
 			"waiting · 1 commit à frente", "running"} {
 			if !strings.Contains(text, want) {
@@ -6959,6 +7040,79 @@ func TestSubagentLanguage(t *testing.T) {
 }
 
 func TestSubagentCommands(t *testing.T) {
+	t.Run("Should request placement messages in the human language for show and return", func(t *testing.T) {
+		const (
+			en   = "This computer is at its automatic limit."
+			pt   = "Este computador atingiu o limite automático."
+			path = "/api/workspaces/ws-subagents/subagents/sub-1"
+		)
+		for _, tc := range []struct{ lang, format, header, message string }{
+			{"en", "human", "", en},
+			{cliPortuguese, "human", cliPortuguese, pt},
+			{cliPortuguese, "json", "", en},
+		} {
+			t.Setenv("COMPOZY_LANG", tc.lang)
+			var requests []string
+			transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, "[]"), nil
+				case "/api/workspaces/project":
+					return newHTTPResponse(http.StatusOK, `{"workspace":{"id":"ws-subagents"}}`), nil
+				case path, path + "/return":
+					requests = append(requests, r.Method+" "+r.URL.Path)
+					language := r.Header.Get("Accept-Language")
+					if language != tc.header {
+						return nil, fmt.Errorf("%s: Accept-Language %q, want %q", r.URL.Path, language, tc.header)
+					}
+					row := subagentCLIRecord()
+					row.ParentSessionID = "parent"
+					row.Placement = &hooks.SubagentPlacementPayload{Reason: "local_full", Message: en}
+					if language == cliPortuguese {
+						row.Placement.Message = pt
+					}
+					body, err := json.Marshal(row)
+					return newHTTPResponse(http.StatusOK, string(body)), err
+				default:
+					return nil, fmt.Errorf("unexpected URL %s", r.URL)
+				}
+			})
+			deps := newTestDeps(t, nil)
+			deps.newClient = func(target ClientTarget) (DaemonClient, error) {
+				return &daemonClient{target: target, httpClient: &http.Client{Transport: transport}}, nil
+			}
+			for _, verb := range []string{"show", "return"} {
+				out, stderr, err := executeRootCommand(t, deps, "session", "subagents", verb,
+					"parent", "sub-1", "--workspace", "project", "-o", tc.format)
+				if err != nil || !strings.Contains(out, tc.message) || tc.format == "json" && !json.Valid([]byte(out)) {
+					t.Fatalf("%s, %s, %s: %q, %q, %v", tc.lang, tc.format, verb, out, stderr, err)
+				}
+			}
+			if !slices.Equal(requests, []string{"GET " + path, "GET " + path, "POST " + path + "/return"}) {
+				t.Fatalf("subagent requests: %v", requests)
+			}
+		}
+	})
+	t.Run("Should preserve a remote failure in JSON output", func(t *testing.T) {
+		t.Parallel()
+		row := subagentCLIRecord()
+		row.Status = "failed"
+		row.Error = new("The requested agent reviewer is unavailable on lab.")
+		row.Computer = &hooks.SubagentComputerPayload{
+			Name: "lab", Failure: &hooks.SubagentFailurePayload{Code: "agent_unavailable", Name: "reviewer"},
+		}
+		client := &subagentCommandStub{DaemonClient: newDefaultProfileTestClient(&stubClient{}), remote: &row}
+		code, out, stderr := executeRootCommandWithExit(t, newTestDeps(t, client),
+			"session", "subagents", "show", "sub-1", "--json")
+		var got contract.SubagentPayload
+		if err := json.Unmarshal([]byte(out), &got); code != 0 || err != nil || got.Computer == nil ||
+			got.Computer.Failure == nil || *got.Computer.Failure != *row.Computer.Failure ||
+			got.Error == nil || *got.Error != *row.Error {
+			t.Fatalf("exit %d, output %s, stderr %s, error %v", code, out, stderr, err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should render isolated checkout facts and unknown pull request UT-036", func(t *testing.T) {
 		t.Parallel()
@@ -6975,7 +7129,7 @@ func TestSubagentCommands(t *testing.T) {
 			DirtyFiles:        new(0),
 			PullRequestStatus: "unknown",
 		}
-		got := subagentDetails(row, fixedTestNow)
+		got := subagentDetails(&row, fixedTestNow)
 		for _, text := range []string{"Isolation     worktree", "Branch        run/test ← base · 2 ahead · clean", "Pull request  status unknown"} {
 			if !strings.Contains(got, text) {
 				t.Fatalf("missing %q in %s", text, got)
@@ -6984,7 +7138,7 @@ func TestSubagentCommands(t *testing.T) {
 		row.Worktree.BaseSHA = ""
 		row.Worktree.CommitsAhead = nil
 		row.Worktree.DirtyFiles = nil
-		got = subagentDetails(row, fixedTestNow)
+		got = subagentDetails(&row, fixedTestNow)
 		if !strings.Contains(got, "Branch        run/test\n") || strings.Contains(got, "Base          ") ||
 			strings.Contains(got, "ahead") ||
 			strings.Contains(got, "clean") {
@@ -6996,7 +7150,7 @@ func TestSubagentCommands(t *testing.T) {
 			URL:    "https://example.test/pull/731",
 		}
 		row.Worktree.ObservedAt = new(fixedTestNow)
-		got = subagentDetails(row, fixedTestNow)
+		got = subagentDetails(&row, fixedTestNow)
 		if !strings.Contains(got, "Pull request  #731 open · https://example.test/pull/731") ||
 			!strings.Contains(got, "Observed      "+fixedTestNow.Format("2006-01-02 15:04:05")) {
 			t.Fatal(got)
@@ -7007,11 +7161,11 @@ func TestSubagentCommands(t *testing.T) {
 		row := subagentCLIRecord()
 		row.ChildSessionID = new("child-1")
 		row.ChildActivity = "working"
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Child         child-1 (working)\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Child         child-1 (working)\n") {
 			t.Fatal(got)
 		}
 		row.ChildActivity = ""
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Child         child-1\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Child         child-1\n") {
 			t.Fatal(got)
 		}
 	})
@@ -7029,10 +7183,10 @@ func TestSubagentCommands(t *testing.T) {
 		t.Parallel()
 		row := subagentCLIRecord()
 		row.StartedAt = new(fixedTestNow.Add(-63 * time.Minute))
-		if got := subagentElapsed(row, fixedTestNow); got != "1h 03m" {
+		if got := subagentElapsed(&row, fixedTestNow); got != "1h 03m" {
 			t.Fatal(got)
 		}
-		if got := subagentDetails(row, fixedTestNow); !strings.Contains(got, "Runtime       codex · gpt-6.1-sol\n") {
+		if got := subagentDetails(&row, fixedTestNow); !strings.Contains(got, "Runtime       codex · gpt-6.1-sol\n") {
 			t.Fatal(got)
 		}
 	})
@@ -7166,6 +7320,7 @@ type subagentDeleteCall struct {
 
 type subagentCommandStub struct {
 	DaemonClient
+	remote  *contract.SubagentPayload
 	deleted []subagentDeleteCall
 }
 
@@ -7183,7 +7338,20 @@ func (s *subagentCommandStub) ListSessionSubagents(
 	}
 	return contract.SubagentListPayload{Subagents: []contract.SubagentPayload{subagentCLIRecord()}}, nil
 }
+func (s *subagentCommandStub) ReturnSubagent(ctx context.Context, ws, id string) (contract.SubagentPayload, error) {
+	row, err := s.GetSubagent(ctx, ws, id)
+	if err == nil && row.CodeReturn != nil {
+		code := *row.CodeReturn
+		code.State = "pending"
+		row.CodeReturn = &code
+	}
+	return row, err
+}
+
 func (s *subagentCommandStub) GetSubagent(_ context.Context, _ string, id string) (contract.SubagentPayload, error) {
+	if s.remote != nil && id == s.remote.SubagentID {
+		return *s.remote, nil
+	}
 	if id == "missing" {
 		return contract.SubagentPayload{}, errors.New("subagent_not_found: subagent missing not found")
 	}

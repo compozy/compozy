@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/remoteproto"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -36,6 +37,13 @@ func AuthorizeSessionApproval(
 	actor, err := lookup(ctx, actorID)
 	if err != nil {
 		return err
+	}
+	bound, err := delegatedApprovalLimit(ctx, actorID, lookup)
+	if err != nil {
+		return err
+	}
+	if bound == remoteproto.CallerApprovalsNone {
+		return ErrApprovalOutsideLineage
 	}
 	alwaysOn, err := IsAlwaysOnLineage(ctx, actorID, lookup)
 	if err != nil {
@@ -76,7 +84,7 @@ func authorizeRemoteApproval(caller *toolspkg.RemoteCaller, actorID string) erro
 		return ErrApprovalOutsideLineage
 	}
 	switch caller.Ceiling.Approvals {
-	case "once", "any":
+	case remoteproto.CallerApprovalsOnce, remoteproto.CallerApprovalsAny:
 		return nil
 	default:
 		return ErrApprovalOutsideLineage
@@ -98,6 +106,10 @@ func IsAlwaysOnLineage(
 		}
 		if current == nil {
 			return false, ErrSessionNotFound
+		}
+		if current.Lineage.RemoteSubagentRoot(current.ID) &&
+			current.Lineage.PermissionPolicy.Thaw().DelegationApprovals != remoteproto.CallerApprovalsAny {
+			return true, nil
 		}
 		if current.InstanceID != "" {
 			return true, nil
@@ -153,7 +165,7 @@ func AlwaysOnApprovalDecision(
 		if err := authorizeRemoteApproval(caller, actorID); err != nil {
 			return "", err
 		}
-		if caller.Ceiling.Approvals == "once" && once != "" {
+		if caller.Ceiling.Approvals == remoteproto.CallerApprovalsOnce && once != "" {
 			return once, nil
 		}
 		return decision, nil
@@ -195,4 +207,41 @@ func authorizeWorkspaceApproval(ctx context.Context, actor, target *Info, access
 		return nil
 	}
 	return ErrApprovalOutsideLineage
+}
+
+// Keep the grant on the remote root even when a local descendant has its own policy.
+func delegatedApprovalLimit(
+	ctx context.Context,
+	id string,
+	lookup func(context.Context, string) (*Info, error),
+) (string, error) {
+	seen := map[string]bool{}
+	for id != "" {
+		if seen[id] {
+			return "", ErrApprovalOutsideLineage
+		}
+		seen[id] = true
+		current, err := lookup(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if current == nil {
+			return "", ErrSessionNotFound
+		}
+		if current.Lineage == nil {
+			break
+		}
+		if current.Lineage.RemoteSubagentRoot(current.ID) {
+			switch current.Lineage.PermissionPolicy.Thaw().DelegationApprovals {
+			case remoteproto.CallerApprovalsAny:
+				return remoteproto.CallerApprovalsAny, nil
+			case remoteproto.CallerApprovalsOnce:
+				return remoteproto.CallerApprovalsOnce, nil
+			default:
+				return remoteproto.CallerApprovalsNone, nil
+			}
+		}
+		id = current.Lineage.ParentSessionID
+	}
+	return "", nil
 }

@@ -249,5 +249,7 @@
     "shell_apps_search_sessions": "Search sessions",
     "shell_apps_browser_of_session": "Browser · {name}",
     "shell_apps_show_sessions": "Show sessions",
-    "shell_apps_no_matching_sessions": "No matching sessions"
+    "shell_apps_no_matching_sessions": "No matching sessions",
+    "shell_apps_subagent_computer_removed": "{computer} is no longer linked.",
+    "shell_apps_subagent_computer_offline": "{computer} is offline. The conversation shows when it is back."
 }

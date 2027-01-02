@@ -16,6 +16,7 @@ import {
   type SubagentRosterProps,
   type SubagentRosterView,
 } from "./subagent-roster";
+import { isSubagentOpenable } from "./subagent-status";
 import type { SubagentView } from "./types";
 
 /** `--ease-spring`: two full-width panes moving as one track. */
@@ -35,6 +36,8 @@ export interface SubagentPanelProps {
   /** The opened subagent's full surface; ⌘/Ctrl on a row goes straight to a new window. */
   onOpen?: SubagentRosterProps["onOpen"];
   onStop?: SubagentRosterProps["onStop"];
+  /** Asks the other computer again for the commits and files that did not come back. */
+  onReturn?: (subagent: SubagentView) => Promise<unknown>;
   /** The opened subagent's activity; the host owns its transcript. */
   renderContent?: (subagent: SubagentView) => ReactNode;
   stale?: boolean;
@@ -52,7 +55,7 @@ function SubagentListPane({
   placeholder,
   view,
   onViewChange,
-}: Omit<SubagentPanelProps, "selectedId" | "renderContent"> & {
+}: Omit<SubagentPanelProps, "selectedId" | "renderContent" | "onReturn"> & {
   view: SubagentRosterView;
   onViewChange: (view: SubagentRosterView) => void;
 }) {
@@ -77,10 +80,11 @@ function SubagentListPane({
         <SubagentRoster
           className="mx-0 max-h-[min(28rem,calc(var(--available-height,28rem)-5rem))] p-2"
           onOpen={(subagent, options) => {
-            if (options.newWindow) onOpen?.(subagent, options);
+            if (options.newWindow && isSubagentOpenable(subagent)) onOpen?.(subagent, options);
             else onSelect(subagent.id);
           }}
           onStop={onStop}
+          opensDetail
           onViewChange={onViewChange}
           stale={stale}
           subagents={subagents}
@@ -96,6 +100,7 @@ function SubagentListPane({
 export function SubagentPanel({
   selectedId,
   renderContent,
+  onReturn,
   stale = false,
   ...list
 }: SubagentPanelProps) {
@@ -130,6 +135,7 @@ export function SubagentPanel({
           {selected ? (
             <SubagentDetail
               onBack={() => onSelect(null)}
+              onRetryReturn={onReturn ? () => onReturn(selected) : undefined}
               onOpen={onOpen ? newWindow => onOpen(selected, { newWindow }) : undefined}
               onStop={onStop}
               stale={stale}

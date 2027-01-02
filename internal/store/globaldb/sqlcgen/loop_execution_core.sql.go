@@ -137,7 +137,7 @@ type GetLoopExecutionByIDRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -182,7 +182,7 @@ func (q *Queries) GetLoopExecutionByID(ctx context.Context, id string) (GetLoopE
 		&i.IdempotencyKey,
 		&i.Priority,
 		&i.MetadataJson,
-		&i.ResultJson,
+		&i.ResultJSON,
 		&i.Error,
 		&i.TokensUsed,
 		&i.QueuedAt,
@@ -702,7 +702,7 @@ type ListLoopExecutionsBySessionRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -753,7 +753,7 @@ func (q *Queries) ListLoopExecutionsBySession(ctx context.Context, sessionID sql
 			&i.IdempotencyKey,
 			&i.Priority,
 			&i.MetadataJson,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.Error,
 			&i.TokensUsed,
 			&i.QueuedAt,
@@ -815,7 +815,7 @@ type ListLoopRunExecutionsRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -866,7 +866,7 @@ func (q *Queries) ListLoopRunExecutions(ctx context.Context, loopRunID string) (
 			&i.IdempotencyKey,
 			&i.Priority,
 			&i.MetadataJson,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.Error,
 			&i.TokensUsed,
 			&i.QueuedAt,
@@ -928,7 +928,7 @@ type ListOpenLoopExecutionsRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -979,7 +979,7 @@ func (q *Queries) ListOpenLoopExecutions(ctx context.Context) ([]ListOpenLoopExe
 			&i.IdempotencyKey,
 			&i.Priority,
 			&i.MetadataJson,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.Error,
 			&i.TokensUsed,
 			&i.QueuedAt,
@@ -1050,7 +1050,7 @@ type ListSessionActiveExecutionLeasesRow struct {
 	IdempotencyKey       sql.NullString `json:"idempotency_key"`
 	Priority             string         `json:"priority"`
 	MetadataJson         sql.NullString `json:"metadata_json"`
-	ResultJson           sql.NullString `json:"result_json"`
+	ResultJSON           sql.NullString `json:"result_json"`
 	Error                sql.NullString `json:"error"`
 	TokensUsed           int64          `json:"tokens_used"`
 	QueuedAt             string         `json:"queued_at"`
@@ -1101,7 +1101,7 @@ func (q *Queries) ListSessionActiveExecutionLeases(ctx context.Context, arg List
 			&i.IdempotencyKey,
 			&i.Priority,
 			&i.MetadataJson,
-			&i.ResultJson,
+			&i.ResultJSON,
 			&i.Error,
 			&i.TokensUsed,
 			&i.QueuedAt,

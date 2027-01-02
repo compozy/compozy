@@ -211,6 +211,8 @@ func (c *daemonClient) doRequest(
 	)
 }
 
+type clientLanguageContextKey struct{}
+
 type clientAgentCredentialsContextKey struct{}
 
 func withClientAgentCredentials(ctx context.Context, credentials agentidentity.Credentials) context.Context {
@@ -334,6 +336,16 @@ func (c *daemonClient) doRequestWithReaderAndClient(
 		return nil, wrapCLIError("cli: build %s %s request", err, options.Method, options.Path)
 	}
 	req.Header.Set("User-Agent", defaultUserAgentName)
+	var language string
+	if value, ok := ctx.Value(clientLanguageContextKey{}).(string); ok {
+		language = value
+	}
+	if req.URL.Path == "/api/computers/placement" && usePortuguese() {
+		language = cliPortuguese
+	}
+	if language != "" {
+		req.Header.Set("Accept-Language", language)
+	}
 	maps.Copy(req.Header, options.Headers)
 	if options.ContentLength > 0 {
 		req.ContentLength = options.ContentLength

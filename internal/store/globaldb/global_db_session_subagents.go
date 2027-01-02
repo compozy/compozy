@@ -17,6 +17,25 @@ func (g *SessionRepo) ReserveSubagent(
 	ctx context.Context,
 	row *store.SessionSubagent,
 ) (out store.SessionSubagent, created bool, err error) {
+	return g.reserveSubagent(ctx, row, nil)
+}
+
+func (g *SessionRepo) ReserveRemoteSubagent(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	journal *store.SourceDelegation,
+) (store.SessionSubagent, bool, error) {
+	if journal == nil || journal.SubagentID != row.ID || journal.Attached != 1 || journal.DelegationID == "" {
+		return store.SessionSubagent{}, false, store.ErrDelegationConflict
+	}
+	return g.reserveSubagent(ctx, row, journal)
+}
+
+func (g *SessionRepo) reserveSubagent(
+	ctx context.Context,
+	row *store.SessionSubagent,
+	journal *store.SourceDelegation,
+) (out store.SessionSubagent, created bool, err error) {
 	// The defaults below fill the reserved row, so the caller's copy stays untouched.
 	reserved := *row
 	if reserved.CreatedAt.IsZero() {
@@ -53,6 +72,12 @@ func (g *SessionRepo) ReserveSubagent(
 			}
 			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(&reserved)); e != nil {
 				return e
+			}
+			if journal != nil {
+				n, err := q.InsertSourceDelegation(ctx, sqlcgen.InsertSourceDelegationParams(*journal))
+				if err := delegationWrite(n, err); err != nil {
+					return err
+				}
 			}
 			created = true
 			existing, e = q.GetSubagentByKey(ctx, key)
@@ -150,6 +175,24 @@ func (g *SessionRepo) UpdateProgress(ctx context.Context, id, progress string, a
 	})
 }
 
+// PublishLocalSubagentFiles changes only the return of the same settled delegation.
+func (g *SessionRepo) PublishLocalSubagentFiles(ctx context.Context, row *store.SessionSubagent, result string) error {
+	return g.executeWriteQuery(
+		ctx,
+		"publish local subagent files",
+		func(ctx context.Context, q *sqlcgen.Queries) error {
+			n, err := q.PublishLocalSubagentFiles(ctx, sqlcgen.PublishLocalSubagentFilesParams{
+				ID: row.ID, WorkspaceID: row.WorkspaceID, CreatedAt: store.FormatTimestamp(row.CreatedAt),
+				Status: row.Status, PreviousReturn: row.FileReturnJSON, FileReturnJson: result,
+			})
+			if err == nil && n != 1 {
+				return store.ErrSubagentNotFound
+			}
+			return err
+		},
+	)
+}
+
 func (g *SessionRepo) FinalizeSubagent(
 	ctx context.Context,
 	in store.SubagentFinalize,
@@ -168,6 +211,7 @@ func (g *SessionRepo) FinalizeSubagent(
 		n, e := q.FinalizeSubagent(
 			ctx,
 			sqlcgen.FinalizeSubagentParams{
+				FileReturnJson:  in.FileReturnJSON,
 				ID:              in.ID,
 				Status:          in.Status,
 				WorkState:       in.WorkState,

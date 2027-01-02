@@ -1,7 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
 import type { SessionCatalogPageResponse, SessionFolderPayload, SessionPayload } from "../types";
-import { isSubagentSession } from "./session-hierarchy";
+import { isRemoteSubagentSession, isSubagentSession } from "./session-hierarchy";
 import type { SessionListShelf } from "./session-list-shelf";
 import {
   buildSessionListShelfThreads,
@@ -77,9 +77,12 @@ export function sessionFolderId(session: SessionPayload): string | null {
   return folderId ? folderId : null;
 }
 
-/** Only root user sessions take a place of their own; subagents follow their parent. */
+/**
+ * Whether a session can have a pin, a folder and a manual position. A subagent follows its parent,
+ * but one whose parent runs on another computer is a root here.
+ */
 export function sessionHasOwnPlacement(session: SessionPayload): boolean {
-  return !isSubagentSession(session);
+  return !isSubagentSession(session) || isRemoteSubagentSession(session);
 }
 
 /** Threads on screen, in order: a collapsed folder hides its threads. */

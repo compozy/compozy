@@ -34,6 +34,7 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
             '',
             '',
             '', '', '', '', '', '', '',
+            '{"reason":"local_full","occupied":1,"limit":1}',
             '',
 			'sess-scan',
 			?,
@@ -130,6 +131,9 @@ func TestScanSessionInfoReadsStopFields(t *testing.T) {
 		}
 		if info.StopActor != "daemon" || info.StopSeq != 3 {
 			t.Fatalf("stop facts = %q, %d", info.StopActor, info.StopSeq)
+		}
+		if want := (store.ComputerPlacement{Reason: "local_full", Occupied: 1, Limit: 1}); info.ComputerPlacement != want {
+			t.Fatalf("info.ComputerPlacement = %+v, want %+v", info.ComputerPlacement, want)
 		}
 		if got, want := info.StopReason, store.StopTimeout; got != want {
 			t.Fatalf("info.StopReason = %q, want %q", got, want)
@@ -318,6 +322,7 @@ func TestScanSessionInfoHandlesNullStopReason(t *testing.T) {
             '',
             '', '', '', '', '', '', '',
             '',
+            '',
 			'sess-null',
 			?,
 			NULL,
@@ -452,6 +457,7 @@ func TestScanSessionInfoRejectsStallStateWithoutReason(t *testing.T) {
             '',
             '',
             '', '', '', '', '', '', '',
+            '',
             '',
 			'sess-invalid-stall',
 			?,

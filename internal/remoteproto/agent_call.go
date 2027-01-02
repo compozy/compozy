@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	DelegationProtocol = "delegation/1"
 	AgentReachProtocol = "agent_reach/1"
 	ReplyPollToolID    = "remote_replies.poll"
 	ReplyFindToolID    = "remote_replies.find"
@@ -150,6 +151,14 @@ type AgentCallBinding struct {
 }
 
 func SignAgentCall(key ed25519.PrivateKey, proof AgentCallProof) (string, error) {
+	return signComputerCall(key, proof, AgentReachProtocol)
+}
+
+func SignDelegation(key ed25519.PrivateKey, proof AgentCallProof) (string, error) {
+	return signComputerCall(key, proof, DelegationProtocol)
+}
+
+func signComputerCall(key ed25519.PrivateKey, proof AgentCallProof, protocol string) (string, error) {
 	if len(key) != ed25519.PrivateKeySize {
 		return "", ErrAgentCallInvalid
 	}
@@ -163,16 +172,16 @@ func SignAgentCall(key ed25519.PrivateKey, proof AgentCallProof) (string, error)
 	}
 	proof.Kid = kid
 	proof.ExpiresAt = proof.IssuedAt + agentCallSeconds
-	if !proof.valid() {
+	if !proof.valid(protocol) {
 		return "", ErrAgentCallInvalid
 	}
 	signer := Signer{kid: kid, key: key}
 	return signer.sign(agentCallType, proof)
 }
 
-func (p AgentCallProof) valid() bool {
+func (p AgentCallProof) valid(protocol string) bool {
 	digest, err := decodeBase64URL(p.CallDigest)
-	return err == nil && len(digest) == sha256.Size && p.Protocol == AgentReachProtocol &&
+	return err == nil && len(digest) == sha256.Size && p.Protocol == protocol &&
 		p.AccountID != "" && p.SourceComputerID != "" && p.TargetComputerID != "" && p.DeviceID != "" &&
 		p.ID != "" && len(p.ID) <= 128 && p.Kid != "" && p.IssuedAt > 0 && p.ExpiresAt > p.IssuedAt &&
 		p.ExpiresAt-p.IssuedAt == agentCallSeconds
@@ -191,6 +200,19 @@ type ParsedAgentCall struct {
 }
 
 func ParseAgentCall(token string, binding AgentCallBinding, now time.Time) (ParsedAgentCall, error) {
+	return parseComputerCall(token, binding, now, AgentReachProtocol)
+}
+
+func ParseDelegation(token string, binding AgentCallBinding, now time.Time) (ParsedAgentCall, error) {
+	return parseComputerCall(token, binding, now, DelegationProtocol)
+}
+
+func parseComputerCall(
+	token string,
+	binding AgentCallBinding,
+	now time.Time,
+	protocol string,
+) (ParsedAgentCall, error) {
 	if len(token) > maxProofSize {
 		return ParsedAgentCall{}, ErrAgentCallInvalid
 	}
@@ -200,7 +222,7 @@ func ParseAgentCall(token string, binding AgentCallBinding, now time.Time) (Pars
 		return ParsedAgentCall{}, ErrAgentCallInvalid
 	}
 	var p AgentCallProof
-	if err := json.Unmarshal(jws.body, &p, json.RejectUnknownMembers(true)); err != nil || !p.valid() ||
+	if err := json.Unmarshal(jws.body, &p, json.RejectUnknownMembers(true)); err != nil || !p.valid(protocol) ||
 		p.Kid != jws.header.Kid || p.AccountID != binding.AccountID || p.TargetComputerID != binding.TargetComputerID ||
 		p.DeviceID != binding.DeviceID || p.CallDigest != binding.CallDigest || !p.ValidAt(now) {
 		return ParsedAgentCall{}, ErrAgentCallInvalid

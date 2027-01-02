@@ -109,17 +109,11 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			s.recordCaseRefusal(ctx, req, id, resultErr)
 		}
 	}()
-	unlock := s.lock(req.Caller.SessionID)
-	if err := s.resolvePriorDelegation(ctx, &req); err != nil {
-		unlock()
-		return Subagent{}, err
-	}
-	fingerprint, err := subagentFingerprint(req)
+	parent, unlock, err := s.lockAdmission(ctx, req.Caller.SessionID, id)
 	if err != nil {
-		unlock()
 		return Subagent{}, err
 	}
-	existing, found, err := s.savedDelegation(ctx, req.Caller.WorkspaceID, id, fingerprint)
+	fingerprint, existing, found, err := s.priorReplay(ctx, &req, id)
 	if err != nil {
 		unlock()
 		return Subagent{}, err
@@ -138,11 +132,6 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return Subagent{}, err
 	}
-	depth, err := s.depth(ctx, req.Caller.SessionID)
-	if err != nil {
-		unlock()
-		return Subagent{}, err
-	}
 	defer admission.Track(s.workAdmission)()
 	if s.workAdmission != nil {
 		if err := s.workAdmission.Check(ctx); err != nil {
@@ -150,7 +139,15 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 			return Subagent{}, err
 		}
 	}
-	row, created, err := s.reserveDelegation(ctx, req, resolution.target, depth, fingerprint)
+	release, err := s.pinPrior(ctx, &req, snap.Info.ProfileID, id)
+	if err != nil {
+		unlock()
+		return Subagent{}, err
+	}
+	row, created, err := s.reserveWithFiles(ctx, &req, snap, &resolution, fingerprint, parent)
+	if err != nil || !created || row.RemoteJSON != "" {
+		release()
+	}
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrSubagentIdempotencyConflict) {
@@ -162,8 +159,11 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (re
 		unlock()
 		return s.replay(ctx, &row)
 	}
-	start := s.prepareDelegationStart(ctx, &req, snap.Info, &row, &resolution)
-	queued, err := s.scheduleSubagent(ctx, start, resolution.limit)
+	if row.RemoteJSON != "" {
+		unlock()
+		return s.acceptRemote(ctx, &req, &row)
+	}
+	start, queued, err := s.scheduleReservedDelegation(ctx, &req, snap.Info, &row, &resolution, release)
 	unlock()
 	if err != nil {
 		defer start.finish()
@@ -262,6 +262,9 @@ func (s *subagentService) startDelegation(
 	defer cancel()
 	if err := s.markFirstPromptAdmitted(settleCtx, id); err != nil {
 		return Subagent{}, err
+	}
+	if row.FilesJSON != "" {
+		s.removeFiles(settleCtx, row.ID, false)
 	}
 	if err := s.OnChildSettled(settleCtx, child); err != nil {
 		return Subagent{}, err
@@ -397,16 +400,30 @@ func (s *subagentService) wait(
 	defer cancel()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+	var endLocalWait func()
+	defer func() {
+		if endLocalWait != nil {
+			endLocalWait()
+		}
+	}()
 	for {
 		current, err := s.Get(ctx, row.WorkspaceID, row.ID)
 		if err != nil {
 			return Subagent{}, err
 		}
+		var yield bool
+		if endLocalWait == nil {
+			yield, endLocalWait = s.waitForFallback(row, &current)
+		}
+		if yield {
+			if err := s.UpgradeWakePolicy(ctx, row.ID); err != nil {
+				return Subagent{}, err
+			}
+			return s.Get(ctx, row.WorkspaceID, row.ID)
+		}
 		if store.IsSubagentStatusTerminal(current.Status) || current.Delivery == store.SubagentDeliveryDisposed ||
 			current.Delivery == "held" {
-			if current.Status == store.SubagentStatusInterrupted && current.ChildSessionID == nil &&
-				current.Result == nil && current.WakePolicy == store.SubagentWakePolicySettledOnly &&
-				current.Delivery == store.SubagentDeliveryPending {
+			if acknowledgeWaitResult(&current) {
 				return s.Status(ctx, SubagentCaller{
 					WorkspaceID: row.WorkspaceID, SessionID: row.ParentSessionID, TurnID: row.ParentTurnID,
 				}, row.ID)
@@ -433,13 +450,12 @@ func (s *subagentService) wait(
 	}
 }
 
-func (s *subagentService) reserveDelegation(
-	ctx context.Context,
+func (s *subagentService) delegationRow(
 	req SubagentRequest,
 	target SubagentTarget,
 	depth int,
 	fingerprint string,
-) (store.SessionSubagent, bool, error) {
+) *store.SessionSubagent {
 	id := subagentID(req.Caller.SessionID, req.IdempotencyKey)
 	now := s.now().UTC()
 	policyName := store.SubagentWakePolicyAlways
@@ -448,6 +464,7 @@ func (s *subagentService) reserveDelegation(
 	}
 	taskChars := int32(utf8.RuneCountInString(req.Task)) //nolint:gosec // a task is far below 2^31 runes
 	row := store.SessionSubagent{
+		FilesJSON: req.fileManifest, FileReturnJSON: pendingFileReturn(&req),
 		SignalKeys: req.SignalKeys, PriorSubagentID: req.PriorSubagentID,
 		Isolation: req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,
@@ -459,5 +476,8 @@ func (s *subagentService) reserveDelegation(
 		Status: store.SubagentStatusQueued, WorkState: store.SubagentWorkStateWorking,
 		WakePolicy: policyName, Delivery: store.SubagentDeliveryNone, CreatedAt: now, UpdatedAt: now,
 	}
-	return s.store.ReserveSubagent(ctx, &row)
+	if req.Computer == "local" {
+		row.PlacementJSON = `{"reason":"named"}`
+	}
+	return &row
 }

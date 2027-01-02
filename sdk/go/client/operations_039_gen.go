@@ -11,6 +11,26 @@ import (
 	"strings"
 )
 
+// PauseLoopNode Pause one Loop node
+func (c *Client) PauseLoopNode(ctx context.Context, params PauseLoopNodeParams, body LoopNodePauseRequest) (*LoopMutationResponse, error) {
+	path := "/api/workspaces/{workspace_id}/loop-runs/{run_id}/nodes/{node_id}/pause"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{run_id}", url.PathEscape(params.RunID))
+	path = strings.ReplaceAll(path, "{node_id}", url.PathEscape(params.NodeID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out LoopMutationResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PauseLoopRunParams carries the path, query, and header parameters.
 type PauseLoopRunParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -300,9 +320,26 @@ func (c *Client) PrepareWorktreeExitPlan(ctx context.Context, params PrepareWork
 	return &out, nil
 }
 
-// PreviewComputerPlacement Resolve Auto placement for a project
+// PreviewComputerPlacementParams carries the path, query, and header parameters.
+type PreviewComputerPlacementParams struct {
+	Profile *string `url:"profile"`
+}
+
+// PreviewComputerPlacement previews a session in the current profile.
 func (c *Client) PreviewComputerPlacement(ctx context.Context, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
+	return c.PreviewComputerPlacementWithParams(ctx, PreviewComputerPlacementParams{}, body)
+}
+
+// PreviewComputerPlacementWithParams Resolve Auto placement for a project
+func (c *Client) PreviewComputerPlacementWithParams(ctx context.Context, params PreviewComputerPlacementParams, body ComputerPlacementRequest) (*ComputerPlacementResponse, error) {
 	path := "/api/computers/placement"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
 	var out ComputerPlacementResponse
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
 		return nil, err
@@ -408,40 +445,4 @@ func (c *Client) PreviewSessionDerive(ctx context.Context, params PreviewSession
 		return nil, err
 	}
 	return &out, nil
-}
-
-// PreviewSessionRewindParams carries the path, query, and header parameters.
-type PreviewSessionRewindParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// PreviewSessionRewind Preview discarded messages. Only the file plan and recovery details require files:read.
-func (c *Client) PreviewSessionRewind(ctx context.Context, params PreviewSessionRewindParams, body SessionRewindPreviewRequest) (*SessionRewindPreviewResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/rewind/preview"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionRewindPreviewResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PreviewSessionSearchParams carries the path, query, and header parameters.
-type PreviewSessionSearchParams struct {
-	SessionID   string    `url:"session_id"`
-	Sequence    *int64    `url:"sequence"`
-	Q           *string   `url:"q"`
-	From        *[]string `url:"from"`
-	Profile     *string   `url:"profile"`
-	AllProfiles *bool     `url:"all_profiles"`
 }

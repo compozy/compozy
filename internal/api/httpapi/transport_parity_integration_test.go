@@ -44,6 +44,36 @@ const (
 	transportOverrideProvider  = "qa-transport-override"
 )
 
+func TestSessionPlacementTransportParity(t *testing.T) {
+	t.Parallel()
+	h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{})
+	p := autonomyParity{t, h}
+	const fields = `"workspace":"missing","agent_name":"coder",` +
+		`"placement_runtime":{"provider":"test"},"new_worktree":{"name":"topic"}`
+	const preview = "{" + fields + "}"
+	const create = `{"computer":"auto",` + fields + "}"
+	p.both(
+		http.MethodPost,
+		"/api/computers/placement",
+		preview,
+		nil,
+		http.StatusConflict,
+		"no_eligible_computer",
+		"load_balancing_disabled",
+		"Load balancing is off.",
+	)
+	p.both(
+		http.MethodPost,
+		"/api/sessions",
+		create,
+		nil,
+		http.StatusConflict,
+		"no_eligible_computer",
+		"load_balancing_disabled",
+		"Load balancing is off.",
+	)
+}
+
 func TestRoutineSuggestionTransportParity(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

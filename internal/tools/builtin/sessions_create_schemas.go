@@ -4,6 +4,7 @@ var sessionCreateInputSchema = `{
 	"type":"object",
 	"required":["agent"],
 	"properties":{
+		"computer":{"type":"string","minLength":1,"description":"Use auto, local, a computer name or an ID."},
 		"workspace":{"type":"string"},
 		"agent":` + agentNameInputSchema + `,
 		"name":{"type":"string"},

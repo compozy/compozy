@@ -228,6 +228,24 @@ type MovePrerequisites struct {
 	FetchError   string
 }
 
+// originFetch applies the same transport restrictions and time limit to move and Auto fetches.
+func (s *Service) originFetch(ctx context.Context, git moveGit) (moveGit, []string, string, error) {
+	origin, err := s.MoveOrigin(ctx, git.path)
+	if err != nil {
+		return moveGit{}, nil, "", err
+	}
+	git.options.protocols, err = moveOriginProtocols(origin, s.allowMoveLoopbackHTTP)
+	if err != nil {
+		return moveGit{}, nil, "", err
+	}
+	git.options.timeout = moveOriginTimeout
+	args := []string{"fetch", "--no-recurse-submodules"}
+	if strings.HasPrefix(origin, "http://") {
+		args = append([]string{"-c", "http.followRedirects=false"}, args...)
+	}
+	return git, args, origin, nil
+}
+
 // CheckMovePrerequisites checks the target object store even when origin is offline.
 func (s *Service) CheckMovePrerequisites(
 	ctx context.Context, ws Workspace, candidates []string,
@@ -236,21 +254,12 @@ func (s *Service) CheckMovePrerequisites(
 	if err != nil {
 		return MovePrerequisites{}, err
 	}
-	origin, err := s.MoveOrigin(ctx, ws.Root)
-	if err != nil {
-		return MovePrerequisites{}, err
-	}
-	git.options.protocols, err = moveOriginProtocols(origin, s.allowMoveLoopbackHTTP)
+	fetch, args, _, err := s.originFetch(ctx, git)
 	if err != nil {
 		return MovePrerequisites{}, err
 	}
 	result := MovePrerequisites{Fetch: "ok", KnownCommits: []string{}}
-	fetch := git
-	fetch.options.timeout = moveOriginTimeout
-	args := []string{"fetch", "--no-recurse-submodules", "origin"}
-	if strings.HasPrefix(origin, "http://") {
-		args = append([]string{"-c", "http.followRedirects=false"}, args...)
-	}
+	args = append(args, originRemote)
 	if err := fetch.command(ctx, args...); err != nil {
 		if ctx.Err() != nil {
 			return MovePrerequisites{}, errors.Join(ctx.Err(), err)

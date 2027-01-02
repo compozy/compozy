@@ -18,7 +18,7 @@ overlaps: RT-subagent-delegate; RT-subagent-restart; ET-web-subagent-card; RT-se
 
 Spec: `.compozy/tasks/agent-collaboration/_spec.md`, Business Rules 10–16. Canonical automated
 owners: session subagent suite, daemon subagent integration suite and worktree real-Git suite.
-This packet does not authorize QA labs; the controller owns the scenario walk after integration.
+Keep **Use other computers for subagents** off for this local scenario. For remote results, see [Computer distribution](RT-computer-distribution.md).
 
 1. Commit a starting point, leave a separate uncommitted file, and delegate two tasks with the same
    title and `isolation: worktree`. Confirm distinct branches and checkouts at the caller HEAD;
@@ -50,3 +50,12 @@ This packet does not authorize QA labs; the controller owns the scenario walk af
    committed change and excludes the uncommitted file. Repeat with an explicit base pointing to
    the original starting commit and confirm that base wins. Repeat with a prior shared subagent
    and an omitted base and confirm the new checkout starts at the caller's HEAD.
+
+8. Commit an ignore rule for `reports/`. Send `files: ["reports/input"]` and `return_files: ["reports/output"]` with worktree isolation.
+   Change the source during the queue. Confirm that setup cannot see the input and the child receives the original bytes.
+9. Change the input in the child. Create the requested report and a dummy `.env.local` under the output folder.
+   Compare `file_return` in the hook, status, CLI, HTTP and UDS. Expect two returned files and one credential exclusion.
+   Confirm that the parent checkout stays unchanged. Delete the subagent and confirm that the return folder disappears.
+10. Restart while another request waits. Confirm one parent wake, status `failed`, error `delegation interrupted` and removal of `in`.
+11. Request 65 input paths, then 501 regular files, then more than 50 MiB. Expect refusal before the child starts.
+12. Exceed the size limit in the requested output. Confirm `file_return.state = too_large`. The output stays in the worktree.

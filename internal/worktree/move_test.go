@@ -806,6 +806,85 @@ func TestMoveBundlePrerequisites(t *testing.T) {
 	)
 }
 
+func (f moveFixture) placementOrigin(name string) *httptest.Server {
+	f.t.Helper()
+	remote := filepath.Join(f.root, name+".git")
+	f.git(f.root, "clone", "--bare", "--no-local", f.source, remote)
+	f.git(remote, "update-server-info")
+	path := "/fixtures/" + name + ".git"
+	server := httptest.NewServer(http.StripPrefix(path, http.FileServer(http.Dir(remote))))
+	f.t.Cleanup(server.Close)
+	f.git(f.target, "remote", "set-url", "origin", server.URL+path)
+	return server
+}
+
+func TestPlacementBase(t *testing.T) {
+	t.Parallel()
+	const original = "original"
+	t.Run("Should ignore the previous origin when the new origin is offline [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "-m", "main")
+		first := f.placementOrigin(original)
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		old, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+		if err != nil || warning || old != f.git(f.source, "rev-parse", "HEAD") {
+			t.Fatalf("first origin: commit %s, warning %t, error %v", old, warning, err)
+		}
+		first.Close()
+		f.git(f.source, "commit", "--allow-empty", "-m", "second origin")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		second := f.placementOrigin("replacement")
+		f.git(f.target, "fetch", "origin")
+		f.git(f.target, "remote", "set-head", "origin", "main")
+		second.Close()
+		got, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+		if err != nil || !warning || got != want || got == old {
+			t.Fatalf("second origin: commit %s, want %s, warning %t, error %v", got, want, warning, err)
+		}
+	})
+	t.Run("Should fetch the advertised HEAD without changing the old default ref [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "main")
+		f.git(f.source, "branch", "-m", "develop")
+		f.git(f.source, "commit", "--allow-empty", "-m", "new default")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		server := f.placementOrigin(original)
+		f.git(f.target, "config", "remote.origin.followRemoteHEAD", "never")
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		for _, offline := range []bool{false, true} {
+			if offline {
+				server.Close()
+			}
+			sha, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+			if err != nil || sha != want || warning != offline {
+				t.Fatalf("offline %t: commit %s, warning %t, error %v", offline, sha, warning, err)
+			}
+			checkMoveEqual(t, f.git(f.target, "symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main")
+		}
+	})
+	t.Run("Should pin the latest default branch and retain it after a failed fetch [IT-003]", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		f.git(f.source, "branch", "-m", "main")
+		f.git(f.source, "commit", "--allow-empty", "-m", "new default branch commit")
+		want := f.git(f.source, "rev-parse", "HEAD")
+		server := f.placementOrigin(original)
+		service := f.service(f.runner, config.DefaultWorktreesConfig(), WithMoveLoopbackHTTPForTests())
+		for _, offline := range []bool{false, true} {
+			if offline {
+				server.Close()
+				f.git(f.target, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+			}
+			sha, warning, err := service.PlacementBase(t.Context(), f.ws.ID, testWorktreeProfileID)
+			if err != nil || warning != offline || sha != want {
+				t.Fatalf("offline %t: commit %s, warning %t, error %v", offline, sha, warning, err)
+			}
+		}
+	})
+}
+
 func TestMoveRawBytes(t *testing.T) {
 	t.Parallel()
 	t.Run("Should preserve CRLF and staged and unstaged filter bytes across Git settings", func(t *testing.T) {
@@ -860,6 +939,31 @@ func TestMoveRawBytes(t *testing.T) {
 
 func TestMoveDeferredSetup(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a command added after checkout below full access (UT-022)", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		settings := config.DefaultWorktreesConfig()
+		s := f.service(f.runner, settings)
+		ctx := t.Context()
+		head := f.git(f.target, "rev-parse", "HEAD")
+		item, err := s.CreateSubagentWorktree(
+			ctx,
+			f.ws.ID,
+			head,
+			CreateOptions{ProfileID: testWorktreeProfileID, Name: "limited"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings.SetupCommand = "echo started > setup.log"
+		s.Reconfigure(settings, f.ws.WorktreesRoot)
+		if err := s.RunDelegationSetup(ctx, f.ws.ID, item.ID, false, nil); err == nil {
+			t.Fatal("setup accepted")
+		}
+		if _, err := os.Stat(filepath.Join(item.Path, "setup.log")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("setup ran: %v", err)
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		fails bool

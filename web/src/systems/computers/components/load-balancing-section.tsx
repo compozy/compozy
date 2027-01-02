@@ -1,8 +1,9 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
-import { NativeSelect, NativeSelectOption, Switch } from "@compozy/ui";
+import { Switch } from "@compozy/ui";
 
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import { SettingRow } from "@/systems/settings/components/setting-row";
 import { SettingsAdvancedFold } from "@/systems/settings/components/settings-advanced-fold";
 
@@ -12,18 +13,26 @@ import {
   type LoadBalancingWeight,
   type LocalComputerFixture,
 } from "../lib/remote-computers-types";
-import { ComputerLoadMeter } from "./computer-load-meter";
-import { ComputerPlatformIcon } from "./computer-platform-icon";
+import type { HostLimitsResponse, HostResourcesResponse } from "../types";
+import { LoadBalancingRow } from "./load-balancing-row";
 
 export interface LoadBalancingSectionProps {
   local: LocalComputerFixture;
   computers: readonly ComputerFixture[];
+  /** The last answer of each computer that answers now. */
+  hostResources: ReadonlyMap<ComputerId, HostResourcesResponse>;
+  automaticLimits: ReadonlyMap<ComputerId, HostLimitsResponse>;
   enabled: boolean;
+  /** Subagents with their own worktree can use the computers below. Applies only while `enabled`. */
+  distributeSubagents: boolean;
   defaultOpen?: boolean;
   isPending?: boolean;
   onToggleEnabled: (next: boolean) => void;
+  onToggleDistributeSubagents: (next: boolean) => void;
   onChangeLocalWeight: (weight: LoadBalancingWeight) => void;
   onChangeComputerWeight: (computerId: string, weight: LoadBalancingWeight) => void;
+  /** Receives 0 for the calculated limit. */
+  onChangeAutomaticLimit: (computerId: ComputerId, limit: number) => void;
 }
 
 function foldedSummaryText(
@@ -55,31 +64,40 @@ function foldedSummaryText(
 /**
  * Block 4 of Settings → Computers (`_uiux.md` U1, US-015):
  * Folded optional section shown only with at least 2 connected computers (including this computer
- * when local execution is on), carrying a live summary when collapsed and per-computer
- * `ComputerLoadMeter` + Prefer / Normal / Less often / Manual only selects inside.
+ * when local execution is on), carrying a live summary when collapsed. Each linked computer has a
+ * row with its agents, load, preference and automatic limit, also while it is offline.
  */
 export function LoadBalancingSection({
   local,
   computers,
+  hostResources,
+  automaticLimits,
   enabled,
+  distributeSubagents,
   defaultOpen = false,
   isPending = false,
   onToggleEnabled,
+  onToggleDistributeSubagents,
   onChangeLocalWeight,
   onChangeComputerWeight,
+  onChangeAutomaticLimit,
 }: LoadBalancingSectionProps) {
   const locale = useLocale();
 
-  const connected = computers.filter(
+  const linked = computers.filter(
     computer =>
-      computer.enabled && (computer.status === "connected" || computer.status === "needs_attention")
+      computer.enabled && computer.status !== "needs_pro" && computer.status !== "disabled"
   );
-  const connectedTotal = connected.length + (local.localRunAgents ? 1 : 0);
+  const connectedRemotes = linked.filter(
+    computer => computer.status === "connected" || computer.status === "needs_attention"
+  );
+  const connectedTotal = connectedRemotes.length + (local.localRunAgents ? 1 : 0);
 
   if (connectedTotal < 2 && !enabled) return null;
 
   const options = loadBalancingWeightOptions(locale);
-  const summary = foldedSummaryText(enabled, local, connected, options, locale);
+  const summary = foldedSummaryText(enabled, local, linked, options, locale);
+  const rows = local.localRunAgents ? [local, ...linked] : linked;
 
   return (
     <SettingsAdvancedFold
@@ -111,89 +129,37 @@ export function LoadBalancingSection({
           label={m.computers_enable_load_balancing({}, { locale })}
         />
 
-        {local.localRunAgents ? (
+        {enabled ? (
           <SettingRow
             control={
-              <div className="flex items-center gap-3">
-                <ComputerLoadMeter computerName={local.name} load={local.load} />
-                <NativeSelect
-                  aria-label={m.computers_load_balancing_preference_for_name(
-                    { name: local.name },
-                    { locale }
-                  )}
-                  data-testid="load-balancing-weight-local"
-                  disabled={!enabled || isPending}
-                  onChange={event =>
-                    onChangeLocalWeight(Number(event.target.value) as LoadBalancingWeight)
-                  }
-                  size="sm"
-                  value={String(local.loadBalancingWeight)}
-                >
-                  {options.map(option => (
-                    <NativeSelectOption key={option.value} value={String(option.value)}>
-                      {option.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </div>
+              <Switch
+                aria-label={m.computers_use_other_computers_for_subagents({}, { locale })}
+                checked={distributeSubagents}
+                disabled={isPending}
+                onCheckedChange={checked => onToggleDistributeSubagents(checked)}
+              />
             }
-            description={m.computers_this_computer({}, { locale })}
-            label={
-              <span className="inline-flex items-center gap-2">
-                <ComputerPlatformIcon
-                  iconKind={local.iconKind}
-                  platform={local.platform}
-                  size="xs"
-                  tone="muted"
-                />
-                <span>{local.name}</span>
-              </span>
-            }
+            description={m.computers_subagents_with_their_own_worktree_can_run_below(
+              {},
+              { locale }
+            )}
+            label={m.computers_use_other_computers_for_subagents({}, { locale })}
           />
         ) : null}
 
-        {connected.map(computer => (
-          <SettingRow
-            control={
-              <div className="flex items-center gap-3">
-                <ComputerLoadMeter computerName={computer.name} load={computer.load} />
-                <NativeSelect
-                  aria-label={m.computers_load_balancing_preference_for_name(
-                    { name: computer.name },
-                    { locale }
-                  )}
-                  data-testid={`load-balancing-weight-${computer.id}`}
-                  disabled={!enabled || isPending}
-                  onChange={event =>
-                    onChangeComputerWeight(
-                      computer.id,
-                      Number(event.target.value) as LoadBalancingWeight
-                    )
-                  }
-                  size="sm"
-                  value={String(computer.loadBalancingWeight)}
-                >
-                  {options.map(option => (
-                    <NativeSelectOption key={option.value} value={String(option.value)}>
-                      {option.label}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              </div>
-            }
-            description={computer.routeInUse?.label ?? m.computers_connected({}, { locale })}
+        {rows.map(computer => (
+          <LoadBalancingRow
+            computer={computer}
+            disabled={!enabled || isPending}
             key={computer.id}
-            label={
-              <span className="inline-flex items-center gap-2">
-                <ComputerPlatformIcon
-                  iconKind={computer.iconKind}
-                  platform={computer.platform}
-                  size="xs"
-                  tone="muted"
-                />
-                <span>{computer.name}</span>
-              </span>
+            limits={enabled ? automaticLimits.get(computer.id) : undefined}
+            onChangeLimit={limit => onChangeAutomaticLimit(computer.id, limit)}
+            onChangeWeight={weight =>
+              computer.id === LOCAL_COMPUTER_ID
+                ? onChangeLocalWeight(weight)
+                : onChangeComputerWeight(computer.id, weight)
             }
+            sample={hostResources.get(computer.id)}
           />
         ))}
       </div>

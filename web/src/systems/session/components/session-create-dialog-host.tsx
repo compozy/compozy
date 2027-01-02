@@ -55,16 +55,17 @@ export function SessionCreateDialogHost({
       notice={
         <RunOnNotices
           autoCandidates={sessionCreate.autoCandidates}
+          autoError={sessionCreate.autoError}
           autoNoEligible={sessionCreate.autoNoEligible}
-          autoNoEligibleReason={sessionCreate.autoNoEligibleReason}
+          autoReason={sessionCreate.autoResolution?.reason}
           isReconnectingOffline={
             sessionCreate.offlineComputer !== null &&
             sessionCreate.reconnectingComputerIds.includes(sessionCreate.offlineComputer.id)
           }
           localExecutionBlocked={sessionCreate.localExecutionBlocked}
           offlineComputer={sessionCreate.offlineComputer}
+          onAddProject={sessionCreate.onAddProject}
           onReconnectOffline={sessionCreate.onReconnectComputer}
-          projectName={sessionCreate.destinationLabel}
         />
       }
       onAgentChange={sessionCreate.onAgentChange}
