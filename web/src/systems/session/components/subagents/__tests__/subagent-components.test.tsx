@@ -1147,6 +1147,12 @@ describe("Failure of a subagent on another computer", () => {
       "pt-BR",
       "Dois arquivos têm o mesmo destino na worktree.",
     ],
+    [
+      "a denied spawn hook in Portuguese",
+      { code: "spawn_hook_denied" },
+      "pt-BR",
+      "Um hook de spawn em studio recusou este subagente.",
+    ],
     ["an unknown code", { code: "later_code", name: "qa-report" }, "en", DAEMON_TEXT],
     ["no code", undefined, "en", DAEMON_TEXT],
   ])("Should show the same text in the four places for %s", (_, failure, locale, text) => {
