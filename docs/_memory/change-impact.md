@@ -42,8 +42,16 @@
   New commands include `service stop`, `daemon restarts`, `terminal run-again` and `terminal restartable`.
   `session continue-interrupted` accepts a session ID or `--restart` with the newest report ID.
   Use `terminal exec --restartable` with optional `--ready-port` or `--ready-pattern`. Use `terminal list --state exited` for ended records.
-- **Hooks and extensions.** System interruptions use the existing shutdown classification. No new hook, manifest permission or MCP sidecar.
+- **Hooks and extensions.** OpenAPI and the Go and TypeScript SDKs include the asynchronous, observe-only event `daemon.restart_settled`.
+  All active profiles must share the hook. Project hooks cannot receive the event. The event accepts no matcher fields.
+  The payload gives the time, restart ID, kind and totals across profiles for this restart. It excludes earlier interruptions and surviving processes.
+  The counts are `continued`, `relaunched`, `reopened`, `ended`, `needs_you` and `pending`. The payload omits session names, commands, paths and output.
+  An empty first start produces no event. A restart without work gives zero counts.
+  The daemon sends the event at most once after it saves the first notice decision. A crash before dispatch can prevent delivery.
+  System interruptions use the existing shutdown classification. No new manifest permission or MCP sidecar applies.
   Host API session reads and notifications expose `restart` without the missing path. Swarm distinguishes quiet members from refusals and reports the reason to the lead.
+- **Diagnostics.** `compozy doctor --only daemon` reports `daemon_restart_paused` only during a paused boot. It directs the operator to **Continue** in the report.
+  The daemon logs restart totals, live terminals and time to readiness. Warnings identify refused continuations, failed automatic starts and unsaved output without command text.
 - **Config.** Home-only `daemon.restart.ask_after` requires a restart. It defaults to one hour and accepts five minutes through 24 hours.
   Live `terminal.save_output` and `terminal.relaunch` default to true. Settings preserve omitted values. `session.restart.auto_continue` still controls automatic continuation.
 - **State and compatibility (SD-013).** Global migration `00293` adds command, directory and turn context to monitors.
@@ -60,8 +68,8 @@
   The report says **The system stopped CompozyOS** for a system signal and **Restarted** for a system stop without a known cause.
   Web and desktop show impact and the menubar wait. An older linked daemon offers only the immediate action. App-only updates skip the dialog.
   The phone shows the interruption and accepts answers or a new message. It has no **Continue** or question **Cancel** action.
-- **Docs and skill.** Both locales cover daemon operations, CLI, settings, sessions, monitors, scheduling, Swarm, Terminal and phone behavior.
-  `skills/compozy/` covers scoped reads, recovery, questions, watches and safe command repetition.
+- **Docs and skill.** Both locales cover daemon operations, hooks, CLI, settings, sessions, monitors, scheduling, Swarm, Terminal and phone behavior.
+  `skills/compozy/` covers scoped reads, recovery, hook delivery, pause diagnostics, questions, watches and safe command repetition.
 - **Limits.** External side effects can precede a lost result. Redaction is best effort. A crash can lose output.
   An unmarked command can start without a record if reservation fails. A remote agent cannot authorize automatic starts.
   A provider command change can block continuation. Work without an admitted turn can wait through a crash-loop pause without a report item.
