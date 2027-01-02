@@ -382,7 +382,7 @@ type blockedStartSave struct {
 }
 
 func (b *blockedStartSave) SaveTargetDelegation(ctx context.Context, old, next *store.TargetDelegation) error {
-	if old.RequestJSON == "" && next.RequestJSON != "" {
+	if old.Phase == reserved && next.Phase == starting {
 		close(b.blocked)
 		select {
 		case <-ctx.Done():
@@ -413,6 +413,8 @@ func lateStartAfterRevocation(t *testing.T) {
 	select {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	case err := <-done:
+		t.Fatalf("start ended before the journal write: %v", err)
 	case <-gate.blocked:
 	}
 	s.Client = sendFunc(func(ctx context.Context, _, op string, c *Call, path string) (Answer, error) {
@@ -570,6 +572,55 @@ func unusableOrigins(t *testing.T) {
 
 func TestDurableRemoteStop(t *testing.T) {
 	t.Parallel()
+	t.Run("Should commit a stop before an interrupted sender returns (UT-046)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		row, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := loadSend(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		admitted := make(chan struct{})
+		resume := make(chan struct{})
+		s.Client = sendFunc(func(send context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+			if op != start {
+				return Answer{}, errInvalid
+			}
+			close(admitted)
+			select {
+			case <-resume:
+				return Answer{}, send.Err()
+			case <-ctx.Done():
+				return Answer{}, ctx.Err()
+			}
+		})
+		result := make(chan error, 1)
+		go func() { _, err := s.sendStart(ctx, e); result <- err }()
+		select {
+		case <-admitted:
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		if err := s.Cancel(ctx, "sub", "stop"); err != nil {
+			t.Fatal(err)
+		}
+		current, err := db.AttachedDelegation(ctx, "sub")
+		if err != nil || current.CancelRequestedAt == "" {
+			t.Fatalf("stop not stored: %+v %v", current, err)
+		}
+		close(resume)
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("sender: %v", err)
+		}
+		if _, err := s.sendStart(ctx, e); !errors.Is(err, store.ErrDelegationConflict) {
+			t.Fatalf("stale intent: %v", err)
+		}
+	})
 	t.Run("Should retain a stop offline and preserve an earlier result (UT-020)", func(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, running)
