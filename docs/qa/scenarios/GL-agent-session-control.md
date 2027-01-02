@@ -55,6 +55,9 @@ Targeted verification and limits are recorded in [the issue #1015 report](../rep
 
 ## Linked Goals from the main chat
 
+Create an always-on instance with a new main session. Keep the scheduler active.
+Confirm that the linked session receives a `goal-work` prompt at start, after restart and after replacement.
+
 1. Start a Goal from a Git project with `compozy session goal set <main> "Review billing" --request-id billing-1`.
 2. Send another message to the main chat. Confirm that the agent answers while the Goal runs.
 3. Read status through HTTP, UDS, the CLI and `compozy__goal_control`. Compare `goal_session_id`, `instance_id`, `worktree_id`, `branch` and `link_state`.
@@ -67,3 +70,5 @@ Targeted verification and limits are recorded in [the issue #1015 report](../rep
 10. Repeat the start outside Git. Verify `shared_folder: true`. Archive the instance and verify that the Goal stops.
 11. Try separate starts with a paused agent and an exhausted budget. Expect `instance_paused` and `instance_budget_exhausted`, respectively.
 12. Verify that a check-in cannot start a Goal.
+13. Start a Goal in an ordinary child session. Verify that the instance and creator limits still apply.
+14. Remove an allowed tool from the agent definition. Verify that the next binding fails with `continuous_binding_mismatch` before another prompt.

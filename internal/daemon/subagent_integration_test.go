@@ -47,6 +47,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -7081,9 +7082,8 @@ type linkedGoalDaemon struct {
 	root      string
 }
 
-func newLinkedGoalDaemon(t *testing.T, git bool) *linkedGoalDaemon {
+func bootLinkedGoalDaemon(t *testing.T) (*linkedGoalDaemon, string) {
 	t.Helper()
-	ctx := t.Context()
 	f := &linkedGoalDaemon{}
 	var ws string
 	f.d, f.manager, ws = newSubagentDaemonWithSetup(t, linkedGoalDefaults, "", func(d *Daemon) {
@@ -7096,6 +7096,13 @@ func newLinkedGoalDaemon(t *testing.T, git bool) *linkedGoalDaemon {
 		}
 	})
 	f.db = f.d.registry.(*globaldb.GlobalDB)
+	return f, ws
+}
+
+func newLinkedGoalDaemon(t *testing.T, git bool) *linkedGoalDaemon {
+	t.Helper()
+	ctx := t.Context()
+	f, ws := bootLinkedGoalDaemon(t)
 	if _, err := f.db.SetSchedulerPaused(ctx, "operator", "observe Goal transitions"); err != nil {
 		t.Fatal(err)
 	}
@@ -7250,6 +7257,51 @@ func (f *linkedGoalDaemon) start(t *testing.T, ingress, key string) error {
 
 // IT-013: the instance owns control after rotation. The old main no longer owns delivery.
 func TestLinkedGoalLifecycleIntegration(t *testing.T) {
+	t.Run("Should send Goal work to the linked session of a new instance", func(t *testing.T) {
+		t.Parallel()
+		f, ws := bootLinkedGoalDaemon(t)
+		ctx := t.Context()
+		instance, created, err := f.instances.Service.Create(ctx, agentinstance.CreateRequest{
+			Agent: "subagent-test", Workspace: ws, Profile: store.DefaultProfileID,
+			Actor: workspaceaccess.ActorRef{Kind: workspaceaccess.ActorHuman, Operator: true,
+				ProfileID: store.DefaultProfileID, WorkspaceID: ws},
+		})
+		if err != nil || !created || instance.MainSessionID == "" {
+			t.Fatalf("create instance: created=%t, main=%q, error=%v", created, instance.MainSessionID, err)
+		}
+		f.instance = instance
+		if err := f.start(t, "chat", "linked-worker"); err != nil {
+			t.Fatal(err)
+		}
+		snapshot := f.command(t, session.GoalCommand{Verb: "status"}).Snapshot
+		if snapshot == nil || snapshot.GoalSessionID == "" || snapshot.GoalSessionID == instance.MainSessionID {
+			t.Fatalf("expected a separate Goal session, got %+v", snapshot)
+		}
+		identity, err := f.db.GetSessionCreationIdentity(ctx, snapshot.GoalSessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile, err := f.db.GetSessionCreationProfile(ctx, identity.CreationProfileRef)
+		if err != nil || len(profile.AgentTools) == 0 || len(profile.AllowedTools) != 0 {
+			t.Fatalf("expected instance tools without an override, got %d tools and %d overrides, error = %v",
+				len(profile.AgentTools), len(profile.AllowedTools), err)
+		}
+		waitForRuntimeCondition(t, "linked session receives the Goal work prompt", 20*time.Second, func() bool {
+			events, err := f.manager.Events(ctx, snapshot.GoalSessionID,
+				store.EventQuery{Type: acp.EventTypeAgentMessage, Limit: 100})
+			if err != nil {
+				return false
+			}
+			for _, event := range events {
+				if strings.Contains(event.Content, linkedGoalWorkReply) {
+					return true
+				}
+			}
+			return false
+		})
+		f.command(t, session.GoalCommand{Verb: "stop"})
+	})
+
 	// IT-013: fail after session creation, before the run. The reservation must remain controllable.
 	for _, verb := range []string{"stop", "clear"} {
 		t.Run("Should "+verb+" the reservation before activation", func(t *testing.T) {
@@ -7454,7 +7506,10 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 	})
 }
 
-const linkedGoalWorkerModel = "goal-test-worker"
+const (
+	linkedGoalWorkerModel = "goal-test-worker"
+	linkedGoalWorkReply   = "The linked worker received the Goal."
+)
 
 func linkedGoalDefaults(cfg *compozyconfig.Config) {
 	// The first chat command needs a worker model before the main session binds to ACP.
@@ -7485,9 +7540,12 @@ func configureLinkedGoalFixture(t *testing.T, d *Daemon) {
 		agent.Turns = append([]acpmock.TurnFixture{{
 			Name:  "linked-goal-work",
 			Match: acpmock.TurnMatch{Goal: &acpmock.TurnMatchGoal{Kind: acp.GoalPromptKindWork}},
-			Steps: []acpmock.Step{{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
-				Action: acpmock.DriverControlBlockUntilCancel,
-			}}},
+			Steps: []acpmock.Step{
+				{Kind: acpmock.StepKindAssistant, Text: linkedGoalWorkReply},
+				{Kind: acpmock.StepKindDriverControl, DriverControl: &acpmock.DriverControlStep{
+					Action: acpmock.DriverControlBlockUntilCancel,
+				}},
+			},
 		}}, agent.Turns...)
 	})
 }
