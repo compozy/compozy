@@ -108,6 +108,13 @@ func (m *Manager) claimOpenInterruption(
 	return result, err
 }
 
+func (claim InterruptionClaim) matchesQuestion(row *store.SessionInterruption) bool {
+	if row.State != store.InterruptionAsking {
+		return claim.Question == nil
+	}
+	return claim.Question != nil && claim.Question.InteractionID == row.QuestionID
+}
+
 func (m *Manager) evaluateInterruption(
 	ctx context.Context,
 	meta *store.SessionMeta,
@@ -118,13 +125,10 @@ func (m *Manager) evaluateInterruption(
 	if claim.Actor != restartAgent && claim.Actor != restartOperator {
 		return restartPermissionsChangedReason, nil
 	}
-	if claim.Question != nil && row.State != store.InterruptionAsking {
+	if !claim.matchesQuestion(row) {
 		return restartPendingInteractionReason, nil
 	}
 	if row.State == store.InterruptionAsking {
-		if claim.Question == nil || claim.Question.InteractionID != row.QuestionID {
-			return restartPendingInteractionReason, nil
-		}
 		cp.Reason = ""
 	}
 	if row.Reason == restartDispatchFailed && row.QuestionID != "" && cp.Reason == restartPendingInteractionReason {
@@ -337,7 +341,8 @@ func (m *Manager) openRestartProvider(
 		return nil, false, err
 	}
 	if row == nil || row.ID != claim.InterruptionID || row.TurnID != checkpoint.TurnID ||
-		row.State == store.InterruptionClaimed || row.InputID != claim.failedInputID || (claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
+		row.State == store.InterruptionClaimed || row.InputID != claim.failedInputID ||
+		(claim.Actor == "boot" && row.State != store.InterruptionHeld) ||
 		(row.State == store.InterruptionAsking) != (claim.Question != nil) {
 		return nil, false, store.ErrStaleInterruption
 	}

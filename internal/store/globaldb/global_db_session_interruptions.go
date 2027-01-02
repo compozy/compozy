@@ -98,10 +98,7 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if u.RequireHeld && (previous.ID != u.ID || previous.State != store.InterruptionHeld) {
-			return nil
-		}
-		if previous.ID != "" && previous.TurnID != u.TurnID {
+		if !canProjectInterruption(previous, u) {
 			return nil
 		}
 		now := store.FormatTimestamp(g.now())
@@ -130,6 +127,13 @@ func (g *SessionRepo) ProjectInterruption(ctx context.Context, u store.Interrupt
 		}
 		return updateInterruptionItem(ctx, exec, row, outcome, row.Reason, now)
 	})
+}
+
+func canProjectInterruption(previous sqlcgen.SessionInterruption, u store.InterruptionUpdate) bool {
+	if u.RequireHeld && (previous.ID != u.ID || previous.State != store.InterruptionHeld) {
+		return false
+	}
+	return previous.ID == "" || previous.TurnID == u.TurnID
 }
 
 func markInterruptionAttention(ctx context.Context, q *sqlcgen.Queries, sessionID, now string) error {
