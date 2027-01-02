@@ -22,12 +22,15 @@
   Without a tool, because only a person can do them: first task, agent import, start, cancel and restore of an agent move, undo of a memory change, run of a discarded event and a change of desktop app permissions.
 - **CLI.** New: `agent deliveries`, `agent import`, `agent instance day-cards`, `agent instance goals`, `agent instance move-to-computer` (`status`, `cancel`, `restore-here`), `agent memory changes`, `agent memory undo`, `automation discarded run`,
   `automation jobs discarded list`, `automation triggers discarded list`, `automation jobs precheck test`, `automation triggers templates`, `first-task` and `native-apps`.
-  New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules` and `--request-id`.
+  New flags: `--expects` and its source fields, `--action`, `--precheck-file`, `--clear-precheck`, `--template`, `--template-config`, `--filter-rule`, `--clear-filter-rules`, `--request-id` and `--expected-run-id`.
 - **HTTP and UDS.** New routes under `/api/agent-imports`, `/api/first-tasks` and `/api/native-apps`, and for deliveries, memory changes, day cards, Goals of an instance, prechecks, templates and discarded events.
   New `POST /api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen` with `notice_id` (`markSessionNoticeSeen`), also in both SDKs. Agents and apps cannot call it.
   New `/api/agent-instances/{id}/computer-move` with `/preflight`, and `/api/agent-instance-moves/{id}` with `/cancel` and `/restore-here`. Linked computers use the signed routes below `/api/agent-instance-moves/peer/`.
   A computer without the capability `agent_instance_move/1` gets `move_unsupported_version`. Work for an agent during or after a move gets `instance_moving` or `instance_moved`.
   `/api/settings/always-on` reads and changes `notices`, `move_max_payload_bytes` and `move_phase_timeout`. Existing payloads get optional fields: `expects`, `answer_*`, `gap`, `next_action`, `evidence`, `read_status`, `action_state`, `precheck_result`, `limit_fallback`, `quota_wait.all_limited`, `day_card_ref`, `goal_session_id` and `instance_team`.
+  `request_id` makes a repeated Add of a follow-up return the first item. `expected_run_id` protects Pause, Resume and Stop of a Goal: another open Goal returns 409 `goal_control_stale`.
+  A day card marks the present day with `today`, and `new_revision` keeps its new items until a person sees the card. An agent import reports `created`, which is `false` when the agent existed.
+  A move refuses a discarded event that contains a secret with `move_discarded_event_secret`. The reason `delivery_unknown` marks a phone notice whose delivery has no confirmation.
 - **Doctor.** New codes `automation_precheck_failed`, `native_app_permission` and `agent_move_unfinished`. The second one names no app and no window.
   The third one comes from the probe `runtime.agent_moves`, which only the operator can read. It has the move ID and the phase, and no decision token.
 - **Hooks.** New async `automation.job.prechecked` with the result and the counts. It has no source content.
@@ -38,9 +41,10 @@
   Swarm stores the owner of its lead in `00027_instance_lead.sql`. A Swarm that is open before the upgrade keeps its limits.
 - **Config.** New keys, all with defaults: `[agents.always_on]` `notices_per_day` and `memory_tidy`, `[agents.always_on.swarm]`, `[agents.always_on.move]`, `[session.provider_fallback]`, `[automation.prechecks]`, `[native_apps]` and `[remote.push]` `notices` (default `true`, global only).
   All apply live, except `automation.prechecks.max_concurrent`. `[native_apps]` is global only and starts with `enabled = false`.
-- **State.** Local migrations `00293` to `00309`. Some copy a table to change a constraint (jobs, triggers, suggestions, follow-ups and delivery checks) and keep each row.
+- **State.** Local migrations `00293` to `00311`. Some copy a table to change a constraint (jobs, triggers, suggestions, follow-ups and delivery checks) and keep each row.
   `00307` adds `notice_pushes`, the queue of phone alerts. Earlier notices do not enter it.
   `00308` adds the owner generation and the destination to `agent_instances`, and the move journal `agent_instance_moves`. `00309` adds `agent_instance_carried_usage`, so that daily and monthly limits continue after a move.
+  `00310` adds the attempt to the saved results of automation writes. `00311` adds `native_app_stops`, which keeps a stop of desktop input until the next message of the person.
   Cloud migration `00021_agent_owner_generations.sql` keeps the owner of each moved agent. Its rollback stops when the table has rows.
   `00301` adds the existing numbered pull requests to the deliveries. Files count only from the upgrade. An older binary refuses the upgraded database.
 - **Isolation and security.** New tables have a profile, and project data also has a workspace. Deliveries, discarded events, day cards and memory changes respect the project access of the caller.
