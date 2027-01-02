@@ -182,6 +182,26 @@ func TestSessionPromptPreservesProfileScope(t *testing.T) {
 func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 	t.Parallel()
 
+	for _, op := range []string{"stop", "pause", "resume"} {
+		t.Run("Should bind "+op+" to the selected Goal run", func(t *testing.T) {
+			t.Parallel()
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				mutateSessionGoalFn: func(_ context.Context, id string,
+					request contract.SessionGoalCommandRequest) (contract.GoalCommandResult, error) {
+					if id != "main" || string(request.Operation) != op || request.ExpectedRunID != "run-1" {
+						t.Fatalf("control = %s %#v", id, request)
+					}
+					return contract.GoalCommandResult{Outcome: contract.GoalOutcomeStatus}, nil
+				},
+			})
+			_, _, err := executeRootCommand(t, deps, "session", "goal", op, "main",
+				"--expected-run-id", "run-1", "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
 	t.Run("Should stop the Goal through its typed mutation", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(t, &stubClient{
