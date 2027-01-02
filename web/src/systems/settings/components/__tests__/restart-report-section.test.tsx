@@ -217,6 +217,28 @@ describe("restart report", () => {
     expect(screen.queryByRole("list", { name: "Needs you" })).toBeNull();
   });
 
+  it("Should follow the report when CompozyOS starts the command before the click", async () => {
+    const user = userEvent.setup();
+    const blocked = restartReportOpenItemsFixture.filter(({ kind }) => kind === "terminal");
+    keepRestarts(restartReportFixture(blocked));
+    vi.mocked(runTerminalAgain).mockImplementation(async () => {
+      keepRestarts(
+        restartReportFixture(
+          blocked.map(item => ({ ...item, outcome: "pending", reason: "", can_run_again: false }))
+        )
+      );
+      throw new TerminalApiError("Not available", 409, "run_again_unavailable", {
+        reason: "relaunch_active",
+      });
+    });
+    renderReport();
+
+    await user.click(await screen.findByRole("button", { name: "Run again: stripe listen" }));
+
+    expect(await screen.findByText(/1 item is still starting\./u)).toBeVisible();
+    expect(screen.queryByRole("list", { name: "Needs you" })).toBeNull();
+  });
+
   it("Should fold a command that ended for a reason that needs nobody", async () => {
     const blocked = restartReportOpenItemsFixture.filter(({ kind }) => kind === "terminal");
     const quiet = ["operator_stop", "disabled", "session_unavailable", "expired", "crash_loop", ""];

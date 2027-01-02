@@ -161,6 +161,8 @@ async function runAgain(
     const refusal = terminalRunAgainRefusal(
       error instanceof Error ? error : new Error(String(error))
     );
+    // CompozyOS starts it now, so the next report says how that goes on.
+    if (refusal.kind === "unavailable" && refusal.reason === "relaunch_active") return null;
     return { status: "not_run", refusal };
   }
 }
