@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 )
 
@@ -120,8 +122,9 @@ func shellQuote(value string) string {
 // signing key, as the move contract requires (`_dx.md`).
 func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 	f.Helper()
-	cloudURL := startCloudWith(f, db, "", nil, moveDirectoryHandler).Server.URL
 	barriers := f.TempDir()
+	wrap := withAgentMoveBarrier(barriers, moveDirectoryHandler)
+	cloudURL := startCloudWith(f, db, "", nil, wrap).Server.URL
 	mock := filepath.Join(f.TempDir(), "move.json")
 	writeFile(f, mock, moveFixture(f, barriers))
 	origin := startMoveOrigin(f)
@@ -137,6 +140,7 @@ func prepareSessionMove(f *fixture, db *remotetest.Database) scenarioManifest {
 
 	controller := prepareDaemon(f, true)
 	configureLocalAgent(f, controller, mock)
+	configureMoveCompanion(f, controller, mock)
 	startDaemon(f, controller, cloudURL, moveLoopbackEnv+"=1")
 	result := scenarioManifest{Scenario: sessionMove, CloudURL: cloudURL, Controller: controller, Email: fixtureEmail}
 	result.Controller.DeviceID = signIn(f, controller)
@@ -176,7 +180,22 @@ func appendMoveSetupCommand(f *fixture, host daemonInstance, barriers string) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	writeFile(f, path, string(original)+fmt.Sprintf("\n[worktrees]\nsetup_command = %q\n", moveSetupCommand(barriers)))
+	paths, err := config.ResolveHomePathsFrom(host.Home)
+	if err != nil {
+		f.Fatal(err)
+	}
+	def, err := config.LoadAgentDefFile(filepath.Join(paths.AgentsDir, remotetest.SSHAgent, "AGENT.md"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	const marker = "[providers.acpmock]\ncommand = "
+	before, after, found := strings.Cut(string(original), marker)
+	if !found {
+		f.Fatal("The target has no acpmock command.")
+	}
+	_, rest, _ := strings.Cut(after, "\n")
+	content := before + marker + fmt.Sprintf("%q\n", def.Command) + rest
+	writeFile(f, path, content+fmt.Sprintf("\n[worktrees]\nsetup_command = %q\n", moveSetupCommand(barriers)))
 }
 
 // grantMovePro gives the fixture account Pro: moves need it on the controller.
@@ -293,4 +312,58 @@ func runMoveFixtureGit(f *fixture, dir string, args ...string) string {
 		f.Fatalf("git %v: %v: %s", args, err, output)
 	}
 	return string(output)
+}
+
+// Only the controller has the definition. The destination uses its local provider
+// command because an agent move never copies a command from the source.
+func configureMoveCompanion(f *fixture, controller daemonInstance, mock string) {
+	f.Helper()
+	paths, err := config.ResolveHomePathsFrom(controller.Home)
+	if err != nil {
+		f.Fatal(err)
+	}
+	reg, err := acpmock.Register(paths, acpmock.RegisterOptions{
+		FixturePath: mock, FixtureAgent: remotetest.SSHAgent, AgentName: "companion",
+	})
+	if err != nil {
+		f.Fatal(err)
+	}
+	body, err := os.ReadFile(reg.AgentDefPath)
+	if err != nil {
+		f.Fatal(err)
+	}
+	writeFile(
+		f,
+		reg.AgentDefPath,
+		strings.Replace(string(body), "name: companion\n", "name: companion\nkind: always_on\n", 1),
+	)
+	writeFile(f, filepath.Join(filepath.Dir(reg.AgentDefPath), "HEARTBEAT.md"), `---
+version: 1
+enabled: false
+summary: "Manual checks only"
+---
+Wait for an instruction from the operator.
+`)
+}
+
+// E2E-005 needs a definite refusal. A lost response must keep the source frozen.
+func withAgentMoveBarrier[T http.Handler](barriers string, wrap func(T) http.Handler) func(T) http.Handler {
+	return func(app T) http.Handler {
+		next := wrap(app)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == http.MethodPost && strings.HasPrefix(req.URL.Path, "/v1/computers/") &&
+				strings.HasSuffix(req.URL.Path, "/agent-instance-moves/reserve") {
+				if _, err := os.Stat(filepath.Join(barriers, "agent-move-refuse")); err == nil {
+					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Cache-Control", "no-store")
+					w.WriteHeader(http.StatusConflict)
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"code": remoteproto.AgentMoveInProgress, "error": "A computer is moving this agent.",
+					})
+					return
+				}
+			}
+			next.ServeHTTP(w, req)
+		})
+	}
 }
