@@ -211,6 +211,7 @@ type SectionUpdateRequest struct {
 	SectionRequest
 	ExpectedRevision               string
 	General                        *GeneralSettings
+	CanChangeNativeApps            bool
 	Persona                        *compozyconfig.DefaultsConfig
 	Roles                          *RolesUpdate
 	Skills                         *compozyconfig.SkillsConfig

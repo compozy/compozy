@@ -711,6 +711,65 @@ func (f failingAutomationRuntimeProvider) AutomationRuntimeStatus(
 
 func TestAlwaysOnSettingsRevision(t *testing.T) {
 	t.Parallel()
+	t.Run("Should let a linked computer echo desktop values but reject changes atomically", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		svc := testSectionRevisionService(t, testHomePaths(t))
+		req := SectionRequest{Section: SectionGeneral, Scope: ScopeUser}
+		read := func() SectionEnvelope {
+			t.Helper()
+			current, err := svc.GetSection(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return current
+		}
+		before := read()
+		echo := before.General.Settings
+		echo.ProviderFallbackOnLimit = new(false)
+		saved, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &echo, ExpectedRevision: before.Revision,
+		})
+		if err != nil || !saved.Applied || saved.Revision == before.Revision {
+			t.Fatalf("unchanged desktop settings prevented a linked save: %+v, %v", saved, err)
+		}
+		current := read()
+		if *current.General.Settings.ProviderFallbackOnLimit || current.Revision != saved.Revision {
+			t.Fatal("The linked computer did not save the fallback setting.")
+		}
+		for _, change := range []func(*GeneralSettings){
+			func(v *GeneralSettings) { v.NativeAppsEnabled = new(true) },
+			func(v *GeneralSettings) { v.NativeAppsOperatorQuiet = new(7 * time.Second) },
+			func(v *GeneralSettings) { v.NativeAppsActionTimeout = new(20 * time.Second) },
+		} {
+			update := current.General.Settings
+			change(&update)
+			update.ProviderFallbackOnLimit = new(true)
+			_, err := svc.ApplySection(ctx, SectionUpdateRequest{
+				SectionRequest: req, General: &update, ExpectedRevision: current.Revision,
+			})
+			if !errors.Is(err, ErrNativeAppsForbidden) || read().Revision != current.Revision {
+				t.Fatalf("linked save changed the section or returned the wrong error: %v", err)
+			}
+		}
+		local := current.General.Settings
+		local.NativeAppsOperatorQuiet = new(7 * time.Second)
+		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
+			SectionRequest: req, General: &local, ExpectedRevision: current.Revision, CanChangeNativeApps: true,
+		})
+		if err != nil || !result.Applied || *read().General.Settings.NativeAppsOperatorQuiet != 7*time.Second {
+			t.Fatalf("local change = %+v, error = %v", result, err)
+		}
+		stale := SectionUpdateRequest{SectionRequest: req, General: &echo, ExpectedRevision: current.Revision}
+		if _, err := svc.ApplySection(ctx, stale); !errors.Is(err, ErrConflict) {
+			t.Fatalf("stale revision returned %v", err)
+		}
+		stale.ExpectedRevision = ""
+		if _, err := svc.ApplySection(ctx, stale); !errors.Is(err, ErrNativeAppsForbidden) ||
+			read().Revision != result.Revision {
+			t.Fatalf("legacy save after a local change returned %v", err)
+		}
+	})
 	t.Run("Should apply fallback and desktop times live and preserve omitted fields", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -726,7 +785,7 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 		update.NativeAppsOperatorQuiet = new(time.Second)
 		update.NativeAppsActionTimeout = new(2 * time.Minute)
 		result, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest: req, General: &update, ExpectedRevision: before.Revision,
+			SectionRequest: req, General: &update, CanChangeNativeApps: true, ExpectedRevision: before.Revision,
 		})
 		if err != nil || !result.Applied || result.RestartRequired || result.Revision == before.Revision {
 			t.Fatalf("general apply = %+v, error = %v", result, err)
@@ -736,7 +795,7 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 		update.NativeAppsOperatorQuiet = nil
 		update.NativeAppsActionTimeout = new(5 * time.Second)
 		if _, err := svc.ApplySection(ctx, SectionUpdateRequest{
-			SectionRequest: req, General: &update, ExpectedRevision: result.Revision,
+			SectionRequest: req, General: &update, CanChangeNativeApps: true, ExpectedRevision: result.Revision,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -824,7 +883,7 @@ func TestAlwaysOnSettingsRevision(t *testing.T) {
 				} {
 					value := before.General.Settings
 					change(&value)
-					bad := SectionUpdateRequest{SectionRequest: req, General: &value}
+					bad := SectionUpdateRequest{SectionRequest: req, General: &value, CanChangeNativeApps: true}
 					if _, err := svc.UpdateSection(ctx, bad); !errors.Is(err, ErrValidation) {
 						t.Fatalf("general case %d returned %v", i, err)
 					}

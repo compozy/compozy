@@ -132,7 +132,7 @@ func (s *service) updateGeneralSection(
 		}
 		desired.Browser = &b
 	}
-	changes, err := desired.generalChanges(&cfg)
+	changes, err := req.generalChanges(&cfg)
 	if err != nil {
 		return MutationResult{}, err
 	}
