@@ -9,6 +9,7 @@ func appendRuntimeDomainImportBoundaries(forbidden []directImportBoundary) []dir
 	} {
 		forbidden = append(forbidden,
 			directImportBoundary{"internal/agentoutput", target},
+			directImportBoundary{"internal/instancemove", target},
 			directImportBoundary{"internal/terminal", target},
 			directImportBoundary{"internal/nativeapps", target},
 			directImportBoundary{"internal/browser", target},
