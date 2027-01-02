@@ -91,7 +91,7 @@ func (m *Manager) planLimitFallback(
 			Revision: revision, Until: reset, ReturnState: "timed",
 		}
 		if reset.IsZero() {
-			episode.ReturnState = "unknown"
+			episode.ReturnState = unknownValue
 		}
 	}
 	refused := store.SessionLimitedRoute{

@@ -312,7 +312,7 @@ func countStatusFromMeta(
 ) {
 	state := strings.TrimSpace(string(meta.state))
 	if state == "" {
-		state = "unknown"
+		state = unknownValue
 	}
 	var failure *store.SessionFailure
 	if meta.failureKind != "" {

@@ -83,13 +83,8 @@ func (m *Manager) RunBackgroundModel(
 	if proc == nil {
 		return nil, terminal, errors.New("session: background process is missing")
 	}
-	if launch.firstTaskReady != nil {
-		if actual := currentACPModel(proc.CapsSnapshot().ConfigOptions); actual != opts.PreferredModel {
-			return nil, terminal, acp.ErrTriageUnsupported
-		}
-		if err := launch.firstTaskReady(); err != nil {
-			return nil, terminal, err
-		}
+	if err := launch.confirmFirstTaskModel(proc, opts.PreferredModel); err != nil {
+		return nil, terminal, err
 	}
 	if launch.Started != nil {
 		launch.Started(time.Since(started))
@@ -111,6 +106,16 @@ func (m *Manager) RunBackgroundModel(
 		agent.Model = currentACPModel(proc.CapsSnapshot().ConfigOptions)
 	}
 	return raw, terminal, err
+}
+
+func (launch *BackgroundLaunch) confirmFirstTaskModel(proc *AgentProcess, preferred string) error {
+	if launch.firstTaskReady == nil {
+		return nil
+	}
+	if currentACPModel(proc.CapsSnapshot().ConfigOptions) != preferred {
+		return acp.ErrTriageUnsupported
+	}
+	return launch.firstTaskReady()
 }
 
 func (m *Manager) backgroundStartOpts(
