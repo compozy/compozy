@@ -11,9 +11,10 @@ export interface NoticeSeenReceipt {
 
 /**
  * `refused`: the computer did not take this receipt, for example for a session out of reach.
+ * `failed`: the computer could not answer, so a later try can succeed.
  * `unsupported`: the computer has no route for receipts, so no later notice must ask again.
  */
-export type NoticeSeenResult = "sent" | "refused" | "unsupported";
+export type NoticeSeenResult = "sent" | "refused" | "failed" | "unsupported";
 
 const NO_ROUTE_CODES = new Set(["route_not_found", "route_not_remote"]);
 
@@ -24,7 +25,7 @@ function hasNoRoute(status: number, error: unknown): boolean {
   return !code || NO_ROUTE_CODES.has(code);
 }
 
-/** Tells the computer that the person saw one notice, so its phone alert can stop. */
+/** Tells the computer that the person saw one notice. Its phone alert and "New" marks can leave. */
 export async function markSessionNoticeSeen({
   workspaceId,
   sessionId,
@@ -41,5 +42,6 @@ export async function markSessionNoticeSeen({
     }
   );
   if (response.ok) return "sent";
-  return hasNoRoute(response.status, error) ? "unsupported" : "refused";
+  if (hasNoRoute(response.status, error)) return "unsupported";
+  return response.status >= 500 ? "failed" : "refused";
 }
