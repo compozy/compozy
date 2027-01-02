@@ -168,7 +168,11 @@ function useMountedSessionPage(factory: (url: string) => SessionCatalogEventSour
   useSessionCatalogStreams({ eventSourceFactory: factory });
   const detail = useQuery(sessionDetailOptions(WORKSPACE_ID, SESSION_ID));
   const transcript = useInfiniteQuery(sessionTranscriptOptions(WORKSPACE_ID, SESSION_ID));
-  return { detailState: detail.data?.state, transcript: transcript.data };
+  return {
+    detailState: detail.data?.state,
+    loadOlder: transcript.fetchNextPage,
+    transcript: transcript.data,
+  };
 }
 
 class FakeCatalogEventSource implements SessionCatalogEventSource {
@@ -2909,6 +2913,74 @@ describe("useSessionCatalogStreams", () => {
       expect(queryClient.getQueryData(otherWorkspaceTranscriptKey)).toBe(otherWorkspaceBefore);
     }
   );
+
+  it("Should keep an older page that loads when a stopped session's transcript is read again", async () => {
+    const queryClient = createQueryClient();
+    const transcriptKey = sessionKeys.transcript(WORKSPACE_ID, SESSION_ID);
+    const head = (messages: SessionMessage[]) => ({
+      ...transcriptResponse(messages),
+      entries: messages.map((message, index) => ({
+        message,
+        sequence: index + 2,
+        start_sequence: index + 2,
+      })),
+      has_older: true,
+      max_sequence: messages.length + 1,
+      next_before_sequence: 2,
+    });
+    const first = head([textMessage("m2", "Recent work")]);
+    queryClient.setQueryData(
+      sessionKeys.detail(WORKSPACE_ID, SESSION_ID),
+      sessionWithState("stopped")
+    );
+    queryClient.setQueryData<SessionTranscriptData>(transcriptKey, {
+      pages: [{ ...first, cursor: first.max_sequence }],
+      pageParams: [undefined],
+    });
+    vi.mocked(fetchSession).mockResolvedValue(sessionWithState("stopped"));
+    const older = createDeferred<NormalizedSessionTranscriptResponse>();
+    vi.mocked(fetchSessionTranscript).mockImplementation((_workspace, _id, request) =>
+      request?.before_sequence === undefined
+        ? Promise.resolve(head([textMessage("m2", "Recent work"), postStopMarkerMessage("late-1")]))
+        : older.promise
+    );
+    const source = new FakeCatalogEventSource("/events");
+    const factory = () => source;
+    const { result, unmount } = renderHook(() => useMountedSessionPage(factory), {
+      wrapper: wrapper(queryClient),
+    });
+    let load: ReturnType<typeof result.current.loadOlder> | undefined;
+    act(() => {
+      load = result.current.loadOlder();
+    });
+    await waitFor(() => expect(fetchSessionTranscript).toHaveBeenCalledTimes(1));
+    act(() =>
+      source.emit("session_catalog_changed", {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        session_id: SESSION_ID,
+      })
+    );
+    await waitFor(() => expect(fetchSession).toHaveBeenCalledTimes(1));
+    // The detail says stopped here. The reread must still wait for the older page.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(queryClient.isFetching()).toBe(1);
+    expect(fetchSessionTranscript).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      older.resolve(transcriptResponse([textMessage("m1", "Old message")]));
+      const loaded = await load;
+      expect(loaded?.data?.pages).toHaveLength(2);
+    });
+
+    await waitFor(() => expect(transcriptHasPostStopMarker(result.current.transcript)).toBe(true));
+    expect(result.current.transcript?.pages[1]?.entries.map(entry => entry.message.id)).toEqual([
+      "m1",
+    ]);
+    unmount();
+    queryClient.clear();
+  });
 
   it("Should finish shared reads but discard old profile followups after the stream closes", async () => {
     const queryClient = createQueryClient();
