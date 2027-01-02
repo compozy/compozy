@@ -32,6 +32,17 @@ func TestAuthoredContextPayloadJSONShapeAndRedaction(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send an empty list of actions for an agent without HEARTBEAT.md", func(t *testing.T) {
+		t.Parallel()
+		payload, err := HeartbeatPolicyPayloadFromResolved("marketer", &heartbeatpkg.ResolvedPolicy{}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload.Actions == nil || payload.Frontmatter.Actions == nil || len(payload.Actions) != 0 {
+			t.Fatalf("actions = %#v, frontmatter = %#v, want empty lists", payload.Actions, payload.Frontmatter.Actions)
+		}
+	})
+
 	t.Run("Should keep compact Soul context body-free while allowing the full read surface", func(t *testing.T) {
 		t.Parallel()
 

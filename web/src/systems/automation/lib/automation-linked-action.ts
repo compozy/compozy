@@ -55,7 +55,8 @@ export function linkedActionOptions(
   unconfirmedAction?: string
 ): LinkedActionOption[] {
   const approved = heartbeat.authority.status === "approved";
-  return heartbeat.actions.map(({ id, title, instructions, auto_accept }) => ({
+  // A computer with an older CompozyOS sends null for an agent without actions.
+  return (heartbeat.actions ?? []).map(({ id, title, instructions, auto_accept }) => ({
     id,
     title,
     instructions,

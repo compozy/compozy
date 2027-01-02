@@ -78,9 +78,15 @@ func decodeSoulRevisionDiagnostics(raw json.RawMessage) ([]AuthoredContextDiagno
 	return soulDiagnosticsPayload(diagnostics), nil
 }
 
+// HeartbeatActionsPayload returns an empty list for an agent without actions. The field is required,
+// and a client reads it without a null check.
+func HeartbeatActionsPayload(actions []heartbeatpkg.ActionDecl) []heartbeatpkg.ActionDecl {
+	return append([]heartbeatpkg.ActionDecl{}, actions...)
+}
+
 func heartbeatFrontmatterPayload(front heartbeatpkg.Frontmatter) HeartbeatFrontmatterPayload {
 	return HeartbeatFrontmatterPayload{
-		CheckIns: front.CheckIns, Actions: front.Actions,
+		CheckIns: front.CheckIns, Actions: HeartbeatActionsPayload(front.Actions),
 		Version: front.Version,
 		Enabled: front.Enabled,
 		Summary: strings.TrimSpace(front.Summary),
