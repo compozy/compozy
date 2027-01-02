@@ -62,9 +62,11 @@ func (m *Manager) prepareRestartRetry(
 	if !savedRestartResolution(row, &question) {
 		return store.ErrStaleInterruption
 	}
-	if question.Status == store.PendingInteractionStatusResolved {
+	prompt := storedClarifyQuestion(question)
+	if question.Status == store.PendingInteractionStatusCanceled {
+		claim.Message = restartSkipMessage(prompt)
+	} else {
 		saved := restoredClarifyAnswer(question.Payload.Answer)
-		prompt := storedClarifyQuestion(question)
 		resolution := question.Resolution
 		if question.Payload.Answer != nil {
 			resolution = saved.Resolution(prompt)

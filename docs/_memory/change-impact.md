@@ -11,7 +11,8 @@
   One interruption admits at most one continuation ahead of queued input. A new operator message can replace it before dispatch.
   If a native thread has no evidence of delivery, the continuation includes the recorded operator input and a warning against duplicate work.
   A new thread receives that input through transcript replay. The original turn keeps its identity.
-  A question keeps its deadline. An answer or Cancel continues the turn. Expiry requires a decision. The daemon cancels pending permissions.
+  A question keeps its deadline. An answer or Skip continues the turn. The recorded input names each skipped question.
+  The provider receives the decision on first delivery, retry or replay. Expiry requires a decision. The daemon cancels pending permissions.
   The next turn carries a note about ended terminals, surviving processes and canceled requests. Delivery repeats until a turn completes.
 - **Monitors.** A lost local terminal run or browser watch reports `daemon_restarted`. A queued terminal wake excludes that loss from the note.
   Timers retain deadlines. Pull request monitors read the forge before timeout. A refusal to resume the owner leaves an `interrupted` result.

@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
-const restartQuestionSkipped = "skipped"
+const (
+	restartQuestionSkipped = "skipped"
+	restartAnswerHeader    = "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\n"
+)
 
 func (m *Manager) answerRestartQuestion(
 	ctx context.Context,
@@ -55,9 +59,10 @@ func (m *Manager) answerRestartQuestion(
 		InteractionID: interaction.InteractionID, ResolvedBy: resolvedByFromContext(ctx, "operator:control"),
 		Resolver: m.interactionResolver(ctx), At: at,
 	}
-	message := restartContinueMessage
+	var message string
 	if answer.Canceled {
 		change.Status, change.Resolution = store.PendingInteractionStatusCanceled, restartQuestionSkipped
+		message = restartSkipMessage(question)
 	} else {
 		change.Status, change.Resolution = store.PendingInteractionStatusResolved, answer.Resolution(question)
 		change.Answer = storedClarifyAnswer(answer)
@@ -119,18 +124,32 @@ func (m *Manager) resolveIndependentQuestion(
 }
 
 func restartAnswerMessage(question toolspkg.ClarifyQuestion, resolution string) string {
-	const header = "[COMPOZY ANSWER - QUESTION FROM BEFORE A RESTART]\n"
 	const instruction = "\nContinue the interrupted work. Verify the current state before you repeat an action."
 	if len(question.Questions) != 0 {
-		return header + resolution + instruction
+		return restartAnswerHeader + resolution + instruction
 	}
 	return fmt.Sprintf(
 		"%sYou asked: %s\nThe operator answered: %s%s",
-		header,
+		restartAnswerHeader,
 		question.Question,
 		resolution,
 		instruction,
 	)
+}
+
+func restartSkipMessage(question toolspkg.ClarifyQuestion) string {
+	const skipped = "You asked: %s\nThe operator skipped this question.\n"
+	var message strings.Builder
+	message.WriteString(restartAnswerHeader)
+	if len(question.Questions) == 0 {
+		fmt.Fprintf(&message, skipped, question.Question)
+	}
+	for _, item := range question.Questions {
+		fmt.Fprintf(&message, skipped, item.Question)
+	}
+	message.WriteString("Continue the interrupted work without an answer. Do not ask any skipped question again. " +
+		"Verify the current state before you repeat an action.")
+	return message.String()
 }
 
 func (m *Manager) claimQuestionAnswer(
