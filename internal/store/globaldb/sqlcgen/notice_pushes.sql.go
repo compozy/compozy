@@ -186,8 +186,16 @@ func (q *Queries) ListNoticePushes(ctx context.Context, profileID string) ([]Lis
 
 const markNoticeSeen = `-- name: MarkNoticeSeen :exec
 UPDATE notice_pushes SET state = 'canceled', reason = 'seen', updated_at = ?1
-WHERE notice_id = ?2 AND state IN ('waiting', 'sending')
-AND (session_id = ?3 OR (session_id = '' AND EXISTS (
+WHERE (notice_pushes.notice_id = ?2 OR notice_pushes.notice_id = (
+    SELECT 'card:' || COALESCE(json_extract(r.payload, '$.day_card.anchor_report_id'),
+                               json_extract(r.payload, '$.day_card_ref.anchor_report_id'))
+        || ':' || COALESCE(json_extract(r.payload, '$.day_card.revision'),
+                           json_extract(r.payload, '$.day_card_ref.revision'))
+    FROM agent_instance_reports r JOIN agent_notices n ON n.instance_id = r.instance_id
+    WHERE r.id = substr(?2, 8) AND n.notice_id = 'report:' || r.id
+      AND n.notice_id = ?2 AND n.decision = 'sent'
+)) AND notice_pushes.state IN ('waiting', 'sending')
+AND (notice_pushes.session_id = ?3 OR (notice_pushes.session_id = '' AND EXISTS (
     SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.main_session_id = ?3
 )))
 `
@@ -198,6 +206,7 @@ type MarkNoticeSeenParams struct {
 	SessionID string `json:"session_id"`
 }
 
+// The toast identifies the report. Only its original payload identifies the displayed revision.
 func (q *Queries) MarkNoticeSeen(ctx context.Context, arg MarkNoticeSeenParams) error {
 	_, err := q.db.ExecContext(ctx, markNoticeSeen, arg.UpdatedAt, arg.NoticeID, arg.SessionID)
 	return err

@@ -29,8 +29,17 @@ WHERE notice_id = ? AND state IN ('waiting', 'sending') AND event_id = ?;
 
 -- name: MarkNoticeSeen :exec
 UPDATE notice_pushes SET state = 'canceled', reason = 'seen', updated_at = sqlc.arg(updated_at)
-WHERE notice_id = sqlc.arg(notice_id) AND state IN ('waiting', 'sending')
-AND (session_id = sqlc.arg(session_id) OR (session_id = '' AND EXISTS (
+-- The toast identifies the report. Only its original payload identifies the displayed revision.
+WHERE (notice_pushes.notice_id = sqlc.arg(notice_id) OR notice_pushes.notice_id = (
+    SELECT 'card:' || COALESCE(json_extract(r.payload, '$.day_card.anchor_report_id'),
+                               json_extract(r.payload, '$.day_card_ref.anchor_report_id'))
+        || ':' || COALESCE(json_extract(r.payload, '$.day_card.revision'),
+                           json_extract(r.payload, '$.day_card_ref.revision'))
+    FROM agent_instance_reports r JOIN agent_notices n ON n.instance_id = r.instance_id
+    WHERE r.id = substr(sqlc.arg(notice_id), 8) AND n.notice_id = 'report:' || r.id
+      AND n.notice_id = sqlc.arg(notice_id) AND n.decision = 'sent'
+)) AND notice_pushes.state IN ('waiting', 'sending')
+AND (notice_pushes.session_id = sqlc.arg(session_id) OR (notice_pushes.session_id = '' AND EXISTS (
     SELECT 1 FROM agent_instances i WHERE i.id = notice_pushes.instance_id AND i.main_session_id = sqlc.arg(session_id)
 )));
 

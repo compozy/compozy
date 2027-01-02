@@ -310,5 +310,7 @@ hours to check the phone.
 12. Keep the conversation of the agent in focus and let the agent call `compozy__notify`. No toast shows,
     because the session is in focus. The phone gets the alert. This is the accepted limit: without a
     visible notice, the app cannot know that the person saw it.
+13. Click while the toast for a day card report is visible. That revision must produce no phone alert.
+14. Publish a new revision. Repeat the previous report receipt. The phone must show the new revision.
 
 QA impact 2027-01-01: added with the detection of seen notices in the web app. Not walked.
