@@ -3003,6 +3003,8 @@ func TestGlobalDBRegisterAndListSessionsUseWorkspaceID(t *testing.T) {
 				"annotation_left",
 				"stop_actor",
 				"stop_seq",
+				"open_interruption_state",
+				"quota_wait_active",
 			},
 		)
 	})
