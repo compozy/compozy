@@ -428,6 +428,35 @@ func TestExpectedAnswer(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should separate a unique subject from the approval or withdrawal [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ subject, text, verdict string }{
+			{"Go/No-Go", "Go/No-Go: approved.", accepted},
+			{"Go/No-Go", "I approve the Go/No-Go.", accepted},
+			{"Go/No-Go", "Go/No-Go: not approved.", refused},
+			{"Go/No-Go", "Go/No-Go: I withdraw my approval. Can we talk?", refused},
+			{"Go/No-Go", "Go/No-Go: approved?", unclear},
+			{"Sim/Não", "Sim/Não: aprovado.", accepted},
+			{"Sim/Não", "Aprovo o Sim/Não.", accepted},
+			{"Sim/Não", "Sim/Não: não aprovado.", refused},
+			{"Not", "Not approved.", refused},
+			{"Não", "Não aprovado.", refused},
+		} {
+			wait := item
+			wait.Subject, wait.NameRequiredUntil = tc.subject, &at
+			reply := proof(t, "x", tc.text)
+			got, _ := (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, nil)
+			if got.AnswerVerdict != tc.verdict || (got.State == stateDone) != (tc.verdict == accepted) {
+				t.Fatalf("%q: %+v", tc.text, got)
+			}
+			peer := wait
+			peer.ID = "other"
+			got, _ = (&Check{Item: wait, Messages: []Proof{reply}}).Settle(at, []Item{wait, peer})
+			if got.State != stateOpen {
+				t.Fatalf("ambiguous subject %q: %+v", tc.text, got)
+			}
+		}
+	})
 	t.Run("Should require a unique name while approvals overlap [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		other := item

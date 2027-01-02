@@ -123,14 +123,20 @@ func (m *Manager) admitDeliveryCorrection(ctx context.Context, req *promptReques
 	if !saved {
 		return denied
 	}
+	return c.admitCorrectionPick(ctx, req, main, row)
+}
+
+func (c *deliveryChecks) admitCorrectionPick(
+	ctx context.Context, req *promptRequest, main store.DeliveryMain, row store.DeliveryCheck,
+) error {
 	if !strings.HasPrefix(row.RequestID, pickMessagePrefix) {
 		return nil
 	}
-	_, operator, err := m.originalDeliveryInput(ctx, row.OriginSessionID, row.RequestID)
+	_, operator, err := c.manager.originalDeliveryInput(ctx, row.OriginSessionID, row.RequestID)
 	if err != nil || operator {
 		return err
 	}
-	err = m.admitPick(ctx, req, row.RequestID, &row)
+	err = c.manager.admitPick(ctx, req, row.RequestID, &row)
 	if !errors.Is(err, agentinstance.ErrAutoPickRefused) {
 		return err
 	}
