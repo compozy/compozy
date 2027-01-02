@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          ref: 7cb85948109a134a2ef777fd84707a60f668a864
+          ref: 452bfb5ba1170dfc37fb61dca1b8f393893ddb2c
           path: C
           persist-credentials: false
       - uses: ./A/.github/actions/setup-go
