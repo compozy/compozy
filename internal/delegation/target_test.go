@@ -579,6 +579,19 @@ func TestTargetRecoveryIsolation(t *testing.T) {
 }
 
 func TestPeerRefusals(t *testing.T) {
+	t.Run("Should omit paths outside the manifest and invalid relative paths (UT-035)", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"qa/other", "/private/file", "../file", `C:\private\file`, "qa/./notes", "qa/private\nlog"} {
+			files := []worktree.PackedFile{{Path: "qa/in/notes"}}
+			if name != "qa/other" {
+				files = append(files, worktree.PackedFile{Path: name})
+			}
+			got := failure{code: pathConflict, name: name, files: files}.payload()
+			if got.Code != pathConflict || got.Name != "" {
+				t.Fatalf("unsafe conflict: %+v", got)
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should retain the missing item after a target worker failure", func(t *testing.T) {
 		t.Parallel()

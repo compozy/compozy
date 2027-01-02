@@ -348,7 +348,11 @@ func (t *Target) fail(ctx context.Context, e *entry, cause error) error {
 	if answer.Refusal == "" {
 		answer.Refusal = failedDelegation
 	}
-	e.state.Failure = failure{code: answer.Refusal, name: answer.Name}.payload()
+	reason := failure{code: answer.Refusal, name: answer.Name}
+	if file, ok := errors.AsType[*worktree.FileError](cause); ok && reason.code == pathConflict {
+		reason.name, reason.files = file.Path, e.admission.Request.Pack.Files
+	}
+	e.state.Failure = reason.payload()
 	return t.freeze(ctx, e, Result{Status: store.SubagentStatusFailed})
 }
 func (t *Target) observe(ctx context.Context, e *entry) error {

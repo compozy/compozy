@@ -67,7 +67,7 @@ func (s *Source) settleReturn(ctx context.Context, e *sendEntry, r *receipt) err
 		}
 		return facts(func(f *RemoteFacts) {
 			if r.Failure != nil {
-				failure{code: r.Failure.Code, name: r.Failure.Name}.record(row, f)
+				failure{code: r.Failure.Code, name: r.Failure.Name, files: e.req.Wire.Pack.Files}.record(row, f)
 			}
 			f.WaitingFor = ""
 			f.Stop = ""

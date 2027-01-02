@@ -296,6 +296,7 @@ func peerCallerFailures(t *testing.T) {
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should name a nested setup conflict without creating a child (UT-035, IT-005)", peerSetupConflict)
 	t.Run("Should recheck authority before the first send after a crash (IT-007)", func(t *testing.T) {
 		t.Parallel()
 		link, client := newPeerLink(t)
@@ -495,17 +496,55 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 		Parents: peerParent{}, Reach: func(context.Context, *session.Info, string) bool { return true }}
 }
 
+func peerSetupConflict(t *testing.T) {
+	t.Parallel()
+	f := automaticPeers(t)
+	f.occupy(t, "second")
+	f.occupy(t, "third")
+	l := f.link
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	child := &reportChild{peers: f}
+	l.target.Children = child
+	ws := peerWorkspace{root: l.childPath, setup: "mkdir -p qa/in && echo setup > qa/in/notes"}
+	l.target.Trees = worktree.NewService(l.db.WorktreeStore(), f.runner, worktree.WithWorkspaceResolver(ws),
+		worktree.WithConfig(config.DefaultWorktreesConfig(), t.TempDir()), worktree.WithMoveLoopbackHTTPForTests())
+	t.Cleanup(l.target.Trees.Close)
+	if _, err := f.delegate(ctx, "sub", f.automaticInput(t, ctx)); err != nil {
+		t.Fatal(err)
+	}
+	l.runUntil(t, "settled")
+	j, err := l.db.AttachedDelegation(ctx, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.source.Follow(ctx, "target", []store.SourceDelegation{j}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.source.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	row, facts := l.returnState(t)
+	if row.Status != store.SubagentStatusFailed || child.creates.Load() != 0 || facts.Failure == nil ||
+		facts.Failure.Code != "file_path_conflict" || facts.Failure.Name != "qa/in/notes" ||
+		row.Error == nil || *row.Error != "The file qa/in/notes on B conflicts with the file in the request." {
+		t.Fatalf("conflict: %+v failure=%+v creates=%d", row, facts.Failure, child.creates.Load())
+	}
+}
+
 type peerWorkspace struct {
 	worktree.WorkspaceResolver
-	root string
+	root, setup string
 }
 
 func (w peerWorkspace) ResolveWorktreeWorkspace(context.Context, string, string) (worktree.Workspace, error) {
+	settings := config.DefaultWorktreesConfig()
+	settings.SetupCommand = w.setup
 	return worktree.Workspace{
 		ID:        "project",
 		Name:      "project",
 		Root:      w.root,
-		Worktrees: config.DefaultWorktreesConfig(),
+		Worktrees: settings,
 	}, nil
 }
 
