@@ -97,17 +97,21 @@ func (d *Daemon) recordBoot(ctx context.Context, state *bootState, db *globaldb.
 	planned := d.bootRestartOperationID() != ""
 	restart := h.previousRestart(now, planned)
 	if restart.Kind == "crash" {
-		state.restartCrashAt, err = db.LastRestartHeartbeat(ctx)
+		state.restartInterruptedAt, err = db.LastRestartHeartbeat(ctx)
 		if err != nil {
 			return fmt.Errorf("daemon: read the previous heartbeat: %w", err)
 		}
-		restart.StoppedAt = state.restartCrashAt
+		restart.StoppedAt = state.restartInterruptedAt
 	}
 	state.restartBootAt = now
 	if err := state.recoverRestartDecision(ctx, db, previous.StartedAt, now); err != nil {
 		return err
 	}
 	state.restartPaused = h.begin(now, Info{PID: d.pid(), StartedAt: state.startedAt}, planned)
+	if restart.Kind == store.RestartOperatorStop {
+		// A forced stop can leave both turns and terminals without a shutdown checkpoint.
+		state.restartInterruptedAt = h.StoppedThrough
+	}
 	if err := h.save(ctx, db, ""); err != nil {
 		return err
 	}

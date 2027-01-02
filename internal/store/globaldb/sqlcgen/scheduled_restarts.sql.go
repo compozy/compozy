@@ -130,7 +130,7 @@ func (q *Queries) PruneScheduledRestarts(ctx context.Context) error {
 }
 
 const restartContinuations = `-- name: RestartContinuations :many
-SELECT i.session_id, i.profile_id, i.workspace_id, i.turn_id, COALESCE(s.name, '') AS label
+SELECT i.session_id, i.profile_id, i.workspace_id, i.turn_id, i.state, COALESCE(s.name, '') AS label
 FROM session_interruptions AS i JOIN sessions AS s ON s.id = i.session_id
 WHERE i.state IN ('held','claimed')
 `
@@ -140,6 +140,7 @@ type RestartContinuationsRow struct {
 	ProfileID   string `json:"profile_id"`
 	WorkspaceID string `json:"workspace_id"`
 	TurnID      string `json:"turn_id"`
+	State       string `json:"state"`
 	Label       string `json:"label"`
 }
 
@@ -157,6 +158,7 @@ func (q *Queries) RestartContinuations(ctx context.Context) ([]RestartContinuati
 			&i.ProfileID,
 			&i.WorkspaceID,
 			&i.TurnID,
+			&i.State,
 			&i.Label,
 		); err != nil {
 			return nil, err

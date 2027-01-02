@@ -83,6 +83,7 @@ const (
 	serviceBootFailureFixture = "fail-next-service-boot"
 	restartAfterDrainTimeout  = "restart with an expired drain"
 	stopAfterDrainTimeout     = "explicit stop with an expired drain"
+	forcedStopBeforeCapture   = "forced stop before capture"
 	cancelBeforeStop          = "cancel a session before daemon stop"
 	canceledRestartSession    = "sess-restart-lab-canceled"
 )
@@ -277,6 +278,14 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 		t.Skip("subprocess signal scenario requires Unix")
 	}
 	driver := acpmock.RequireDriver(t)
+	for _, source := range []string{"intent", "receipt"} {
+		t.Run("Should require manual recovery after a forced stop with a CLI "+source+" (IT-006)", func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			next, _ := bootAfterForcedStop(t, root, driver, source)
+			verifyForcedStopTerminals(t, next)
+		})
+	}
 	for _, mode := range []string{"restart", restartAfterDrainTimeout, "system", "crash", "stop", stopAfterDrainTimeout} {
 		t.Run("Should recover concurrent sessions after "+mode, func(t *testing.T) {
 			t.Parallel()
@@ -363,6 +372,111 @@ func TestDaemonRestartContinuesSessions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func bootAfterForcedStop(t *testing.T, root, driver, source string) (*Daemon, []restartLabSession) {
+	t.Helper()
+	ctx := t.Context()
+	restartLabFixture(t, root)
+	first, original := startRestartLabDaemon(t, root, driver, forcedStopBeforeCapture, "first")
+	home, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(root, "runtime"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := ReadInfo(home.DaemonInfo)
+	if err != nil || target.PID != first.cmd.Process.Pid {
+		t.Fatalf("disposable daemon = %+v, %v", target, err)
+	}
+	release, err := HoldStopIntent(ctx, home.DaemonInfo, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if release != nil {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	if err := first.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	<-first.done
+	if source == "receipt" {
+		if err := WriteInfo(StopReceiptPath(home.DaemonInfo, target), target); err != nil {
+			t.Fatal(err)
+		}
+		err = release()
+		release = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bootRestartLabDaemon(t, root, driver, nil), original
+}
+
+func startForcedStopTerminals(t *testing.T, d *Daemon, workspace, cwd string) {
+	t.Helper()
+	// The disposable daemon owns the only writer to cat's stdin. A forced exit closes it.
+	result, err := d.terminals.Exec(t.Context(), terminalpkg.ExecRequest{
+		Actor: terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: store.DefaultProfileID,
+		},
+		WS:          workspace,
+		Cwd:         cwd,
+		Command:     "cat",
+		Restartable: true,
+		YieldMs:     250,
+	})
+	if err != nil || result.TerminalID == nil || !result.StillRunning {
+		t.Fatalf("live command = %+v, %v", result, err)
+	}
+	// Leave the second command between its durable reservation and process creation.
+	db := d.registry.(*globaldb.GlobalDB)
+	if err := db.ReserveTerminalRun(t.Context(), terminalpkg.Record{
+		RunRef: terminalpkg.RunRef{
+			ID: terminalpkg.ID(fmt.Sprintf("term-%012x", os.Getpid())), Run: 1,
+			WorkspaceID: workspace, ProfileID: store.DefaultProfileID,
+		},
+		InstanceID: "before", OwnerKind: "operator", Mode: terminalpkg.ModePipe, Cwd: cwd,
+		StartedAt: time.Now(), SeqLimit: terminalpkg.SequenceBlock, Restartable: true,
+		LaunchJSON: `{"argv":["cat"],"restartable_set":true}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func verifyForcedStopTerminals(t *testing.T, d *Daemon) {
+	t.Helper()
+	ctx := t.Context()
+	db := d.registry.(*globaldb.GlobalDB)
+	rows, err := db.ListEndedTerminalRecords(ctx, terminalpkg.RecordScope{AllWorkspaces: true, AllProfiles: true})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("ended commands = %+v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.Run != 1 || row.Window == nil || row.Window.LostAt.IsZero() ||
+			row.Window.LostAt.After(d.restartHistory.StoppedThrough) {
+			t.Fatalf("run after forced stop = %+v, stop boundary = %v", row, d.restartHistory.StoppedThrough)
+		}
+		testutil.Eventually(t, "blocked automatic start for "+string(row.ID), 10*time.Second, func() bool {
+			info, err := d.terminals.Get(ctx, row.WorkspaceID, row.ProfileID, row.ID)
+			return err == nil && info.Run == 1 && info.Ended != nil && info.Ended.CanRunAgain &&
+				info.Relaunch != nil && info.Relaunch.State == terminalpkg.RelaunchStopped &&
+				info.Relaunch.Reason == store.RestartOperatorStop
+		})
+		actor := terminalpkg.Actor{
+			Kind:      terminalpkg.ActorKindHuman,
+			ID:        terminalpkg.OperatorActorID,
+			ProfileID: row.ProfileID,
+		}
+		run, err := d.terminals.Relaunch(ctx, row.RunRef, actor)
+		if err != nil || run.ID != row.ID || run.Run != 2 {
+			t.Fatalf("Run again = %+v, %v", run, err)
+		}
 	}
 }
 
@@ -973,6 +1087,9 @@ func TestRestartSessionDaemonProcess(t *testing.T) {
 	var err error
 	if phase == "first" {
 		workspace := resolveDaemonWorkspace(t, d.workspaceResolver, filepath.Join(root, "project"))
+		if mode == forcedStopBeforeCapture {
+			startForcedStopTerminals(t, d, workspace.ID, filepath.Join(root, "project"))
+		}
 		if mode == cancelBeforeStop {
 			cancelRestartLabSession(t, d, workspace.ID)
 		}
