@@ -9232,6 +9232,36 @@ func TestRemoteRefRecovery(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should remove abandoned prior folders with a missing marker or project root", func(t *testing.T) {
+		home := t.TempDir()
+		root := filepath.Join(home, "missing")
+		trees := worktree.NewService(
+			nil,
+			runner,
+			worktree.WithWorkspaceResolver(moveRecoveryResolver{worktree.Workspace{ID: "ws", Root: root}}),
+		)
+		t.Cleanup(trees.Close)
+		s, _, _ := newSubagentTestService(t)
+		WithSubagentFiles(home, func() *worktree.Service { return trees })(s)
+		owner := priorOwner{Workspace: "ws", Profile: "default", Parent: "parent", ID: "next"}
+		raw, err := json.Marshal(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeRefOwner(s.files.root, priorPrefix+"gone", priorMarker, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(s.files.root, priorPrefix+"empty"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(s.files.root)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("orphaned folders: %v %v", entries, err)
+		}
+	})
 	t.Run("Should remove the ref from the project after the parent worktree disappears", func(t *testing.T) {
 		child := t.TempDir()
 		git("worktree", "add", "--detach", child, head)
