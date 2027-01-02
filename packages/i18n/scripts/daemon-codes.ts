@@ -116,7 +116,6 @@ const codesWithoutSentence: readonly string[] = [
   "reason_code",
   "retained_changed",
   "retained_matching",
-  "tool_error",
   "turn_failed",
   "window_manager_surface_deprecated",
 ];
