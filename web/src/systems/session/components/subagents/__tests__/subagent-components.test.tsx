@@ -1135,6 +1135,18 @@ describe("Failure of a subagent on another computer", () => {
       "pt-BR",
       "studio não pode executar este subagente: Skill não encontrada (qa-report).",
     ],
+    [
+      "a file conflict with its path",
+      { code: "file_path_conflict", name: "docs/plan.md" },
+      "en",
+      "docs/plan.md and another file have the same destination in the worktree.",
+    ],
+    [
+      "a file conflict without a path in Portuguese",
+      { code: "file_path_conflict" },
+      "pt-BR",
+      "Dois arquivos têm o mesmo destino na worktree.",
+    ],
     ["an unknown code", { code: "later_code", name: "qa-report" }, "en", DAEMON_TEXT],
     ["no code", undefined, "en", DAEMON_TEXT],
   ])("Should show the same text in the four places for %s", (_, failure, locale, text) => {
