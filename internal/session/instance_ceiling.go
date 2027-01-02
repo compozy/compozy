@@ -37,6 +37,44 @@ type InstanceCeilingReader func(ctx context.Context, sessionID, instanceID strin
 
 func (m *Manager) SetInstanceCeilingReader(reader InstanceCeilingReader) { m.instanceCeiling = reader }
 
+// ApplyOriginLimits applies the live instance ceiling and the original creator limits to a borrowed
+// session. The loop supplies the current agent policy. The origin supplies its own lineage, even
+// when the original parent is no longer the main session.
+func (m *Manager) ApplyOriginLimits(
+	ctx context.Context,
+	id string,
+	opts *CreateOpts,
+	workspace *workspacepkg.ResolvedWorkspace,
+	agent *compozyconfig.ResolvedAgent,
+) error {
+	meta, err := m.readSessionMetaReadOnly(ctx, id)
+	if err != nil {
+		return err
+	}
+	spec, err := sessionStartSpecFromMeta(&meta, workspace, opts.CWD)
+	if err != nil {
+		return err
+	}
+	// Recompute the level from the live definition. The stored effective level is an output.
+	spec.permissions = opts.Permissions
+	if err := m.applyStartLimits(ctx, &spec, agent); err != nil {
+		return err
+	}
+	opts.Permissions = spec.permissions
+	return nil
+}
+
+func (m *Manager) applyStartLimits(
+	ctx context.Context,
+	spec *sessionStartSpec,
+	agent *compozyconfig.ResolvedAgent,
+) error {
+	if err := m.applyInstanceCeiling(ctx, spec, agent); err != nil {
+		return err
+	}
+	return m.applyCreatorLimits(spec, agent)
+}
+
 func (m *Manager) applyInstanceCeiling(
 	ctx context.Context,
 	spec *sessionStartSpec,
