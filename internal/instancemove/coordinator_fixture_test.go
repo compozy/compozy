@@ -151,6 +151,9 @@ func (h *moveHost) Change(
 ) (remoteproto.AgentMoveDecision, error) {
 	p := h.pair
 	d := &p.decision
+	if op == Reserve && h.failAt == InProgress {
+		return remoteproto.AgentMoveDecision{}, refuse(InProgress)
+	}
 	if p.outage || h.offline || h.failAt == op {
 		return remoteproto.AgentMoveDecision{}, refuse(Unavailable)
 	}

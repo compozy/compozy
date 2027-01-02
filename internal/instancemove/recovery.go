@@ -49,15 +49,13 @@ func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 	d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
 	if errors.Is(err, ErrMissing) && j.Phase == Reserve {
-		// A failed reserve followed by an authoritative negative read has no
-		// reservation to release. Do not create one during rollback.
-		if j.Code != "move_prepare_interrupted" && j.Code != "move_aborted" && j.Code != "move_timeout" {
+		// A definite refusal needs no release. An interrupted request can still
+		// be in flight, so fence it with the same idempotency key.
+		if finalReserveRefusal(j.Code) {
 			return nil
 		}
-		// On interruption the request can still be in flight. Fence a delayed
-		// write with the same idempotency key before the source returns.
 		d, err = c.Cloud.Change(ctx, Reserve, j.request())
-		if Code(err) == Blocked || Code(err) == InProgress || Code(err) == Invalid || Code(err) == "move_requires_pro" {
+		if finalReserveRefusal(Code(err)) {
 			return nil
 		}
 	}
@@ -358,4 +356,8 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 	j.OwnerID, j.OwnerName = "", ""
 	j.Code = ""
 	return j, c.save(ctx, j, Completed)
+}
+
+func finalReserveRefusal(code string) bool {
+	return code == Blocked || code == InProgress || code == "move_requires_pro"
 }

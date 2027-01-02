@@ -177,7 +177,7 @@ func TestMoveCancellation(t *testing.T) {
 			}
 		})
 	}
-	for _, phase := range []string{Freeze, Export, Prepare, "payload", Reserve, Confirm, Archive, Complete} {
+	for _, phase := range []string{Freeze, Export, Prepare, "payload", Reserve, InProgress, Confirm, Archive, Complete} {
 		t.Run("Should recover after an error at "+phase, func(t *testing.T) {
 			t.Parallel()
 			p := newMovePair(t)
@@ -186,7 +186,11 @@ func TestMoveCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.source.workers.Wait()
-			if phase == Reserve && (p.source.row.Phase != Failed || p.target.mode != "" || p.source.mode != "active") {
+			if phase == Reserve && (p.source.mode != "moving" || p.target.mode != "arriving") {
+				t.Fatal("an unknown reservation outcome allowed the source to run")
+			}
+			if phase == InProgress &&
+				(p.source.row.Phase != Failed || p.target.mode != "" || p.source.mode != "active") {
 				t.Fatal("a failed reservation did not release both computers")
 			}
 			p.source.failAt = ""
