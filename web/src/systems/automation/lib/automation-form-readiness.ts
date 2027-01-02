@@ -28,6 +28,8 @@ export interface AutomationFormReadinessContext {
   loopCompatible: boolean;
   /** The schedule the edited automation was saved with; unchanged, the daemon accepts it again. */
   savedSchedule?: AutomationFormDraft["schedule"];
+  /** The linked action is not in HEARTBEAT.md anymore. */
+  actionMissing?: boolean;
 }
 
 function locationValid(draft: AutomationFormDraft): boolean {
@@ -140,6 +142,7 @@ function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessCon
       draft.agent_name.trim() !== "" &&
       ((draft.start === "schedule" && scheduleDeliveryMode(draft.delivery_mode) !== "act") ||
         (draft.prompt ?? "").trim() !== "") &&
+      !ctx.actionMissing &&
       requiredReadsValid(draft) &&
       expiresAtValid(draft)
     );

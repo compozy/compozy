@@ -1,6 +1,6 @@
 # SC-010 desktop input and package proof
 
-The desktop app starts the driver only when desktop app access is enabled on macOS. Do not release app control on a system without both input results.
+The desktop app starts the driver only when desktop app access is enabled on macOS or Windows. Do not release app control on a system without both input results.
 The Mac also needs a valid notarization ticket and a release that accepts both Apple teams.
 
 ## Physical input
@@ -51,6 +51,9 @@ Set `release_ref` to the candidate SHA. Select the beta channel and a valid cand
 Set `macos_signing_check=true`. Keep `windows_signing_check=false`. This starts the same synthetic jobs and the existing Mac signing check.
 
 The jobs retain the input records and archive receipts for 14 days.
+Windows checks a real window, process creation time and token integrity before the SendInput test.
+The test rejects a different window and a simulated lower integrity limit.
+It does not exercise a UAC prompt, screen lock or Remote Desktop. SC-008 covers those cases.
 Windows uses SendInput and low-level hooks. Linux uses XTEST and XI2 under Xvfb.
 The hosted Macs pass native Quartz events directly to the callback. This does not verify the global event tap.
 On a dedicated Mac with Input Monitoring and Accessibility permission, also run the live command below.

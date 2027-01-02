@@ -461,6 +461,21 @@ describe("useAgentCreateDialog", () => {
     });
   });
 
+  it("Should close and open the page of an imported agent", () => {
+    const { result } = renderAgentCreateDialog();
+    act(() => result.current.openDialog());
+
+    act(() => result.current.onOpenImportedAgent("atlas"));
+
+    expect(result.current.open).toBe(false);
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: "/agents/$name",
+      params: { name: "atlas" },
+      search: { workspace: "@user" },
+    });
+    expect(mockCreateAgent).not.toHaveBeenCalled();
+  });
+
   it("Should stay closed after a committed create fails to navigate", async () => {
     mockNavigate.mockRejectedValue(new Error("router unavailable"));
     const { result } = renderAgentCreateDialog();

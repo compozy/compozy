@@ -14,7 +14,18 @@ static void *parent_pipe(void *unused)
   _Exit(0);
 }
 
-int main(void) {
+#ifdef _WIN32
+int guard_desktop(void);
+#endif
+
+int main(int argc, char **argv) {
+#ifdef _WIN32
+  if (argc > 1)
+    return guard_desktop();
+#endif
+  (void)argv;
+  if (argc != 1)
+    return 1;
   setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef _WIN32
   HANDLE thread = CreateThread(NULL, 0, parent_pipe, NULL, 0, NULL);

@@ -31,6 +31,7 @@ import {
   useValidateAgentMemory,
 } from "./use-agent-memory";
 import { useEditorDocument } from "./use-editor-document";
+import { useMemoryChanges } from "./use-memory-changes";
 import { useMemoryControls } from "./use-memory-controls";
 import { useMinuteClock } from "./use-minute-clock";
 
@@ -58,6 +59,7 @@ export function useMemoryEditor(
   const queryClient = useQueryClient();
   const { destination } = useProfileReadScope();
   const controls = useMemoryControls(agent, workspace, destination);
+  const changes = useMemoryChanges(agent.name, { workspace, profile: destination });
   const put = usePutAgentMemory();
   const validate = useValidateAgentMemory();
   const rollback = useRollbackAgentMemory();
@@ -104,6 +106,7 @@ export function useMemoryEditor(
   return {
     document,
     controls,
+    changes,
     searchReady: payload.search_ready !== false,
     budget: payload.budget,
     today,

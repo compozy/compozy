@@ -1,8 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
+import { verifyExecutablePackage } from "./executable-package";
 import { packagedDriver } from "./driver";
 import { verifyMacPackage } from "./mac-package";
 import type { App } from "./protocol";
@@ -44,8 +47,18 @@ export function records(value: unknown): Fields[] {
 }
 
 // The vendor scopes input tools to all apps in one manifest. Never mix Read and Control there.
-export function capabilityManifest(grant?: App) {
+export function capabilityManifest(grant?: App, executable?: string, platform = process.platform) {
   const control = grant?.access === "control";
+  const apps = executable
+    ? [
+        { executable, windows: "all", launch: control },
+        ...(platform === "win32"
+          ? [{ executable: win32.toNamespacedPath(executable), windows: "all", launch: false }]
+          : []),
+      ]
+    : grant
+      ? [{ bundle_id: grant.app_id, windows: "all", launch: control }]
+      : [];
   return JSON.stringify({
     version: 3,
     expires_after: "1h",
@@ -53,7 +66,7 @@ export function capabilityManifest(grant?: App) {
     allow: { tools: control ? [...reads, ...writes] : reads },
     resources: {
       desktop: { display: false },
-      apps: grant ? [{ bundle_id: grant.app_id, windows: "all", launch: control }] : [],
+      apps,
     },
   });
 }
@@ -118,7 +131,7 @@ function exchange(socket: Socket, line: string, beforeInput?: () => void): Promi
   });
 }
 
-export class MacService {
+export class BoundedService {
   private child: ChildProcess | undefined;
   private closed = false;
   private readonly sockets = new Set<Socket>();
@@ -129,7 +142,9 @@ export class MacService {
 
   constructor(directory: string, manifest: string) {
     // The short path also fits sockaddr_un when the user's TMPDIR is long.
-    this.folder = mkdtemp("/tmp/compozy-driver-");
+    this.folder = mkdtemp(
+      join(process.platform === "win32" ? tmpdir() : "/tmp", "compozy-driver-")
+    );
     this.started = this.start(directory, manifest);
   }
 
@@ -140,13 +155,18 @@ export class MacService {
   private async start(directory: string, manifest: string) {
     const folder = await this.folder;
     const file = join(folder, "grants.json");
-    const socket = join(folder, "driver.sock");
-    await verifyMacPackage(directory);
+    const socket =
+      process.platform === "win32"
+        ? "\\\\.\\pipe\\compozy-driver-" + randomUUID()
+        : join(folder, "driver.sock");
+    if (process.platform === "darwin") await verifyMacPackage(directory);
+    else await verifyExecutablePackage(directory);
     await writeFile(file, manifest, { mode: 0o600, flag: "wx" });
     const launch = packagedDriver(directory, socket, file);
     if (this.closed) throw new Error("driver_stopped");
     const child = spawn(launch.executable, launch.args, {
       env: launch.env,
+      windowsHide: true,
       stdio: ["pipe", "ignore", "pipe"],
     });
     this.child = child;

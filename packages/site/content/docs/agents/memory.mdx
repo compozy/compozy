@@ -32,7 +32,15 @@ With an active instance, the background model can suggest pairs of similar notes
 It sends only IDs. The daemon checks the facts before it joins notes.
 Set `agents.always_on.memory_tidy` to `false` to disable this comparison.
 
-List the last 200 changes. Replace `chg_55` with the ID of the change you want to undo.
+In the web app, open **Memory** and find **Changes**. Each change shows its author, its time and only the lines it touched.
+
+1. Select **Undo** on the change. Later notes stay as they are.
+2. If a change has no **Undo**, read the reason below it.
+3. To go back to a complete file, use **Older versions**. This also removes the notes that came later.
+
+A joined note shows the number of its sources, for example **2 sources**. Open it to reach each original message.
+
+From a terminal, list the last 200 changes. Replace `chg_55` with the ID of the change you want to undo.
 
 ```bash
 compozy agent memory changes assistant --workspace site

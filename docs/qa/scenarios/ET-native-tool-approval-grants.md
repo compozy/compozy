@@ -333,3 +333,18 @@ computer or browser, two profiles, and two agents that can run a session. Walk i
 13. Open the page in a desktop app without `native_apps.open_permission`. Check that it asks for an update.
 14. Stop the driver process. Check the message. Start one more action and check that the page recovers.
 15. Repeat steps 1 to 5 at 390 px in `pt-BR`. Check that no text is cut and that no control is off the screen.
+
+## SC-008 — Desktop app access on Windows (untested)
+
+Use the signed x64 package. Check the Authenticode results for the driver, UI Automation helper and detector.
+Collect both SC-010 reports first. Use a local console and an installed editor such as Notepad++ in Program Files.
+
+1. Repeat SC-007 with this editor. Omit the macOS permission steps.
+2. Check that status reports `windows`. Check that no macOS permission or settings link appears.
+3. Try Windows Terminal, Edge, KeePassXC, Settings, CompozyOS and a script host. Check that none accepts a grant.
+4. Try a Store host and a shortcut with arguments. Check that neither identifies a permitted editor.
+5. Open a second document. Change windows after a snapshot. Expect `stale_target` and no input.
+6. Restart the editor as administrator. Keep CompozyOS at normal integrity. Confirm that the editor receives no input.
+7. Repeat with a pending UAC prompt and a locked console. Confirm that no input reaches either desktop.
+8. Connect through Remote Desktop. Expect `remote_session` and no input. Disconnect before the next local run.
+9. Record each result with the build and OS version. Exclude text, window titles and images from the report.

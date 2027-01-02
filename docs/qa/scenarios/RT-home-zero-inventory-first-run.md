@@ -55,6 +55,23 @@ by definition a first-run surface and New User is the persona that owns first-ru
 18. Repeat the same key. Check the same run ID, an empty `workspace_id` and no new project.
 19. Repeat cancellation and restart in User scope. Check that the original key still identifies the interrupted run.
 
+### First task on Home
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open Home with a new profile and a project. Select each goal with the keyboard. Expect three tasks for each goal.
+2. Open a task. Check the files, provider, model, time limit and credit notice. Expect zero model calls before **Run**.
+3. Select **Run**. Leave Home, then return. Expect the same run and its result on the same page.
+4. Change a file between the preview and **Run**. Expect "The preview changed after you opened this task" and zero model calls.
+5. Use a provider without read-only mode. Expect the reason and a button for another configured provider.
+6. Restart the daemon during a run. Expect "The task was interrupted" and **Try again**. Expect no automatic run.
+7. Switch to User scope. Expect only tasks with pasted text. Switch projects and expect no result of the earlier project.
+8. Select **Skip**. Reload Home. Expect the usual start screen.
+9. Repeat steps 1 to 3 at 390px in Brazilian Portuguese, in the light and dark themes.
+
+Success criterion SC-001 uses steps 1 to 3 on five clean installs. Measure from the end of setup to the result.
+Each install must finish in less than five minutes with no change in `git status` of the project.
+
 **Cycle notes — taxonomy sweep (branch cycle 2026-08-20, normie-friendly UI foundation pass).**
 
 2026-08-20 retry: skipped by explicit user instruction after the onboarding defect was fixed and

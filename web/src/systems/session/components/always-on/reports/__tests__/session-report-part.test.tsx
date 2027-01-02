@@ -1652,6 +1652,104 @@ describe("check-in picks and tool calls", () => {
     }
   );
 
+  it("Should name what a delivery still needs, the next step and the steps behind it [UT-032]", async () => {
+    const user = userEvent.setup();
+    const report = deliveryCheck("blocked");
+    render(
+      <SessionReportPart
+        data={{
+          ...report,
+          payload: {
+            ...(report.payload as object),
+            turn_id: "turn-1",
+            gap: "No test ran after the change.",
+            next_action: "Run the tests of the parser.",
+            evidence: [
+              { tool: "edit_file", status: "completed" },
+              { tool: "run_tests", status: "failed" },
+              { status: "completed" },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    const card = within(await screen.findByRole("article", { name: "Not finished" }));
+    expect(card.getByText("No test ran after the change.")).toBeVisible();
+    expect(card.getByText("Next: Run the tests of the parser.")).toBeVisible();
+    expect(card.queryByText("run_tests")).not.toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Show evidence" }));
+    const steps = card.getAllByRole("listitem");
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toHaveTextContent("edit_fileDone");
+    expect(steps[1]).toHaveTextContent("run_testsFailed");
+    const link = card.getByRole("link", { name: "Open the checked reply" });
+    expect(link).toHaveAttribute("href", "/session/sess-1?turn=turn-1");
+    reads.navigate.mockClear();
+    await user.click(link);
+    expect(reads.navigate).toHaveBeenCalledWith({
+      to: "/session/$id",
+      params: { id: "sess-1" },
+      search: { turn: "turn-1" },
+    });
+  });
+
+  it("Should keep the proposals of a check that missed a source and mark it as incomplete [UT-032]", async () => {
+    render(
+      <SessionReportPart
+        data={{
+          ...PROPOSAL,
+          payload: {
+            ...(PROPOSAL.payload as object),
+            read_status: "incomplete_read",
+            unsatisfied_reads: [
+              {
+                read_id: "mcp__sentry__search_issues",
+                reason: "call_incomplete",
+                call_seq: 3,
+                observed: true,
+              },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /Unblock the token migration/ })
+    ).toBeInTheDocument();
+    const alert = screen.getByTestId("incomplete-read-alert");
+    expect(alert).toHaveTextContent("This check is incomplete");
+    expect(alert).toHaveTextContent("What this check found stays.");
+    expect(alert).toHaveTextContent("search issues sentry — The tool did not finish the call");
+  });
+
+  it("Should name the source that failed in place of the text of the daemon [UT-032]", async () => {
+    render(
+      <SessionReportPart
+        data={{
+          ...PROPOSAL,
+          kind: "failure",
+          payload: {
+            reason: "incomplete_read",
+            detail: "The check could not read from mcp__sentry__search_issues.",
+            unsatisfied_reads: [
+              { read_id: "mcp__sentry__search_issues", reason: "tool_error", observed: true },
+            ],
+          },
+        }}
+      />,
+      { wrapper: harness(vi.fn()) }
+    );
+
+    const card = await screen.findByRole("article", { name: "Couldn't verify this check" });
+    expect(card).toHaveTextContent("I could not read sentry.");
+    expect(card).not.toHaveTextContent("mcp__sentry");
+    expect(card).not.toHaveTextContent("required reads");
+  });
+
   it.each(["done", "waiting", "unchecked"])(
     "Should leave a delivery check that found %s out of the conversation",
     async state => {

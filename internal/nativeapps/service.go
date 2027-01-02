@@ -110,7 +110,7 @@ func (s *Service) stateLocked(a Scope) string {
 		return stateOff
 	case a.Remote:
 		return "remote_session"
-	case s.platform != macPlatform:
+	case !s.supported():
 		return stateUnsupportedPlatform
 	case s.driver != nil:
 		return stateReady
@@ -152,18 +152,21 @@ func (s *Service) readDriverStatus(ctx context.Context, d Driver, operator bool,
 	}
 	info := reply.Status
 	switch info.State {
-	case stateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired:
+	case stateReady, "permission_missing", stateDriverStopped, Active, stateDesktopAppUpdateRequired,
+		stateUnsupportedPlatform, "remote_session":
 		status.State = info.State
 	default:
 		status.State = stateDriverStopped
 	}
-	status.Permissions = info.Permissions
+	if s.platform == macPlatform {
+		status.Permissions = info.Permissions
+	}
 	if operator {
 		status.Apps = info.Apps
 		for i := range status.Apps {
 			app := &status.Apps[i]
 			app.Access = ""
-			if reason := Refusal(app.AppID); reason != "" {
+			if reason := s.refusal(app.AppID); reason != "" {
 				app.Refusal = reason
 			}
 		}
@@ -222,10 +225,10 @@ func (s *Service) validateLocked(a Scope, op string, in Input) error {
 	if !s.config().Enabled {
 		return Disabled(stateOff)
 	}
-	if s.platform != macPlatform {
+	if !s.supported() {
 		return Disabled(stateUnsupportedPlatform)
 	}
-	if op != OpList && Refusal(in.AppID) != "" {
+	if op != OpList && s.refusal(in.AppID) != "" {
 		return Denied()
 	}
 	if op != OpList && op != OpWindows && op != OpSnapshot && !isWrite(op) {
@@ -251,7 +254,7 @@ func (s *Service) permittedApps(ctx context.Context, a Scope, op string, in Inpu
 	apps := make([]App, 0, len(rows))
 	allowed := op == OpList
 	for _, g := range rows {
-		if Refusal(g.AppID) != "" {
+		if s.refusal(g.AppID) != "" {
 			continue
 		}
 		apps = append(apps, g.App)
@@ -419,7 +422,8 @@ func driverError(e *Error) *Error {
 		return Denied()
 	default:
 		if slices.Contains(
-			[]string{"permission_missing", stateDesktopAppUpdateRequired, "desktop_app_required"},
+			[]string{"permission_missing", stateDesktopAppUpdateRequired, "desktop_app_required",
+				stateUnsupportedPlatform, "remote_session"},
 			e.Reason,
 		) {
 			return Disabled(e.Reason)

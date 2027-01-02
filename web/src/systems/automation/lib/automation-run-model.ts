@@ -27,6 +27,7 @@ import {
   type AutomationSkipReason,
 } from "./automation-formatters";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
+import { linkedActionRunText } from "./automation-linked-action";
 import { isRetiredAutomationTarget } from "./automation-sentence";
 import { projectAutomationTarget } from "./automation-target";
 import type { AutomationRun } from "../types";
@@ -47,7 +48,14 @@ export interface AutomationRunLink {
 }
 
 export interface AutomationRunDrawerLine {
-  id: `action-${number}` | "summary" | "error" | "delivery-error" | "attempt" | "retries";
+  id:
+    | `action-${number}`
+    | "linked-action"
+    | "summary"
+    | "error"
+    | "delivery-error"
+    | "attempt"
+    | "retries";
   text: string;
   tone: "default" | "destructive";
 }
@@ -235,6 +243,11 @@ function summary(text: string): AutomationRunDrawerLine[] {
   return [{ id: "summary", text, tone: "default" }];
 }
 
+function linkedActionLines(run: AutomationRun, locale = getLocale()): AutomationRunDrawerLine[] {
+  const text = linkedActionRunText(run.metadata, locale);
+  return text ? [{ id: "linked-action", text, tone: "default" }] : [];
+}
+
 function actionLines(actions: unknown, locale = getLocale()): AutomationRunDrawerLine[] {
   if (!Array.isArray(actions)) return [];
   const lines: AutomationRunDrawerLine[] = [];
@@ -361,6 +374,7 @@ export function buildAutomationRunView(
     at: run.started_at ?? run.scheduled_at ?? null,
     drawerLines: [
       ...drawerLines(run, entity, skip, locale),
+      ...linkedActionLines(run, locale),
       ...actionLines(run.metadata?.actions, locale),
     ],
     link: automationRunLink(run, target.kind === "loop" ? target.workspaceId : undefined, locale),

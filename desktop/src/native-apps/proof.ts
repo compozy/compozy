@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { join } from "node:path";
 
 import { compileDetector, injectorPath } from "./build-detector";
-import { watchInput, type InputSample } from "./detector";
+import { detectorPath, watchInput, type InputSample } from "./detector";
 
 const mode = process.argv[2];
 if (
@@ -47,6 +47,9 @@ function live(): Promise<void> {
       injector?.kill();
       if (reason) reject(new Error(reason));
       else resolve();
+    }
+    if (process.platform === "win32" && mode === "synthetic") {
+      execFileSync(detectorPath(output), ["--proof"], { timeout: 5_000 });
     }
     const stop = watchInput(output, {
       unavailable: () => finish("input_detector_unavailable"),

@@ -83,6 +83,7 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
       [...deliveries(name), "list", read] as const,
     deliveryCount: (name: string, read: AgentDeliveriesRead) =>
       [...deliveries(name), "count", read] as const,
+    importSources: (profile: string) => [...all, "import-sources", profile] as const,
     lists,
     list: (workspace?: string | null, profile = "default") =>
       [...lists(), workspace ?? null, profile] as const,
@@ -91,6 +92,8 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     soulHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...soul(name, workspace, profile), "history"] as const,
     memory,
+    memoryChanges: (name: string, workspace: string | null, profile: string) =>
+      [...memory(name, workspace, profile), "changes"] as const,
     memoryHistory: (name: string, workspace?: string | null, profile = "default") =>
       [...memory(name, workspace, profile), "history"] as const,
     heartbeat,

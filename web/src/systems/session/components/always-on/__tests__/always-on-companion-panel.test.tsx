@@ -43,11 +43,12 @@ import {
 } from "../companion/always-on-companion-types";
 import { UncertainActionDock, UncertainActionRow } from "../../uncertain-action-row";
 import { companionUncertainFixture, uncertainMail } from "../../../mocks/companion-uncertain";
+import { CompanionFollowUpsSection } from "../companion/always-on-companion-follow-ups";
+import { FollowUpRow } from "../companion/follow-up-row";
 import {
-  CompanionFollowUpsSection,
-  FollowUpRow,
-} from "../companion/always-on-companion-follow-ups";
-import { companionFollowUpsFixture } from "../../../mocks/companion-follow-ups";
+  companionFollowUpsFixture,
+  companionWaitsFixture,
+} from "../../../mocks/companion-follow-ups";
 import {
   followUpDate,
   partitionFollowUps,
@@ -1079,6 +1080,23 @@ describe("Uncertain operations in the companion and the dock [UT-024]", () => {
   });
 });
 
+describe("Companion check that missed a source [UT-031]", () => {
+  it("Should name the source in words, once, with the next check and no claim of silence", () => {
+    render(<AlwaysOnCompanionPanelView {...companionPanelState("incomplete")} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("I could not read sentry.")).toBeVisible();
+    expect(screen.queryByText(/mcp__sentry/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^The next check at \d\d:\d\d tries again\.$/)).toBeVisible();
+    for (const alert of screen.getAllByTestId("incomplete-read-alert")) {
+      expect(alert).toHaveTextContent("This check is incomplete");
+      expect(within(alert).getAllByRole("listitem")).toHaveLength(1);
+      expect(alert).toHaveTextContent("search issues sentry — The tool did not finish the call");
+    }
+    expect(screen.queryByText(/All clear/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("Companion follow-ups (UT-024)", () => {
   function show(overrides: Partial<CompanionFollowUps> = {}) {
     const onAction = vi.fn<CompanionFollowUps["onAction"]>().mockResolvedValue(true);
@@ -1192,7 +1210,7 @@ describe("Companion follow-ups (UT-024)", () => {
     const user = userEvent.setup();
     show();
     const reply = within(screen.getByTestId("companion-follow-up-contract"));
-    expect(reply.getByText("Bruno")).toBeVisible();
+    expect(reply.getByText("Reply from Bruno")).toBeVisible();
     expect(reply.getByText("December 21, 2026")).toBeVisible();
     expect(reply.getByText(/I could not read Gmail. I will try again at \d\d:\d\d/)).toBeVisible();
     expect(reply.getByRole("link", { name: "Open message" })).toHaveAttribute(
@@ -1232,7 +1250,7 @@ describe("Companion follow-ups (UT-024)", () => {
     const onAction = show();
     const options = screen.getByRole("button", { name: /Options for Send/ });
     await user.click(options);
-    await user.click(await screen.findByRole("menuitem", { name: "Change date" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Change" }));
     await user.click(await screen.findByRole("switch", { name: "Date without a time" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onAction).toHaveBeenCalledWith({
@@ -1241,12 +1259,104 @@ describe("Companion follow-ups (UT-024)", () => {
       body: expect.objectContaining({ due_date_only: true }),
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await user.click(options);
-    await user.click(await screen.findByRole("menuitem", { name: "Dismiss" }));
+    await user.click(screen.getByRole("button", { name: /Dismiss Send/ }));
     expect(onAction).toHaveBeenCalledWith({
       type: "update",
       id: "overdue",
       body: { state: "dismissed" },
+    });
+  });
+
+  it.each([
+    ["acknowledged", "Ana wrote “Got it, thanks”. This is not a clear approval."],
+    ["refused", "Marta wrote “I cannot approve this price”."],
+    ["unreadable", "Jonas answered, but this connection does not give the text of the answer."],
+    ["missingFile", "Bruno answered, but the expected file is not in the message."],
+  ] as const)(
+    "Should show the last message of a wait that stays open: %s [UT-031]",
+    (state, message) => {
+      const item = companionWaitsFixture[state];
+      show({ items: [item], due: [] });
+      const row = within(screen.getByTestId(`companion-follow-up-${item.id}`));
+      expect(row.getByText(message)).toBeVisible();
+      expect(row.getByText("Still waiting")).toBeVisible();
+      expect(row.queryAllByText("Refused")).toHaveLength(state === "refused" ? 1 : 0);
+      expect(row.queryByText(/I could not read/)).not.toBeInTheDocument();
+      expect(row.queryByText("No answer yet")).not.toBeInTheDocument();
+    }
+  );
+
+  it("Should say why an unnamed approval closes none of two waits, and keep its text plain [UT-031]", () => {
+    const first = {
+      ...companionWaitsFixture.acknowledged,
+      answer_text: '<a href="https://example.org">Approved</a>',
+    };
+    const second = { ...companionWaitsFixture.acknowledged, id: "banner", subject: "Banner" };
+    show({ items: [first], due: [second] });
+    const row = within(screen.getByTestId("companion-follow-up-order"));
+    expect(row.getByText(/The answer must name one of them/)).toHaveTextContent(first.answer_text);
+    expect(row.getAllByRole("link")).toHaveLength(1);
+  });
+
+  it("Should separate a wait without an answer from a failed source [UT-031]", () => {
+    show({ items: [companionWaitsFixture.unanswered], due: [] });
+    const row = within(screen.getByTestId("companion-follow-up-interview"));
+    expect(row.getByText("Reply from Clara")).toBeVisible();
+    expect(row.getByText("No answer yet")).toBeVisible();
+    expect(row.queryByTestId("companion-follow-up-answer")).not.toBeInTheDocument();
+  });
+
+  it("Should let a person approve by hand or change the wait to a weaker type [UT-031]", async () => {
+    const user = userEvent.setup();
+    const onAction = show({ items: [companionWaitsFixture.acknowledged], due: [] });
+    const row = within(screen.getByTestId("companion-follow-up-order"));
+    expect(row.getByText("Approval from Ana")).toBeVisible();
+    expect(row.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: "Mark as approved" }));
+    expect(onAction).toHaveBeenLastCalledWith({
+      type: "update",
+      id: "order",
+      body: { state: "done" },
+    });
+    await user.click(row.getByRole("button", { name: /Options for Purchase order/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Change" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("button", { name: "Approval" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "Reply" }));
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    expect(onAction).toHaveBeenLastCalledWith({
+      type: "update",
+      id: "order",
+      body: { expects: "reply" },
+    });
+  });
+
+  it("Should add an approval with the person and the subject that it needs", async () => {
+    const user = userEvent.setup();
+    const onAction = show({ items: [], due: [], pendingCount: 0 });
+    await user.click(screen.getByRole("button", { name: "Follow-up options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Add" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByRole("textbox", { name: "Title" }), "Budget");
+    await user.click(dialog.getByRole("button", { name: "Approval" }));
+    expect(dialog.getByRole("button", { name: "Add" })).toBeDisabled();
+    await user.type(dialog.getByRole("textbox", { name: "Person" }), "Ana");
+    await user.type(dialog.getByRole("textbox", { name: "Subject" }), "Budget 2027");
+    await user.click(dialog.getByRole("button", { name: "Add" }));
+    expect(onAction).toHaveBeenCalledWith({
+      type: "add",
+      body: {
+        title: "Budget",
+        kind: "reply",
+        owner: "third_party",
+        person: "Ana",
+        subject: "Budget 2027",
+        expects: "approval",
+      },
     });
   });
 
@@ -1509,7 +1619,14 @@ describe("Companion activity [UT-024]", () => {
         request_id: "two",
         delivery_state: "unchecked",
       },
-      { ...earlier, id: "other", origin_session_id: "other", delivery_state: "blocked" },
+      {
+        ...earlier,
+        id: "other",
+        origin_session_id: "other",
+        delivery_state: "blocked",
+        gap: "No test ran after the change.",
+        next_action: "Run the tests.",
+      },
       { ...earlier, id: "needs", request_id: "three", delivery_state: "needs_you" },
     ]);
     expect(withRequestQuotes(transcript, reports, "unrelated")).toBe(reports);
@@ -1525,7 +1642,10 @@ describe("Companion activity [UT-024]", () => {
     expect(screen.getAllByText(/^Request [0-9]/)).toHaveLength(3);
     expect(screen.getByText("Reviewing")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByText("Blocked")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Blocked"));
+    expect(
+      screen.getByText("No test ran after the change. Next: Run the tests.")
+    ).toBeInTheDocument();
     expect(screen.getByText("Needs you")).toBeInTheDocument();
     expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
     expect(screen.getByText("Delivery not checked").closest('[role="alert"]')).toBeNull();

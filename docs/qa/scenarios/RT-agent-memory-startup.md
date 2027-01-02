@@ -131,3 +131,19 @@ Use separate copies of the lab for each interrupted operation. Keep the source f
 7. Enable model suggestions. Confirm that different dates, names and negations prevent a merge.
 8. Edit a joined note. Expect `memory_changed_again` for the earlier merge. Forget the edited note and check both sources.
 9. Repeat the list and undo operations over HTTP and UDS in a second project. Check isolation.
+
+### Changes in the web app
+
+QA impact 2027-01-01 (always-on parity S28). Not walked.
+
+1. Open **Memory** of the agent. Expect author, time and only the changed lines for each change, newest first.
+2. Find the joined notes. Expect one line "Moved to the archive" and the explanation. Open **2 sources** and follow both links.
+3. Select **Undo** on that change. Expect both notes on the board, the later note unchanged and "You undid this change."
+4. Edit a note, then find the earlier change of that note. Expect the reason as visible text and no **Undo**.
+5. Keep the page open. Change a note from the CLI, then select **Undo** on its earlier change.
+   Expect the reason in the message and then in the row.
+6. Edit a note on the board without saving. Expect disabled **Undo** buttons and the reason above the list.
+7. Use **Older versions** to restore a complete version. Expect that restore as a new change.
+8. Delete a source session. Expect "The original session is unavailable." for that source only.
+9. Switch projects and profiles. Expect no change of the earlier scope.
+10. Repeat steps 1 to 4 with the keyboard, at 390px and in Brazilian Portuguese. Focus must stay in the card after **Undo**.

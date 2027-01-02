@@ -102,6 +102,10 @@ export function automationSaveFailure(name: string, locale = getLocale()) {
         toastError: m.automation_couldnt_save_the_automation({}, { locale }),
       };
     }
+    if (error instanceof AutomationApiError && error.code === "action_not_found") {
+      const message = m.automation_save_action_gone({}, { locale });
+      return { submitError: message, toastError: message };
+    }
     const detail =
       error instanceof Error && error.message.trim() !== ""
         ? error.message.trim()

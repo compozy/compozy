@@ -18,6 +18,7 @@ import {
 import { composeSoulFile, parseSoulFile, type SoulForm } from "../lib/agent-soul-form";
 import type { AgentMemoryBudget } from "../types";
 import { agentInstanceFixture } from "./instance-fixtures";
+import { memoryChangeFixtures, memoryChangesModelFixture } from "./memory-change-fixtures";
 import { pendingScriptFixture } from "./script-approval-fixtures";
 
 /** A still document for the pure editor views: what a loaded file looks like, with no I/O. */
@@ -255,6 +256,12 @@ function memoryModel(content: string): MemoryEditorModel {
               learned: true,
               session_id: "session-first",
               turn_id: "turn-first",
+              sources: [
+                { session_id: "session-first", turn_id: "turn-first" },
+                ...(note.learnedIn === "compozy"
+                  ? [{ session_id: "session-second", turn_id: "turn-second" }]
+                  : []),
+              ],
             },
           }
         : note
@@ -305,6 +312,7 @@ function memoryModel(content: string): MemoryEditorModel {
       sourcePending: false,
       retrySearch: fn(),
     },
+    changes: memoryChangesModelFixture({ items: content === "" ? [] : memoryChangeFixtures() }),
     budget,
     today: "2026-11-01",
     notes: form.notes,
@@ -452,5 +460,10 @@ export function memoryViewFixture(state: string) {
   model.controls.archiveEmpty = state === "empty-archive";
   if (state === "missing") model.controls.missingSessions = new Set(["session-first"]);
   model.searchReady = state !== "index";
+  if (state === "no-changes") model.changes = memoryChangesModelFixture({ items: [] });
+  if (state === "changes-loading")
+    model.changes = memoryChangesModelFixture({ items: [], loading: true });
+  if (state === "changes-failed")
+    model.changes = memoryChangesModelFixture({ items: [], failed: true });
   return model;
 }

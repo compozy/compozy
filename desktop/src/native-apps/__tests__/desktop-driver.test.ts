@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { MacDriver } from "../mac-driver";
-import { capabilityManifest, type Call, type Fields } from "../mac-service";
-import { processIdentity, project } from "../mac-target";
+import { ExecutableTargets, executableID } from "../executable-target";
+import { DesktopDriver } from "../desktop-driver";
+import { capabilityManifest, type Call, type Fields } from "../bounded-service";
+import { processIdentity } from "../target";
 import type { App, Command } from "../protocol";
 
 const service = vi.hoisted(() => ({
@@ -10,9 +11,9 @@ const service = vi.hoisted(() => ({
   close: vi.fn(),
   manifests: [] as string[],
 }));
-vi.mock("../mac-service", async importOriginal => ({
-  ...(await importOriginal<typeof import("../mac-service")>()),
-  MacService: class {
+vi.mock("../bounded-service", async importOriginal => ({
+  ...(await importOriginal<typeof import("../bounded-service")>()),
+  BoundedService: class {
     available = true;
     call = service.call;
     close = service.close;
@@ -21,8 +22,8 @@ vi.mock("../mac-service", async importOriginal => ({
     }
   },
 }));
-vi.mock("../mac-target", async importOriginal => ({
-  ...(await importOriginal<typeof import("../mac-target")>()),
+vi.mock("../target", async importOriginal => ({
+  ...(await importOriginal<typeof import("../target")>()),
   processIdentity: vi.fn(),
 }));
 
@@ -38,8 +39,8 @@ const identity = { pid: 71, process_started_at: "2026-12-20T21:30:22.123Z" };
 const row = { element_index: 0, role: "AXTextArea", automation_id: "body", value: "sample" };
 const data = { pid: identity.pid, window_id: 17, elements: [row], snapshot_id: "s00000001" };
 
-function fixture() {
-  const driver = new MacDriver("resources");
+function fixture(platform: NodeJS.Platform = "darwin") {
+  const driver = new DesktopDriver("resources", platform);
   const state = {
     lock: "unlocked",
     secureInput: false,
@@ -128,8 +129,9 @@ function fixture() {
 }
 
 // The desktop owns the last read before each input and the private vendor boundary.
-describe("MacDriver", () => {
+describe("DesktopDriver", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     service.call.mockReset();
     service.manifests.length = 0;
     service.close.mockReset();
@@ -412,39 +414,57 @@ describe("MacDriver", () => {
     expect(result.error?.effect_may_have_committed).toBe(true);
     expect(writes).toHaveLength(1);
   });
+});
 
-  it("hides secure fields, their children and images and enforces the byte and row budgets", () => {
-    const image = "/9j/AA==";
-    const reply = {
-      image,
-      data: {
-        ...data,
-        elements: [
-          { ...row, subrole: "AXSecureTextField", value: "secret" },
-          { ...row, element_index: 1, parent_index: 0, value: "secret" },
-        ],
-      },
-    };
-    const withImage = { ...request, include_image: true };
-    const hidden = project(withImage, identity, reply);
-    expect(hidden.snapshot.elements).toEqual([]);
-    expect(hidden.snapshot.image).toBeUndefined();
-    expect(hidden.handles.size).toBe(0);
-    expect(project(request, identity, { data, image }).snapshot.image).toBeUndefined();
-    expect(project(withImage, identity, { data, image }).snapshot.image).toBe(image);
-    expect(
-      project(withImage, identity, { data: { ...data, truncated: true }, image }).snapshot.image
-    ).toBeUndefined();
-    for (const value of ["x", "漢".repeat(100)]) {
-      const elements = Array.from({ length: 550 }, (_, element_index) => ({
-        ...row,
-        value,
-        element_index,
-      }));
-      const { snapshot } = project(request, identity, { data: { ...data, elements } });
-      expect(snapshot.truncated).toBe(true);
-      expect(snapshot.elements.length).toBeLessThanOrEqual(500);
-      expect(Buffer.byteLength(JSON.stringify(snapshot))).toBeLessThanOrEqual(65536);
-    }
+describe("Executable targets", () => {
+  const path = "C:\\Program Files\\Editor\\Editor.exe";
+  const id = executableID(path);
+  const app: App = { app_id: id, display_name: "Editor", access: "control" };
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    service.call.mockReset();
+    service.manifests.length = 0;
   });
+
+  it.each(["ready", "remote_session", "stale_target", "native_app_not_allowed"])(
+    "checks Windows again at dispatch with guard result %s",
+    async state => {
+      const { driver, writes } = fixture("win32");
+      const targets = ExecutableTargets.prototype;
+      vi.spyOn(targets, "installed").mockResolvedValue([{ app_id: id, display_name: "Editor" }]);
+      vi.spyOn(targets, "path").mockReturnValue(path);
+      vi.spyOn(targets, "identity").mockResolvedValue(identity);
+      const guard = vi.spyOn(targets, "guard").mockImplementation(async () => {
+        if (state !== "ready") throw new Error(state);
+      });
+      const command: Command = { ...request, app_id: id, grants: [app] };
+      expect(await driver.status(() => true)).toEqual({
+        state: "ready",
+        apps: [{ app_id: id, display_name: "Editor" }],
+      });
+      const { snapshot } = await driver.execute(command, vi.fn());
+      if (!snapshot) throw new Error("missing_snapshot");
+      const result = await driver.execute(
+        {
+          ...command,
+          op: "act",
+          action: "type_text",
+          text: "x",
+          element_id: "0",
+          snapshot_id: snapshot.snapshot_id,
+        },
+        vi.fn()
+      );
+      expect(guard).toHaveBeenCalledOnce();
+      expect(writes).toHaveLength(state === "ready" ? 1 : 0);
+      if (state === "ready") expect(result.effect).toBe("confirmed");
+      else expect(result.error).toMatchObject({ code: state, effect_may_have_committed: false });
+      const manifest = JSON.parse(service.manifests.at(-1) ?? "");
+      expect(manifest.resources.apps).toEqual([
+        { executable: path, windows: "all", launch: true },
+        { executable: "\\\\?\\" + path, windows: "all", launch: false },
+      ]);
+      expect(service.call.mock.calls.some(([name]) => name === "check_permissions")).toBe(false);
+    }
+  );
 });

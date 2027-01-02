@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { useProfileReadScope } from "@/systems/profiles";
 
 import {
@@ -29,14 +30,20 @@ interface UseAgentHeartbeatOptions {
   enabled?: boolean;
 }
 
+interface UseAgentHeartbeatTarget extends UseAgentHeartbeatOptions {
+  /** The profile of the agent. Without it, the profile that new work goes to. */
+  profile?: string;
+  computerId?: ComputerId;
+}
+
 export function useAgentHeartbeat(
   name: string,
   workspace?: string | null,
-  options: UseAgentHeartbeatOptions = {}
+  options: UseAgentHeartbeatTarget = {}
 ) {
   const { destination } = useProfileReadScope();
   return useQuery({
-    ...agentHeartbeatOptions(name, workspace, destination),
+    ...agentHeartbeatOptions(name, workspace, options.profile || destination, options.computerId),
     enabled: (options.enabled ?? true) && !!name,
   });
 }

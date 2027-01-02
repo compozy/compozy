@@ -7,6 +7,7 @@ import { Workflow } from "@compozy/ui/icons";
 import { PAGE_CONTENT_GUTTER, cn, useTopbarSlot } from "@compozy/ui";
 
 import type { AutomationCheckTest, AutomationDiscarded } from "../../hooks/use-automation-checks";
+import type { LinkedActions } from "../../hooks/use-linked-actions";
 import { automationDeleteConsequence, describeScheduleStarts } from "../../lib/automation-detail";
 import { isAutomationTrigger, type AutomationEntity } from "../../lib/automation-entity";
 import { triggerEventLabel } from "../../lib/automation-rule";
@@ -63,6 +64,8 @@ export interface AutomationDetailPanelProps {
   runProject?: (run: AutomationRun) => WorkspaceBadgeIdentity;
   /** Test now for the saved check of a schedule. */
   check?: AutomationCheckTest;
+  /** The linked action of a schedule. */
+  linkedAction?: LinkedActions | null;
   /** The events that the filter stopped. Absent without a filter, or with an older CompozyOS. */
   discarded?: AutomationDiscarded;
   state: AutomationDetailState;
@@ -172,6 +175,7 @@ function AutomationDetailLoaded({
   runsLoading,
   runProject,
   check,
+  linkedAction,
   discarded,
   state,
   deleteOpen,
@@ -254,6 +258,7 @@ function AutomationDetailLoaded({
               <AutomationRuleCard
                 check={check}
                 entity={entity}
+                linkedAction={linkedAction}
                 loopMissing={loopMissing}
                 loopWorkspaceName={loopWorkspaceName}
                 sentenceContext={sentenceContext}

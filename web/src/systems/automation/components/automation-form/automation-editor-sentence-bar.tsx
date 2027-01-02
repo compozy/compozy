@@ -10,16 +10,37 @@ import { AutomationSentenceText } from "../automation-row-parts";
 interface AutomationEditorSentenceBarProps {
   sentence: AutomationSentence;
   ready: boolean;
+  /** The automation can be saved, but its action waits for permission. */
+  onlyReports?: boolean;
+}
+
+function EditorStatus({ ready, onlyReports }: { ready: boolean; onlyReports: boolean }) {
+  const locale = useLocale();
+  if (ready && onlyReports) {
+    return (
+      <Pill data-testid="automation-editor-status" tone="neutral">
+        {m.automation_only_reports({}, { locale })}
+      </Pill>
+    );
+  }
+  return (
+    <Pill data-testid="automation-editor-status" tone={ready ? "success" : "warning"}>
+      {ready ? <Check aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+      {ready ? m.automation_ready({}, { locale }) : m.automation_needs_a_fix({}, { locale })}
+    </Pill>
+  );
 }
 
 /**
  * The live sentence under the editor head: `describeAutomation(draft)` with
- * missing parts dashed, and the status pill "Ready" or "Needs a fix". On a
+ * missing parts dashed, and the status pill "Ready", "Only reports" or "Needs a fix". On a
  * phone the pill goes below the sentence, so the sentence keeps the full width.
  */
-export function AutomationEditorSentenceBar({ sentence, ready }: AutomationEditorSentenceBarProps) {
-  const locale = useLocale();
-
+export function AutomationEditorSentenceBar({
+  sentence,
+  ready,
+  onlyReports = false,
+}: AutomationEditorSentenceBarProps) {
   return (
     <EntityDialogToolbar
       className="border-b border-line-soft bg-sunken"
@@ -33,12 +54,7 @@ export function AutomationEditorSentenceBar({ sentence, ready }: AutomationEdito
           <AutomationSentenceText sentence={sentence} />
         </p>
       }
-      trailing={
-        <Pill data-testid="automation-editor-status" tone={ready ? "success" : "warning"}>
-          {ready ? <Check aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
-          {ready ? m.automation_ready({}, { locale }) : m.automation_needs_a_fix({}, { locale })}
-        </Pill>
-      }
+      trailing={<EditorStatus onlyReports={onlyReports} ready={ready} />}
     />
   );
 }
