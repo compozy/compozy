@@ -319,6 +319,7 @@ func (s *Source) snapshot(
 		RepositoryKey: key,
 		Profile:       to.Profile,
 		Runtime:       to.Request.Target,
+		Title:         row.Title,
 		Task:          to.Prompt,
 		Branch: cmp.Or(
 			to.Branch,

@@ -35,6 +35,7 @@ func (m ManagerChildren) Create(ctx context.Context, c *Child) error {
 		Workspace:        c.WorkspaceID,
 		Worktree:         c.WorktreeID,
 		ProfileID:        c.ProfileID,
+		Name:             a.Request.Title,
 		AgentName:        r.Agent,
 		Provider:         r.Provider,
 		Model:            r.Model,

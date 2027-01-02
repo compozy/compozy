@@ -121,7 +121,7 @@ func (g *Grant) narrow(current *Grant) error {
 type Request struct {
 	RepositoryKey, Profile, Choice string
 	Runtime                        session.SubagentTarget
-	Task, Branch, Head             string
+	Title, Task, Branch, Head      string
 	Candidates, ProjectSkills      []string
 	Pack                           worktree.FilePack
 	Attempt                        int

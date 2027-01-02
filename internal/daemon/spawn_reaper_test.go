@@ -530,6 +530,29 @@ func TestSubagentReaper(t *testing.T) {
 			t.Fatal(candidate, reap)
 		}
 	})
+	t.Run("Should keep a subagent of another computer and still reap a child without a parent", func(t *testing.T) {
+		t.Parallel()
+		reaper := &spawnReaper{now: time.Now}
+		child := &session.Info{
+			ID:    "remote",
+			State: session.StateActive,
+			Type:  session.SessionTypeSpawned,
+			Lineage: &store.SessionLineage{
+				RootSessionID: "remote",
+				SpawnDepth:    1,
+				Kind:          store.LineageKindSpawn,
+				SpawnRole:     store.SubagentSpawnRole,
+			},
+		}
+		if candidate, reap := reaper.reapSpawnedCandidate(child, nil); reap {
+			t.Fatalf("remote subagent selected: %s", candidate.reason)
+		}
+		child.Lineage = &store.SessionLineage{RootSessionID: child.ID}
+		candidate, reap := reaper.reapSpawnedCandidate(child, nil)
+		if !reap || candidate.reason != spawnReapReasonOrphaned {
+			t.Fatal(candidate, reap)
+		}
+	})
 }
 
 func TestSpawnReaperLiveInventory(t *testing.T) {
