@@ -100,6 +100,31 @@ func (f *archiveStoppedFixture) archivedAt(t *testing.T, id string) bool {
 func TestArchiveStopped(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should restore a remote subagent root after a bulk archive", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newProfileMoveHarness(t)
+		id, _ := h.createRemoteSubagentRoot(t)
+		if err := h.manager.Stop(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		for _, dryRun := range []bool{true, false} {
+			report, err := h.manager.ArchiveStopped(
+				ctx,
+				ArchiveStoppedRequest{ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, DryRun: dryRun},
+			)
+			if err != nil || len(report.Archived) != 1 || !slices.Equal(report.Archived[0].RestoreIDs, []string{id}) {
+				t.Fatal(report, err)
+			}
+			if !dryRun {
+				info, err := h.manager.Unarchive(ctx, h.workspaceID, report.Archived[0].RestoreIDs[0])
+				if err != nil || info.ArchivedAt != nil {
+					t.Fatal(info, err)
+				}
+			}
+		}
+	})
+
 	// Invariant: archive caller protection covers visible children carried across a switch.
 	// Owner: daemon archive guard. Suite: TestArchiveStopped.
 	t.Run("Should refuse to stop a carried worker that requested the archive", func(t *testing.T) {

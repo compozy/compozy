@@ -1835,6 +1835,38 @@ func (r deadlineSubagentResultReader) Result(ctx context.Context, child string) 
 	return r.subagentRuntime.Result(ctx, child)
 }
 
+func (h *profileMoveHarness) createRemoteSubagentRoot(t *testing.T) (string, store.SessionStartedBy) {
+	t.Helper()
+	const id = "sess-target"
+	by := store.SessionStartedBy{
+		Kind:       "computer",
+		ComputerID: "source",
+		SessionID:  "sender",
+		Title:      "Source parent",
+	}
+	err := h.manager.CreateRemoteChild(t.Context(), &CreateOpts{
+		Workspace:        h.workspaceID,
+		AgentName:        "coder",
+		Name:             "Review",
+		DesiredSessionID: id,
+		Type:             SessionTypeSpawned,
+		Creator: Creator{
+			StartedBy: by,
+			Limits:    &store.CreatorLimits{Level: "approve-reads", PathsMode: store.PermissionInherit},
+		},
+		Lineage: &store.SessionLineage{
+			RootSessionID: id,
+			Kind:          store.LineageKindSpawn,
+			SpawnRole:     store.SubagentSpawnRole,
+			SpawnDepth:    1,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, by
+}
+
 func TestSubagentLifecycle(t *testing.T) {
 	t.Parallel()
 	t.Run("Should renew each stopped delegation deadline after observation and lock contention", func(t *testing.T) {
@@ -2163,33 +2195,7 @@ func TestSubagentLifecycle(t *testing.T) {
 		t.Parallel()
 		h := newProfileMoveHarness(t)
 		ctx := t.Context()
-		const id = "sess-target"
-		by := store.SessionStartedBy{
-			Kind:       "computer",
-			ComputerID: "source",
-			SessionID:  "sender",
-			Title:      "Source parent",
-		}
-		err := h.manager.CreateRemoteChild(ctx, &CreateOpts{
-			Workspace:        h.workspaceID,
-			AgentName:        "coder",
-			Name:             "Review",
-			DesiredSessionID: id,
-			Type:             SessionTypeSpawned,
-			Creator: Creator{
-				StartedBy: by,
-				Limits:    &store.CreatorLimits{Level: "approve-reads", PathsMode: store.PermissionInherit},
-			},
-			Lineage: &store.SessionLineage{
-				RootSessionID: id,
-				Kind:          store.LineageKindSpawn,
-				SpawnRole:     store.SubagentSpawnRole,
-				SpawnDepth:    1,
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		id, by := h.createRemoteSubagentRoot(t)
 		for _, name := range []string{"Active review", "Stopped review"} {
 			if name == "Stopped review" {
 				if err := h.manager.Stop(ctx, id); err != nil {
