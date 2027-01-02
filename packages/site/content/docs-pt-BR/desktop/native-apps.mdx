@@ -3,13 +3,17 @@ title: "Apps do computador"
 description: "Permita que um agente leia ou controle um app local e interrompa a ação quando quiser."
 ---
 
-O acesso aos apps começa desativado. Use o aplicativo CompozyOS no mesmo computador, com macOS ou Windows x64.
+O acesso aos apps começa desativado. Use o aplicativo CompozyOS no mesmo computador, com macOS, Windows x64 ou Linux x64 com X11.
 Computadores vinculados e sessões remotas não têm acesso.
 
 No Windows, escolha um executável instalado em Program Files com o nome original.
 O CompozyOS recusa apps elevados, hosts da Microsoft Store e atalhos com argumentos.
 Bloqueios de tela e avisos do Controle de Conta de Usuário impedem ações.
-O Windows não tem a lista de permissões do macOS.
+Só o macOS mostra a lista de permissões do sistema.
+
+No Linux, use uma sessão local do Xorg com logind e XRes 1.2, como o Xfce.
+Escolha um executável nativo em `/usr/bin`. O CompozyOS recusa scripts, Flatpak, Snap e AppImage.
+Wayland, XWayland e ambientes que ocultam avisos de autenticação, como GNOME Shell e Cinnamon, retornam `unsupported_platform`.
 
 ## Permita o acesso de um agente
 
