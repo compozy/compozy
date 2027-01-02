@@ -10,6 +10,64 @@ import (
 	"strings"
 )
 
+// BrowserClose Browser close
+func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*CloseResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Life != nil {
+		query.Set("life", strconv.Itoa(*params.Life))
+	}
+	if params.WindowClose != nil {
+		query.Set("window_close", strconv.FormatBool(*params.WindowClose))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CloseResult
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserControlParams carries the path, query, and header parameters.
+type BrowserControlParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Profile     *string `url:"profile"`
+}
+
+// BrowserControl Browser control
+func (c *Client) BrowserControl(ctx context.Context, params BrowserControlParams, body ControlRequest) (*ControlResult, error) {
+	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/control"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out ControlResult
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// BrowserCookieBatchParams carries the path, query, and header parameters.
+type BrowserCookieBatchParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	ID          string  `url:"id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserCookieBatch Browser cookie batch (deprecated, remove in v0.10.0). Use /api/browser/logins.
 func (c *Client) BrowserCookieBatch(ctx context.Context, params BrowserCookieBatchParams, body BrowserImportRequest) (*CookieImportReport, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles/{id}/cookies/import-batch"
@@ -377,60 +435,4 @@ type BrowserJournalFacetsParams struct {
 	ActorKind   *string `url:"actor_kind"`
 	Outcome     *string `url:"outcome"`
 	Profile     *string `url:"profile"`
-}
-
-// BrowserJournalFacets List journal facets
-func (c *Client) BrowserJournalFacets(ctx context.Context, params BrowserJournalFacetsParams) (*JournalFacets, error) {
-	path := "/api/workspaces/{workspace_id}/browser-journal/facets"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.TabID != nil {
-		query.Set("tab_id", *params.TabID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out JournalFacets
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserJournalFacetsAllParams carries the path, query, and header parameters.
-type BrowserJournalFacetsAllParams struct {
-	Kind          *string `url:"kind"`
-	TabID         *string `url:"tab_id"`
-	SessionID     *string `url:"session_id"`
-	Q             *string `url:"q"`
-	Since         *string `url:"since"`
-	Until         *string `url:"until"`
-	ActorKind     *string `url:"actor_kind"`
-	Outcome       *string `url:"outcome"`
-	Profile       *string `url:"profile"`
-	AllWorkspaces bool    `url:"all_workspaces"`
 }

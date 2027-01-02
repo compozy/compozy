@@ -9,6 +9,54 @@ import (
 	"strings"
 )
 
+// ArchiveStoppedSessions Archive every stopped thread of one workspace or all workspaces that is not running, waiting on the operator, holding queued input, pinned, in Later, or an always-on agent's main session; dry_run reports the same result without archiving
+func (c *Client) ArchiveStoppedSessions(ctx context.Context, params ArchiveStoppedSessionsParams, body SessionArchiveStoppedRequest) (*SessionArchiveStoppedResponse, error) {
+	path := "/api/sessions/archive-stopped"
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionArchiveStoppedResponse
+	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ArchiveSubagentParams carries the path, query, and header parameters.
+type ArchiveSubagentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SubagentID  string  `url:"subagent_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ArchiveSubagent Archive a settled subagent
+func (c *Client) ArchiveSubagent(ctx context.Context, params ArchiveSubagentParams) (*SubagentPayload, error) {
+	path := "/api/workspaces/{workspace_id}/subagents/{subagent_id}/archive"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{subagent_id}", url.PathEscape(params.SubagentID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SubagentPayload
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ArchiveWorkspaceParams carries the path, query, and header parameters.
+type ArchiveWorkspaceParams struct {
+	ID string `url:"id"`
+}
+
 // ArchiveWorkspace archive a workspace without removing its data
 func (c *Client) ArchiveWorkspace(ctx context.Context, params ArchiveWorkspaceParams) (*WorkspaceResponse, error) {
 	path := "/api/workspaces/{id}/archive"
@@ -388,63 +436,5 @@ type BrowserCloseParams struct {
 	TabID       string  `url:"tab_id"`
 	Life        *int    `url:"life"`
 	WindowClose *bool   `url:"window_close"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserClose Browser close
-func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*CloseResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Life != nil {
-		query.Set("life", strconv.Itoa(*params.Life))
-	}
-	if params.WindowClose != nil {
-		query.Set("window_close", strconv.FormatBool(*params.WindowClose))
-	}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out CloseResult
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserControlParams carries the path, query, and header parameters.
-type BrowserControlParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserControl Browser control
-func (c *Client) BrowserControl(ctx context.Context, params BrowserControlParams, body ControlRequest) (*ControlResult, error) {
-	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/control"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{tab_id}", url.PathEscape(params.TabID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out ControlResult
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserCookieBatchParams carries the path, query, and header parameters.
-type BrowserCookieBatchParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
 }

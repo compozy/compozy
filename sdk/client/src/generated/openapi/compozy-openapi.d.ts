@@ -25597,6 +25597,8 @@ export interface components {
       /** Format: date-time */
       last_check_at: string | null;
       last_check_status: string;
+      moved_to_computer_id?: string;
+      moved_to_computer_name?: string;
       /** Format: date-time */
       next_wake_at: string | null;
       pause_reason: string;
