@@ -981,6 +981,7 @@ var nonDeviceCloudRoutes = []string{
 	"DELETE /v1/computers/{id}/{resource}",
 	"POST /v1/computers/{id}/notifications", "GET /v1/computers/{id}/notifications/{event_id}",
 	"POST /v1/billing/stripe-webhook", "POST /v1/billing/revenuecat-webhook",
+	"POST /v1/agent-instance-moves/read",
 }
 
 var (

@@ -29,7 +29,8 @@ func (r *controlRoutes) registerAgentMoves(mux *http.ServeMux) {
 			})
 		})
 	}
-	mux.Handle(path+remoteproto.AgentMoveRestore, r.device(r.restoreAgentMove))
+	// remoteproto.AgentMoveRestore as a literal: the phone route check reads patterns from the source.
+	mux.Handle("POST /v1/computers/{id}/agent-instance-moves/restore-here", r.device(r.restoreAgentMove))
 	mux.HandleFunc("POST /v1/agent-instance-moves/read", r.readAgentMove)
 }
 
