@@ -73,7 +73,7 @@ func PublishCollectedPack(ctx context.Context, pack FilePack, destination string
 		return err
 	}
 	pack.Path = destination
-	return writeFilePack(ctx, &pack, contents, true)
+	return writeFilePack(ctx, &pack, contents, true, "")
 }
 
 func visitPack(ctx context.Context, pack *FilePack, visit func([]byte) error) (err error) {
@@ -132,7 +132,7 @@ func ReadPack(ctx context.Context, in io.Reader, pack *FilePack) error {
 	if n, err := io.Copy(io.Discard, io.LimitReader(in, 1)); err != nil || n != 0 {
 		return errors.Join(err, errors.New("worktree: unexpected file data"))
 	}
-	return writeFilePack(ctx, pack, contents, true)
+	return writeFilePack(ctx, pack, contents, true, "")
 }
 
 func delegationSetupAllowed(ctx context.Context, command string) bool {

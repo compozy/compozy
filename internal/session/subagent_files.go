@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -246,9 +247,10 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 	service := s.files.service()
 	if err == nil && s.files.owns(row.ID, pack) && service != nil && row.WorktreeState().Path != "" {
 		in := worktree.CollectInput{
-			Input:        *pack,
-			WorktreePath: row.WorktreeState().Path,
-			Destination:  filepath.Join(s.files.root, row.ID, retainedFilesDir),
+			CaptureMarker: ".compozy-capture-" + rand.Text(),
+			Input:         *pack,
+			WorktreePath:  row.WorktreeState().Path,
+			Destination:   filepath.Join(s.files.root, row.ID, retainedFilesDir),
 		}
 		var out worktree.FilePack
 		var skipped []worktree.SkippedFile
@@ -257,6 +259,7 @@ func (s *subagentService) collectFiles(ctx context.Context, row *store.SessionSu
 			result.Skipped = append(result.Skipped, hooks.SubagentSkippedFilePayload(skip))
 		}
 		if err == nil && len(out.Files) > 0 {
+			result.CaptureMarker = in.CaptureMarker
 			err = s.files.publishLocal(ctx, row.ID, &out, &result)
 			if err != nil {
 				result.Retained = out.Files

@@ -884,7 +884,9 @@ func TestSubagentStartAdmission(t *testing.T) {
 		})
 	})
 
-	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", "capture failure"} {
+	const captureFile = "capture failure"
+	const captureDirectory = "capture directory collision"
+	for _, action := range []string{"start", "restart", "restart without files", "cancel", "delete", "too large", "return failure", "expired return", captureFile, captureDirectory} {
 		t.Run("Should preserve the file snapshot and clean the queue on "+action+" UT-053 UT-036", func(t *testing.T) {
 			t.Parallel()
 			s, runtime, _ := newService(t, 1)
@@ -1005,12 +1007,32 @@ func TestSubagentStartAdmission(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if action == "return failure" || action == "expired return" || action == "capture failure" {
-					blocked := "files"
-					if action == "capture failure" {
-						blocked = retainedFilesDir
+				conflict := filepath.Join(folder, retainedFilesDir)
+				switch action {
+				case captureDirectory:
+					// Even a directory with matching output bytes belongs to the original writer.
+					if err := os.MkdirAll(filepath.Join(conflict, "pkg"), 0700); err != nil {
+						t.Fatal(err)
 					}
-					if err = os.WriteFile(filepath.Join(folder, blocked), []byte("existing"), 0600); err != nil {
+					if err := os.WriteFile(
+						filepath.Join(conflict, "pkg", "report"),
+						[]byte("after"),
+						0600,
+					); err != nil {
+						t.Fatal(err)
+					}
+					conflict = filepath.Join(conflict, "keep")
+					fallthrough
+				case captureFile:
+					if err := os.WriteFile(conflict, []byte("existing"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				case "return failure", "expired return":
+					if err := os.WriteFile(
+						filepath.Join(folder, returnedFilesDir),
+						[]byte("existing"),
+						0600,
+					); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -1020,13 +1042,23 @@ func TestSubagentStartAdmission(t *testing.T) {
 					t.Fatal(got, err)
 				}
 				files := SubagentFileReturn(&got)
-				if action == "capture failure" {
+				if action == captureFile || action == captureDirectory {
+					assertMoveRecoveryFile(t, conflict, "existing")
 					if files == nil || files.State != "failed" || files.ExpiresAt != nil {
 						t.Fatal(files)
 					}
 					if _, err := s.RetryReturn(t.Context(), "ws", row.ID); !errors.Is(err, ErrReturnNotNeeded) {
 						t.Fatal(err)
 					}
+					if err := s.Recover(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					assertMoveRecoveryFile(t, conflict, "existing")
+					restarted, _, _ := newSubagentTestService(t)
+					restarted.files, restarted.store = s.files, s.store
+					restarted.now = func() time.Time { return got.SettledAt.Add(15 * 24 * time.Hour) }
+					restarted.sweepSubagentPack(t.Context(), row.ID)
+					assertMoveRecoveryFile(t, conflict, "existing")
 					break
 				}
 				if action == "return failure" || action == "expired return" {

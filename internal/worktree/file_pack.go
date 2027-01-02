@@ -37,6 +37,8 @@ type PackInput struct {
 }
 
 type CollectInput struct {
+	// CaptureMarker requests a new private capture. Never adopt an existing destination.
+	CaptureMarker             string
 	WorktreePath, Destination string
 	Input                     FilePack
 }
@@ -352,7 +354,7 @@ func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error)
 			return FilePack{}, fileDenied(name, packNotIgnored)
 		}
 	}
-	if err := sel.save(ctx, &pack, nil); err != nil {
+	if err := sel.save(ctx, &pack, nil, ""); err != nil {
 		return FilePack{}, err
 	}
 	return pack, nil
@@ -425,7 +427,7 @@ func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, 
 		}
 	}
 	sel.names = keep
-	if err := sel.save(ctx, &pack, unchanged); err != nil {
+	if err := sel.save(ctx, &pack, unchanged, in.CaptureMarker); err != nil {
 		return FilePack{}, sel.skipped, err
 	}
 	pack.Listed = in.Input.ReturnFiles

@@ -19,7 +19,8 @@ const retainedFilesDir = "captured"
 // Only the private roster stores the manifest. Hooks and clients receive the bounded summary.
 type localFileReturn struct {
 	hooks.SubagentFileReturnPayload
-	Retained []worktree.PackedFile `json:"retained,omitempty"`
+	CaptureMarker string                `json:"capture_marker,omitempty"`
+	Retained      []worktree.PackedFile `json:"retained,omitempty"`
 }
 
 type localFilePublisher interface {
@@ -86,7 +87,7 @@ func (s *subagentService) retryLocalFiles(ctx context.Context, original *store.S
 		return Subagent{}, ErrReturnNotNeeded
 	}
 	if !s.now().Before(*result.ExpiresAt) {
-		s.removeLocalCapture(ctx, row.ID)
+		s.removeLocalCapture(ctx, row.ID, result.CaptureMarker)
 		return Subagent{}, ExpiredReturn(row)
 	}
 	publisher, ok := s.store.(localFilePublisher)
@@ -115,23 +116,38 @@ func (s *subagentService) retryLocalFiles(ctx context.Context, original *store.S
 		return Subagent{}, err
 	}
 	row.FileReturnJSON = string(raw)
-	s.removeLocalCapture(ctx, row.ID)
+	s.removeLocalCapture(ctx, row.ID, result.CaptureMarker)
 	s.publish(ctx, row)
 	return current, nil
 }
 
-func (s *subagentService) removeLocalCapture(ctx context.Context, id string) {
-	if s.files.root == "" || fileutil.ValidatePathComponent(id) != nil {
+func (s *subagentService) removeLocalCapture(ctx context.Context, id, marker string) {
+	if marker == "" || s.files.root == "" || fileutil.ValidatePathComponent(id) != nil {
 		return
 	}
-	dir, err := fileutil.OpenDirectoryForMutation(filepath.Join(s.files.root, id))
-	if errors.Is(err, os.ErrNotExist) {
-		return
+	err := removeMarkedCapture(filepath.Join(s.files.root, id), marker)
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, fileutil.ErrNotDirectory) &&
+		!errors.Is(err, fileutil.ErrSymlink) {
+		s.logError(ctx, "remove_local_capture", err)
 	}
-	if err == nil {
-		err = errors.Join(dir.RemoveAll(retainedFilesDir), dir.Close())
+}
+
+func removeMarkedCapture(root, marker string) (err error) {
+	parent, err := fileutil.OpenDirectoryForMutation(root)
+	if err != nil {
+		return err
 	}
-	s.logError(ctx, "remove_local_capture", err)
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	captured, err := parent.OpenDirectoryForMove(retainedFilesDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, captured.Close()) }()
+	proof, err := captured.ReadPrivateFile(marker)
+	if err != nil || string(proof) != marker {
+		return err
+	}
+	return captured.RemoveBoundTree()
 }
 
 // Re-arm expiry on recovery. Never remove a capture from a newer use of the same ID.
@@ -143,10 +159,12 @@ func (s *subagentService) retainLocalFiles(ctx context.Context, row *store.Sessi
 	root := filepath.Join(s.files.root, row.ID)
 	s.logError(ctx, "discard_local_pack_stages", errors.Join(
 		worktree.DiscardPackStages(root, retainedFilesDir), worktree.DiscardPackStages(root, returnedFilesDir)))
-	result := SubagentFileReturn(row)
-	if result == nil || result.State != fileReturnFailed || result.ExpiresAt == nil ||
-		!s.now().Before(*result.ExpiresAt) {
-		s.removeLocalCapture(ctx, row.ID)
+	result, retained := retainedReturn(row)
+	if result.CaptureMarker == "" {
+		return
+	}
+	if !retained || !s.now().Before(*result.ExpiresAt) {
+		s.removeLocalCapture(ctx, row.ID, result.CaptureMarker)
 		return
 	}
 	id, parent, created := row.ID, row.ParentSessionID, row.CreatedAt
@@ -161,7 +179,9 @@ func (s *subagentService) retainLocalFiles(ctx context.Context, row *store.Sessi
 		defer unlock()
 		current, err := s.store.GetSubagentByID(s.ctx, id)
 		if err == nil && current.CreatedAt.Equal(created) && current.ParentSessionID == parent {
-			s.removeLocalCapture(s.ctx, id)
+			if saved, ok := retainedReturn(&current); ok && !s.now().Before(*saved.ExpiresAt) {
+				s.removeLocalCapture(s.ctx, id, saved.CaptureMarker)
+			}
 		}
 	})
 	context.AfterFunc(expiry, func() { timer.Stop() })
