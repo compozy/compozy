@@ -126,7 +126,35 @@ func (s *daemonLoopAPIService) materializeInstanceGoal(ctx context.Context, inst
 	if err := ensureGoalSession(ctx, manager, instance, link, creator, data); err != nil {
 		return session.GoalDispatchDecision{}, err
 	}
+	if data.ReplacesRunID != "" {
+		if err := s.retireAdoptedGoal(ctx, instance, &data, actor); err != nil {
+			return session.GoalDispatchDecision{}, err
+		}
+	}
 	return s.startSessionGoal(ctx, ws, link.SessionID, data.Objective, data.Runtime, actor, link)
+}
+
+// Read the original session directly. The main now shows the reservation.
+func (s *daemonLoopAPIService) retireAdoptedGoal(ctx context.Context, instance agentinstance.Instance,
+	data *instanceGoalStart, actor actorpkg.Context,
+) error {
+	ws := looppkg.WorkspaceID(instance.WorkspaceID)
+	run, err := s.persistence.GetLoopRun(ctx, ws, looppkg.RunID(data.ReplacesRunID))
+	if err != nil {
+		return err
+	}
+	if run.Origin == nil || run.Origin.SessionID != data.ParentID || run.Origin.GoalLinkID != "" ||
+		run.ProfileID != instance.ProfileID {
+		return agentinstance.ErrScopeMismatch
+	}
+	// Recovery can resume after cancellation committed but before the new run started.
+	if run.Status == looppkg.StatusCanceled {
+		return nil
+	}
+	if !run.Status.Live() || data.ParentID != instance.MainSessionID {
+		return agentinstance.ErrScopeMismatch
+	}
+	return s.aggregate.CancelRun(ctx, ws, run.ID, "The operator replaced the Goal.", actor)
 }
 
 func (s *daemonLoopAPIService) ensureGoalWorktree(ctx context.Context, instance agentinstance.Instance,
@@ -277,7 +305,11 @@ func (s *daemonLoopAPIService) reconcileInstanceGoal(ctx context.Context, link g
 		return err
 	}
 	if instance.ArchivedAt != nil {
-		return s.stopArchivedGoal(ctx, instance)
+		current, err := repo.GoalForSession(ctx, link.SessionID)
+		if err != nil || current.ID != link.ID || current.InstanceID != instance.ID || current.RunID != link.RunID {
+			return err
+		}
+		return s.stopArchivedLink(ctx, instance, current)
 	}
 	if link.State == goalReserved {
 		_, err = s.continueInstanceGoal(ctx, instance, link)
@@ -291,6 +323,12 @@ func (s *daemonLoopAPIService) stopArchivedGoal(ctx context.Context, instance ag
 	if err != nil {
 		return err
 	}
+	return s.stopArchivedLink(ctx, instance, link)
+}
+
+func (s *daemonLoopAPIService) stopArchivedLink(ctx context.Context, instance agentinstance.Instance,
+	link globaldb.InstanceGoal,
+) error {
 	if link.State == goalReserved {
 		return s.failGoalStart(ctx, link, "instance_archived")
 	}

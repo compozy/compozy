@@ -7257,6 +7257,8 @@ func (f *linkedGoalDaemon) start(t *testing.T, ingress, key string) error {
 
 // IT-013: the instance owns control after rotation. The old main no longer owns delivery.
 func TestLinkedGoalLifecycleIntegration(t *testing.T) {
+	t.Run("Should replace an adopted Goal once in a separate session", testAdoptedGoalReplacement)
+	t.Run("Should recover an archived Goal after a clock correction", testArchivedGoalRecovery)
 	t.Run("Should send Goal work to the linked session of a new instance", func(t *testing.T) {
 		t.Parallel()
 		f, ws := bootLinkedGoalDaemon(t)
@@ -7489,20 +7491,11 @@ func TestLinkedGoalLifecycleIntegration(t *testing.T) {
 		if got := f.command(t, session.GoalCommand{Verb: "clear"}); got.Outcome != session.GoalOutcomeCleared {
 			t.Fatal(got)
 		}
-		if err := f.start(t, "api", "second"); err != nil {
-			t.Fatal(err)
-		}
-		second := f.command(t, session.GoalCommand{Verb: "status"}).Snapshot
-		if second == nil || !second.Live || second.RunID == original.RunID {
-			t.Fatalf("second = %+v", second)
-		}
+		second := startGoalAfterClockCorrection(t, f, original.RunID)
 		if err := f.instances.Service.Archive(ctx, f.instance.ID); err != nil {
 			t.Fatal(err)
 		}
-		run, err := f.db.GetLoopRun(ctx, looppkg.WorkspaceID(f.instance.WorkspaceID), looppkg.RunID(second.RunID))
-		if err != nil || run.Status != looppkg.StatusCanceled {
-			t.Fatalf("archived Goal = %+v, %v", run, err)
-		}
+		assertArchivedGoalStopped(t, f, second)
 	})
 }
 

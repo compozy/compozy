@@ -120,22 +120,21 @@ func TestDaemonGoalCommandHandlerShouldExecuteCanonicalSessionLifecycle(t *testi
 				t.Fatalf("active Goal rotation readiness = %v, %v", ready, err)
 			}
 
-			for _, verb := range []string{"set", "replace"} {
-				decision, err := fixture.service.Handle(
-					t.Context(),
-					fixture.workspaceID,
-					fixture.sessionID,
-					caller,
-					session.GoalCommand{
-						Verb:          verb,
-						Objective:     "Use another session",
-						ExpectedRunID: started.Result.Snapshot.RunID,
-					},
-				)
+			for _, tc := range []struct {
+				verb   string
+				reason session.GoalReasonCode
+			}{
+				{"set", session.GoalReasonReplaceRequired}, {"replace", session.GoalReasonReplaceStale},
+			} {
+				decision, err := fixture.service.Handle(t.Context(), fixture.workspaceID, fixture.sessionID, caller,
+					session.GoalCommand{Verb: tc.verb, Objective: "Use another session", ExpectedRunID: "stale"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, session.GoalReasonReplaceRequired)
+				assertGoalCommandOutcome(t, decision, session.GoalOutcomeError, tc.reason)
+				if decision.Result.Snapshot == nil || decision.Result.Snapshot.RunID != started.Result.Snapshot.RunID {
+					t.Fatalf("lost the original Goal after %s: %+v", tc.verb, decision.Result)
+				}
 			}
 			for _, tc := range []struct {
 				verb    string

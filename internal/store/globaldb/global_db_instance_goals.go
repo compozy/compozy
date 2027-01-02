@@ -89,6 +89,16 @@ func (r *InstanceRepo) GoalForRequest(ctx context.Context, instanceID, key strin
 	return link, err
 }
 
+// CurrentGoal prefers the open link even after a clock correction. A failed reservation
+// must not hide a live Goal that belonged to the main session before adoption.
+func (r *InstanceRepo) CurrentGoal(ctx context.Context, id string) (InstanceGoal, error) {
+	row, err := r.readQueries.GetCurrentInstanceGoal(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return InstanceGoal{}, nil
+	}
+	return instanceGoal(row), err
+}
+
 func (r *InstanceRepo) Goals(ctx context.Context, id string, limit, offset int) ([]InstanceGoal, error) {
 	rows, err := r.readQueries.ListInstanceGoals(ctx, sqlcgen.ListInstanceGoalsParams{
 		InstanceID: id, PageLimit: int64(limit), PageOffset: int64(offset),

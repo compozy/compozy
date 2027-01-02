@@ -72,3 +72,13 @@ Confirm that the linked session receives a `goal-work` prompt at start, after re
 12. Verify that a check-in cannot start a Goal.
 13. Start a Goal in an ordinary child session. Verify that the instance and creator limits still apply.
 14. Remove an allowed tool from the agent definition. Verify that the next binding fails with `continuous_binding_mismatch` before another prompt.
+
+### Adoption and clock corrections
+
+1. Start a Goal in an ordinary root session. Adopt the session as the main session while the Goal runs.
+2. Send `set` with another objective. Expect `goal_replace_required`. Send `replace` with a stale run ID. Expect `goal_replace_stale`.
+3. Send `replace` with the current run ID and a new request ID. Repeat the request after a restart.
+4. Verify that the original run stopped. Verify that both responses identify one new run in a separate session.
+5. Stop the linked Goal. Move the test clock back one hour. Start another Goal with a new request ID.
+6. Verify that history lists the previous Goal first. Verify that status and controls select the open Goal.
+7. Archive the agent. Verify that the open Goal stops. Repeat with a restart immediately after the archive.
