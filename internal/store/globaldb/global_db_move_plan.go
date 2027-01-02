@@ -16,8 +16,11 @@ const moveSessions = `WITH owned AS (
 ), live AS (
  SELECT id FROM sessions WHERE (parent_session_id IN (SELECT id FROM owned)
  OR root_session_id IN (SELECT id FROM owned)) AND state<>'stopped' AND archived_at IS NULL
+ AND id NOT IN (SELECT id FROM sessions WHERE instance_id=?1)
  AND id NOT IN (SELECT triage_session_id FROM agent_instance_wake_state WHERE instance_id=?1)
- AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.queue_session_id=sessions.id AND r.turn_id IS NULL)
+ AND NOT EXISTS (SELECT 1 FROM automation_runs r WHERE r.queue_session_id=sessions.id
+ AND r.queue_message_id='job:'||r.id AND EXISTS (SELECT 1 FROM session_input_queue q
+ WHERE q.session_id=sessions.id AND q.message_id=r.queue_message_id AND q.status IN ('queued','dispatching')))
 ) `
 
 const moveStops = moveSessions + `

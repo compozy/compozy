@@ -317,10 +317,19 @@ func insertSessionInputQueueEntry(
 			return store.SessionInputQueueEntry{}, err
 		}
 	}
+	return writeSessionInputQueueEntry(ctx, exec, &normalized)
+}
+
+// The move transaction already owns admission when it restores the original input.
+func writeSessionInputQueueEntry(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	normalized *store.SessionInputQueueInsert,
+) (store.SessionInputQueueEntry, error) {
 	if err := guardSessionReplacement(ctx, sqlcgen.New(exec), normalized.SessionID, false); err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}
-	params, err := encodeSessionInputQueueInsertParams(&normalized)
+	params, err := encodeSessionInputQueueInsertParams(normalized)
 	if err != nil {
 		return store.SessionInputQueueEntry{}, err
 	}

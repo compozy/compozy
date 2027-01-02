@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"slices"
@@ -109,15 +110,22 @@ func splitMoveInput(
 	if len(messages) != len(texts) {
 		return nil, errMoveScope
 	}
+	headStarted, err := receipt(ctx, e.SessionID, e.TurnID, e.MessageID)
+	if err != nil {
+		return nil, err
+	}
 	var out []moveInput
 	for j, msg := range messages {
 		if seen[msg] {
 			continue
 		}
 		seen[msg] = true
-		started, err := receipt(ctx, e.SessionID, e.TurnID, e.MessageID)
-		if err != nil {
-			return nil, err
+		started := headStarted
+		if j > 0 && !started {
+			started, err = receipt(ctx, e.SessionID, e.TurnID, msg)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if started {
 			continue
@@ -135,6 +143,26 @@ func splitMoveInput(
 		}
 		if input.Prompt != nil {
 			input.Prompt.CoalescedMessageIDs = nil
+			input.Prompt.CoalesceKey = ""
+			if j > 0 {
+				var meta map[string]jsontext.Value
+				if err := json.Unmarshal(input.Prompt.Metadata, &meta); err != nil {
+					return nil, err
+				}
+				if meta == nil {
+					return nil, errMoveScope
+				}
+				wake, _, _ := strings.Cut(strings.TrimPrefix(msg, "monitor:"), ":")
+				meta["wake_event_id"], err = json.Marshal(wake)
+				if err != nil {
+					return nil, err
+				}
+				input.Prompt.Metadata, err = json.Marshal(meta)
+				if err != nil {
+					return nil, err
+				}
+				input.Prompt.RunID = "run-" + digestMove([]byte(msg))
+			}
 		}
 		if j > 0 {
 			input.ID = e.ID + "-" + msg
@@ -263,7 +291,7 @@ func (q *moveQueue) install(
 		}
 	}
 	for _, t := range q.Timers {
-		if _, err := tx.ExecContext(
+		if err := requireMoveRow(tx.ExecContext(
 			ctx,
 			`INSERT INTO session_monitors
  (id,session_id,workspace_id,profile_id,kind,description,status,created_at,deadline_at,owner_binding,version)
@@ -271,7 +299,8 @@ func (q *moveQueue) install(
  ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id,owner_binding=excluded.owner_binding,
  status='active',reason='',fired_at='',version=session_monitors.version+1
  WHERE session_monitors.status='canceled' AND session_monitors.reason='instance_moved'
- AND session_monitors.profile_id=excluded.profile_id AND session_monitors.kind='timer'`,
+ AND session_monitors.profile_id=excluded.profile_id AND session_monitors.kind='timer'
+ AND session_monitors.session_id IN (SELECT id FROM sessions WHERE instance_id=?)`,
 			t.ID,
 			main,
 			x.Target.WorkspaceID,
@@ -279,8 +308,8 @@ func (q *moveQueue) install(
 			t.Description,
 			t.Created,
 			t.Deadline,
-			binding,
-		); err != nil {
+			binding, x.InstanceID,
+		)); err != nil {
 			return err
 		}
 	}
@@ -330,10 +359,28 @@ func (i *moveInput) install(ctx context.Context, tx globalSQLExecutor, id, main 
 	if err != nil {
 		return err
 	}
-	entry, err := insertSessionInputQueueEntry(ctx, tx, store.SessionInputQueueInsert{
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_input_queue WHERE id=? AND message_id=?
+ AND session_id IN (SELECT id FROM sessions WHERE instance_id=? AND id<>?)
+ AND ((status='queued' AND dispatchable=0) OR status='canceled')`, i.ID, i.Message, id, main); err != nil {
+		return err
+	}
+	req := store.SessionInputQueueInsert{
 		ID: i.ID, SessionID: main, MessageID: i.Message, TurnID: i.Turn, EventID: i.Event, IdempotencyKey: i.Key,
 		Priority: i.Priority, Now: i.At, SessionGeneration: generation, Text: i.Text, SyntheticPrompt: i.Prompt,
-		Mode: "queue", Delivery: "after_turn", OriginClass: "synthetic", OwnerKind: "synthetic"})
+		Mode: store.SessionInputQueueModeQueue, Delivery: store.SessionInputDeliveryAfterTurn}
+	if i.Pick != nil && i.Pick.Actor == pickActorOperator {
+		if i.Prompt != nil {
+			return errMoveScope
+		}
+		req.HumanIngress = true
+	} else {
+		if i.Prompt == nil {
+			return errMoveScope
+		}
+		req.OwnerKind = store.SessionInputOwnerSynthetic
+	}
+	req = req.Normalize()
+	entry, err := writeSessionInputQueueEntry(ctx, tx, &req)
 	if err != nil {
 		return err
 	}

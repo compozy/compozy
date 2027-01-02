@@ -4,10 +4,17 @@ package globaldb
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
+	automation "github.com/compozy/compozy/internal/automation/model"
+	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/instancemove"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -65,4 +72,362 @@ func TestInstanceReportsRecoveryAckMigration(t *testing.T) {
 			t.Fatalf("reopened acknowledgement=%d error=%v", noted, err)
 		}
 	})
+}
+
+// IT-018 exercises the same journal, source hold and destination admission as a real transfer.
+func TestInstanceMoveRecovery(t *testing.T) {
+	t.Parallel()
+	t.Run("Should release a canceled move and preserve the earlier pause and waiting notices", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		ctx := t.Context()
+		f.exec(t, f.a, `UPDATE agent_instances SET state='paused',pause_reason='operator' WHERE id=?`, f.x.InstanceID)
+		f.freeze(t)
+		f.want(t, f.a, `SELECT pause_reason FROM agent_instances`, "moving")
+		f.want(t, f.a, `SELECT state FROM notice_pushes`, "canceled")
+		for range 2 {
+			if err := f.a.Instances().ReleaseMove(ctx, &f.x); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.want(t, f.a, `SELECT state||'/'||pause_reason FROM agent_instances`, "paused/operator")
+		f.want(t, f.a, `SELECT state FROM notice_pushes`, "waiting")
+	})
+	t.Run("Should transfer each unstarted pick and wake once and defer one Act fire", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		ctx := t.Context()
+		f.seedPending(t)
+		snap := f.freeze(t)
+		f.want(t, f.a, `SELECT count(*) FROM session_input_queue WHERE dispatchable=1`, "0")
+		if err := f.a.CheckMoveDispatch(ctx, "check-job"); !errors.Is(err, agentinstance.ErrInstanceMoving) {
+			t.Fatalf("hold = %v", err)
+		}
+		payload := f.export(t, snap)
+		arrival := f.prepare(t, payload)
+		f.want(t, f.b, `SELECT state||'/'||pause_reason FROM agent_instances`, "paused/arriving")
+		if err := f.b.Instances().RemoveMoveImport(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.a.Instances().ReleaseMove(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		f.want(t, f.b, `SELECT count(*) FROM agent_instances`, "0")
+		f.want(t, f.a, `SELECT count(*) FROM session_input_queue WHERE status='queued' AND dispatchable=1`, "4")
+		f.want(t, f.a, `SELECT count(*) FROM agent_instance_proposal_picks WHERE target_session_id='source-main'`, "2")
+		if err := f.a.CheckMoveDispatch(ctx, "check-job"); err != nil {
+			t.Fatal(err)
+		}
+		for _, db := range []*GlobalDB{f.a, f.b} {
+			f.exec(t, db, "UPDATE agent_instance_moves SET phase='canceled'")
+		}
+		f.x.MoveID = "second"
+		f.journal(t)
+		snap = f.freeze(t)
+		payload = f.export(t, snap)
+		arrival = f.prepare(t, payload)
+		f.x.Generation = 2
+		if err := f.a.Instances().ArchiveMove(ctx, &f.x); err != nil {
+			t.Fatal(err)
+		}
+		f.want(
+			t,
+			f.a,
+			`SELECT moved_to_computer_id||owner_generation FROM agent_instances WHERE archived_at IS NOT NULL`,
+			"B2",
+		)
+		for range 2 {
+			if err := f.b.Instances().ActivateMove(ctx, &f.x, arrival, "target-main", "binding", "user",
+				map[string]string{"act-job": "revision"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.want(t, f.b, `SELECT state||ignore_after FROM agent_instances`, "active3")
+		f.want(t, f.b, `SELECT count(*) FROM notice_pushes`, "0")
+		f.want(
+			t,
+			f.b,
+			`SELECT count(*) FROM session_input_queue WHERE session_id='target-main' AND status='queued'`,
+			"4",
+		)
+		f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE message_id='monitor:started'`, "0")
+		f.want(t, f.b, `SELECT json_extract(synthetic_prompt_json,'$.metadata.wake_event_id') FROM session_input_queue
+ WHERE message_id='monitor:pull:2'`, "pull")
+		f.want(t, f.b, `SELECT count(*) FROM session_monitors WHERE session_id='target-main' AND status='active'
+ AND description=id AND deadline_at IN ('2026-12-31','2027-01-01','2027-01-02')`, "3")
+		f.want(t, f.b, `SELECT json_extract(metadata_json,'$.instance_event_instruction') FROM automation_runs
+ WHERE id='check-run'`, "Read the original instruction.")
+		f.want(t, f.b, `SELECT state||pending_run_id FROM automation_prechecks WHERE owner_id='check-job'`, "after")
+		f.checkAct(t)
+		f.checkPicks(t)
+	})
+}
+
+type moveFixture struct {
+	a, b   *GlobalDB
+	x      instancemove.Transfer
+	now    time.Time
+	action heartbeat.ActionDecl
+}
+
+func newMoveFixture(t *testing.T) *moveFixture {
+	t.Helper()
+	f := &moveFixture{a: openTestGlobalDB(t), b: openTestGlobalDB(t), now: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		action: heartbeat.ActionDecl{ID: "report", Title: "Report", Instructions: "Write a report."}}
+	source, main := registerHeartbeatWorkspaceAndSession(t, f.a, "source", "source-main")
+	target, _ := registerHeartbeatWorkspaceAndSession(t, f.b, "target", "target-main")
+	instance, err := f.a.Instances().
+		Adopt(t.Context(), agentinstance.Instance{ProfileID: store.DefaultProfileID, AgentName: "coder",
+			WorkspaceID: source, PermissionCeiling: "{}", CreatedByKind: "human"}, main, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.x = instancemove.Transfer{
+		MoveID:          "first",
+		AgentName:       "coder",
+		InstanceID:      instance.ID,
+		Generation:      1,
+		MaxPayloadBytes: 1 << 20,
+		Source:          instancemove.Endpoint{ComputerID: "A", ProfileID: instance.ProfileID, WorkspaceID: source},
+		Target:          instancemove.Endpoint{ComputerID: "B", ProfileID: instance.ProfileID, WorkspaceID: target},
+	}
+	f.exec(t, f.a, `UPDATE agent_instances SET ignore_after=3 WHERE id=?`, instance.ID)
+	f.exec(t, f.a, `INSERT INTO notice_pushes(notice_id,collapse_id,instance_id,profile_id,workspace_id,session_id,kind,
+ title,body,urgent,created_at,updated_at) VALUES ('note','collapse',?,?,?,'source-main','direct','Title','Body',0,1,1)`,
+		instance.ID, instance.ProfileID, source)
+	f.journal(t)
+	return f
+}
+
+func (f *moveFixture) journal(t *testing.T) {
+	t.Helper()
+	for _, side := range []struct {
+		db   *GlobalDB
+		role string
+	}{{f.a, instancemove.Source}, {f.b, instancemove.Target}} {
+		j := &instancemove.Journal{Transfer: f.x, Role: side.role, Phase: instancemove.Freeze, Attempt: 1}
+		if err := side.db.Instances().InsertMove(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (*moveFixture) exec(t *testing.T, db *GlobalDB, query string, args ...any) {
+	t.Helper()
+	if _, err := db.db.ExecContext(t.Context(), query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (*moveFixture) want(t *testing.T, db *GlobalDB, query, want string) {
+	t.Helper()
+	var got string
+	if err := db.db.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+		t.Fatalf("%s returned %q, want %q, error %v", query, got, want, err)
+	}
+}
+
+func (f *moveFixture) freeze(t *testing.T) instancemove.Snapshot {
+	t.Helper()
+	snap, err := f.a.Instances().FreezeMove(t.Context(), &f.x, "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func (f *moveFixture) export(t *testing.T, snap instancemove.Snapshot) instancemove.Payload {
+	t.Helper()
+	p, err := f.a.Instances().ExportMove(t.Context(), &f.x, snap, jsontext.Value(`{}`),
+		func(_ context.Context, _, _, message string) (bool, error) { return message == "monitor:started", nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(p.Data), "source-secret") {
+		t.Fatal("The payload contains a local secret.")
+	}
+	return p
+}
+
+func (f *moveFixture) prepare(t *testing.T, p instancemove.Payload) instancemove.Snapshot {
+	t.Helper()
+	validate := func(jsontext.Value, []string, []string) error { return nil }
+	bad := p
+	bad.Digest = "wrong"
+	if _, err := f.b.Instances().ImportMove(t.Context(), &f.x, bad, validate); !errors.Is(err, errMoveScope) {
+		t.Fatalf("invalid digest = %v", err)
+	}
+	snap, err := f.b.Instances().ImportMove(t.Context(), &f.x, p, validate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snap
+}
+
+func (f *moveFixture) seedPending(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	stamp := store.FormatTimestamp(f.now)
+	job := automationJobForTest(
+		automation.AutomationScopeWorkspace,
+		"Report",
+		f.x.Source.WorkspaceID,
+		automation.JobSourceDynamic,
+	)
+	job.ID, job.AgentName, job.TargetKind, job.DeliveryMode = "check-job", "coder", automation.TargetKindAgentInstance, "check"
+	job.ActionID, job.ActionLinkedBy = "report", "operator"
+	job, err := f.a.CreateJob(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule := &agentinstance.PickSchedule{
+		JobID:    job.ID,
+		RunID:    "check-run",
+		EventID:  "check-event",
+		ActionID: job.ActionID,
+		LinkedBy: job.ActionLinkedBy,
+		Revision: automation.ScheduleRevision(&job, new(automation.ScheduleAction(f.action))),
+	}
+	job.WorkspaceID, job.TargetInstanceScope = f.x.Target.WorkspaceID, f.x.Target.WorkspaceID
+	if _, err = f.b.CreateJob(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, f.a, `INSERT INTO agent_instance_reports(id,instance_id,source_key,kind,payload,created_at)
+ VALUES('report',?,'report-key','proposal','{"proposals":[{"title":"Manual"},{"title":"Linked","action":"report"}]}',?)`,
+		f.x.InstanceID, stamp)
+	for i, actor := range []string{pickActorOperator, pickActorAutoAccept} {
+		req := agentinstance.PickRequest{
+			Actor:         actor,
+			InstanceID:    f.x.InstanceID,
+			ReportID:      "report",
+			ProposalIndex: i,
+			QueueCap:      10,
+		}
+		proposal := agentinstance.ProposalPayload{Title: "Manual"}
+		if i == 1 {
+			req.Schedule = schedule
+			proposal.Title = "Linked"
+			proposal.Action = new(agentinstance.ActionSnapshot(f.action))
+		}
+		if _, err := insertInstancePick(ctx, f.a.db, req, proposal, f.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.exec(t, f.a, `INSERT INTO automation_runs(id,profile_id,job_id,status,metadata_json)
+ VALUES ('check-run',?,'check-job','running','{"instance_event_instruction":"Read the original instruction."}')`, store.DefaultProfileID)
+	f.exec(
+		t,
+		f.a,
+		`INSERT INTO agent_instance_events(id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id)
+ VALUES ('check-event',?,'','check-run','Report',?,'job','check-job')`,
+		f.x.InstanceID,
+		stamp,
+	)
+	f.exec(t, f.a, `INSERT INTO automation_prechecks(owner_kind,owner_id,ref_digest,state,pending_state,pending_run_id)
+ VALUES ('job','check-job','ref','before','after','check-run')`)
+	f.exec(t, f.a, `INSERT INTO automation_triggers(id,profile_id,scope,name,agent_name,workspace_id,prompt,event,
+ retry,fire_limit,created_at,updated_at,target_kind,endpoint_slug) VALUES
+ ('webhook',?,'workspace','Local','coder',?,'Local','webhook','{}','{}',?,?,'agent_instance','source-secret')`,
+		store.DefaultProfileID, f.x.Source.WorkspaceID, stamp, stamp)
+	f.seedWakes(t)
+}
+
+func (f *moveFixture) seedWakes(t *testing.T) {
+	t.Helper()
+	stamp := store.FormatTimestamp(f.now)
+	for _, deadline := range []string{"2026-12-31", "2027-01-01", "2027-01-02"} {
+		f.exec(t, f.a, `INSERT INTO session_monitors(id,session_id,workspace_id,profile_id,kind,description,status,
+ created_at,deadline_at,version) VALUES (?,'source-main',?,?,'timer',?,'active',?,?,1)`,
+			deadline, f.x.Source.WorkspaceID, store.DefaultProfileID, deadline, stamp, deadline)
+	}
+	for _, msg := range []string{"monitor:fired", "monitor:started"} {
+		prompt := &store.SessionInputSyntheticPrompt{
+			RunID:    "run-" + msg,
+			Metadata: []byte(`{"kind":"monitor","wake_event_id":"fired"}`),
+		}
+		text := "Started"
+		if msg == "monitor:fired" {
+			prompt.CoalesceKey = "monitor"
+			prompt.CoalescedMessageIDs = []string{"monitor:pull:2"}
+			text = "Timer" + coalesceWakeSeparator + "Pull request"
+		}
+		if _, err := insertSessionInputQueueEntry(t.Context(), f.a.db, store.SessionInputQueueInsert{
+			ID:              "input-" + msg,
+			MessageID:       msg,
+			SessionID:       "source-main",
+			TurnID:          "turn-" + msg,
+			Now:             f.now,
+			Mode:            "queue",
+			Delivery:        "after_turn",
+			Text:            text,
+			SyntheticPrompt: prompt,
+			OwnerKind:       store.SessionInputOwnerSynthetic,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.exec(
+		t,
+		f.a,
+		`INSERT INTO automation_jobs(id,profile_id,scope,name,agent_name,workspace_id,prompt,retry,fire_limit,
+ created_at,updated_at,target_kind,delivery_mode,authored_by,author_words_json)
+ VALUES ('act-job',?,'workspace','Act','coder',?,'Act','{}','{}',?,?,'agent_instance','act','operator','[]')`,
+		store.DefaultProfileID,
+		f.x.Source.WorkspaceID,
+		stamp,
+		stamp,
+	)
+	f.exec(
+		t,
+		f.a,
+		`INSERT INTO automation_scheduler_state(job_id,schedule_hash,updated_at) VALUES ('act-job','hash',?)`,
+		stamp,
+	)
+	f.exec(t, f.a, `INSERT INTO automation_runs(id,profile_id,job_id,status,fire_id,scheduled_at,queue_session_id,
+ turn_id,queue_message_id) VALUES ('act-run',?,'act-job','running','fire',?,'source-main','turn-act','job:act-run')`,
+		store.DefaultProfileID, stamp)
+}
+
+func (f *moveFixture) checkAct(t *testing.T) {
+	t.Helper()
+	ctx := t.Context()
+	c := automation.SchedulerClaim{ProfileID: store.DefaultProfileID, WorkspaceID: f.x.Target.WorkspaceID,
+		JobID: "act-job", RunID: "act-run", FireID: "fire", ScheduledAt: f.now, ClaimedAt: f.now, ScheduleHash: "hash"}
+	claimed, err := f.b.ClaimScheduledRun(ctx, c)
+	if err != nil || claimed.Run.ID != c.RunID || claimed.Skipped {
+		t.Fatalf("claim = %+v, %v", claimed, err)
+	}
+	if _, err := f.b.SetScheduledDeferral(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.b.ClaimScheduledRun(ctx, c); !errors.Is(err, automation.ErrScheduledFireAlreadyClaimed) {
+		t.Fatalf("second claim = %v", err)
+	}
+}
+
+func (f *moveFixture) checkPicks(t *testing.T) {
+	t.Helper()
+	f.want(t, f.b, `SELECT count(*) FROM agent_instance_proposal_picks WHERE target_session_id='target-main'`, "2")
+	f.want(t, f.b, `SELECT count(*) FROM session_input_queue WHERE human_ingress=1 AND owner_kind IS NULL`, "1")
+	f.exec(t, f.b, `UPDATE session_input_queue SET status='dispatching' WHERE message_id='pick:report:1'`)
+	var entry string
+	if err := f.b.db.QueryRowContext(t.Context(), `SELECT id FROM session_input_queue WHERE message_id='pick:report:1'`).
+		Scan(&entry); err != nil {
+		t.Fatal(err)
+	}
+	target := heartbeat.CheckTarget{DefinitionDir: t.TempDir()}
+	target.Policy.Enabled = true
+	target.Policy.Frontmatter.Actions = []heartbeat.ActionDecl{f.action}
+	gate := PickAdmission{Repo: f.b.Instances(), SessionID: "target-main", EntryID: entry,
+		Resolve: func(context.Context, string) (heartbeat.CheckTarget, error) { return target, nil }}
+	if err := gate.AdmitAutoPick(t.Context(), "report", 1); !errors.Is(err, agentinstance.ErrAutoPickRefused) {
+		t.Fatalf("admission = %v", err)
+	}
+	f.want(
+		t,
+		f.b,
+		`SELECT json_extract(payload,'$.reason') FROM agent_instance_reports WHERE kind='failure'`,
+		"unapproved",
+	)
+	f.want(t, f.b, `SELECT status FROM session_input_queue WHERE message_id='pick:report:0'`, "queued")
 }
