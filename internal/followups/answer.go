@@ -127,7 +127,9 @@ var (
 		`[- ]+(?:original message|mensagem original)[- ]+)$`)
 	greeting = regexp.MustCompile(`^(?:hi|hello|hey|good morning|good afternoon|good evening|` +
 		`oi|olá|ola|bom dia|boa tarde|boa noite)(?:[ ,.!]+|$)`)
-	thanks     = regexp.MustCompile(`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`)
+	thanks = regexp.MustCompile(
+		`(?:^|[, .!]+)(?:thanks|thank you|many thanks|obrigad[oa]|muito obrigad[oa]|valeu)$`,
+	)
 	quotedText = regexp.MustCompile(`"[^"]*"|“[^”]*”|«[^»]*»|‘[^’]*’|\B'[^']*'\B`)
 	refusal    = regexp.MustCompile(`(?:^|[^\pL\pN])(?:no|not|never|reject(?:ed)?|declined|denied|withdraw(?:n)?|` +
 		`revoked?|cancel(?:led)?|hold off|stop|don['’]t|cannot|can['’]t|do not|take it back|disregard|não|nao|nunca|` +

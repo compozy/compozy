@@ -455,7 +455,9 @@ func TestDeliveryChecks(t *testing.T) {
 				func(context.Context, backgroundmodel.Request) (backgroundmodel.Response, error) {
 					if calls.Add(1) == 1 {
 						hold()
-						return backgroundmodel.Response{JSON: []byte(`{"state":"continue","missing":"No operation."}`)}, nil
+						return backgroundmodel.Response{
+							JSON: []byte(`{"state":"continue","missing":"No operation."}`),
+						}, nil
 					}
 					return backgroundmodel.Response{JSON: []byte(`{"state":"done"}`)}, nil
 				})
@@ -477,12 +479,14 @@ func TestDeliveryChecks(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				err = db.Instances().ApproveAuthority(ctx, store.DefaultProfileID, target.DefinitionDir, digest, "cli", m.now())
+				err = db.Instances().
+					ApproveAuthority(ctx, store.DefaultProfileID, target.DefinitionDir, digest, "cli", m.now())
 				if err != nil {
 					t.Fatal(err)
 				}
 			} else if !tc.approved {
-				if err := db.Instances().RevokeAuthority(ctx, store.DefaultProfileID, target.DefinitionDir); err != nil {
+				if err := db.Instances().
+					RevokeAuthority(ctx, store.DefaultProfileID, target.DefinitionDir); err != nil {
 					t.Fatal(err)
 				}
 			}

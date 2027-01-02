@@ -2220,9 +2220,17 @@ func TestAutomationRunLanguage(t *testing.T) {
 			queued, refused, skipped := sampleAutomationRunRecord(), sampleAutomationRunRecord(), sampleAutomationRunRecord()
 			queued.Metadata = map[string]any{"action_id": "report", "action_state": "queued"}
 			refused.ID, refused.PrecheckResult = "run-2", "no_change"
-			refused.Metadata = map[string]any{"action_id": "report", "action_state": "refused", "action_reason": "unapproved"}
+			refused.Metadata = map[string]any{
+				"action_id":     "report",
+				"action_state":  "refused",
+				"action_reason": "unapproved",
+			}
 			skipped.ID = "run-3"
-			skipped.Metadata = map[string]any{"action_id": "report", "action_state": "skipped", "action_reason": "not_proposed"}
+			skipped.Metadata = map[string]any{
+				"action_id":     "report",
+				"action_state":  "skipped",
+				"action_reason": "not_proposed",
+			}
 			page := AutomationRunListRecord{Runs: []RunRecord{queued, refused, skipped}}
 			want, err := json.Marshal(page)
 			if err != nil {
