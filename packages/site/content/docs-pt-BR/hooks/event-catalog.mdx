@@ -149,7 +149,7 @@ O evento `spawn.pre_create` também ocorre antes de cada delegação a um [subag
 
 Se a escolha automática selecionar este computador, o hook recebe o `worktree_id` local na criação do subagente isolado.
 Se a escolha for remota, o hook da origem recebe a solicitação sem `worktree_id`.
-O destino executa o próprio hook com o ID do worktree de destino.
+O destino executa o próprio hook com o ID do worktree de destino. Se esse hook limitar `workspace_paths`, o destino recusa a tarefa.
 Se a tarefa voltar para este computador, o hook da origem roda novamente com o `worktree_id` local.
 
 Se o hook da origem alterar `agent_name` ou `child_permissions.workspace_paths`, a escolha automática mantém a tarefa neste computador.

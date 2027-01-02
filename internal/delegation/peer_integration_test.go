@@ -350,6 +350,7 @@ type peerSpawnPolicy struct {
 	session.SpawnHooks
 	calls   int
 	deny    bool
+	folders []string
 	payload hooks.SpawnPreCreatePayload
 }
 
@@ -360,7 +361,7 @@ func (h *peerSpawnPolicy) DispatchSpawnPreCreate(
 	h.calls++
 	h.payload = p
 	p.Denied, p.DenyReason = h.deny, "private diagnostic"
-	p.ChildPermissions = &hooks.PermissionSet{Tools: []string{spawnStatusTool}}
+	p.ChildPermissions = &hooks.PermissionSet{Tools: []string{spawnStatusTool}, WorkspacePaths: h.folders}
 	return p, nil
 }
 
@@ -575,11 +576,30 @@ func peerSlowSpawn(t *testing.T) {
 }
 
 func peerSpawnDecision(t *testing.T) {
-	for _, deny := range []bool{true, false} {
-		t.Run(fmt.Sprintf("Should retain the decision when deny is %t", deny), func(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		deny, refuse bool
+		folders      []string
+	}{
+		{name: "Should retain a denial", deny: true, refuse: true},
+		{name: "Should retain a tool limit"},
+		{name: "Should refuse a child that no folder can hold", refuse: true, folders: []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			link, client := newPeerLink(t)
-			policy := &peerSpawnPolicy{deny: deny}
+			runner, err := worktree.NewRealGitRunner(time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			link.target.Trees = worktree.NewService(
+				nil,
+				runner,
+				worktree.WithWorkspaceResolver(peerWorkspace{root: root}),
+			)
+			t.Cleanup(link.target.Trees.Close)
+			policy := &peerSpawnPolicy{deny: tc.deny, folders: tc.folders}
 			manager := slotHost(t, 2, session.WithHookSet(session.HookSet{Spawn: policy}))
 			bindPeerSpawnWorker(t, link, manager)
 			grant := delegation.Grant{
@@ -631,7 +651,7 @@ func peerSpawnDecision(t *testing.T) {
 			if _, err := client.Send(ctx, "target", "start", call, ""); err == nil {
 				t.Fatal("expected a lost reply")
 			}
-			policy.deny = !deny
+			policy.deny = !tc.deny
 			answer, err := client.Send(ctx, "target", "start", call, "")
 			if err != nil || policy.calls != 1 {
 				t.Fatal(answer, err, policy.calls)
@@ -643,14 +663,15 @@ func peerSpawnDecision(t *testing.T) {
 				hook.Subagent == nil ||
 				hook.Subagent.WorktreeID != row.WorktreeID ||
 				hook.Subagent.Role != "review" ||
-				hook.Subagent.TaskChars != 7 {
+				hook.Subagent.TaskChars != 7 ||
+				!slices.Equal(hook.ParentPermissions.WorkspacePaths, []string{root}) {
 				t.Fatal(hook)
 			}
 			saved, err := link.db.TargetDelegation(ctx, "source", call.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if deny {
+			if tc.refuse {
 				if answer.Refusal != "spawn_hook_denied" || answer.Name != "" || saved.RequestJSON != "" ||
 					strings.Contains(saved.StateJSON, "private diagnostic") {
 					t.Fatal(answer, saved)

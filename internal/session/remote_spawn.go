@@ -103,6 +103,13 @@ var errSpawnRequiresLocal = errors.New("session: a spawn hook requires a local s
 func (m *Manager) RemoteSpawnPolicy(ctx context.Context, parent *Info, row *store.SessionSubagent, worktreeID string,
 	ceiling, child store.SessionPermissionPolicy) (*SubagentPermissionNarrowing, error) {
 	child = store.NormalizeSessionPermissionPolicy(child)
+	if child.WorkspacePathsMode == store.PermissionInherit && len(child.WorkspacePaths) == 0 {
+		// A hook cannot limit the inherited folders when the request names none.
+		if len(ceiling.WorkspacePaths) == 0 && parent.Workspace != "" {
+			ceiling.WorkspacePaths = []string{parent.Workspace}
+		}
+		child.WorkspacePaths = ceiling.WorkspacePaths
+	}
 	opts := subagentSpawnOptions(row, SubagentTarget{Agent: row.RuntimeAgent}, "", child)
 	opts.Subagent.WorktreeID = worktreeID
 	lineage, err := m.spawnLineage(ctx, parent, &opts)
