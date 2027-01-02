@@ -45,6 +45,7 @@ import {
   TimezoneSection,
 } from "./-general-daemon-sections";
 import { ProjectApprovals } from "./-project-approvals";
+import { ProviderFallbackRows } from "./-general-provider-fallback";
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
@@ -429,6 +430,7 @@ export function GeneralSettingsPage() {
             />
           }
         />
+        <ProviderFallbackRows disabled={page.isSaving} draft={draft} setDraft={setDraft} />
       </SettingsGroup>
 
       <VoiceDictationSection disabled={page.isSaving} draft={draft} setDraft={setDraft} />

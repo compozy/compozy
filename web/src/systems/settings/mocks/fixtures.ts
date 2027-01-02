@@ -47,6 +47,10 @@ export const settingsGeneralSectionFixture: SettingsGeneralSection = {
     redact: { enabled: true },
     session_timeout: "0s",
     idle_release_after: "30m0s",
+    provider_fallback_on_limit: true,
+    provider_fallback_min_wait: "15m0s",
+    native_apps_operator_quiet: "3s",
+    native_apps_action_timeout: "30s",
     terminal: {
       ...terminalSettingsFixture,
       agent_idle_ttl: "10m0s",
@@ -135,6 +139,11 @@ export const settingsAutomationSectionFixture: SettingsAutomationSection = {
     timezone: "UTC",
     max_concurrent_jobs: 8,
     default_fire_limit: { max: 5, window: "1m" },
+    prechecks_enabled: true,
+    prechecks_timeout: "30s",
+    prechecks_max_concurrent: 4,
+    prechecks_min_interval: "1m0s",
+    prechecks_failure_threshold: 3,
   },
   runtime: {
     host_timezone: "America/Sao_Paulo",

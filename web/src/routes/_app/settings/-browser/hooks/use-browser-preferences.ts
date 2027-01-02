@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { browserKeys } from "@/systems/browser";
-import { useSettingsSaveBarState } from "@/systems/settings";
+import { useSettingsSaveBarState, withoutDesktopAppKeys } from "@/systems/settings";
 import {
   browserConfigOptions,
   BrowserSettingsError,
@@ -127,7 +127,7 @@ export function useBrowserPreferences(scope: BrowserScope) {
         throw new Error(m.web_routes_reload_the_current_browser_preferences({}, { locale }));
       const browser = { ...previous, ...input.value };
       const config = {
-        ...existing,
+        ...withoutDesktopAppKeys(existing),
         browser: { ...browser, custom_search_url: browser.custom_search_url ?? "" },
       };
       return saveBrowserConfig(computerId, { config, expected_revision: current.revision });

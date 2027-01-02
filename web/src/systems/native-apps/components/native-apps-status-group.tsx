@@ -6,8 +6,9 @@ import { SettingRow, SettingsGroup } from "@/systems/settings";
 
 import type { NativeAppsPageView } from "../hooks/use-native-apps-page";
 import { NativeAppPermissionRow } from "./native-app-permission-row";
+import { NativeAppsTimes } from "./native-apps-times";
 
-/** The switch for this computer, and the system permissions that the desktop app reports. */
+/** The switch for this computer, its two times, and the permissions that the desktop app reports. */
 export function NativeAppsStatusGroup({
   toggle,
   readiness,
@@ -33,6 +34,7 @@ export function NativeAppsStatusGroup({
             <NativeAppPermissionRow key={permission.name} {...permission} />
           ))
         : null}
+      {toggle.enabled && readiness.local ? <NativeAppsTimes toggle={toggle} /> : null}
     </SettingsGroup>
   );
 }

@@ -8,6 +8,7 @@ import {
   staleErrorCurrentRevision,
   withExpectedRevision,
 } from "../lib/revision";
+import { parsePositiveDurationMilliseconds } from "../lib/terminal-settings-duration";
 import { useSettingsDraftStore } from "./use-settings-draft-store";
 import { useSettingsPage } from "./use-settings-page";
 
@@ -128,6 +129,7 @@ export function useSettingsAutomationPage() {
 /**
  * Compares automation drafts by value. The daemon omits `timezone_inherited` when it is false and
  * a draft edit can add it in another key position, so the raw JSON of a saved draft can differ.
+ * A duration has more than one spelling: the page writes "60s" and the daemon answers "1m0s".
  */
 function sameAutomationConfig(left: AutomationConfig, right: AutomationConfig): boolean {
   return (
@@ -146,5 +148,12 @@ function canonicalAutomationConfig(config: AutomationConfig) {
       max: config.default_fire_limit.max,
       window: config.default_fire_limit.window,
     },
+    prechecks_enabled: config.prechecks_enabled,
+    prechecks_timeout: parsePositiveDurationMilliseconds(config.prechecks_timeout ?? undefined),
+    prechecks_max_concurrent: config.prechecks_max_concurrent,
+    prechecks_min_interval: parsePositiveDurationMilliseconds(
+      config.prechecks_min_interval ?? undefined
+    ),
+    prechecks_failure_threshold: config.prechecks_failure_threshold,
   };
 }

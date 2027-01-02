@@ -121,6 +121,8 @@ const envelope = {
       | undefined,
     session_timeout: "0s",
     idle_release_after: "30m0s" as string | undefined,
+    provider_fallback_on_limit: true as boolean | undefined,
+    provider_fallback_min_wait: "15m0s" as string | undefined,
     timezone: "" as string | undefined,
     terminal: {
       default_shell: "",
@@ -501,6 +503,38 @@ describe("GeneralSettingsPage", () => {
     expect(screen.getByTestId("settings-page-general-idle-release-input")).toHaveDisplayValue(
       "30 minutes"
     );
+  });
+
+  it("Should edit what a session does at a usage limit", () => {
+    let nextDraft: Envelope["config"] = envelope.config;
+    pageState.setDraft.mockImplementation((update: SetStateAction<Envelope["config"] | null>) => {
+      const updated = typeof update === "function" ? update(envelope.config) : update;
+      if (updated !== null) nextDraft = updated;
+    });
+    const { rerender } = render(<GeneralSettingsPage />);
+
+    const wait = screen.getByRole("combobox", { name: "Switch only for a wait of at least" });
+    expect(wait).toHaveDisplayValue("15 minutes");
+    fireEvent.change(wait, { target: { value: "3600" } });
+    expect(nextDraft).toEqual({ ...envelope.config, provider_fallback_min_wait: "3600s" });
+
+    const enabled = screen.getByRole("switch", { name: "Switch models at a usage limit" });
+    expect(enabled).toHaveAccessibleDescription(/Without one, the session waits/);
+    fireEvent.click(enabled);
+    expect(nextDraft).toEqual({ ...envelope.config, provider_fallback_on_limit: false });
+
+    // The wait has no effect while the switch is off.
+    pageState.draft = { ...envelope.config, provider_fallback_on_limit: false };
+    rerender(<GeneralSettingsPage />);
+    expect(screen.queryByTestId("settings-page-general-limit-wait")).toBeNull();
+    // An older daemon sends no value, so there is nothing to change.
+    pageState.draft = {
+      ...envelope.config,
+      provider_fallback_on_limit: undefined,
+      provider_fallback_min_wait: undefined,
+    };
+    rerender(<GeneralSettingsPage />);
+    expect(screen.queryByTestId("settings-page-general-limit-switch")).toBeNull();
   });
 
   it("composes the remembered-decisions section after the permissions policy", () => {
