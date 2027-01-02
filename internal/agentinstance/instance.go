@@ -65,3 +65,14 @@ type Occurrence struct {
 	ToolCalls                       []CheckInToolCall
 	State, Result, Reason, ReportID string
 }
+
+// MoveError protects the current owner, including an archived source that still has a pause reason.
+func MoveError(pauseReason, movedToComputerID string) error {
+	if movedToComputerID != "" {
+		return ErrInstanceMoved
+	}
+	if pauseReason == "moving" || pauseReason == "arriving" {
+		return ErrInstanceMoving
+	}
+	return nil
+}

@@ -91,6 +91,9 @@ func (r *InstanceRepo) Admit(ctx context.Context, req heartbeat.AdmitRequest) (b
 			if err != nil {
 				return err
 			}
+			if err := agentinstance.MoveError(owner.PauseReason, owner.MovedToComputerID); err != nil {
+				return err
+			}
 			if ok, err := monthlyAdmission(ctx, q, owner.ProfileID, owner.ID, req.Now); err != nil || !ok {
 				return err
 			}
