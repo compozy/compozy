@@ -15,7 +15,7 @@ export function SessionNoticeRow({ icon, title, reason, children }: SessionNotic
   return (
     <section
       aria-label={title}
-      className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-canvas-soft px-4 py-3"
+      className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-card px-4 py-3 shadow-card"
     >
       <div className="flex min-w-0 flex-1 basis-64 items-start gap-2.5">
         <span aria-hidden="true" className="mt-0.5 shrink-0 *:[svg]:size-4">
