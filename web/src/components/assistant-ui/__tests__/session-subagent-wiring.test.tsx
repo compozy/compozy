@@ -102,6 +102,8 @@ vi.mock("@/systems/session/adapters/session-lifecycle-api", async importOriginal
   ...(await importOriginal<typeof import("@/systems/session/adapters/session-lifecycle-api")>()),
   stopSession: vi.fn(),
 }));
+import { computerRegistryKeys } from "@/systems/computers/lib/query-keys";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
 import { fetchSession } from "@/systems/session/adapters/session-api";
 import {
   cancelSubagent,
@@ -696,6 +698,37 @@ describe("roster updates re-render only the card they change (m19)", () => {
     expect(await screen.findByText("Reading webhook.go")).toBeInTheDocument();
     expect(renders.a).toBeGreaterThan(before.a);
     expect(renders.b).toBe(before.b);
+  });
+});
+
+describe("computer of a remote subagent", () => {
+  // Invariant: the card shows the recorded name, and its icon follows the computer registry.
+  it("Should add the platform icon when the computer list names the computer", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const row = view("sub-far", {
+      child_session_id: null,
+      computer: {
+        id: "cmp_devbox",
+        name: "recorded name",
+        session_id: "sess-far",
+        workspace_id: "ws-far",
+        connection: "connected",
+        start: "confirmed",
+        stop_requested: false,
+        waiting_for: null,
+        account_label: null,
+        last_contact_at: null,
+        absent: null,
+      },
+    });
+    renderRow([cardPart("sub-far")], harness([row], null, queryClient));
+    const icon = () => screen.getByText("recorded name").previousElementSibling;
+    expect(icon()).toBeNull();
+
+    act(() => {
+      queryClient.setQueryData(computerRegistryKeys.list(), DEFAULT_COMPUTERS_LIST);
+    });
+    await waitFor(() => expect(icon()).toHaveAttribute("data-slot", "kind-icon"));
   });
 });
 

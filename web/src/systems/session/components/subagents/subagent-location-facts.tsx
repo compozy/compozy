@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { PropertyRow } from "@compozy/ui";
 
-import { useSubagentPlacedText } from "../../hooks/use-subagent-placed-text";
+import { subagentPlacedText } from "../../lib/subagent-placed-text";
 import { SubagentComputerTag } from "./subagent-computer-tag";
 import type { SubagentAbsentView, SubagentView } from "./types";
 
@@ -47,7 +47,7 @@ function LocationFact({ label, children }: { label: string; children: ReactNode 
 /** Where the subagent runs, with which account and why, and what that computer does not have. */
 export function SubagentLocationFacts({ subagent }: { subagent: SubagentView }) {
   const locale = useLocale();
-  const placed = useSubagentPlacedText(subagent);
+  const placed = subagentPlacedText(subagent, locale);
   const { computer } = subagent;
   if (!computer && placed === null) return null;
   return (

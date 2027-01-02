@@ -32,7 +32,7 @@ export function SessionSubagentRowView({
 }: SessionSubagentRowViewProps) {
   const locale = useLocale();
 
-  const { workspaceId, sessionId, onOpen } = useSubagentRosterContext();
+  const { workspaceId, sessionId, onOpen, withComputers } = useSubagentRosterContext();
   const navigation = useOptionalSessionNavigationTarget();
   const revealedId = navigation?.reveal?.subagentId;
   const revealOpen =
@@ -46,7 +46,10 @@ export function SessionSubagentRowView({
   );
   // This row's members only: another card's progress never re-renders it.
   const models = useSubagentRosterSelect(workspaceId, sessionId, roster =>
-    row.parts.map(part => subagentCardModel(part, roster, locale))
+    row.parts.map(part => {
+      const model = subagentCardModel(part, roster, locale);
+      return withComputers ? { ...model, subagent: withComputers(model.subagent) } : model;
+    })
   );
   const nested = (subagent: SubagentView) => renderNested(subagent.id);
   if (models.length === 1) {

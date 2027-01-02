@@ -1,3 +1,5 @@
+import type { ComputerTagProps } from "@/systems/computers/components/computer-mark";
+
 import type { SubagentPayload } from "../../adapters/subagent-api";
 
 /**
@@ -80,6 +82,8 @@ export type SubagentRemoteWait = "slot" | "quota" | "subagents" | "approval" | "
 export interface SubagentComputerView {
   id: string;
   name: string;
+  /** Its icon, from the computer registry; absent when this app does not know the computer. */
+  mark?: Required<Pick<ComputerTagProps, "platform" | "iconKind">> | null;
   /** The session and its workspace there; `null` until that computer confirms them. */
   session_id: string | null;
   workspace_id: string | null;
@@ -179,6 +183,8 @@ export type SubagentView = Pick<
     computer?: SubagentComputerView | null;
     /** Why the subagent runs where it runs. Absent from older daemons. */
     placement?: SubagentPayload["placement"];
+    /** The computer that made the placement, from the registry; absent when it is this computer. */
+    placed_from?: string | null;
     code_return?: SubagentCodeReturnView | null;
     file_return?: SubagentFileReturnView | null;
   };

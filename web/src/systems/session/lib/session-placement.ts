@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_inspector";
 
-import { placementReasonText } from "@/systems/computers";
+import { placementReasonText } from "@/systems/computers/lib/placement-reason";
 
 import type { SessionPayload } from "../types";
 

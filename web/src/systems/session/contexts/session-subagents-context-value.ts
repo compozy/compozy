@@ -39,6 +39,8 @@ export interface SessionSubagentsContextValue {
   sessionId: string;
   /** Drill-in; absent where no window can open the child. */
   onOpen?: (subagent: SubagentView, options: SubagentOpenOptions) => void;
+  /** Completes a card's view from the computer registry; absent outside a session thread. */
+  withComputers?: (subagent: SubagentView) => SubagentView;
 }
 
 const NO_SUBAGENTS: SessionSubagentsContextValue = { workspaceId: "", sessionId: "" };
