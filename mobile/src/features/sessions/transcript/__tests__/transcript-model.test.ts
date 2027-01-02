@@ -1,3 +1,12 @@
+import type { DayCard } from "@compozy/client-core/always-on";
+
+import {
+  dayReportMessage,
+  fixtureDayCard,
+  fixtureDayCards,
+  fixtureDayReportsTranscript,
+  fixtureQuietDayCard,
+} from "@/data/fixture-day-cards";
 import {
   fixtureAgentEventsTranscript,
   fixtureCompactionTranscript,
@@ -18,6 +27,7 @@ import {
 } from "@/data/fixture-transcripts";
 import type { TranscriptMessagePart } from "@/data/sessions";
 
+import { dayCardNeeds, NO_DAY_CARDS, type DayCards } from "../day-cards";
 import { permissionReceipt } from "../receipt-model";
 import { transcriptRows } from "../transcript-model";
 import { isLiveRow, newsKeys, unreadCount, type TranscriptRow } from "../transcript-rows";
@@ -493,6 +503,173 @@ describe("transcriptRows", () => {
       });
     }
   );
+});
+
+// UT-048
+describe("the day card of an always-on agent", () => {
+  const MONDAY = fixtureDayCard.anchor_report_id;
+  const [, SUNDAY] = fixtureDayCards;
+  const answered = (...cards: DayCard[]): DayCards => ({
+    cards: new Map(cards.map(card => [card.anchor_report_id, card])),
+    loading: false,
+  });
+  const LOADING: DayCards = { ...NO_DAY_CARDS, loading: true };
+  const revision = (value: number): DayCard => ({ ...fixtureDayCard, revision: value });
+  const report = (id: string, value: number, options?: Parameters<typeof dayReportMessage>[2]) =>
+    dayReportMessage(id, revision(value), options);
+  const show = (
+    messages: Parameters<typeof fixtureTranscript>[0],
+    cards: DayCards,
+    locale: "en" | "pt-BR" = "en"
+  ) => transcriptRows(fixtureTranscript(messages), false, locale, undefined, true, cards);
+  const keysOf = (rows: readonly TranscriptRow[]) => rows.map(({ key }) => key);
+
+  it("shows one card for each day and hides the later reports", () => {
+    const rows = (locale: "en" | "pt-BR") =>
+      transcriptRows(
+        fixtureDayReportsTranscript,
+        false,
+        locale,
+        undefined,
+        true,
+        answered(...fixtureDayCards)
+      );
+
+    expect(kindsOf(rows("en"))).toEqual(["day-card", "day-card"]);
+    const [sunday, monday] = only(rows("en"), "day-card");
+    expect(sunday).toMatchObject({ title: "Sunday, December 20", content: { fresh: 0 } });
+    expect(monday).toMatchObject({
+      title: "Monday, December 21",
+      content: {
+        fresh: 1,
+        checkedAt: Date.parse(fixtureDayCard.checked_at),
+        // The schedule with the new item leads the card.
+        sections: [
+          { title: "Inbox and calendar", fresh: [{ key: "call" }], open: [{ key: "support" }] },
+          { title: "Morning brief", done: [{ key: "invoice" }, { key: "room" }] },
+        ],
+      },
+    });
+    expect(rows("pt-BR").map(row => ("title" in row ? row.title : ""))).toEqual([
+      "Domingo, 20 de dezembro",
+      "Segunda-feira, 21 de dezembro",
+    ]);
+  });
+
+  it("changes the items of the same card when a live report brings a revision", () => {
+    const first = show([report(MONDAY, 1)], answered(revision(1)));
+    const items = fixtureDayCard.sections.map(section => ({ ...section, items: [] }));
+    const next = show(
+      [report(MONDAY, 1), report("rep_2", 2)],
+      answered({ ...revision(2), sections: items })
+    );
+
+    expect(keysOf(next)).toEqual(keysOf(first));
+    expect(only(next, "day-card")[0]?.content?.fresh).toBe(0);
+    // The reader lost nothing: the card was on the screen before the report.
+    expect(unreadCount(next, new Set(newsKeys(first)))).toBe(0);
+  });
+
+  it("holds the place of each card while the computer does not answer after a cold open", () => {
+    const rows = transcriptRows(fixtureDayReportsTranscript, false, "en", undefined, true, LOADING);
+
+    expect(only(rows, "day-card").map(({ content }) => content)).toEqual([null, null]);
+    expect(kindsOf(rows)).toEqual(["day-card", "day-card"]);
+    expect(keysOf(rows)).toEqual(
+      keysOf(
+        transcriptRows(
+          fixtureDayReportsTranscript,
+          false,
+          "en",
+          undefined,
+          true,
+          answered(...fixtureDayCards)
+        )
+      )
+    );
+  });
+
+  it("puts the card at the first loaded report when the first one is on an older page", () => {
+    const page = [
+      report("rep_2", 2),
+      agentMessage("msg_1", [textPart("Done.")]),
+      report("rep_3", 3),
+    ];
+    const loaded = show(page, answered(fixtureDayCard));
+    expect(kindsOf(loaded).filter(kind => kind !== "actions")).toEqual(["day-card", "text"]);
+
+    const older = show(
+      [report(MONDAY, 1), agentMessage("msg_0", [textPart("Good morning.")]), ...page],
+      answered(fixtureDayCard)
+    );
+    expect(kindsOf(older).filter(kind => kind !== "actions")).toEqual(["day-card", "text", "text"]);
+    expect(only(older, "day-card")).toEqual(only(loaded, "day-card"));
+  });
+
+  it("shows the card of the day in the conversation that a rotation started", () => {
+    const rotated = agentMessage("rep_rotated", [
+      {
+        type: "data-compozy-report",
+        data: {
+          report_id: "rep_rotated",
+          instance_id: "inst_ledger",
+          kind: "rotated",
+          payload: {},
+        },
+      },
+    ]);
+    const before = show([report(MONDAY, 1), rotated], answered(fixtureDayCard));
+    const after = show([report("rep_2", 2), report("rep_3", 3)], answered(fixtureDayCard));
+
+    expect(kindsOf(before)).toEqual(["day-card", "report"]);
+    expect(only(after, "day-card")).toEqual(only(before, "day-card"));
+    expect(kindsOf(after)).toEqual(["day-card"]);
+  });
+
+  it("keeps the card of a report that asks the user something", () => {
+    const asks = { kind: "proposal", title: "Publish the release?" };
+    const rows = show([report(MONDAY, 1), report("rep_2", 2, asks)], answered(fixtureDayCard));
+
+    expect(kindsOf(rows)).toEqual(["day-card", "report"]);
+    expect(kindsOf(show([report("rep_2", 2, asks)], answered(fixtureDayCard)))).toEqual([
+      "day-card",
+      "report",
+    ]);
+  });
+
+  it("hides no report when the computer has no card for its day", () => {
+    const messages = [report(MONDAY, 1, { body: "One." }), report("rep_2", 2, { body: "Two." })];
+
+    for (const cards of [NO_DAY_CARDS, answered(SUNDAY!)]) {
+      expect(only(show(messages, cards), "report").map(({ text }) => text)).toEqual([
+        "One.",
+        "Two.",
+      ]);
+    }
+  });
+
+  it("says that a schedule found nothing, and keeps the items of an incomplete one", () => {
+    const sectionsOf = (card: DayCard) =>
+      only(show([report(MONDAY, 1)], answered(card)), "day-card")[0]?.content?.sections;
+
+    expect(sectionsOf(fixtureQuietDayCard)).toMatchObject([
+      { title: "Inbox and calendar", incomplete: true, fresh: [{ key: "call" }] },
+      { title: "Scheduled briefing", body: "Nothing to report so far." },
+    ]);
+    // An older computer does not say `quiet`. Its card has revision 0 until a run finds something.
+    const [section] = fixtureDayCard.sections;
+    const older = { ...revision(0), sections: [{ ...section!, items: [] }] };
+    expect(sectionsOf(older)).toMatchObject([{ body: "Nothing to report so far." }]);
+  });
+
+  it("asks the computer for the loaded days of the agent", () => {
+    expect(dayCardNeeds(fixtureDayReportsTranscript)).toEqual({
+      instanceId: "inst_ledger",
+      anchors: `${SUNDAY!.anchor_report_id} ${MONDAY}`,
+      lastReport: "rep_monday_3",
+    });
+    expect(dayCardNeeds(fixtureReportTranscript).instanceId).toBeNull();
+  });
 });
 
 describe("unreadCount", () => {

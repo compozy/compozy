@@ -7,6 +7,7 @@ import type {
   TranscriptEntry,
   TranscriptPageResponse,
 } from "@compozy/client-core";
+import type { DayCard } from "@compozy/client-core/always-on";
 import type { AgentAppearance } from "@compozy/client-core/identity";
 
 import type { ComputerApiError } from "./api-error";
@@ -242,6 +243,8 @@ export interface SessionsApi extends SessionActionsApi {
     >
   >;
   subagents(ref: SessionRef, cursor?: string): Promise<Schemas["SubagentListPayload"]>;
+  /** The day cards of an always-on agent, the newest day first. At most 90 days. */
+  dayCards(computerId: string, instanceId: string, limit: number): Promise<DayCard[]>;
   /** Stops the session and its running turn. A new message starts it again. */
   stop(ref: SessionRef): Promise<SessionStopState>;
 

@@ -95,6 +95,17 @@ describe("createComputerSessionsApi", () => {
     expect(sent(roster)[0]?.url.searchParams.get("cursor")).toBe("next");
   });
 
+  it("Should read the day cards of an agent with the only query that the computer opens to a phone", async () => {
+    const route = "GET /api/agent-instances/inst_1/day-cards";
+    const card = { anchor_report_id: "rep_1", day: "2026-12-21" };
+    const { api, sent } = setup({ [route]: { body: { day_cards: [card] } } });
+    expect(await api.dayCards(REF.computerId, "inst_1", 14)).toEqual([card]);
+    expect(sent(route)[0]?.url.search).toBe("?limit=14");
+    await expect(api.dayCards(REF.computerId, "inst_unknown", 14)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
   it.each([true, false])(
     "Should read all profiles and widen only a safe stream (%s)",
     async safe => {

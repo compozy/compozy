@@ -288,6 +288,15 @@ export function createComputerSessionsApi(
         withQuery(`${sessionPath(ref)}/subagents`, { limit: "200", ...(cursor ? { cursor } : {}) })
       );
     },
+    async dayCards(computerId, instanceId, limit) {
+      const { day_cards } = await read<Schemas["AgentInstanceDayCardsResponse"]>(
+        computerId,
+        withQuery(`/api/agent-instances/${encodeURIComponent(instanceId)}/day-cards`, {
+          limit: String(limit),
+        })
+      );
+      return day_cards ?? [];
+    },
 
     async stop(ref) {
       const { state } = await read<Schemas["SessionStopPayload"]>(
