@@ -8,23 +8,11 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-// rollback never treats a lost reply as a release. Before Confirm the source
-// can only have a reservation. At Confirm it must first discover which write won.
+// A signed preparation can authorize a restore before the first reservation.
 func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
 	defer cancel()
-	if j.Phase == Prepare {
-		// A prepared target can restore even before the first reservation.
-		d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
-		if err == nil && d.OwnerGeneration > j.Generation {
-			j.Generation = d.OwnerGeneration
-			return c.supersede(ctx, j)
-		}
-		if err != nil && !errors.Is(err, ErrMissing) {
-			return err
-		}
-	}
-	if j.Phase == Confirm || j.Phase == Reserve || j.Reserved {
+	if j.Phase == Prepare || j.Phase == Confirm || j.Phase == Reserve || j.Reserved {
 		if err := c.release(ctx, j); err != nil {
 			return err
 		}
@@ -48,22 +36,15 @@ func (c *Coordinator) rollback(ctx context.Context, j *Journal) error {
 
 func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 	d, err := c.Cloud.ReadAgentMove(ctx, j.ref())
-	if errors.Is(err, ErrMissing) && j.Phase == Reserve {
-		// A definite refusal needs no release. An interrupted request can still
-		// be in flight, so fence it with the same idempotency key.
-		if finalReserveRefusal(j.Code) {
-			return nil
-		}
-		d, err = c.Cloud.Change(ctx, Reserve, j.request())
-		if finalReserveRefusal(Code(err)) {
-			return nil
-		}
+	missing := errors.Is(err, ErrMissing) && (j.Phase == Prepare || j.Phase == Reserve)
+	if missing || err == nil && d.State == remoteproto.AgentMoveReserved {
+		d, err = c.Cloud.Change(ctx, remoteproto.AgentMoveRelease, j.request())
 	}
 	if err != nil {
 		return err
 	}
 	if decided(d) {
-		if j.Phase == Reserve && d.OwnerGeneration > j.Generation {
+		if j.Phase != Confirm && d.OwnerGeneration > j.Generation {
 			j.Generation = d.OwnerGeneration
 			return c.supersede(ctx, j)
 		}
@@ -72,13 +53,7 @@ func (c *Coordinator) release(ctx context.Context, j *Journal) error {
 		}
 		return refuse(alreadyCommitted)
 	}
-	if d.State == remoteproto.AgentMoveReserved {
-		d, err = c.Cloud.Change(ctx, remoteproto.AgentMoveRelease, remoteproto.AgentMoveRequest{AgentMoveRef: j.ref()})
-		if err != nil {
-			return err
-		}
-	}
-	if d.State != remoteproto.AgentMoveReleased {
+	if d.State != remoteproto.AgentMoveReleased || d.OwnerGeneration < 1 {
 		return refuse(Invalid)
 	}
 	j.Reserved = false
@@ -107,8 +82,8 @@ func (c *Coordinator) rollbackOrResume(ctx context.Context, j *Journal) error {
 	return err
 }
 
-func (c *Coordinator) reconcile(ctx context.Context, j *Journal) error {
-	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
+func (c *Coordinator) reconcile(parent context.Context, j *Journal) error {
+	ctx, cancel := context.WithTimeout(parent, j.Timeout)
 	defer cancel()
 	j.Attempt++
 	switch {
@@ -123,9 +98,10 @@ func (c *Coordinator) reconcile(ctx context.Context, j *Journal) error {
 		if j.Code == "" {
 			j.Code = "move_prepare_interrupted"
 		}
-		return c.rollbackOrResume(ctx, j)
+		return c.rollbackOrResume(parent, j)
 	case j.Phase == Archive || j.Phase == Activate || j.Phase == Complete:
-		return c.drive(ctx, j)
+		// The driver needs a live context to save the retry state after a phase timeout.
+		return c.drive(parent, j)
 	case j.CleanupPending:
 		c.abortPeer(ctx, j)
 		return c.Store.SaveMove(ctx, j)
@@ -374,8 +350,4 @@ func (c *Coordinator) restore(ctx context.Context, j *Journal) (*Journal, error)
 	j.OwnerID, j.OwnerName = "", ""
 	j.Code = ""
 	return j, c.save(ctx, j, Completed)
-}
-
-func finalReserveRefusal(code string) bool {
-	return code == Blocked || code == InProgress || code == requiresPro
 }

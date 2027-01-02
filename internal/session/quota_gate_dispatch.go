@@ -168,6 +168,9 @@ func (m *Manager) evaluateQuotaGateForEntry(
 	if target != nil {
 		sessionID = target.ID
 	}
+	if wait.UnconfirmedWrite {
+		return quotaGateKeep
+	}
 	if limitSelectionPending(wait) {
 		return quotaGateHold
 	}
@@ -201,6 +204,9 @@ func (m *Manager) evaluatePermittedQuotaWaitLocked(
 ) (quotaGateDecision, bool) {
 	g := &m.quotaGate
 	permit := g.permits[sessionID]
+	if wait.UnconfirmedWrite {
+		return quotaGateKeep, true
+	}
 	if permit == nil {
 		return quotaGateHold, false
 	}

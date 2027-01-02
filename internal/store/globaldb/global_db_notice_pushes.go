@@ -17,6 +17,9 @@ func enqueueNoticePush(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest
 	if err != nil {
 		return err
 	}
+	if instance.ProfileID != store.DefaultProfileID {
+		return nil
+	}
 	sessionID := cmp.Or(n.session, instance.MainSessionID.String)
 	workspaceID := instance.WorkspaceID
 	if n.session != "" {

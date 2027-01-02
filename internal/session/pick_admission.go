@@ -12,6 +12,7 @@ import (
 
 type PickAdmission interface {
 	AdmitAutoPick(ctx context.Context, reportID string, index int) error
+	AdmitPickCorrection(ctx context.Context, reportID string, index int, check store.DeliveryCheck) error
 }
 
 type PickAdmissionFactory func(sessionID, entryID string) PickAdmission
@@ -25,8 +26,14 @@ func (m *Manager) admitAutoPick(ctx context.Context, req *promptRequest) error {
 	if meta == nil || meta.Kind != "auto_accept" || req.humanIngress || req.turnSource != TurnSourceSynthetic {
 		return nil
 	}
+	return m.admitPick(ctx, req, req.messageID, nil)
+}
+
+func (m *Manager) admitPick(
+	ctx context.Context, req *promptRequest, messageID string, check *store.DeliveryCheck,
+) error {
 	factory := m.pickAdmission.Load()
-	id, ok := strings.CutPrefix(req.messageID, "pick:")
+	id, ok := strings.CutPrefix(messageID, pickMessagePrefix)
 	report, raw, found := strings.CutLast(id, ":")
 	index, err := strconv.Atoi(raw)
 	if !ok || !found || report == "" || index < 0 || err != nil || req.queueEntryID == "" {
@@ -35,7 +42,12 @@ func (m *Manager) admitAutoPick(ctx context.Context, req *promptRequest) error {
 	if factory == nil {
 		return errPickLookup
 	}
-	err = (*factory)(req.target, req.queueEntryID).AdmitAutoPick(ctx, report, index)
+	gate := (*factory)(req.target, req.queueEntryID)
+	if check == nil {
+		err = gate.AdmitAutoPick(ctx, report, index)
+	} else {
+		err = gate.AdmitPickCorrection(ctx, report, index, *check)
+	}
 	if err != nil && !errors.Is(err, agentinstance.ErrAutoPickRefused) {
 		return errors.Join(errPickLookup, err)
 	}
