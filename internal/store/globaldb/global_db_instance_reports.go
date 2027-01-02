@@ -294,6 +294,12 @@ func (r *InstanceReportRepo) SweepTerminalReports(
 // Closed history must also expire for agents with paused or disabled checks.
 // Extraction keys are durable deduplication records for the lifetime of the instance.
 func sweepAutonomyHistory(ctx context.Context, q *sqlcgen.Queries, now time.Time) error {
+	if err := q.PruneDayCards(
+		ctx,
+		now.In(time.Local).AddDate(0, 0, 1-agentinstance.MaxDayCardLimit).Format(time.DateOnly),
+	); err != nil {
+		return err
+	}
 	cutoff := now.Add(-30 * 24 * time.Hour).UnixMicro()
 	if err := q.PruneExternalOperations(ctx, cutoff); err != nil {
 		return err

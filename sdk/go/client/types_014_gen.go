@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// FireLimitConfig is a daemon API value.
+type FireLimitConfig struct {
+	Max    int    `json:"max"`
+	Window string `json:"window"`
+}
+
+// FirstTaskCatalog is a daemon API value.
+type FirstTaskCatalog struct {
+	ReadOnlySupported  bool              `json:"read_only_supported"`
+	AlternateProviders []string          `json:"alternate_providers"`
+	Workspace          string            `json:"workspace"`
+	Provider           string            `json:"provider"`
+	Model              string            `json:"model"`
+	CreditNotice       string            `json:"credit_notice"`
+	FileBytes          int               `json:"file_bytes"`
+	Tasks              []FirstTaskOption `json:"tasks"`
+}
+
+// FirstTaskOption is a daemon API value.
+type FirstTaskOption struct {
+	ID        string   `json:"id"`
+	Goal      string   `json:"goal"`
+	GoalTitle string   `json:"goal_title"`
+	Title     string   `json:"title"`
+	Input     string   `json:"input"`
+	Reads     []string `json:"reads"`
+	Notice    string   `json:"notice,omitempty"`
+	PreviewID string   `json:"preview_id"`
+}
+
 // FirstTaskRun is a daemon API value.
 type FirstTaskRun struct {
 	Reads       []string `json:"reads"`
@@ -416,30 +446,4 @@ type HeartbeatContextProjectionPayload struct {
 type HeartbeatDeleteByPathRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
 	ExpectedDigest string `json:"expected_digest"`
-}
-
-// HeartbeatFrontmatterPayload is a daemon API value.
-type HeartbeatFrontmatterPayload struct {
-	Actions     []ActionDecl                           `json:"actions"`
-	CheckIns    CheckInsPolicy                         `json:"check_ins"`
-	Version     int                                    `json:"version"`
-	Enabled     bool                                   `json:"enabled"`
-	Summary     string                                 `json:"summary,omitempty"`
-	Preferences HeartbeatFrontmatterPreferencesPayload `json:"preferences"`
-	Context     HeartbeatContextProjectionPayload      `json:"context"`
-}
-
-// HeartbeatFrontmatterPreferencesPayload is a daemon API value.
-type HeartbeatFrontmatterPreferencesPayload struct {
-	ActiveDays   []Weekday                    `json:"active_days,omitempty"`
-	Timezone     string                       `json:"timezone,omitempty"`
-	MinInterval  string                       `json:"min_interval,omitempty"`
-	ActiveHours  []HeartbeatTimeWindowPayload `json:"active_hours,omitempty"`
-	QuietWindows []HeartbeatTimeWindowPayload `json:"quiet_windows,omitempty"`
-}
-
-// HeartbeatHistoryResponse is a daemon API value.
-type HeartbeatHistoryResponse struct {
-	Revisions  []HeartbeatRevisionPayload `json:"revisions"`
-	NextCursor string                     `json:"next_cursor,omitempty"`
 }

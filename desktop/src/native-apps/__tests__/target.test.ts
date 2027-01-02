@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { environmentRefusal, sessionRefusal, systemPath, nativeImage } from "../x11";
 import { project } from "../target";
 import { executableID, windowsPath } from "../executable-target";
 import type { Command } from "../protocol";
@@ -62,5 +63,66 @@ describe("Desktop targets", () => {
       ].map(value => ({ ...row, bundle_id: value, launch_path: value })),
     ])
       expect(windowsPath(candidate)).toBeUndefined();
+  });
+});
+
+describe("Local X11", () => {
+  const env = { XDG_SESSION_TYPE: "x11", DISPLAY: ":0", XDG_CURRENT_DESKTOP: "Xfce" };
+  const local =
+    "Remote=no\nType=x11\nSeat=seat0\nUser=1000\nDisplay=:0\nActive=yes\nLockedHint=no\nDesktop=xfce";
+  it("rejects Wayland, XWayland, hidden shell prompts and forwarded displays", () => {
+    expect(environmentRefusal(env)).toBeUndefined();
+    for (const changed of [
+      { XDG_SESSION_TYPE: "wayland" },
+      { WAYLAND_DISPLAY: "wayland-0" },
+      { WAYLAND_SOCKET: "3" },
+      { XDG_CURRENT_DESKTOP: "ubuntu:GNOME" },
+    ]) {
+      expect(environmentRefusal({ ...env, ...changed })).toBe("unsupported_platform");
+    }
+    expect(environmentRefusal({ ...env, DISPLAY: "localhost:11.0" })).toBe("remote_session");
+    expect(environmentRefusal({ ...env, SSH_TTY: "/dev/pts/1" })).toBe("remote_session");
+  });
+  it("requires an active, unlocked session for this user and display", () => {
+    expect(sessionRefusal(local, ":0.0", 1000)).toBeUndefined();
+    expect(sessionRefusal(local, ":1", 1000)).toBe("unsupported_platform");
+    expect(sessionRefusal(local, ":0", 1001)).toBe("unsupported_platform");
+    for (const [key, expected] of [
+      ["Remote=yes", "remote_session"],
+      ["Type=wayland", "unsupported_platform"],
+      ["Active=no", "stale_target"],
+      ["LockedHint=yes", "stale_target"],
+    ] as const) {
+      const report = local
+        .split("\n")
+        .map(line => (line.split("=")[0] === key.split("=")[0] ? key : line))
+        .join("\n");
+      expect(sessionRefusal(report, ":0", 1000)).toBe(expected);
+    }
+    expect(sessionRefusal(local.replace("LockedHint=no", ""), ":0", 1000)).toBe("stale_target");
+  });
+  it("uses only an installed native executable and never a launcher", () => {
+    const row = { kind: "desktop", bundle_id: "editor", launch_path: "mousepad" };
+    expect(systemPath(row)).toBe("/usr/bin/mousepad");
+    expect(executableID("/usr/bin/Mousepad")).not.toBe(executableID("/usr/bin/mousepad"));
+    for (const launch_path of [
+      "flatpak",
+      "snap",
+      "env",
+      "sh",
+      "/tmp/editor",
+      "/usr/bin/flatpak run x",
+      "/snap/bin/editor",
+      "editor.AppImage",
+      "/usr/bin/../bin/editor",
+    ]) {
+      expect(systemPath({ ...row, launch_path })).toBeUndefined();
+    }
+    const header = Buffer.alloc(12);
+    header.writeUInt32BE(0x7f454c46);
+    expect(nativeImage(header)).toBe(true);
+    header.write("AI", 8);
+    expect(nativeImage(header)).toBe(false);
+    expect(nativeImage(Buffer.from("#!/bin/bash\n"))).toBe(false);
   });
 });

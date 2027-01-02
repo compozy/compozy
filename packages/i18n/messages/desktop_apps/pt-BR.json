@@ -21,7 +21,7 @@
     "desktop_apps_update_open": "Abrir atualizações",
     "desktop_apps_unsupported": "Os apps do computador não estão disponíveis neste computador",
     "desktop_apps_unsupported_hint": "Os agentes podem usar apps do computador somente no macOS, no Windows (x64) e no Linux com X11.",
-    "desktop_apps_unsupported_linux_hint": "Os agentes precisam de uma sessão X11 local com um ambiente como o Xfce. Wayland e GNOME não funcionam.",
+    "desktop_apps_unsupported_linux_hint": "Os agentes precisam de uma sessão X11 local com um ambiente como o Xfce. Wayland, GNOME e Cinnamon não funcionam.",
     "desktop_apps_remote_session": "Os agentes não podem usar apps em uma sessão remota",
     "desktop_apps_remote_session_hint": "Alguém usa este computador a partir de outro, por exemplo pelo Remote Desktop. Encerre essa sessão e entre direto no computador.",
     "desktop_apps_driver_stopped": "O controle dos apps do computador parou",

@@ -7,6 +7,40 @@ import (
 	"time"
 )
 
+// LoopEnvironment is a daemon API value.
+type LoopEnvironment struct {
+	Mode        LoopEnvironmentMode `json:"mode"`
+	WorktreeRef string              `json:"worktree_ref,omitempty"`
+	Directory   string              `json:"directory,omitempty"`
+}
+
+// LoopEnvironmentMode is a daemon API value.
+type LoopEnvironmentMode string
+
+// LoopExecutionHealthPayload is a daemon API value.
+type LoopExecutionHealthPayload struct {
+	Status                 string                      `json:"status"`
+	QueueDepthTotal        int                         `json:"queue_depth_total"`
+	OldestQueuedAt         *time.Time                  `json:"oldest_queued_at,omitempty"`
+	OldestQueueAgeMilli    int64                       `json:"oldest_queue_age_ms"`
+	ActiveExecutions       int                         `json:"active_executions"`
+	ActiveOrphanExecutions int                         `json:"active_orphan_executions"`
+	StuckExecutions        []StuckLoopExecutionPayload `json:"stuck_executions,omitempty"`
+	ByStatus               map[string]int              `json:"by_status,omitempty"`
+}
+
+// LoopForkRef is a daemon API value.
+type LoopForkRef struct {
+	RunID      string `json:"run_id"`
+	Generation int64  `json:"generation"`
+}
+
+// LoopGateBlockingIssuePayload is a daemon API value.
+type LoopGateBlockingIssuePayload struct {
+	ID   string `json:"id"`
+	Note string `json:"note"`
+}
+
 // LoopGateCriterion is a daemon API value.
 type LoopGateCriterion struct {
 	ID       string          `json:"id"`
@@ -408,33 +442,4 @@ type LoopRequestPayload struct {
 	AnsweredAt       *time.Time      `json:"answered_at,omitempty"`
 	ResolvedAt       *time.Time      `json:"resolved_at,omitempty"`
 	ExpiresAt        *time.Time      `json:"expires_at,omitempty"`
-}
-
-// LoopRequestProvenance is a daemon API value.
-type LoopRequestProvenance struct {
-	ActorKind  string    `json:"actor_kind"`
-	ActorID    string    `json:"actor_id"`
-	AnsweredAt time.Time `json:"answered_at"`
-}
-
-// LoopRequestsResponse is a daemon API value.
-type LoopRequestsResponse struct {
-	Items      []LoopRequestPayload  `json:"items"`
-	Aggregates LoopRequestAggregates `json:"aggregates"`
-	NextCursor string                `json:"next_cursor"`
-}
-
-// LoopResolvedLifecycleConfig is a daemon API value.
-type LoopResolvedLifecycleConfig struct {
-	RetryMaxAttempts       int               `json:"retry_max_attempts"`
-	RetryBackoffBase       string            `json:"retry_backoff_base"`
-	RetryBackoffMax        string            `json:"retry_backoff_max"`
-	RetryNonRetryable      []string          `json:"retry_non_retryable"`
-	LivenessSilenceWindow  string            `json:"liveness_silence_window"`
-	ResumeDeathStreakLimit int               `json:"resume_death_streak_limit"`
-	PredicateCostLimit     uint64            `json:"predicate_cost_limit"`
-	WaitAdmissionAttempts  int               `json:"wait_admission_attempts"`
-	WaitAdmissionInterval  string            `json:"wait_admission_interval"`
-	AdmissionHorizon       string            `json:"admission_horizon"`
-	Sources                map[string]string `json:"sources"`
 }

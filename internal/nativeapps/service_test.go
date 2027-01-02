@@ -448,45 +448,53 @@ func TestDesktopDeadlines(t *testing.T) {
 
 func TestExecutableGrants(t *testing.T) {
 	t.Parallel()
-	t.Run("Should restrict Windows grants to installed direct executables", func(t *testing.T) {
-		t.Parallel()
-		suffix := ":" + strings.Repeat("a", 64)
-		id := "windows:notepad++" + suffix
-		svc := New(
-			testStore{},
-			windowsPlatform,
-			func() Config { return Config{Enabled: true, ActionTimeout: time.Second} },
-			nil,
-		)
-		t.Cleanup(svc.Attach(testDriver{exchange: func(context.Context, Command) (Result, error) {
-			return Result{Status: &Status{State: stateReady, Apps: []App{{AppID: id, DisplayName: "Editor"}},
-				Permissions: []Permission{{Name: "accessibility"}}}}, nil
-		}}))
-		actor := Scope{ProfileID: "profile", Operator: true}
-		if status := svc.Status(
-			t.Context(),
-			actor,
-		); status.Platform != windowsPlatform ||
-			len(status.Permissions) != 0 {
-			t.Fatalf("unexpected status: %+v", status)
-		}
-		app := App{AppID: id, Access: "read"}
-		if err := svc.validateGrant(t.Context(), actor, &app); err != nil || app.DisplayName != "Editor" {
-			t.Fatalf("installed app: %+v, error: %v", app, err)
-		}
-		for _, name := range []string{
-			"cmd", "pwsh", "chrome", "msedge", "keepassxc", "compozyos",
-			"systemsettings", "applicationframehost", "wscript",
-		} {
-			if svc.refusal("windows:"+name+suffix) == "" {
-				t.Errorf("allowed %s", name)
+	for _, platform := range []string{windowsPlatform, linuxPlatform} {
+		t.Run("Should restrict "+platform+" grants to installed direct executables", func(t *testing.T) {
+			t.Parallel()
+			suffix := ":" + strings.Repeat("a", 64)
+			id := platform + ":editor" + suffix
+			svc := New(
+				testStore{},
+				platform,
+				func() Config { return Config{Enabled: true, ActionTimeout: time.Second} },
+				nil,
+			)
+			t.Cleanup(svc.Attach(testDriver{exchange: func(context.Context, Command) (Result, error) {
+				return Result{Status: &Status{State: stateReady, Apps: []App{{AppID: id, DisplayName: "Editor"}},
+					Permissions: []Permission{{Name: "accessibility"}}}}, nil
+			}}))
+			actor := Scope{ProfileID: "profile", Operator: true}
+			status := svc.Status(t.Context(), actor)
+			if status.Platform != platform || len(status.Permissions) != 0 {
+				t.Fatalf("unexpected status: %+v", status)
 			}
-		}
-		for _, bad := range []string{"windows:absent" + suffix, "windows:notepad++", "linux:notepad++" + suffix, editor} {
-			app.AppID = bad
-			if err := svc.validateGrant(t.Context(), actor, &app); err == nil || Failure(err).Code != NotAllowed {
-				t.Errorf("grant %s: %v", bad, err)
+			app := App{AppID: id, Access: "read"}
+			if err := svc.validateGrant(t.Context(), actor, &app); err != nil || app.DisplayName != "Editor" {
+				t.Fatalf("installed app: %+v, error: %v", app, err)
 			}
-		}
-	})
+			for _, rule := range []struct{ reason, names string }{
+				{"terminal", "cmd pwsh xfce4-terminal st xst sh ksh"},
+				{"browser", "chrome msedge firefox surf zen links w3m"},
+				{"system_settings", "systemsettings gnome-control-center su sudo doas gksu kdesu runas"},
+				{"password_manager", "keepassxc seahorse"},
+				{"compozy", "compozyos"},
+				{"invalid_app", "applicationframehost wscript flatpak snap appimage python3"},
+				{"", "studio sublime_text surface zenity shotwell"},
+			} {
+				for name := range strings.FieldsSeq(rule.names) {
+					if got := svc.refusal(platform + ":" + name + suffix); got != rule.reason {
+						t.Errorf("refusal for %s = %q, want %q", name, got, rule.reason)
+					}
+				}
+			}
+			for _, bad := range []string{
+				platform + ":absent" + suffix, platform + ":editor", "other:editor" + suffix, editor,
+			} {
+				app.AppID = bad
+				if err := svc.validateGrant(t.Context(), actor, &app); err == nil || Failure(err).Code != NotAllowed {
+					t.Errorf("grant %s: %v", bad, err)
+				}
+			}
+		})
+	}
 }

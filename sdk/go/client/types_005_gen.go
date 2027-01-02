@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// Approval is a daemon API value.
+type Approval struct {
+	ID        string     `json:"id"`
+	DeviceID  DeviceID   `json:"device_id"`
+	JKT       string     `json:"jkt"`
+	Name      string     `json:"name"`
+	State     string     `json:"state"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	DecidedAt *time.Time `json:"decided_at"`
+}
+
+// ApprovalDelivery is a daemon API value.
+type ApprovalDelivery struct {
+	ApprovalID string `json:"approval_id"`
+	State      string `json:"state"`
+}
+
 // ApprovalExecutionStatus is a daemon API value.
 type ApprovalExecutionStatus string
 
@@ -399,6 +417,14 @@ type Briefing struct {
 	Usage     RunUsage      `json:"usage"`
 }
 
+// BriefingItem is a daemon API value.
+type BriefingItem struct {
+	Key         string `json:"key,omitempty"`
+	Title       string `json:"title"`
+	State       string `json:"state"`
+	ResourceRef string `json:"resource_ref,omitempty"`
+}
+
 // BriefingTone is a daemon API value.
 type BriefingTone string
 
@@ -418,25 +444,4 @@ type BrowserAnnotationStyleChange struct {
 	Property string `json:"property"`
 	Before   string `json:"before"`
 	After    string `json:"after"`
-}
-
-// BrowserApprovalStatus is a daemon API value.
-type BrowserApprovalStatus struct {
-	ApprovalID string    `json:"approval_id"`
-	State      string    `json:"state"`
-	ExpiresAt  time.Time `json:"expires_at"`
-}
-
-// BrowserCatalogPayload is a daemon API value.
-type BrowserCatalogPayload struct {
-	Catalog               *CatalogCursor `json:"catalog,omitempty"`
-	Kind                  string         `json:"kind,omitempty"`
-	WorkspaceID           string         `json:"workspace_id,omitempty"`
-	ProfileID             string         `json:"profile_id,omitempty"`
-	TabID                 string         `json:"tab_id,omitempty"`
-	HomeSessionID         *string        `json:"home_session_id,omitempty"`
-	PreviousHomeSessionID *string        `json:"previous_home_session_id,omitempty"`
-	Reason                CloseReason    `json:"reason,omitempty"`
-	TurnAgeMS             *int64         `json:"turn_age_ms,omitempty"`
-	ExpiresInMS           int64          `json:"expires_in_ms,omitempty"`
 }

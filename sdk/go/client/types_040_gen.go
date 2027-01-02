@@ -4,6 +4,141 @@ package client
 
 import "time"
 
+// SubprocessHealthAggregatePayload is a daemon API value.
+type SubprocessHealthAggregatePayload struct {
+	Status    string                           `json:"status"`
+	Monitored int                              `json:"monitored"`
+	Healthy   int                              `json:"healthy"`
+	Unhealthy int                              `json:"unhealthy"`
+	Sessions  []SubprocessHealthSessionPayload `json:"sessions,omitempty"`
+}
+
+// SubprocessHealthSessionPayload is a daemon API value.
+type SubprocessHealthSessionPayload struct {
+	SessionID           string     `json:"session_id"`
+	WorkspaceID         string     `json:"workspace_id"`
+	AgentName           string     `json:"agent_name"`
+	ConsecutiveFailures int        `json:"consecutive_failures"`
+	LastCheckedAt       *time.Time `json:"last_checked_at,omitempty"`
+	Reason              string     `json:"reason,omitempty"`
+}
+
+// SuggestionEvidence is a daemon API value.
+type SuggestionEvidence struct {
+	SessionID  string    `json:"session_id"`
+	MessageID  string    `json:"message_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+}
+
+// SuggestionSource is a daemon API value.
+type SuggestionSource string
+
+// SuggestionStatus is a daemon API value.
+type SuggestionStatus string
+
+// Summary is a daemon API value.
+type Summary struct {
+	Days []Day `json:"days"`
+}
+
+// SupervisionState is a daemon API value.
+type SupervisionState struct {
+	WorkSignals  []WorkSignal        `json:"work_signals"`
+	Sources      []SignalSourceState `json:"sources"`
+	QuietWarning *QuietWarning       `json:"quiet_warning"`
+}
+
+// SupportBundleManifestArtifactPayload is a daemon API value.
+type SupportBundleManifestArtifactPayload struct {
+	Path             string `json:"path"`
+	Included         bool   `json:"included"`
+	OmittedReason    string `json:"omitted_reason,omitempty"`
+	Bytes            int64  `json:"bytes"`
+	Truncated        bool   `json:"truncated"`
+	RedactionVersion string `json:"redaction_version,omitempty"`
+}
+
+// SupportBundleManifestPayload is a daemon API value.
+type SupportBundleManifestPayload struct {
+	SchemaVersion        string                                 `json:"schema_version"`
+	OperationID          string                                 `json:"operation_id"`
+	CreatedAt            time.Time                              `json:"created_at"`
+	BundleMaxBytes       int64                                  `json:"bundle_max_bytes"`
+	ArtifactMaxBytes     int64                                  `json:"artifact_max_bytes"`
+	LogTailMaxBytes      int64                                  `json:"log_tail_max_bytes"`
+	EventSummaryMaxBytes int64                                  `json:"event_summary_max_bytes"`
+	RedactionVersion     string                                 `json:"redaction_version"`
+	Artifacts            []SupportBundleManifestArtifactPayload `json:"artifacts"`
+}
+
+// SupportBundleOperationPayload is a daemon API value.
+type SupportBundleOperationPayload struct {
+	OperationID   string                        `json:"operation_id"`
+	Status        string                        `json:"status"`
+	StatusURL     string                        `json:"status_url"`
+	DownloadURL   string                        `json:"download_url,omitempty"`
+	FileName      string                        `json:"file_name,omitempty"`
+	SizeBytes     int64                         `json:"size_bytes,omitzero"`
+	Manifest      *SupportBundleManifestPayload `json:"manifest,omitzero"`
+	FailureReason string                        `json:"failure_reason,omitempty"`
+	CreatedAt     time.Time                     `json:"created_at"`
+	UpdatedAt     time.Time                     `json:"updated_at"`
+	CompletedAt   *time.Time                    `json:"completed_at,omitempty"`
+}
+
+// SupportBundleOperationResponse is a daemon API value.
+type SupportBundleOperationResponse struct {
+	Operation SupportBundleOperationPayload `json:"operation"`
+}
+
+// SuspiciousContentItem is a daemon API value.
+type SuspiciousContentItem struct {
+	ID              string     `json:"id"`
+	InstanceID      string     `json:"instance_id"`
+	SessionID       string     `json:"session_id,omitempty"`
+	TurnID          string     `json:"turn_id,omitempty"`
+	Source          string     `json:"source"`
+	SourceRef       string     `json:"source_ref,omitempty"`
+	Rule            string     `json:"rule"`
+	ContentRedacted string     `json:"content_redacted,omitempty"`
+	ContentDigest   string     `json:"content_digest,omitempty"`
+	State           string     `json:"state"`
+	CreatedAt       time.Time  `json:"created_at"`
+	ClearedAt       *time.Time `json:"cleared_at,omitempty"`
+}
+
+// SuspiciousContentListResponse is a daemon API value.
+type SuspiciousContentListResponse struct {
+	Items []SuspiciousContentItem `json:"items"`
+}
+
+// SuspiciousContentReleaseRequest is a daemon API value.
+type SuspiciousContentReleaseRequest struct {
+	Decision string `json:"decision"`
+}
+
+// SuspiciousContentReleaseResponse is a daemon API value.
+type SuspiciousContentReleaseResponse struct {
+	Item SuspiciousContentItem `json:"item"`
+}
+
+// SwitchRuntimeRequest is a daemon API value.
+type SwitchRuntimeRequest struct {
+	Runtime RuntimeKind `json:"runtime"`
+	Scope   string      `json:"scope"`
+}
+
+// TabGroup is a daemon API value.
+type TabGroup struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color int    `json:"color"`
+	Order int    `json:"order"`
+}
+
+// TabID is a daemon API value.
+type TabID string
+
 // TabLife is a daemon API value.
 type TabLife struct {
 	TabID string `json:"tab_id"`
@@ -309,129 +444,3 @@ type TerminalInputAnswerResponse struct {
 
 // TerminalInputRejectOutcome is a daemon API value.
 type TerminalInputRejectOutcome string
-
-// TerminalInputRejectResponse is a daemon API value.
-type TerminalInputRejectResponse struct {
-	Outcome TerminalInputRejectOutcome `json:"outcome"`
-}
-
-// TerminalInputRequestsResponse is a daemon API value.
-type TerminalInputRequestsResponse struct {
-	Pending  []TerminalPendingInputRequest  `json:"pending"`
-	Resolved []TerminalResolvedInputRequest `json:"resolved"`
-}
-
-// TerminalInputResolutionOutcome is a daemon API value.
-type TerminalInputResolutionOutcome string
-
-// TerminalInputSource is a daemon API value.
-type TerminalInputSource string
-
-// TerminalJournalOutputResponse is a daemon API value.
-type TerminalJournalOutputResponse struct {
-	CommandID string `json:"command_id"`
-	Content   string `json:"content"`
-	Untrusted bool   `json:"untrusted"`
-}
-
-// TerminalJournalResponse is a daemon API value.
-type TerminalJournalResponse struct {
-	Entries []TerminalCommandRowPayload `json:"entries"`
-	Next    *string                     `json:"next"`
-}
-
-// TerminalListResponse is a daemon API value.
-type TerminalListResponse struct {
-	Terminals []TerminalInfoPayload `json:"terminals"`
-}
-
-// TerminalMode is a daemon API value.
-type TerminalMode string
-
-// TerminalOutputShape is a daemon API value.
-type TerminalOutputShape struct {
-	MaxBytes int    `json:"max_bytes,omitzero"`
-	Strategy string `json:"strategy,omitempty"`
-	Grep     string `json:"grep,omitempty"`
-}
-
-// TerminalOwnerPayload is a daemon API value.
-type TerminalOwnerPayload struct {
-	Remote        *TerminalRemoteOwnerPayload `json:"remote,omitempty"`
-	SessionID     string                      `json:"session_id"`
-	HomeSessionID string                      `json:"home_session_id"`
-	OpenedBy      TerminalActorKind           `json:"opened_by"`
-}
-
-// TerminalPendingInputRequest is a daemon API value.
-type TerminalPendingInputRequest struct {
-	ID            string                    `json:"id"`
-	TerminalID    TerminalID                `json:"terminal_id"`
-	WorkspaceID   string                    `json:"workspace_id,omitempty"`
-	ProfileID     string                    `json:"profile_id"`
-	ProfileName   string                    `json:"profile_name"`
-	Reason        string                    `json:"reason"`
-	PromptExcerpt string                    `json:"prompt_excerpt"`
-	Redacted      bool                      `json:"redacted"`
-	RequestedAt   time.Time                 `json:"requested_at"`
-	Requester     TerminalInputActorPayload `json:"requester"`
-	Source        TerminalInputSource       `json:"source,omitempty"`
-	ExpiresAt     *time.Time                `json:"expires_at,omitzero"`
-	SessionID     string                    `json:"session_id,omitempty"`
-	HomeSessionID string                    `json:"home_session_id,omitempty"`
-}
-
-// TerminalReadResponse is a daemon API value.
-type TerminalReadResponse struct {
-	ModePreamble string                `json:"mode_preamble,omitempty"`
-	Content      string                `json:"content"`
-	Seq          TerminalSequence      `json:"seq"`
-	Truncated    bool                  `json:"truncated"`
-	Busy         bool                  `json:"busy"`
-	Untrusted    bool                  `json:"untrusted"`
-	Spill        *TerminalSpillPayload `json:"spill,omitzero"`
-	InputPending bool                  `json:"input_pending,omitzero"`
-}
-
-// TerminalRecordingAction is a daemon API value.
-type TerminalRecordingAction string
-
-// TerminalRecordingPayload is a daemon API value.
-type TerminalRecordingPayload struct {
-	ID         string                 `json:"id"`
-	State      TerminalRecordingState `json:"state"`
-	TerminalID TerminalID             `json:"terminal_id"`
-	ProfileID  string                 `json:"profile_id"`
-	Digest     string                 `json:"digest"`
-	StartedAt  time.Time              `json:"started_at"`
-	StoppedAt  *time.Time             `json:"stopped_at,omitempty"`
-	Bytes      int64                  `json:"bytes"`
-	ExpiresAt  time.Time              `json:"expires_at"`
-}
-
-// TerminalRecordingRequest is a daemon API value.
-type TerminalRecordingRequest struct {
-	Action TerminalRecordingAction `json:"action"`
-}
-
-// TerminalRecordingResponse is a daemon API value.
-type TerminalRecordingResponse struct {
-	Recording TerminalRecordingPayload `json:"recording"`
-}
-
-// TerminalRecordingState is a daemon API value.
-type TerminalRecordingState string
-
-// TerminalRejectInputRequest is a daemon API value.
-type TerminalRejectInputRequest struct {
-	Reason string `json:"reason"`
-}
-
-// TerminalRemoteOwnerPayload is a daemon API value.
-type TerminalRemoteOwnerPayload struct {
-	ComputerID   string `json:"computer_id,omitempty"`
-	ComputerName string `json:"computer_name,omitempty"`
-	AgentName    string `json:"agent_name,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	Title        string `json:"title,omitempty"`
-}

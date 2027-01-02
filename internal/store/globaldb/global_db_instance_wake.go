@@ -268,6 +268,7 @@ func wakeAdmissionParams(req *heartbeat.AdmitRequest) sqlcgen.AdmitInstanceWakeP
 		manual = 1
 	}
 	return sqlcgen.AdmitInstanceWakeParams{
+		OccurrenceDay: req.Day, OccurrenceZone: req.TimeZone,
 		SourceOutcomesFailed: boolInt64(len(req.Sources) > 0),
 		SourcesAsked:         sql.NullInt64{Int64: int64(max(req.SourcesAsked, len(req.Sources))), Valid: true},
 		ExpectedDue:          req.ExpectedDue,

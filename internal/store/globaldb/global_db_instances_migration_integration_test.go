@@ -8,12 +8,60 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/heartbeat"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // TestInstanceWakeMigration owns upgrade preservation and opt-in safety in the global store.
 func TestInstanceWakeMigration(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve same-day reports without guessing their original schedule or day", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		old, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00305_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range []string{
+			`INSERT INTO agent_instances (id,profile_id,agent_name,state,created_by_kind,created_by_id,created_at,updated_at)
+ VALUES ('old-day','00000000000000000000000000','coder','active','human','','2027-01-01','2027-01-01')`,
+			`INSERT INTO agent_instance_reports (id,instance_id,source_key,kind,payload,created_at)
+ VALUES ('r1','old-day','occ:a','activity','{"reason":"scheduled_briefing","detail":"First"}','2027-01-01T11:00:00Z'),
+ ('r2','old-day','occ:b','activity','{"reason":"scheduled_briefing","detail":"Second"}','2027-01-01T12:00:00Z')`,
+		} {
+			if _, err := old.ExecContext(ctx, query); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		db, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		status, err := store.Status(ctx, db.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+		reports, err := db.InstanceReports().
+			ListReports(ctx, agentinstance.ReportQuery{InstanceID: "old-day", Limit: 10})
+		if err != nil || len(reports) != 2 || reports[0].ID != "r1" || reports[1].ID != "r2" {
+			t.Fatal(reports, err)
+		}
+		cards, err := db.Instances().ListDayCards(ctx, "old-day", 14)
+		if err != nil || len(cards) != 0 {
+			t.Fatal(cards, err)
+		}
+	})
 	t.Run("Should preserve inflight wake state when adding the spend brake", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

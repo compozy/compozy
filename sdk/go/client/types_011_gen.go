@@ -33,6 +33,43 @@ type Day struct {
 	Replaced int64  `json:"replaced"`
 }
 
+// DayCard is a daemon API value.
+type DayCard struct {
+	InstanceID     string           `json:"instance_id"`
+	Day            string           `json:"day"`
+	TimeZone       string           `json:"time_zone"`
+	AnchorReportID string           `json:"anchor_report_id"`
+	Revision       int64            `json:"revision"`
+	Sections       []DayCardSection `json:"sections"`
+	CheckedAt      time.Time        `json:"checked_at"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+}
+
+// DayCardItem is a daemon API value.
+type DayCardItem struct {
+	Key         string    `json:"key"`
+	Title       string    `json:"title"`
+	State       string    `json:"state"`
+	ResourceRef string    `json:"resource_ref,omitempty"`
+	NewAt       time.Time `json:"new_at,omitzero"`
+}
+
+// DayCardRef is a daemon API value.
+type DayCardRef struct {
+	Day            string `json:"day"`
+	AnchorReportID string `json:"anchor_report_id"`
+	Revision       int64  `json:"revision"`
+}
+
+// DayCardSection is a daemon API value.
+type DayCardSection struct {
+	JobID      string        `json:"job_id"`
+	Title      string        `json:"title"`
+	Body       string        `json:"body"`
+	Incomplete bool          `json:"incomplete"`
+	Items      []DayCardItem `json:"items"`
+}
+
 // DecideRequest is a daemon API value.
 type DecideRequest struct {
 	Protocol        string              `json:"protocol"`
@@ -409,36 +446,4 @@ type DslNode struct {
 	Parse          FileParseKind       `json:"parse,omitempty"`
 	WatchSpec      map[string]any      `json:"watch,omitempty"`
 	Events         []EventSubscription `json:"events,omitempty"`
-}
-
-// DslTerminalState is a daemon API value.
-type DslTerminalState string
-
-// DuplicateAgentOverrides is a daemon API value.
-type DuplicateAgentOverrides struct {
-	DisplayName       *string                             `json:"display_name,omitempty"`
-	Description       *string                             `json:"description,omitempty"`
-	Kind              string                              `json:"kind,omitempty"`
-	Appearance        map[string]any                      `json:"appearance,omitempty"`
-	SessionEnv        map[string]SessionEnvBindingPayload `json:"session_env,omitempty"`
-	AutoCompactWindow *int                                `json:"auto_compact_window,omitempty"`
-	LeanEnvironment   *bool                               `json:"lean_environment,omitempty"`
-	Provider          string                              `json:"provider,omitempty"`
-	Command           string                              `json:"command,omitempty"`
-	Model             string                              `json:"model,omitempty"`
-	ReasoningEffort   Effort                              `json:"reasoning_effort,omitempty"`
-	Speed             Speed                               `json:"speed,omitempty"`
-	ACPOptions        []AgentACPOptionSelection           `json:"acp_options,omitempty"`
-	ClearSpeed        bool                                `json:"clear_speed,omitzero"`
-	ClearACPOptions   bool                                `json:"clear_acp_options,omitzero"`
-	Tools             []string                            `json:"tools,omitempty"`
-	Toolsets          []string                            `json:"toolsets,omitempty"`
-	DenyTools         []string                            `json:"deny_tools,omitempty"`
-	SessionApproval   string                              `json:"session_approval,omitempty"`
-	PermissionRules   []AgentPermissionRulePayload        `json:"permission_rules,omitempty"`
-	WorkspaceAccess   string                              `json:"workspace_access,omitempty"`
-	Permissions       SettingsPermissionMode              `json:"permissions,omitempty"`
-	CategoryPath      []string                            `json:"category_path,omitempty"`
-	Skills            *CreateAgentSkillsConfig            `json:"skills,omitzero"`
-	Prompt            string                              `json:"prompt,omitempty"`
 }

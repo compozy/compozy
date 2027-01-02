@@ -104,6 +104,7 @@ var alwaysOnHardeningAdditions = []struct {
 		"unsatisfied_reads",
 	}},
 	{"#/components/schemas/AgentInstanceReportPayload", []string{
+		"day_card", "day_card_ref", "items",
 		"delivery_state",
 		"gap",
 		"next_action",
@@ -196,7 +197,6 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionPayload", []string{"limit_fallback"}},
 	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
-	{"#/components/schemas/SessionQuotaWaitPayload", []string{"all_limited", "next_selection_at"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},

@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { win32 } from "node:path";
+import { win32, posix } from "node:path";
 import { promisify } from "node:util";
 
 import { records, type Call, type Fields } from "./bounded-service";
+import { checkSession, systemExecutable, systemPath } from "./x11";
 import { detectorPath } from "./detector";
 import type { App } from "./protocol";
 import { checkWindow, stale, type Target } from "./target";
@@ -24,6 +25,13 @@ export function windowsPath(row: Fields) {
 }
 
 export function executableID(path: string) {
+  if (path.startsWith("/"))
+    return (
+      "linux:" +
+      posix.basename(path).toLowerCase() +
+      ":" +
+      createHash("sha256").update(path).digest("hex")
+    );
   const name = win32
     .basename(path)
     .toLowerCase()
@@ -35,21 +43,33 @@ export function executableID(path: string) {
 // Resolve only direct installations. The local path stays inside the desktop process.
 export class ExecutableTargets {
   private catalog = new Map<string, string>();
-  constructor(private readonly directory: string) {}
+  constructor(
+    private readonly directory: string,
+    private readonly platform: "win32" | "linux"
+  ) {}
 
   async installed(call: Call) {
     await this.inspect();
     const paths = new Map<string, string>();
     const apps: App[] = [];
     for (const row of records((await call("list_apps")).data.apps)) {
-      const candidate = windowsPath(row);
+      const candidate = this.platform === "linux" ? systemPath(row) : windowsPath(row);
       if (!candidate) continue;
-      const path = await realpath(candidate).catch(() => undefined);
+      const path =
+        this.platform === "linux"
+          ? (await systemExecutable(candidate).catch(() => false))
+            ? candidate
+            : undefined
+          : await realpath(candidate).catch(() => undefined);
       if (!path || path.toLowerCase() !== candidate.toLowerCase()) continue;
       const app_id = executableID(path);
       if (paths.has(app_id)) continue;
       paths.set(app_id, path);
-      apps.push({ app_id, display_name: win32.basename(path).slice(0, -4) });
+      apps.push({
+        app_id,
+        display_name:
+          this.platform === "linux" ? posix.basename(path) : win32.basename(path).slice(0, -4),
+      });
     }
     this.catalog = paths;
     return apps.sort((a, b) => a.display_name.localeCompare(b.display_name));
@@ -62,6 +82,7 @@ export class ExecutableTargets {
   }
 
   private async inspect(...args: string[]) {
+    if (this.platform === "linux") await checkSession();
     const { stdout } = await promisify(execFile)(
       detectorPath(this.directory),
       ["--guard", ...args],
@@ -86,7 +107,7 @@ export class ExecutableTargets {
   }
 
   launch(id: string) {
-    return { path: this.path(id) };
+    return this.platform === "linux" ? { launch_path: this.path(id) } : { path: this.path(id) };
   }
 
   async guard(call: Call, id: string, target?: Target) {
@@ -94,7 +115,10 @@ export class ExecutableTargets {
     const lock = (await call("screen_lock")).data;
     if (lock.state !== "unlocked" || lock.screen_locked !== false) stale();
     const path = this.path(id);
-    if ((await realpath(path)) !== path) stale();
+    if (
+      this.platform === "linux" ? !(await systemExecutable(path)) : (await realpath(path)) !== path
+    )
+      stale();
     if (!target) {
       await this.inspect(path, "launch");
       return;

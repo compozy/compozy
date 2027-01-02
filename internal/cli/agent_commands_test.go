@@ -2428,6 +2428,21 @@ func TestAgentProposalReportLanguage(t *testing.T) {
 }
 
 func TestAgentCheckInLanguage(t *testing.T) {
+	t.Run("Should localize a new item on a day card", func(t *testing.T) {
+		cards := []agentinstance.DayCard{
+			{Revision: 1, CheckedAt: fixedTestNow, Sections: []agentinstance.DayCardSection{{
+				Items: []agentinstance.DayCardItem{{Title: "Review", State: "pending", NewAt: fixedTestNow}},
+			}}},
+		}
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		if got := dayCardsText(cards); !strings.Contains(got, "revisão 1") || !strings.Contains(got, "novo  Review") {
+			t.Fatal(got)
+		}
+		t.Setenv("COMPOZY_LANG", "en")
+		if got := dayCardsText(cards); !strings.Contains(got, "revision 1") || !strings.Contains(got, "new  Review") {
+			t.Fatal(got)
+		}
+	})
 	testQuietFooter(t)
 	t.Run("Should localize quiet evidence without hiding source failures", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
@@ -2532,6 +2547,7 @@ func TestAgentReadCommands(t *testing.T) {
 		name, method, path, body string
 		args                     []string
 	}{
+		{"Should read the latest day card", "GET", "/api/agent-instances/ainst-test/day-cards", `{"day_cards":[]}`, []string{"agent", "instance", "day-cards", "ainst-test", "--global", "--limit", "1", "-o", "json"}},
 		{"Should read away reports", "GET", "/api/agent-instances/ainst-test/away", `{"last_seen_at":null,"quiet_check_ins":2,"reports":[]}`, []string{"agent", "instance", "away", "ainst-test", "--global", "-o", "json"}},
 		{"Should mark an instance seen", "POST", "/api/agent-instances/ainst-test/away", `{"last_seen_at":"2026-11-01T12:00:00Z"}`, []string{"agent", "instance", "mark-seen", "ainst-test", "--global", "-o", "json"}},
 		{"Should page check-ins", "GET", "/api/agent-instances/ainst-test/check-ins", `{"check_ins":[],"next_cursor":""}`, []string{"agent", "instance", "check-ins", "ainst-test", "--global", "--limit", "10", "-o", "json"}},
@@ -2554,6 +2570,9 @@ func TestAgentReadCommands(t *testing.T) {
 					t.Errorf("request = %s %s", r.Method, r.URL.Path)
 					w.WriteHeader(404)
 					return
+				}
+				if strings.HasSuffix(tc.path, "/day-cards") && r.URL.Query().Get("limit") != "1" {
+					t.Error("missing day card limit")
 				}
 				if strings.HasSuffix(tc.path, "/check-ins") && r.URL.Query().Get("limit") != "10" {
 					t.Error("missing page limit")

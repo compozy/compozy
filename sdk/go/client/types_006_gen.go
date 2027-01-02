@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// BrowserApprovalStatus is a daemon API value.
+type BrowserApprovalStatus struct {
+	ApprovalID string    `json:"approval_id"`
+	State      string    `json:"state"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// BrowserCatalogPayload is a daemon API value.
+type BrowserCatalogPayload struct {
+	Catalog               *CatalogCursor `json:"catalog,omitempty"`
+	Kind                  string         `json:"kind,omitempty"`
+	WorkspaceID           string         `json:"workspace_id,omitempty"`
+	ProfileID             string         `json:"profile_id,omitempty"`
+	TabID                 string         `json:"tab_id,omitempty"`
+	HomeSessionID         *string        `json:"home_session_id,omitempty"`
+	PreviousHomeSessionID *string        `json:"previous_home_session_id,omitempty"`
+	Reason                CloseReason    `json:"reason,omitempty"`
+	TurnAgeMS             *int64         `json:"turn_age_ms,omitempty"`
+	ExpiresInMS           int64          `json:"expires_in_ms,omitempty"`
+}
+
 // BrowserClearedProfile is a daemon API value.
 type BrowserClearedProfile struct {
 	ID           string   `json:"id"`
@@ -425,25 +446,4 @@ type CaseOrigin struct {
 	SourceRef       string       `json:"source_ref,omitempty"`
 	AgentInstanceID string       `json:"agent_instance_id,omitempty"`
 	Signals         []CaseSignal `json:"signals"`
-}
-
-// CaseOutcome is a daemon API value.
-type CaseOutcome struct {
-	Kind      string        `json:"kind"`
-	Strength  int           `json:"strength"`
-	Label     string        `json:"label,omitempty"`
-	Artifact  *CaseArtifact `json:"artifact,omitempty"`
-	URL       string        `json:"url,omitempty"`
-	At        string        `json:"at,omitempty"`
-	AttemptID string        `json:"attempt_id,omitempty"`
-	Note      string        `json:"note,omitempty"`
-	StatedBy  string        `json:"stated_by"`
-	Evidence  string        `json:"evidence"`
-}
-
-// CaseOutcomeRequest is a daemon API value.
-type CaseOutcomeRequest struct {
-	Kind           string `json:"kind"`
-	Note           string `json:"note,omitempty"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }

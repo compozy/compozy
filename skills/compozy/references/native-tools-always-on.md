@@ -341,3 +341,19 @@ Both capacity fields then return zero because capacity data is unavailable.
 Ensure-main needs an existing instance. A missing native target returns `agent_instance_not_found`, not a backend health error.
 The native tool rejects `dry_run` before startup. The CLI has no such flag.
 Use instance get (CLI `agent instance show`) to inspect without starting a session.
+
+## Daily briefings
+
+Use `compozy__agent_instance_day_cards` with `id` or with `agent` and `workspace`.
+The tool returns `day_cards` in descending day order. The default limit is 14. Specify 1 to 90.
+Use `limit: 1` for the latest card. The local start date determines the day.
+Each section identifies its schedule by `job_id`. If `incomplete` is true, the section retains the previous items.
+Do not infer completion from a failed read.
+
+For a `report_always` briefing, put optional `items` beside `summary`.
+Use at most 20 items. Give each item a title of at most 200 characters and a state of `pending`, `info` or `done`.
+Use a confirmed `resource_ref` from the read evidence. Otherwise, reuse the matching `key` from `present_items` when the wording changes.
+Omit unknown keys. The daemon uses the job and normalized title as the fallback identity.
+
+Read `compozy__agent_instance_reports` for individual runs. The first report contains the initial `day_card`.
+A later `day_card_ref` identifies the day, anchor report and revision. Read the card again for the latest text.

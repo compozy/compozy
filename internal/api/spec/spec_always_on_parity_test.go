@@ -78,6 +78,9 @@ var automationSettingsInputs = []string{
 // The approved field walker copies required membership. Existing clients can omit all new inputs.
 func assertAlwaysOnParityRequests(t *testing.T, doc *openapi3.T) {
 	t.Helper()
+	report := componentSchema(t, doc, "AgentInstanceReportPayload")
+	assertNotRequired(t, report, "day_card", "day_card_ref", "items")
+	propertySchema(t, componentSchema(t, doc, "AgentInstanceDayCardsResponse"), "day_cards")
 	for name, fields := range map[string][]string{
 		"AddFollowUpRequest":              {"expects"},
 		"UpdateFollowUpRequest":           {"expects"},

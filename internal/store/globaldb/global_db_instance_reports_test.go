@@ -665,6 +665,7 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
+	t.Run("Should remember all daily keys across midnight, rotation and restart [IT-007]", testBriefingDay)
 	t.Run("Should isolate command rules and page decisions with identical timestamps", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -3165,5 +3166,177 @@ func replayPickEvent(t *testing.T, path string, input *heartbeat.FinishRequest) 
 	result, err := db.Instances().Finish(ctx, &req)
 	if err != nil || !result.Changed || len(result.Picks) > 0 {
 		t.Fatalf("replay after restart: %+v %v", result, err)
+	}
+}
+
+func testBriefingDay(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, target, id := instanceEventTestTarget(t)
+	jobs := make([]string, 2)
+	for i := range jobs {
+		job := automationJobForTest(
+			automation.AutomationScopeWorkspace,
+			fmt.Sprintf("job-%d", i),
+			target.WorkspaceID,
+			automation.JobSourceDynamic,
+		)
+		job.TargetKind, job.AgentName, job.DeliveryMode = automation.TargetKindAgentInstance, target.AgentName, "report_always"
+		saved, err := db.CreateJob(ctx, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs[i] = saved.ID
+	}
+	started := time.Date(2030, 5, 2, 2, 59, 0, 0, time.UTC)
+	const day = "2030-05-01"
+	var occurrence int
+	read := func(job int, start, count int, localDay, zone string) agentinstance.DayCard {
+		t.Helper()
+		occurrence++
+		event := fmt.Sprintf("brief-%03d", occurrence)
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instance_events
+    (id,instance_id,trigger_id,run_id,summary,received_at,source_kind,job_id,delivery_mode)
+    VALUES (?,?,'',?,'Read',?,'job',?,'report_always')`, event, id, event, store.FormatTimestamp(started), jobs[job])
+		if err != nil {
+			t.Fatal(err)
+		}
+		admitted, err := db.Instances().Admit(ctx, heartbeat.AdmitRequest{
+			InstanceID:    id,
+			OccurrenceID:  event,
+			Now:           started,
+			ManualCheck:   true,
+			Scheduled:     true,
+			EventIDs:      []string{event},
+			MaxConcurrent: 1,
+			Day:           localDay,
+			TimeZone:      zone,
+		})
+		if err != nil || !admitted {
+			t.Fatalf("admit %s: %v %v", event, admitted, err)
+		}
+		items := make([]heartbeat.BriefingItem, count)
+		for i := range items {
+			items[i] = heartbeat.BriefingItem{Title: fmt.Sprintf("Review %d", start+i), State: "pending"}
+		}
+		raw, err := json.Marshal(
+			heartbeat.Briefing{Summary: &agentinstance.CheckSummary{Title: "Review", Body: "Changes"}, Items: items},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := heartbeat.TriageReplyOutcome(
+			string(raw),
+			heartbeat.CheckDigest{DeliveryMode: heartbeat.CheckModeReportAlways},
+			1,
+		)
+		now := started.Add(2 * time.Minute)
+		result, err := db.Instances().
+			Finish(ctx, &heartbeat.FinishRequest{InstanceID: id, OccurrenceID: event, Source: "timer",
+				Result: out.Result, Reason: out.Reason, Report: out.Report, Now: now, ExpiresAt: now.Add(time.Hour),
+				Preferences: heartbeat.Preferences{Timezone: "Asia/Tokyo"}})
+		if err != nil || !result.Changed {
+			t.Fatalf("finish %s: %+v %v", event, result, err)
+		}
+		cards, err := db.Instances().ListDayCards(ctx, id, 14)
+		if err != nil || len(cards) == 0 || cards[0].Day != localDay || cards[0].TimeZone != zone {
+			t.Fatalf("cards = %+v, %v", cards, err)
+		}
+		return cards[0]
+	}
+	const zone = "America/Sao_Paulo"
+	first := read(0, 0, 20, day, zone)
+	if first.Sections[0].Items[0].NewAt.IsZero() {
+		t.Fatal("missing new item")
+	}
+	if _, err := db.Instances().MarkSeen(ctx, id, agentinstance.LocalOperator, first.CheckedAt); err != nil {
+		t.Fatal(err)
+	}
+	equal := read(0, 0, 20, day, zone)
+	if !equal.Sections[0].Items[0].NewAt.IsZero() {
+		t.Fatal("seen item marked new")
+	}
+	if first.Revision != 1 || equal.Revision != 1 || equal.AnchorReportID != first.AnchorReportID {
+		t.Fatal(equal)
+	}
+	for i := 1; i < 11; i++ {
+		read(0, i*20, 20, day, zone)
+	}
+	second := read(1, 0, 1, day, zone)
+	if second.Revision != 12 || len(second.Sections) != 2 || second.Sections[0].JobID != jobs[0] {
+		t.Fatal(second)
+	}
+	items, err := db.Instances().DayCardItems(ctx, id, day, jobs[1])
+	if err != nil || len(items) != 1 || items[0].Key == first.Sections[0].Items[0].Key {
+		t.Fatal(items, err)
+	}
+	var notices, keys int
+	err = db.DB().
+		QueryRowContext(ctx, `SELECT count(*),(SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id=?)
+ FROM agent_instance_reports WHERE instance_id=? AND json_extract(payload,'$.day_card_notice')=1`, id, id).
+		Scan(&notices, &keys)
+	if err != nil || notices != 12 || keys != 221 {
+		t.Fatalf("notices=%d keys=%d %v", notices, keys, err)
+	}
+	if err := db.RegisterSession(
+		ctx,
+		new(store.SessionInfo{
+			ID:            "new-main",
+			ProfileID:     target.ProfileID,
+			WorkspaceID:   target.WorkspaceID,
+			AgentName:     target.AgentName,
+			Provider:      "claude",
+			State:         "active",
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			CreatedAt:     started,
+			UpdatedAt:     started,
+		}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, "UPDATE agent_instances SET main_session_id='new-main' WHERE id=?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB().
+		ExecContext(ctx, "DELETE FROM agent_instance_reports WHERE id=?", first.AnchorReportID); err != nil {
+		t.Fatal(err)
+	}
+	path := db.Path()
+	if err := db.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	db, err = OpenGlobalDB(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, index := range []int{0, 219} {
+		returned := read(0, index, 1, day, zone)
+		if returned.Revision != 12 || returned.AnchorReportID != first.AnchorReportID {
+			t.Fatal(returned)
+		}
+	}
+	next := read(0, 0, 1, "2030-05-02", "UTC")
+	if next.Revision != 1 || next.AnchorReportID == first.AnchorReportID {
+		t.Fatal(next)
+	}
+	if _, err := db.InstanceReports().
+		SweepTerminalReports(ctx, time.Date(2030, 7, 30, 12, 0, 0, 0, time.Local), 48*time.Hour, 100); err != nil {
+		t.Fatal(err)
+	}
+	cards, err := db.Instances().ListDayCards(ctx, id, 90)
+	if err != nil || len(cards) != 1 || cards[0].Day != next.Day {
+		t.Fatal(cards, err)
+	}
+	if err := db.DB().
+		QueryRowContext(ctx, "SELECT count(*) FROM agent_instance_day_card_keys WHERE instance_id=?", id).
+		Scan(&keys); err != nil ||
+		keys != 1 {
+		t.Fatal(keys, err)
 	}
 }
