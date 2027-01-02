@@ -157,6 +157,8 @@ its name saves.
    Repeat with an automatic pick. Revoke approval before the correction starts.
    Expect one refusal report, a canceled correction and no second turn.
    Repeat with a restart after revocation. Verify the same result and one original pick.
+   Repeat after retention removes the delivered proposal and its pick. Recover twice.
+   Expect one blocked report with the original gap, no pending correction and no second turn.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
@@ -255,8 +257,9 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
    Expect a new preview, the cleared note still out and no write. Select **Import** again.
 6. Check the result. Expect the paused and failed routines, and the warning about the other app.
 7. Import an agent whose name is in use. Enter another name and expect a new preview.
-8. Import the same agent again with a new note. Expect the number of items that entered and "This agent was already here."
-   Expect no sentence about a heartbeat that is off. That sentence appears only for a new agent.
+8. Import the same agent again with a new note and a heartbeat that you left out before. Expect the number of items that
+   entered and "This agent was already here. The import added the selected items."
+   Expect no sentence about the heartbeat. Only a new agent has a sentence about a heartbeat that is off.
 9. Repeat steps 1 to 6 with the keyboard, at 390px and in Brazilian Portuguese.
 10. Add a heartbeat to the source. Repeat the import with `compozy agent import --from openclaw --yes`.
 11. Expect the CLI to report an existing agent and the added items. Expect no claim about the heartbeat.
@@ -339,6 +342,7 @@ Not walked.
 1. Open **Change** on a wait for an approval in two windows. In the first window, save **File**. In the second, change only the deadline and save. Expect the new deadline, and **File** as the answer.
 2. Repeat, but select **Reply** in the second window before the first one saves. Expect the second window to show **File**, a text about the change, and **Save** disabled until you choose again.
 3. Add an item in the panel and drop the response. Expect the dialog to stay open and to say that the result is not known. Select **Add** again without changes. Expect one item in the list.
+   Repeat, but refuse the second request with HTTP 429 before the daemon gets it. Select **Add** a third time. Expect one item.
    Repeat, but change the title before the second **Add**. Expect a new item with the new title.
 4. Open the panel of an agent on a computer with a version from before the answer types. Expect no **Approval** or **File**, and a text that asks for the update. Change a deadline there. Expect it to save.
 

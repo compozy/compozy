@@ -501,6 +501,8 @@ describe("SessionGoalHeader", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Stop goal" }));
       visibleGoal = first();
       await refresh(queryClient);
+      // The stream of the first run opens when the screen shows that run.
+      await waitFor(() => expect(FakeEventSource.latest?.url).toContain("/loop-runs/run_1/events"));
       expect(screen.getByRole("dialog")).toBeVisible();
       visibleGoal = { ...first(), run_id: "run_2" };
       await refresh(queryClient);

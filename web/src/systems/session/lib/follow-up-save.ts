@@ -20,8 +20,16 @@ function refused(error: unknown): error is AgentInstanceApiError {
   );
 }
 
-export function followUpSaveFailure(action: FollowUpAction, error: unknown): FollowUpSaveFailure {
+/**
+ * `uncertain`: an earlier Add with the same key has no known result. A refusal of this attempt says
+ * nothing about that one, so the item can still exist.
+ */
+export function followUpSaveFailure(
+  action: FollowUpAction,
+  error: unknown,
+  uncertain: boolean
+): FollowUpSaveFailure {
   if (error instanceof FollowUpSaveError) return error.reason;
   if (action.type !== "add") return "failed";
-  return refused(error) ? "failed" : "unknown";
+  return refused(error) && !uncertain ? "failed" : "unknown";
 }

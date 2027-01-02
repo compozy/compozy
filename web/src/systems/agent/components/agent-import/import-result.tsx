@@ -51,11 +51,12 @@ function PausedRoutines({ result }: { result: AgentImportResult }) {
   );
 }
 
-/** A new agent waits for the person. An agent that was already here goes on as it did before. */
-function importOutcome(created: boolean, locale: Locale) {
-  return created
-    ? m.agent_import_heartbeat_off({}, { locale })
-    : m.agent_import_agent_kept({}, { locale });
+/** A new agent waits for the person. An agent that was already here only gets the selected items. */
+function importOutcome({ created, failed_routines: failed }: AgentImportResult, locale: Locale) {
+  if (created) return m.agent_import_heartbeat_off({}, { locale });
+  return failed.length === 0
+    ? m.agent_import_agent_existed_added({}, { locale })
+    : m.agent_import_agent_existed({}, { locale });
 }
 
 function EnteredItems({ count: entered }: { count: number }) {
@@ -85,9 +86,7 @@ export function ImportResult({
       <FailedRoutines names={result.failed_routines} />
       <EnteredItems count={selected - result.failed_routines.length} />
       <PausedRoutines result={result} />
-      <p className="text-body text-pretty text-muted-foreground">
-        {importOutcome(result.created, locale)}
-      </p>
+      <p className="text-body text-pretty text-muted-foreground">{importOutcome(result, locale)}</p>
       {result.catalog_pending ? (
         <p className="text-body text-pretty text-muted-foreground">
           {m.agent_import_catalog_pending({}, { locale })}

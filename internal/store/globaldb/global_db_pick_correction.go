@@ -2,8 +2,11 @@ package globaldb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/agentinstance"
@@ -19,12 +22,12 @@ func (a PickAdmission) AdmitPickCorrection(
 }
 
 func (a PickAdmission) checkCorrectionOwner(ctx context.Context, q *sqlcgen.Queries, check *store.DeliveryCheck,
-	original *sqlcgen.SessionInputQueue) error {
+	requestID string) error {
 	current, err := readDelivery(ctx, q, check.OriginSessionID, check.RequestID)
 	if err != nil {
 		return err
 	}
-	if current != *check || current.State != inputStatusQueued || original.MessageID != current.RequestID ||
+	if current != *check || current.State != inputStatusQueued || requestID != current.RequestID ||
 		current.CorrectionSessionID != a.SessionID || current.CorrectionMessageID != current.CorrectionID() {
 		return agentinstance.ErrScopeMismatch
 	}
@@ -36,6 +39,31 @@ func (a PickAdmission) checkCorrectionOwner(ctx context.Context, q *sqlcgen.Quer
 		return agentinstance.ErrScopeMismatch
 	}
 	return nil
+}
+
+// Report retention can delete the selection while the delivery still owns a correction.
+func (a PickAdmission) blockMissingPick(ctx context.Context, q *sqlcgen.Queries, key sqlcgen.GetProposalPickParams,
+	check *store.DeliveryCheck, now time.Time) error {
+	_, err := q.GetProposalPick(ctx, key)
+	if err == nil {
+		return agentinstance.ErrScopeMismatch
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	requestID := fmt.Sprintf("pick:%s:%d", key.ReportID, key.ProposalIndex)
+	if err := a.checkCorrectionOwner(ctx, q, check, requestID); err != nil {
+		return err
+	}
+	main, err := q.DeliveryMain(ctx, check.OriginSessionID)
+	if err != nil {
+		return err
+	}
+	if main.MainSessionID.String != a.SessionID || !main.InstanceID.Valid {
+		return agentinstance.ErrScopeMismatch
+	}
+	source := sqlcgen.AgentInstanceProposalPick{ReportID: key.ReportID, InstanceID: main.ID}
+	return blockPickCorrection(ctx, q, check, &source, nil, pickReasonUnapproved, now)
 }
 
 func correctionProofRefusal(pick *sqlcgen.AgentInstanceProposalPick, proof pickProof) string {
@@ -80,6 +108,9 @@ func recordPickRefusal(ctx context.Context, q *sqlcgen.Queries, pick *sqlcgen.Ag
 	if delivery != nil {
 		// The delivery publisher uses the same key after a restart.
 		source = delivery.ReportSourceKey()
+		if !pick.QueueEntryID.Valid {
+			fields[eventDetailKey] = "The original selection is missing."
+		}
 		fields["delivery_state"], fields["request_id"] = delivery.State, delivery.RequestID
 		fields["origin_session_id"], fields["turn_id"] = delivery.OriginSessionID, delivery.CheckedTurnID
 		fields["gap"], fields["next_action"] = delivery.Gap, delivery.NextAction

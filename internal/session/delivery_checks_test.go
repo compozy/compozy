@@ -438,10 +438,11 @@ func TestDeliveryChecks(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name                    string
-		recover, approved, edit bool
+		name                           string
+		recover, approved, edit, swept bool
 	}{
 		{name: "Should cancel an automatic correction after withdrawal"},
+		{name: "Should block a correction after retention removes its pick", recover: true, swept: true},
 		{name: "Should cancel an automatic correction after withdrawal on recovery", recover: true},
 		{name: "Should reject obsolete instructions after a new approval", edit: true},
 		{name: "Should keep an approved correction on recovery", recover: true, approved: true},
@@ -472,7 +473,18 @@ func TestDeliveryChecks(t *testing.T) {
 			if err != nil || row.State != receiptQueued || calls.Load() != 1 {
 				t.Fatalf("queued correction = %+v, %v", row, err)
 			}
-			if tc.edit {
+			if tc.swept {
+				// Simulate the earlier delivery of the proposal, then run the real retention sweep.
+				now := m.now()
+				if _, err := db.DB().ExecContext(ctx, `UPDATE agent_instance_reports
+					SET state='delivered', delivered_at=? WHERE id=?`, store.FormatTimestamp(now), pick.ReportID); err != nil {
+					t.Fatal(err)
+				}
+				n, err := db.InstanceReports().SweepTerminalReports(ctx, now.Add(49*time.Hour), 48*time.Hour, 10)
+				if err != nil || n != 1 {
+					t.Fatalf("swept proposals = %d, %v", n, err)
+				}
+			} else if tc.edit {
 				target.Policy.Frontmatter.Actions[0].Instructions = "Send the file."
 				digest, err := heartbeat.AuthorityDigest(heartbeat.CheckInsPolicy{},
 					heartbeat.AuthorityActions(target.Policy.Frontmatter.Actions))
@@ -521,10 +533,20 @@ func TestDeliveryChecks(t *testing.T) {
 			if err != nil || original.Status != store.SessionInputQueueStatusSent {
 				t.Fatalf("original status = %s, %v", original.Status, err)
 			}
+			pending, err := db.ListPendingSessionInputs(ctx, s.ID)
+			if err != nil || len(pending) != 0 {
+				t.Fatalf("pending corrections = %d, %v", len(pending), err)
+			}
+			action := "report"
+			if tc.swept {
+				action = ""
+			}
 			var count int
 			err = db.DB().QueryRowContext(ctx, `SELECT count(*) FROM agent_instance_reports
 				WHERE instance_id=? AND kind='failure' AND json_extract(payload,'$.reason')='unapproved'
-				AND json_extract(payload,'$.action_id')='report'`, pick.InstanceID).Scan(&count)
+				AND source_key=? AND json_extract(payload,'$.gap')='No operation.'
+				AND json_extract(payload,'$.delivery_state')='blocked' AND json_extract(payload,'$.action_id')=?`,
+				pick.InstanceID, row.ReportSourceKey(), action).Scan(&count)
 			if err != nil || count != 1 {
 				t.Fatalf("refusals = %d, %v", count, err)
 			}
