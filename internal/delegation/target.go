@@ -377,7 +377,15 @@ func (t *Target) start(ctx context.Context, e *entry, g *Grant) (Answer, error) 
 	if policy, ok := t.Children.(interface {
 		preCreate(context.Context, *Child, string) error
 	}); ok {
-		err = policy.preCreate(ctx, e.child(), e.progress.PinRoot)
+		var root string
+		if t.Trees != nil {
+			ws, err := t.Trees.DelegationWorkspace(ctx, e.row.WorkspaceID, e.progress.ProfileID)
+			if err != nil {
+				return Answer{}, err
+			}
+			root = ws.Root
+		}
+		err = policy.preCreate(ctx, e.child(), root)
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			return Answer{}, ctx.Err()
 		}
