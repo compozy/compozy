@@ -20,6 +20,7 @@
     "restart_agents_working_other": "{count} agents work now. When idle waits for them to finish first.",
     "restart_group_ends": "Ends",
     "restart_group_ends_help": "CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled.",
+    "restart_group_ends_turn_help": "These turns do not continue on their own. After the restart, click Continue in the session.",
     "restart_group_continues": "Continues",
     "restart_group_continues_help": "The restart cuts the turn. The agent picks it up again when CompozyOS is back.",
     "restart_group_comes_back": "Comes back",

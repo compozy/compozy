@@ -1,10 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { hashKey, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 
 import { restartItemKey } from "../lib/restart-impact-view";
-import { restartImpactOptions } from "../lib/restart-schedule-query";
+import { restartImpactOptions, scheduleCoversRequest } from "../lib/restart-schedule-query";
 import type { RestartImpact, ScheduledRestart, ScheduleRestartRequest } from "../types";
 import {
   useAnswerScheduledRestart,
@@ -29,6 +29,12 @@ export type RestartImpactList =
   | { status: "unsupported" }
   | { status: "ready"; impact: RestartImpact; added: ReadonlySet<string> };
 
+/** The items of the first answer for one list. */
+interface ImpactBaseline {
+  listKey: string;
+  items: ReadonlySet<string>;
+}
+
 interface RestartImpactDialogOptions {
   target: RestartDialogTarget;
   /** Starts the restart or the update at once. */
@@ -47,18 +53,24 @@ export function useRestartImpactDialog({
 }: RestartImpactDialogOptions) {
   const computerId = target.computer?.id ?? LOCAL_COMPUTER_ID;
   const scheduled = useScheduledRestart(computerId);
-  const impact = useQuery(
-    restartImpactOptions(computerId, useRestartScope(computerId), scheduled.isSupported !== false)
+  const impactOptions = restartImpactOptions(
+    computerId,
+    useRestartScope(computerId),
+    scheduled.isSupported !== false
   );
-  const [baseline, setBaseline] = useState<ReadonlySet<string> | null>(null);
-  if (baseline === null && impact.data) {
-    setBaseline(new Set(impact.data.items.map(restartItemKey)));
+  const impact = useQuery(impactOptions);
+  // The list of another profile has other items, and none of them is new.
+  const listKey = hashKey(impactOptions.queryKey);
+  const [baseline, setBaseline] = useState<ImpactBaseline | null>(null);
+  if (impact.data && baseline?.listKey !== listKey) {
+    setBaseline({ listKey, items: new Set(impact.data.items.map(restartItemKey)) });
   }
 
   const schedule = useScheduleRestart(computerId);
   const answer = useAnswerScheduledRestart(computerId);
+  const { openSchedule } = scheduled;
   const waiting =
-    scheduled.openSchedule?.action === target.request.action ? scheduled.openSchedule : null;
+    openSchedule && scheduleCoversRequest(openSchedule, target.request) ? openSchedule : null;
   const now = useMutation({
     mutationFn: async (): Promise<unknown> =>
       waiting ? answer.mutateAsync({ schedule: waiting, answer: "restart_now" }) : onNow(),
@@ -70,7 +82,7 @@ export function useRestartImpactDialog({
       isSupported: scheduled.isSupported,
       impact: impact.data,
       // A short list of a long one changes its rows without new work.
-      baseline: impact.data?.truncated ? null : baseline,
+      baseline: impact.data?.truncated || !baseline ? null : baseline.items,
       isError: impact.isError,
       isFetching: impact.isFetching,
       retry: () => void impact.refetch(),

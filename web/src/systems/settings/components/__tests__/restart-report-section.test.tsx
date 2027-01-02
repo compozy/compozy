@@ -1,17 +1,23 @@
 // Suite: restart report in Settings › General
 // Invariant: a person sees what the last restart left open and what it settled, can continue all
-// of it from one place, and a part that fails stays open with its reason.
+// of it from one place, and a part that fails stays open with its reason. One profile never shows
+// the work of another one.
 // Boundary IN: the section, its hooks and its texts.
 // Boundary OUT: the daemon that writes the report (internal/daemon), the requests
 // (settings-api.test.ts) and the notice that opens it (use-menubar-attention-selection.test.tsx).
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { profilesListOptions } from "@/systems/profiles";
 import { defaultProfileFixture, marketingProfileFixture } from "@/systems/profiles/mocks/fixtures";
-import { continueInterruptedSession } from "@/systems/session/adapters/session-restart-api";
+import { profileViewStore, resetProfileViews } from "@/systems/profiles/stores/profile-view-store";
+import type { ProfileView } from "@/systems/profiles/types";
+import {
+  continueInterruptedSession,
+  type ContinueInterruptedResult,
+} from "@/systems/session/adapters/session-restart-api";
 import { TerminalApiError } from "@/systems/terminal/adapters/terminal-api-http";
 import { runTerminalAgain } from "@/systems/terminal/adapters/terminal-runs-api";
 import { DEV_SERVER_TERMINAL } from "@/systems/terminal/mocks/terminal-fixtures";
@@ -31,7 +37,7 @@ import {
   restartReportOpenItemsFixture,
   restartReportSettledItemsFixture,
 } from "../../mocks/restart-report-fixtures";
-import type { RestartReport } from "../../types";
+import type { RestartReport, RestartScope } from "../../types";
 import { RestartReportSection } from "../restart-report-section";
 
 const jumpToSession = vi.hoisted(() => vi.fn());
@@ -59,6 +65,10 @@ function keepRestarts(...reports: RestartReport[]) {
   });
 }
 
+function showView(next: ProfileView) {
+  act(() => profileViewStore.trigger.viewChanged({ view: next }));
+}
+
 function renderReport(target?: RestartReportTarget) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0 }, mutations: { retry: false } },
@@ -84,6 +94,7 @@ async function rowOf(label: string): Promise<HTMLElement> {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  resetProfileViews();
 });
 
 describe("restart report", () => {
@@ -177,6 +188,67 @@ describe("restart report", () => {
     expect(await screen.findByRole("button", { name: "1 continued" })).toBeVisible();
     expect(screen.queryByRole("list", { name: "Needs you" })).toBeNull();
   });
+
+  it.each(["before", "after"])(
+    "Should leave the click and the open rows behind when the reply comes %s a profile switch",
+    async replyTime => {
+      const user = userEvent.setup();
+      const mine = restartOpenTurnFixture("mine", "Import orders from CSV");
+      let other = restartOpenTurnFixture("other", "Spring campaign", {
+        profile_id: marketingProfileFixture.id,
+      });
+      const reportFor = (scope: RestartScope) =>
+        restartReportFixture(scope.all_profiles ? [mine, other] : [mine]);
+      vi.mocked(listDaemonRestarts).mockImplementation(async (_computer, scope) => [
+        reportFor(scope),
+        ...earlierRestartsFixture,
+      ]);
+      vi.mocked(getDaemonRestart).mockImplementation(
+        async (_computer, id, scope) =>
+          earlierRestartsFixture.find(restart => restart.id === id) ?? reportFor(scope)
+      );
+      let reply = (_result: ContinueInterruptedResult) => {};
+      vi.mocked(continueInterruptedSession).mockImplementation(
+        () =>
+          new Promise(resolve => {
+            reply = result => {
+              other = { ...other, outcome: "continued", can_continue: false };
+              resolve(result);
+            };
+          })
+      );
+      const earlier = () => screen.getByRole("button", { name: /The system stopped CompozyOS/u });
+
+      showView({ kind: "profile", profile: defaultProfileFixture.name });
+      renderReport();
+      expect(await rowOf("Import orders from CSV")).toBeVisible();
+      showView({ kind: "aggregate" });
+      await user.click(await screen.findByRole("button", { name: "Continue: Spring campaign" }));
+      await user.click(earlier());
+      expect(earlier()).toHaveAttribute("aria-expanded", "true");
+      if (replyTime === "before") {
+        await act(async () => reply({ status: "continuing" }));
+        await waitFor(() =>
+          expect(screen.getByText("Spring campaign").closest("li")).toHaveTextContent("Running")
+        );
+      }
+
+      // The report of this profile is in the cache, so it shows at once.
+      showView({ kind: "profile", profile: defaultProfileFixture.name });
+      expect(screen.getByText("Import orders from CSV")).toBeVisible();
+      expect(screen.queryByText("Spring campaign")).toBeNull();
+      expect(earlier()).toHaveAttribute("aria-expanded", "false");
+      if (replyTime === "after") {
+        const reads = vi.mocked(getDaemonRestart).mock.calls.length;
+        await act(async () => reply({ status: "continuing" }));
+        await waitFor(() =>
+          expect(vi.mocked(getDaemonRestart).mock.calls.length).toBeGreaterThan(reads)
+        );
+        expect(screen.queryByText("Spring campaign")).toBeNull();
+        expect(screen.getByRole("status")).toBeEmptyDOMElement();
+      }
+    }
+  );
 
   it("Should keep Run again with the reason when the command does not start", async () => {
     const user = userEvent.setup();

@@ -8,7 +8,7 @@ import {
   getScheduledRestart,
 } from "../adapters/restart-schedule-api";
 import { SettingsApiError } from "../adapters/settings-api-error";
-import type { RestartScope, ScheduledRestart } from "../types";
+import type { RestartScope, ScheduledRestart, ScheduleRestartRequest } from "../types";
 import { settingsKeys } from "./query-keys";
 import { getErrorStatus, shouldRetrySettingsQuery } from "./query-options";
 
@@ -37,6 +37,21 @@ const SETTLED_STATES: readonly ScheduledRestart["state"][] = [
 
 export function isSettledSchedule(schedule: ScheduledRestart): boolean {
   return SETTLED_STATES.includes(schedule.state);
+}
+
+/**
+ * True when the schedule does all that the request asks for. An update can wait for the desktop app
+ * alone, and an update request without targets does not say yet what it installs.
+ */
+export function scheduleCoversRequest(
+  schedule: ScheduledRestart,
+  request: ScheduleRestartRequest
+): boolean {
+  if (schedule.action !== request.action) return false;
+  if (request.action === "restart") return true;
+  const requested: readonly string[] = request.targets ?? [];
+  const scheduled = new Set<string>(schedule.targets);
+  return requested.length > 0 && requested.every(target => scheduled.has(target));
 }
 
 /**
