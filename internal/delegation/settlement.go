@@ -90,7 +90,8 @@ func (r *receipt) setExpiry() {
 }
 
 func returnUnavailable(err error) bool {
-	return errors.Is(err, remotehost.ErrCallerUnavailable) || errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrDisabled) ||
+	return errors.Is(err, remotehost.ErrCallerUnavailable) || errors.Is(err, computers.ErrOffline) ||
+		errors.Is(err, computers.ErrDisabled) ||
 		errors.Is(err, computers.ErrNotFound) ||
 		errors.Is(err, store.ErrDelegationNotFound) ||
 		errors.Is(err, context.Canceled) ||

@@ -30,6 +30,7 @@ import (
 	"github.com/compozy/compozy/internal/delegation"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/workspace"
@@ -44,6 +45,7 @@ type peerLink struct {
 	key                   ed25519.PrivateKey
 	db                    *globaldb.GlobalDB
 	lost                  bool
+	fullGrant             bool
 	offline               bool
 	checkout, childPath   string
 	projectRoot           string
@@ -191,6 +193,9 @@ func (l *peerLink) seed(t *testing.T, id string, files []worktree.PackedFile) *d
 		Skills:      delegation.Bound{Mode: store.PermissionList},
 		MCPServers:  delegation.Bound{Mode: store.PermissionList},
 	}
+	if l.fullGrant {
+		grant.Level = config.PermissionModeApproveAll
+	}
 	a := delegation.Admission{Grant: grant, Request: delegation.Request{Choice: delegation.Named, Task: "Inspect",
 		Pack: worktree.FilePack{Commit: "head", Listed: []string{"notes"}, Files: files}}}
 	if l.input != nil {
@@ -291,6 +296,27 @@ func peerCallerFailures(t *testing.T) {
 }
 
 func TestPrivateDelegationRoute(t *testing.T) {
+	t.Run("Should recheck authority before the first send after a crash (IT-007)", func(t *testing.T) {
+		t.Parallel()
+		link, client := newPeerLink(t)
+		link.fullGrant = true
+		call := link.seed(t, "first", nil)
+		source := link.source(t, client, call)
+		link.target.Check = func(_ context.Context, a *delegation.Admission, _ string) (delegation.Check, error) {
+			return delegation.Check{WorkspaceID: "project", ProfileID: "profile", Setup: true}, nil
+		}
+		if err := source.Dispatch(t.Context(), "sub"); err != nil {
+			t.Fatal(err)
+		}
+		target, err := link.db.TargetDelegation(t.Context(), "source", call.ID)
+		if err != nil || target.RequestJSON != "" {
+			t.Fatalf("unexpected start: %+v %v", target, err)
+		}
+		row, err := link.db.GetSubagentByID(t.Context(), "sub")
+		if err != nil || row.Status != store.SubagentStatusFailed {
+			t.Fatalf("unexpected result: %+v %v", row, err)
+		}
+	})
 	t.Run("Should recover an accepted start after a silence timeout (IT-007)", peerTimeoutReturn)
 	t.Run("Should keep binary returns pending during directory outages", peerDirectoryReturn)
 	t.Run("Should distinguish invalid callers from an unavailable directory", peerCallerFailures)
@@ -380,6 +406,7 @@ func TestPrivateDelegationRoute(t *testing.T) {
 		if err != nil || before.RequestJSON == "" {
 			t.Fatal("start did not commit")
 		}
+		source.Reach = func(context.Context, *session.Info, string) bool { return false }
 		if err := source.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
 		}
@@ -404,6 +431,19 @@ func TestPrivateDelegationRoute(t *testing.T) {
 type zeroStream struct{}
 
 func (zeroStream) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+type peerParent struct{ distributionParent }
+
+func (peerParent) StoredStatus(context.Context, string) (*session.Info, error) {
+	return &session.Info{
+		ID:                   "parent",
+		WorkspaceID:          "project",
+		ProfileID:            "profile",
+		AgentName:            "agent",
+		State:                session.StateActive,
+		EffectivePermissions: "deny-all",
+	}, nil
+}
 
 func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegation.Call) *delegation.Source {
 	t.Helper()
@@ -451,7 +491,8 @@ func (l *peerLink) source(t *testing.T, client *delegation.Client, call *delegat
 	if _, _, err := l.db.ReserveRemoteSubagent(ctx, &row, &journal); err != nil {
 		t.Fatal(err)
 	}
-	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees}
+	return &delegation.Source{DB: l.db, Client: client, Now: time.Now, Home: t.TempDir(), Trees: l.target.Trees,
+		Parents: peerParent{}, Reach: func(context.Context, *session.Info, string) bool { return true }}
 }
 
 type peerWorkspace struct {

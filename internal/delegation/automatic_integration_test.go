@@ -228,7 +228,75 @@ func (f *autoPeers) delegate(ctx context.Context, id, files string) (store.Compu
 	return p, err
 }
 
+type stalledRetirement struct {
+	delegation.Sender
+	blocked, resume chan struct{}
+	once            sync.Once
+	starts          int
+}
+
+func (c *stalledRetirement) Send(
+	ctx context.Context,
+	target, op string,
+	call *delegation.Call,
+	path string,
+) (delegation.Answer, error) {
+	if target == "old" && op == "cancel" {
+		c.once.Do(func() { close(c.blocked) })
+		select {
+		case <-c.resume:
+			return delegation.Answer{}, computers.ErrOffline
+		case <-ctx.Done():
+			return delegation.Answer{}, ctx.Err()
+		}
+	}
+	if op == "start" {
+		c.starts++
+	}
+	return c.Sender.Send(ctx, target, op, call, path)
+}
+
+func stopBeforeStart(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	link, client := newPeerLink(t)
+	call := link.seed(t, "first", nil)
+	source := link.source(t, client, call)
+	row, err := link.db.SourceDelegation(ctx, call.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := row
+	next.Attempt++
+	next.AttemptsJSON = `[{"Computer":"old","Pending":true}]`
+	if err := link.db.SaveSourceDelegation(ctx, &row, &next, nil); err != nil {
+		t.Fatal(err)
+	}
+	stall := &stalledRetirement{Sender: client, blocked: make(chan struct{}), resume: make(chan struct{})}
+	source.Client = stall
+	result := make(chan error, 1)
+	go func() { result <- source.Dispatch(ctx, "sub") }()
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-stall.blocked:
+	}
+	if err := source.Cancel(ctx, "sub", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	close(stall.resume)
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	target, err := link.db.TargetDelegation(ctx, "source", call.ID)
+	if err != nil || stall.starts != 0 || target.RequestJSON != "" || target.CancelRequestedAt == "" {
+		t.Fatalf("starts=%d target=%+v err=%v", stall.starts, target, err)
+	}
+}
+
 func peerDistribution(t *testing.T) {
+	t.Run("Should honor a stop while the previous target is offline (IT-008)", stopBeforeStart)
 	t.Parallel()
 	t.Run("Should use two local slots, two remote slots and the local queue", func(t *testing.T) {
 		t.Parallel()

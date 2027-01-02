@@ -128,16 +128,28 @@ func TestSourceDispatch(t *testing.T) {
 		t.Parallel()
 		s, db := seedSource(t, starting)
 		ctx := t.Context()
+		parent := allowTestParent(s)
+		parent.info.EffectivePermissions = "deny-all"
 		calls := 0
 		s.Client = sendFunc(func(_ context.Context, target, op string, c *Call, _ string) (Answer, error) {
+			if target != "target" {
+				t.Errorf("unexpected target: %s", target)
+			}
+			if op == follow {
+				if _, ok := c.Cursors["first"]; !ok {
+					t.Error("missing original cursor")
+				}
+				state := State{ID: "first", Phase: reserved, Revision: 1}
+				if calls > 0 {
+					state = State{ID: "first", Phase: running, Revision: 3, SessionID: "child"}
+				}
+				return Answer{Changes: []State{state}}, nil
+			}
 			calls++
-			if target != "target" || c.ID != "first" || op != start {
-				t.Errorf("unexpected dispatch: %s %s %s", target, op, c.ID)
+			if op != start || c.ID != "first" || c.Grant == nil || c.Grant.Level != config.PermissionModeDenyAll {
+				t.Errorf("unexpected dispatch: %s %+v", op, c)
 			}
-			if calls == 1 {
-				return Answer{}, context.DeadlineExceeded
-			}
-			return Answer{State: &State{ID: c.ID, Phase: running, Revision: 3, SessionID: "child"}}, nil
+			return Answer{}, context.DeadlineExceeded
 		})
 		if err := s.Dispatch(ctx, "sub"); err != nil {
 			t.Fatal(err)
@@ -148,6 +160,7 @@ func TestSourceDispatch(t *testing.T) {
 			f.Start != unknown {
 			t.Fatalf("unknown: %+v %v", f, err)
 		}
+		parent.info.State = session.StateStopped
 		var wg sync.WaitGroup
 		for range 3 {
 			wg.Go(func() {
@@ -158,8 +171,31 @@ func TestSourceDispatch(t *testing.T) {
 		}
 		wg.Wait()
 		j, err := db.AttachedDelegation(ctx, "sub")
-		if err != nil || j.Revision != 3 || j.Phase != running || calls != 2 {
+		if err != nil || j.Revision != 3 || j.Phase != running || calls != 1 {
 			t.Fatalf("replay: %d %+v %v", calls, j, err)
+		}
+	})
+	t.Run("Should cancel an unsent start after loss of reach (UT-022)", func(t *testing.T) {
+		t.Parallel()
+		s, db := seedSource(t, starting)
+		allowTestParent(s)
+		s.Reach = func(context.Context, *session.Info, string) bool { return false }
+		s.Client = sendFunc(func(_ context.Context, _, op string, _ *Call, _ string) (Answer, error) {
+			if op != follow {
+				t.Fatalf("unexpected %s", op)
+			}
+			return Answer{Changes: []State{{ID: "first", Phase: received, Revision: 2}}}, nil
+		})
+		if err := s.Dispatch(t.Context(), "sub"); err != nil {
+			t.Fatal(err)
+		}
+		j, err := db.SourceDelegation(t.Context(), "first")
+		if err != nil || j.Attached != 0 || !strings.Contains(j.AttemptsJSON, `"Pending":true`) {
+			t.Fatalf("missing cleanup: %+v %v", j, err)
+		}
+		r, err := db.GetSubagentByID(t.Context(), "sub")
+		if err != nil || r.Status != store.SubagentStatusFailed || r.Delivery != store.SubagentDeliveryPending {
+			t.Fatalf("unexpected settlement: %+v %v", r, err)
 		}
 	})
 	t.Run("Should interrupt a missing start without another admission (UT-021)", func(t *testing.T) {

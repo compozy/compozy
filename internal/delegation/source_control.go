@@ -19,6 +19,19 @@ func (s *Source) Cancel(ctx context.Context, id, reason string) error {
 	if err != nil {
 		return err
 	}
+	// Interrupt a send that already holds the admission lock. Transfers do not hold it.
+	if original.Phase == starting {
+		if value, ok := s.transfers.Load(original.DelegationID); ok {
+			if cancel, ok := value.(context.CancelFunc); ok {
+				cancel()
+			}
+		}
+	}
+	unlock, err := s.starts.acquire(ctx, original.DelegationID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	for ctx.Err() == nil {
 		row, err := s.DB.SourceDelegation(ctx, original.DelegationID)
 		if err != nil {
