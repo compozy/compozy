@@ -16,7 +16,7 @@ import {
 import { Ellipsis, Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 import type { CompanionFollowUps } from "../../../lib/companion-follow-ups";
-import { followUpSaveText } from "../../../lib/follow-up-save";
+import { followUpSaveText } from "../../../lib/follow-up-save-text";
 import { CompanionFollowUpDialog } from "./companion-follow-up-dialog";
 import { FollowUpRow } from "./follow-up-row";
 
