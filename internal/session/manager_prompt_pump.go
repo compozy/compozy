@@ -382,7 +382,7 @@ func (m *Manager) finalizePromptPumpExit(
 	closePromptOutput(out)
 	quotaWaiting := turnState != nil && turnState.quotaWaitEntered
 	quotaExhausted := turnState != nil && turnState.quotaWaitExhausted
-	if !quotaWaiting && !quotaExhausted {
+	if !quotaWaiting && !quotaExhausted && m.quotaGateHasActiveTurn(session.ID) {
 		m.quotaGateOnTurnFinished(session.ID, m.hasMoreQueuedRowsForSession(lifecycleCtx, session.ID))
 	}
 	m.startNextQueuedInputPrompt(session.ID)

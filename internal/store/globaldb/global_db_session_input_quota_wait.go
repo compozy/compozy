@@ -380,6 +380,20 @@ func (g *SessionRepo) CancelQuotaWaitBySourceTurn(
 	var affected int64
 	err := g.withImmediateTransaction(ctx, "cancel quota wait by source turn", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
+		// SQLite compiles the catalog trigger for each UPDATE even when no row matches.
+		// Check both targets under the same write lock because followers can outlive the wait.
+		pending, err := queries.HasQueuedQuotaWaitOrFollowers(ctx, sqlcgen.HasQueuedQuotaWaitOrFollowersParams{
+			SessionID:    target,
+			MessageID:    messageID,
+			SourceTurnID: strings.TrimSpace(sourceTurnID),
+		})
+		if err != nil {
+			return fmt.Errorf("store: check queued quota wait and followers: %w", err)
+		}
+		if !pending {
+			affected = 0
+			return nil
+		}
 		n, cancelErr := queries.CancelQuotaWaitBySourceTurn(ctx, sqlcgen.CancelQuotaWaitBySourceTurnParams{
 			Now:       sql.NullString{String: nowRaw, Valid: true},
 			SessionID: target,
