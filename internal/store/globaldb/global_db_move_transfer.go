@@ -70,7 +70,7 @@ func (r *InstanceRepo) ExportMove(ctx context.Context, x *instancemove.Transfer,
 			if err != nil {
 				return err
 			}
-			if row.PauseReason != "moving" || row.OwnerGeneration != data.State.Agent.OwnerGeneration ||
+			if row.PauseReason != movePauseMoving || row.OwnerGeneration != data.State.Agent.OwnerGeneration ||
 				row.ArchivedAt.Valid || !moveIdentity(&row, x, x.Source) {
 				return errMoveScope
 			}
@@ -90,16 +90,21 @@ func (r *InstanceRepo) ExportMove(ctx context.Context, x *instancemove.Transfer,
 	if err != nil {
 		return empty, err
 	}
+	return data.encode(x.MaxPayloadBytes)
+}
+
+func (data *movePayload) encode(maxBytes int64) (instancemove.Payload, error) {
+	var empty instancemove.Payload
 	data.State.Agent.MainSessionID = sql.NullString{}
 	data.State.Agent.SkillAutoApprove = 0
 	// These switches and endpoint identifiers belong only to the source hold.
 	data.State.Static = nil
 	data.State.Webhooks = nil
-	raw, err := json.Marshal(&data, json.Deterministic(true))
+	raw, err := json.Marshal(data, json.Deterministic(true))
 	if err != nil {
 		return empty, err
 	}
-	if int64(len(raw)) > x.MaxPayloadBytes {
+	if int64(len(raw)) > maxBytes {
 		return empty, errMoveSize
 	}
 	safe, err := redact.ExactJSON(raw)
@@ -153,8 +158,8 @@ func (r *InstanceRepo) ImportMove(ctx context.Context, x *instancemove.Transfer,
 		return snap, err
 	}
 	a := &data.State.Agent
-	if !moveIdentity(a, x, x.Source) || data.MoveID != x.MoveID || a.OwnerGeneration != x.Generation ||
-		(a.State != "active" && a.State != "paused") || a.ArchivedAt.Valid || a.PauseReason == "moving" || a.PauseReason == "arriving" {
+	if data.MoveID != x.MoveID || !validMoveSource(a, x) ||
+		(a.State != instanceStateActive && a.State != instanceStatePaused) {
 		return snap, errMoveScope
 	}
 	if err := validate(data.Assets, data.State.Jobs, data.State.Triggers); err != nil {
@@ -166,7 +171,7 @@ func (r *InstanceRepo) ImportMove(ctx context.Context, x *instancemove.Transfer,
 		"prepare arriving agent",
 		func(ctx context.Context, tx *store.WriteTx) error {
 			var err error
-			snap, err = readMoveSnapshot(ctx, tx, x, "target")
+			snap, err = readMoveSnapshot(ctx, tx, x, instancemove.Target)
 			if err != nil || snap.PreviousStateJSON != "{}" {
 				return err
 			}
@@ -231,7 +236,7 @@ func (r *InstanceRepo) RemoveMoveImport(ctx context.Context, x *instancemove.Tra
 		r.db,
 		"discard arriving agent",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			snap, err := readMoveSnapshot(ctx, tx, x, "target")
+			snap, err := readMoveSnapshot(ctx, tx, x, instancemove.Target)
 			if err != nil || snap.PreviousStateJSON == "{}" {
 				return err
 			}
@@ -295,7 +300,7 @@ func (r *InstanceRepo) MoveStart(
 	if !moveIdentity(&row, x, x.Target) || row.OwnerGeneration > x.Generation {
 		return start, errMoveScope
 	}
-	if row.OwnerGeneration == x.Generation && !row.ArchivedAt.Valid && row.PauseReason != "arriving" {
+	if row.OwnerGeneration == x.Generation && !row.ArchivedAt.Valid && row.PauseReason != movePauseArriving {
 		start.Main = row.MainSessionID.String
 		start.AlreadyActive = true
 		var arrival moveArrival
@@ -312,14 +317,14 @@ func (r *InstanceRepo) MoveStart(
 	if state.Agent.ID != x.InstanceID {
 		return start, errMoveScope
 	}
-	start.Start = state.Agent.State == "active"
+	start.Start = state.Agent.State == instanceStateActive
 	if row.ArchivedAt.Valid {
 		start.Restore = true
 		start.PreviousMain = state.Agent.MainSessionID.String
 		start.Start = start.Start || start.PreviousMain != ""
 		return start, nil
 	}
-	if row.PauseReason != "arriving" {
+	if row.PauseReason != movePauseArriving {
 		return start, errMoveScope
 	}
 	var arrival moveArrival
@@ -350,7 +355,7 @@ func (r *InstanceRepo) ActivateMove(ctx context.Context, x *instancemove.Transfe
 			if !moveIdentity(&row, x, x.Target) || row.OwnerGeneration > x.Generation || state.Agent.ID != row.ID {
 				return errMoveScope
 			}
-			if row.OwnerGeneration == x.Generation && !row.ArchivedAt.Valid && row.PauseReason != "arriving" {
+			if row.OwnerGeneration == x.Generation && !row.ArchivedAt.Valid && row.PauseReason != movePauseArriving {
 				return nil
 			}
 			if row.ArchivedAt.Valid {
@@ -361,7 +366,7 @@ func (r *InstanceRepo) ActivateMove(ctx context.Context, x *instancemove.Transfe
 					return err
 				}
 			} else {
-				if row.PauseReason != "arriving" {
+				if row.PauseReason != movePauseArriving {
 					return errMoveScope
 				}
 				var arrival moveArrival
@@ -377,7 +382,8 @@ func (r *InstanceRepo) ActivateMove(ctx context.Context, x *instancemove.Transfe
 				tx.ExecContext(
 					ctx,
 					`UPDATE agent_instances SET state=?,pause_reason=?,main_session_id=nullif(?,''),
- grant_ceiling=?,permission_ceiling=?,checks_enabled=?,depth=?,creator_limits=?,monthly_limit_tokens=?,monthly_limit_usd=?,
+ grant_ceiling=?,permission_ceiling=?,checks_enabled=?,depth=?,creator_limits=?,
+ monthly_limit_tokens=?,monthly_limit_usd=?,
  follow_ups_enabled=?,auto_memory_enabled=?,ignore_after=?,owner_generation=?,moved_to_computer_id='',
  moved_to_computer_name='',archived_at=NULL,updated_at=? WHERE id=?`,
 					a.State,

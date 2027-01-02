@@ -14,10 +14,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	moveInvalidRequest = "invalid_request"
+	instanceListVerb   = "list"
+)
+
 func (h *BaseHandlers) RegisterInstanceMoves(api gin.IRouter) {
 	api.POST("/agent-instances/:id/computer-move/preflight", h.instanceMovePlan(false))
 	api.POST("/agent-instances/:id/computer-move", h.instanceMovePlan(true))
-	api.GET("/agent-instance-moves/:id", h.instanceMoveAction("status"))
+	api.GET("/agent-instance-moves/:id", h.instanceMoveAction(statusKey))
 	api.POST("/agent-instance-moves/:id/cancel", h.instanceMoveAction("cancel"))
 	api.POST("/agent-instance-moves/:id/restore-here", h.instanceMoveAction("restore"))
 }
@@ -48,7 +53,7 @@ func (h *BaseHandlers) instanceMovePlan(start bool) gin.HandlerFunc {
 		if !h.instanceMoveReady(c) || start && !h.instanceMoveOperator(c) {
 			return
 		}
-		instance, ok := h.instanceTarget(c, "list")
+		instance, ok := h.instanceTarget(c, instanceListVerb)
 		if !ok {
 			return
 		}
@@ -56,7 +61,7 @@ func (h *BaseHandlers) instanceMovePlan(start bool) gin.HandlerFunc {
 		if err := c.ShouldBindJSON(&in); err != nil {
 			c.AbortWithStatusJSON(
 				http.StatusBadRequest,
-				contract.ErrorPayload{Code: "invalid_request", Error: "Specify a target computer."},
+				contract.ErrorPayload{Code: moveInvalidRequest, Error: "Specify a target computer."},
 			)
 			return
 		}
@@ -103,7 +108,7 @@ func (a *AgentInstanceAPI) MovePlan(ctx context.Context, instance agentinstance.
 
 func (h *BaseHandlers) instanceMoveAction(op string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !h.instanceMoveReady(c) || op != "status" && !h.instanceMoveOperator(c) {
+		if !h.instanceMoveReady(c) || op != statusKey && !h.instanceMoveOperator(c) {
 			return
 		}
 		ctx, id := c.Request.Context(), c.Param("id")
@@ -198,7 +203,7 @@ func respondInstanceMoveError(c *gin.Context, err error, blockers []instancemove
 	switch code {
 	case "move_not_found":
 		status = http.StatusNotFound
-	case "invalid_request":
+	case moveInvalidRequest:
 		status = http.StatusBadRequest
 	case instancemove.Unavailable:
 		status = http.StatusServiceUnavailable
@@ -235,7 +240,7 @@ func (h *BaseHandlers) authorizeMoveJournal(c *gin.Context, j *instancemove.Jour
 			return true
 		}
 	} else {
-		instance, ok := h.instanceByID(c, j.InstanceID, "list")
+		instance, ok := h.instanceByID(c, j.InstanceID, instanceListVerb)
 		if !ok {
 			return false
 		}

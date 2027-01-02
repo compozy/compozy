@@ -13,6 +13,12 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const (
+	instanceStatePaused = "paused"
+	movePauseMoving     = "moving"
+	movePauseArriving   = "arriving"
+)
+
 type moveCopyState struct {
 	Agent            sqlcgen.AgentInstance
 	At               time.Time
@@ -35,8 +41,9 @@ func readMoveSnapshot(
 	role string,
 ) (instancemove.Snapshot, error) {
 	var snap instancemove.Snapshot
-	err := tx.QueryRowContext(ctx, `SELECT previous_state_json,held_automation_json FROM agent_instance_moves
- WHERE move_id=? AND instance_id=? AND role=?`, x.MoveID, x.InstanceID, role).Scan(&snap.PreviousStateJSON, &snap.HeldAutomationJSON)
+	row := tx.QueryRowContext(ctx, `SELECT previous_state_json,held_automation_json FROM agent_instance_moves
+ WHERE move_id=? AND instance_id=? AND role=?`, x.MoveID, x.InstanceID, role)
+	err := row.Scan(&snap.PreviousStateJSON, &snap.HeldAutomationJSON)
 	return snap, err
 }
 
@@ -71,6 +78,11 @@ func moveSnapshot(previous, held any) (instancemove.Snapshot, error) {
 	return instancemove.Snapshot{PreviousStateJSON: string(a), HeldAutomationJSON: string(b)}, err
 }
 
+func validMoveSource(row *sqlcgen.AgentInstance, x *instancemove.Transfer) bool {
+	return moveIdentity(row, x, x.Source) && !row.ArchivedAt.Valid && row.OwnerGeneration == x.Generation &&
+		row.PauseReason != movePauseMoving && row.PauseReason != movePauseArriving
+}
+
 func (r *InstanceRepo) FreezeMove(
 	ctx context.Context,
 	x *instancemove.Transfer,
@@ -79,7 +91,7 @@ func (r *InstanceRepo) FreezeMove(
 	var snap instancemove.Snapshot
 	err := store.ExecuteWriteOperation(ctx, r.db, "freeze agent", func(ctx context.Context, tx *store.WriteTx) error {
 		var err error
-		snap, err = readMoveSnapshot(ctx, tx, x, "source")
+		snap, err = readMoveSnapshot(ctx, tx, x, instancemove.Source)
 		if err != nil || snap.PreviousStateJSON != "{}" {
 			return err
 		}
@@ -87,8 +99,7 @@ func (r *InstanceRepo) FreezeMove(
 		if err != nil {
 			return err
 		}
-		if !moveIdentity(&row, x, x.Source) || row.ArchivedAt.Valid || row.OwnerGeneration != x.Generation ||
-			row.State == "starting" || row.PauseReason == "moving" || row.PauseReason == "arriving" {
+		if !validMoveSource(&row, x) || row.State == "starting" {
 			return errMoveScope
 		}
 		var res MoveResources
@@ -154,7 +165,7 @@ func (r *InstanceRepo) ReleaseMove(ctx context.Context, x *instancemove.Transfer
 		r.db,
 		"release agent move",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			snap, err := readMoveSnapshot(ctx, tx, x, "source")
+			snap, err := readMoveSnapshot(ctx, tx, x, instancemove.Source)
 			if err != nil || snap.PreviousStateJSON == "{}" {
 				return err
 			}

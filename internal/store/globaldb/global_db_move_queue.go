@@ -16,6 +16,8 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
+const moveMonitorPrefix = "monitor:"
+
 type moveInput struct {
 	ID, Message, Turn, Event, Text, Key string
 	Priority                            int
@@ -67,7 +69,7 @@ func (r *InstanceRepo) readMoveQueue(
 	seen := map[string]bool{}
 	for i := range pending {
 		entry := &pending[i]
-		if entry.OriginClass == "agent" {
+		if entry.OriginClass == store.SessionInputOriginClassAgent {
 			continue
 		}
 		inputs, err := splitMoveInput(ctx, entry, receipt, seen)
@@ -83,7 +85,7 @@ func (r *InstanceRepo) readMoveQueue(
 			if err != nil {
 				return result, err
 			}
-			if p == nil && !strings.HasPrefix(in.Message, "monitor:") {
+			if p == nil && !strings.HasPrefix(in.Message, moveMonitorPrefix) {
 				continue
 			}
 			in.Pick = p
@@ -152,7 +154,7 @@ func splitMoveInput(
 				if meta == nil {
 					return nil, errMoveScope
 				}
-				wake, _, _ := strings.Cut(strings.TrimPrefix(msg, "monitor:"), ":")
+				wake, _, _ := strings.Cut(strings.TrimPrefix(msg, moveMonitorPrefix), ":")
 				meta["wake_event_id"], err = json.Marshal(wake)
 				if err != nil {
 					return nil, err
@@ -202,7 +204,7 @@ func (q *moveQueue) readTimers(ctx context.Context, tx globalSQLExecutor, main s
 		if err := rows.Scan(&timer.ID, &timer.Description, &timer.Created, &timer.Deadline); err != nil {
 			return err
 		}
-		if !seen["monitor:"+timer.ID] {
+		if !seen[moveMonitorPrefix+timer.ID] {
 			q.Timers = append(q.Timers, timer)
 		}
 	}
@@ -330,7 +332,8 @@ func (r *moveRun) install(ctx context.Context, tx globalSQLExecutor, x *instance
  queue_session_id=NULL,queue_message_id=NULL,turn_id=NULL,session_id=NULL,ended_at=NULL
  WHERE automation_runs.profile_id=excluded.profile_id AND automation_runs.job_id IS excluded.job_id
  AND automation_runs.trigger_id IS excluded.trigger_id AND (automation_runs.status='scheduled'
- OR json_extract(automation_runs.metadata_json,'$.instance_event_instance_id')=? OR automation_runs.error='instance_moved')`,
+ OR json_extract(automation_runs.metadata_json,'$.instance_event_instance_id')=?
+ OR automation_runs.error='instance_moved')`,
 		r.ID,
 		x.Target.ProfileID,
 		x.Target.WorkspaceID,
@@ -352,7 +355,7 @@ func (r *moveRun) install(ctx context.Context, tx globalSQLExecutor, x *instance
 }
 
 func (i *moveInput) install(ctx context.Context, tx globalSQLExecutor, id, main string) error {
-	if i.Pick == nil && !strings.HasPrefix(i.Message, "monitor:") {
+	if i.Pick == nil && !strings.HasPrefix(i.Message, moveMonitorPrefix) {
 		return errMoveScope
 	}
 	generation, err := sqlcgen.New(tx).GetSessionInputGeneration(ctx, main)

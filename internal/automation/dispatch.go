@@ -362,6 +362,13 @@ func (r *DispatchRequest) hasScheduledPrecheck() bool {
 	return r.Kind == DispatchKindSchedule && r.Job != nil && r.Job.Precheck != nil
 }
 
+func (d *Dispatcher) validateDispatch(ctx context.Context, req *DispatchRequest) error {
+	if err := req.Validate("dispatch"); err != nil {
+		return err
+	}
+	return d.checkInstanceMove(ctx, req)
+}
+
 // Dispatch executes one automation request through the shared governance path.
 func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run, err error) {
 	if ctx == nil {
@@ -370,10 +377,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 	if req.Job != nil && req.Job.IsRetiredTaskTarget() {
 		return d.refuseRetiredTarget(ctx, req.Job, req.ReservedRun)
 	}
-	if err := req.Validate("dispatch"); err != nil {
-		return nil, err
-	}
-	if err := d.checkInstanceMove(ctx, &req); err != nil {
+	if err := d.validateDispatch(ctx, &req); err != nil {
 		return nil, err
 	}
 	ctx, span := startRunSpan(ctx, req)
