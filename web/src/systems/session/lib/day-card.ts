@@ -26,18 +26,19 @@ export interface DayNotices {
   onChangeLimit?: () => void;
 }
 
+const dayFields = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+/** A computer can name its own zone "Local", which no browser knows. */
+const localDayFormat = new Intl.DateTimeFormat("en-CA", dayFields);
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
 
 function dayFormat(timeZone: string): Intl.DateTimeFormat {
   const known = dayFormats.get(timeZone);
   if (known) return known;
-  const fields = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
-  let format: Intl.DateTimeFormat;
+  let format = localDayFormat;
   try {
-    format = new Intl.DateTimeFormat("en-CA", { ...fields, timeZone: timeZone || undefined });
+    format = new Intl.DateTimeFormat("en-CA", { ...dayFields, timeZone: timeZone || undefined });
   } catch {
-    // A computer can name its own zone "Local", which no browser knows.
-    format = new Intl.DateTimeFormat("en-CA", fields);
+    // The zone is unknown here, so the day of this browser applies.
   }
   dayFormats.set(timeZone, format);
   return format;
