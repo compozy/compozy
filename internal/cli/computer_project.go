@@ -53,7 +53,9 @@ func newComputerAddProjectCommand(deps commandDeps) *cobra.Command {
 				return cliErrorf("daemon client does not support adding projects")
 			}
 			ctx := cmd.Context()
-			project, err := resolveWorkspaceCandidate(ctx, cmd, projects, workspace, workspaceResolutionFlag)
+			project, err := resolveCommandWorkspace(
+				ctx, cmd, deps, projects, workspaceResolutionRequest{FlagRef: workspace},
+			)
 			if err != nil {
 				return err
 			}
@@ -70,8 +72,7 @@ func newComputerAddProjectCommand(deps commandDeps) *cobra.Command {
 			}})
 		},
 	}
-	cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Project name or ID")
-	mustMarkFlagRequired(cmd, workspaceFlagName)
+	cmd.Flags().StringVar(&workspace, workspaceFlagName, "", "Override workspace (ID, name, or path)")
 	return cmd
 }
 

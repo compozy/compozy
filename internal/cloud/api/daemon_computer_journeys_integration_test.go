@@ -32,6 +32,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	"github.com/compozy/compozy/internal/testutil/remotetest"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -229,7 +230,8 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 			contract.ComputerPlacementRequest{Workspace: localWorkspace, AgentName: computerFixtureAgent},
 		)
 		preview.expect(t, http.StatusOK, "local_full")
-		makeFixtureSession(t, host, "")
+		// An idle direct session occupies no slot. A second automatic start holds the last slot of B.
+		assertAutoComputerSession(t, controller, host, localWorkspace, remoteWorkspace, id, "local_full")
 		queued := controller.uds(
 			t,
 			http.MethodPost,
@@ -240,8 +242,10 @@ func TestDaemonComputerLiveResourcePlacement(t *testing.T) {
 		if got := authJSON[contract.SessionResponse](t, queued); got.ComputerID != computers.LocalID {
 			t.Fatalf("queue = %+v", got)
 		}
-		controller.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(5)}).
-			expect(t, 200, "configured")
+		for _, computer := range []daemonAccountFixture{controller, host} {
+			computer.uds(t, http.MethodPatch, contract.HostLimitsPath, contract.PatchHostLimitsRequest{AutomaticLimit: new(5)}).
+				expect(t, 200, "configured")
+		}
 
 		// AST-002: Auto considers live connectivity independently of a service warning.
 		remoteLoad.set(remoteHealthy)
@@ -795,6 +799,44 @@ func TestAutomaticSessionDelivery(t *testing.T) {
 		reply.expect(t, 503, "session_create_unconfirmed")
 		if sends.Load() != before+1 || !bytes.Contains(reply.body, []byte("sessions")) {
 			t.Fatalf("unkeyed sends = %d, reply = %s", sends.Load()-before, reply.body)
+		}
+	})
+	t.Run("Should offer a transport retry only for a supplied native tool call ID [IT-004]", func(t *testing.T) {
+		t.Parallel()
+		path := computerInvokePath(toolspkg.ToolIDSessionCreate)
+		lab := newMoveDaemonLab(t, t.TempDir(), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != path {
+					next.ServeHTTP(w, r)
+					return
+				}
+				// Lose the response only after the destination accepts the session.
+				rec := httptest.NewRecorder()
+				next.ServeHTTP(rec, r)
+				if rec.Code != http.StatusOK {
+					t.Errorf("native create on target returned %d: %s", rec.Code, rec.Body)
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+			})
+		}, placementLabOptions())
+		preferPlacementTarget(t, &lab)
+		name := readControllerComputer(t, lab.source, lab.targetID).Name
+		want := name + " did not confirm the new session. It can exist. Look at the sessions of " +
+			name + " before you try again."
+		input, err := json.Marshal(map[string]string{
+			"agent": computerFixtureAgent, "workspace": lab.sourceWorkspace, "computer": "auto",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"", "transport-call"} {
+			call := contract.ToolInvokeRequest{ToolCallID: id, Input: input}
+			reply := lab.source.uds(t, http.MethodPost, path, call)
+			reply.expect(t, http.StatusServiceUnavailable, "session_create_unconfirmed")
+			failure := authJSON[contract.ToolErrorResponse](t, reply).Error
+			if failure.Message != want || failure.Retryable != (id != "") {
+				t.Fatalf("tool call ID %q: message=%q retryable=%t", id, failure.Message, failure.Retryable)
+			}
 		}
 	})
 	t.Run("Should release the key after a definite local failure [IT-001]", func(t *testing.T) {

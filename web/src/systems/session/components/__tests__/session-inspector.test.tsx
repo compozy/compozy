@@ -959,10 +959,10 @@ describe("SessionInspector — origin", () => {
       />
     );
 
-    const row = screen.getByTestId("ledger-placement");
+    const row = screen.getByTestId("inspector-placement");
     expect(within(row).getByText("Runs here because")).toBeInTheDocument();
     expect(row).toHaveTextContent("office-mac was at its automatic limit (12 of 12 agents).");
-    expect(within(row).getByTestId("ledger-placement-details")).toHaveTextContent(
+    expect(within(row).getByTestId("inspector-placement-details")).toHaveTextContent(
       "Starting commit a1b2c3d · Could not update from origin."
     );
   });
@@ -997,7 +997,7 @@ describe("SessionInspector — origin", () => {
         />
       );
 
-      expect(screen.getByTestId("ledger-placement")).toHaveTextContent(expected);
+      expect(screen.getByTestId("inspector-placement")).toHaveTextContent(expected);
     }
   );
 

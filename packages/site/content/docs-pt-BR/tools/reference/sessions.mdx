@@ -246,7 +246,7 @@ Continue a user session with another agent, runtime, or declared route. The new 
 
 **Session Create**
 
-Create an unbound logical user session in the effective profile: the caller session&#39;s profile for agent calls, or the operator&#39;s resolved profile for operator calls. Select its runtime on the first prompt. Use computer=auto to select a computer with Load balancing. The result includes the placement reason. Repeat the same tool call within 10 minutes to get the same session. A restart on either computer ends this guarantee. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
+Create an unbound logical user session in the effective profile: the caller session&#39;s profile for agent calls, or the operator&#39;s resolved profile for operator calls. Select its runtime on the first prompt. Use computer=auto to select a computer with Load balancing. The result includes the placement reason. If the computer does not confirm creation, list its sessions first. Only a transport retry with the same tool call ID returns the same session within 10 minutes. A restart on either computer ends this guarantee. Returns the compact result; pass result_view &#34;full&#34; for the complete record.
 
 - Risco · `mutating`
 - Aprovação · obrigatória

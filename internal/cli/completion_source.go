@@ -96,6 +96,10 @@ func (r *completionRuntime) ensureClient(ctx context.Context, cmd *cobra.Command
 	}
 	r.once.Do(func() {
 		deps := completionCommandDeps(ctx, r.deps, cmd)
+		if completionCommandPath(cmd) == "session new" {
+			r.client, _, r.err = sessionCreateClient(deps)
+			return
+		}
 		r.client, r.err = clientFromDeps(deps)
 	})
 	return r.client, r.err

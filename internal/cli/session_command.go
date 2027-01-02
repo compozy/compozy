@@ -9,7 +9,6 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 	}
 
 	cmd.AddCommand(
-		newSessionCreateCommand(deps),
 		newSessionListCommand(deps),
 		newSessionMessagesCommand(deps),
 		newSessionSubagentsCommand(deps),
@@ -69,6 +68,8 @@ func newSessionCommand(deps commandDeps) *cobra.Command {
 		newSessionGoalCommand(deps),
 	)
 	configureSessionProfileCommands(cmd, deps)
+	// Session creation selects the controller or a named computer before it resolves the profile.
+	cmd.AddCommand(newSessionCreateCommand(deps))
 	// A managed prompt resolves the caller profile on the source computer.
 	cmd.AddCommand(newSessionPromptCommand(deps))
 	// Continue and fork are not profile-scoped reads (the new session inherits the

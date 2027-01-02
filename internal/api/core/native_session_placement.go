@@ -2,10 +2,10 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/gin-gonic/gin"
 )
 
@@ -81,6 +82,11 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 	request contract.CreateSessionRequest, profile string, reach func(remoteproto.ComputerID) bool,
 	send func(remoteproto.ComputerID, *contract.CreateSessionRequest) (toolspkg.ToolResult, error),
 ) (toolspkg.ToolResult, error) {
+	// A generated ID protects the send, but the transport cannot reproduce it.
+	suppliedID := strings.TrimSpace(request.IdempotencyKey) != ""
+	if !suppliedID {
+		request.IdempotencyKey = rand.Text()
+	}
 	key := nativeCreateKey(scope, request.IdempotencyKey)
 	var result toolspkg.ToolResult
 	var failure error
@@ -125,17 +131,15 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 			if !remote {
 				return placementAttempt{}
 			}
-			message := fmt.Sprintf(
-				"Could not confirm session creation on %s. Repeat the same tool call.",
-				d.Chosen.Name,
-			)
+			message := uilocale.English.Format("native_placement_unconfirmed_without_key",
+				map[string]string{"computer": d.Chosen.Name})
 			uncertain := nativePlacementError(
 				"session_create_unconfirmed",
 				message,
 				http.StatusServiceUnavailable,
 				failure,
 			)
-			uncertain.Retryable = true
+			uncertain.Retryable = suppliedID
 			failure = uncertain
 			return placementAttempt{outcome: placementUnconfirmed}
 		})
