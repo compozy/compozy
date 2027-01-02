@@ -1,14 +1,8 @@
-import {
-  apiErrorCode,
-  clientID,
-  computerApiBaseUrl,
-  daemonFetch,
-  type ComputerId,
-} from "@/lib/api-client";
+import { apiClientFor, apiErrorCode, type ComputerId } from "@/lib/api-client";
 
 import { sessionWorkspacePath } from "./session-workspace-path";
 
-export interface NoticeSeenRequest {
+export interface NoticeSeenReceipt {
   workspaceId: string;
   sessionId: string;
   noticeId: string;
@@ -20,10 +14,11 @@ export type NoticeSeenResult = "sent" | "refused" | "unsupported";
 
 const NO_ROUTE_CODES = new Set(["route_not_found", "route_not_remote"]);
 
-async function takesNoReceipt(response: Response): Promise<boolean> {
-  if (response.status === 403 || response.status === 405 || response.status === 501) return true;
-  if (response.status !== 404) return false;
-  const code = apiErrorCode(await response.json().catch(() => undefined));
+function takesNoReceipt(status: number, error: unknown): boolean {
+  // Only the person at the computer can send a receipt, so a remote desktop gets 403 each time.
+  if (status === 403 || status === 405 || status === 501) return true;
+  if (status !== 404) return false;
+  const code = apiErrorCode(error);
   return !code || NO_ROUTE_CODES.has(code);
 }
 
@@ -33,21 +28,16 @@ export async function markSessionNoticeSeen({
   sessionId,
   noticeId,
   computerId,
-}: NoticeSeenRequest): Promise<NoticeSeenResult> {
-  const workspace = encodeURIComponent(sessionWorkspacePath(workspaceId));
-  const session = encodeURIComponent(sessionId);
-  const path = `/api/workspaces/${workspace}/sessions/${session}/notices/seen`;
-  const response = await daemonFetch(
-    new Request(`${computerApiBaseUrl(computerId)}${path}`, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-Compozy-Client-ID": clientID,
+}: NoticeSeenReceipt): Promise<NoticeSeenResult> {
+  const { error, response } = await apiClientFor(computerId).POST(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen",
+    {
+      body: { notice_id: noticeId },
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: sessionId },
       },
-      body: JSON.stringify({ notice_id: noticeId }),
-    })
+    }
   );
   if (response.ok) return "sent";
-  return (await takesNoReceipt(response)) ? "unsupported" : "refused";
+  return takesNoReceipt(response.status, error) ? "unsupported" : "refused";
 }

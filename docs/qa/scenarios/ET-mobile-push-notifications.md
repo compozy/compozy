@@ -266,3 +266,33 @@ install the last store build on a third phone, or do them before you update one 
 
 QA impact 2027-01-01: added with the switch, the channel and the tap of the agent notices. Not walked.
 It needs a new native build on both systems, because the texts and the channel are in native code.
+
+## Agent notices that the person saw on the desktop
+
+Use an always-on agent of the default profile and a phone with **Agent notices** on. Start quiet hours
+on the computer before each step. The alert then waits, and you can see if it stops. End the quiet
+hours to check the phone.
+
+1. Open the conversation of the agent. Let a schedule send a report. Keep the report visible and click
+   in the same window. The phone gets no alert for that report.
+2. Let the schedule send another report. Do not touch the computer. The phone gets one alert, although
+   the conversation stayed open.
+3. Put another application in front before the next report. Return to CompozyOS with the keyboard and do
+   nothing more. The phone gets the alert. Repeat, and press Page Down after the return: no alert.
+4. Open the conversation in a tab, go to another tab, and let a report arrive. Return to the first tab.
+   The new report does not count until you click, type or turn the wheel.
+5. Scroll away from the newest report and let another one arrive below the screen. Type in the composer.
+   The phone gets the alert, because the report was not visible.
+6. Put the conversation beside a terminal in a split. Let a report arrive and type only in the terminal.
+   The phone gets the alert.
+7. Let two revisions of one day card arrive. Click on the card after the first one only. The phone gets
+   one alert, for the second revision. Repeat with the block **Today** of the panel: the result is the same.
+8. Work in another session and let the agent call `compozy__notify`. Click while its toast is visible.
+   The phone gets no alert for that notice. Repeat and wait until the toast goes away: the alert arrives.
+9. Look at the network requests of the browser. Each notice ID has at most one request to
+   `notices/seen`. A reload sends no request for a report that is older than two days.
+10. Open the same agent from a desktop on another computer, and from one that still has the release
+    before this route. Click on two new reports. No error shows, and only the first report sends a
+    request.
+
+QA impact 2027-01-01: added with the detection of seen notices in the web app. Not walked.
