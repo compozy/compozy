@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	restartContinueAction = "continue"
 	restartDispatchFailed = "continuation_failed"
 	restartRetrySeparator = ":retry:"
 )
@@ -30,7 +31,7 @@ func restartMessageSource(message string) (string, bool) {
 }
 
 func restartDispatchTurn(turn, failedInput string) string {
-	action := "continue"
+	action := restartContinueAction
 	if failedInput != "" {
 		action += ":" + failedInput
 	}
