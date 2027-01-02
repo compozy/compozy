@@ -173,6 +173,12 @@ func (s *subagentService) removeSubagent(
 				}
 				continue
 			}
+			if d, ok := s.remote.(RemoteReturns); ok && current.RemoteJSON != "" {
+				if err := d.DeleteReturn(ctx, &current); err != nil {
+					unlock()
+					return nil, nil, err
+				}
+			}
 			err = s.store.DeleteSubagent(ctx, target.workspace, target.id)
 			if err != nil {
 				unlock()

@@ -87,7 +87,7 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		if !browser {
 			if handlers.delegationPeer != nil {
 				peer := operator.group("/remote/delegations", remoteproto.ScopeSessions)
-				for _, operation := range []string{"admit", "prepare", "payload", "start", "follow", "cancel"} {
+				for _, operation := range []string{"admit", "prepare", "payload", "start", "follow", "cancel", "export", "close"} {
 					peer.POST("/"+operation, RequireScope(remoteproto.ScopeFilesW), gin.WrapH(handlers.delegationPeer))
 				}
 			}

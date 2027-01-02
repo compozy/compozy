@@ -150,6 +150,7 @@ func (s *Source) Begin(
 	if err != nil {
 		return store.SessionSubagent{}, false, err
 	}
+	row.FileReturnJSON = ""
 	if err := place(row, &fixed, &d); err != nil {
 		return store.SessionSubagent{}, false, err
 	}

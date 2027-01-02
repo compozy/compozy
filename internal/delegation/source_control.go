@@ -88,6 +88,11 @@ func (s *Source) sendCancel(ctx context.Context, e *sendEntry) error {
 		if answer.State == nil || answer.State.ID != next.DelegationID || !stopped(answer.State) {
 			return computers.ErrRequestFailed
 		}
+		if next.Attached == 0 && answer.State.Phase == settled {
+			if err := s.sendClose(ctx, e, []string{factsPart, bundlePart, filesPart}); err != nil {
+				return err
+			}
+		}
 		if next.Attached == 1 {
 			if answer.State.Phase == settled {
 				return s.apply(ctx, e, answer.State)

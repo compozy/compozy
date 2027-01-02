@@ -492,3 +492,61 @@ func (l *peerLink) confirmChild(
 		t.Fatalf("confirmed child: %+v %v", replay, err)
 	}
 }
+
+const replyOperation = "delegation-export-reply"
+
+func (l *peerLink) SignExport(
+	_ context.Context,
+	id remoteproto.ComputerID,
+	request string,
+	raw []byte,
+) (string, remoteproto.DeviceID, error) {
+	token, err := remoteproto.SignDelegation(
+		l.key,
+		remoteproto.AgentCallProof{
+			Protocol:         remoteproto.DelegationProtocol,
+			AccountID:        "account",
+			DeviceID:         "device",
+			SourceComputerID: l.ID(),
+			TargetComputerID: id,
+			ID:               rand.Text(),
+			IssuedAt:         time.Now().Unix(),
+			CallDigest:       remoteproto.AgentCallDigest(replyOperation, []byte(request), raw),
+		},
+	)
+	return token, "device", err
+}
+
+func (l *peerLink) VerifyExport(
+	_ context.Context,
+	id remoteproto.ComputerID,
+	device remoteproto.DeviceID,
+	request, token string,
+	raw []byte,
+) error {
+	parsed, err := remoteproto.ParseDelegation(
+		token,
+		remoteproto.AgentCallBinding{
+			AccountID:        "account",
+			DeviceID:         device,
+			TargetComputerID: "source",
+			CallDigest:       remoteproto.AgentCallDigest(replyOperation, []byte(request), raw),
+		},
+		time.Now(),
+	)
+	if err != nil {
+		return err
+	}
+	key, err := remoteproto.NewPublicJWK(l.key.Public())
+	if err != nil {
+		return err
+	}
+	proof, err := parsed.Verify(key, time.Now())
+	if err != nil {
+		return err
+	}
+	if proof.SourceComputerID != id {
+		return remotehost.ErrCallerInvalid
+	}
+	return nil
+}

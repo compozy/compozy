@@ -26,6 +26,9 @@ type RemoteTarget struct {
 }
 
 type RemoteRoster interface {
+	PublishRemotePart(context.Context, string, func() error) error
+	RemoteUpdated(context.Context, *store.SessionSubagent)
+	RemoteResultLimit(context.Context, string) (int, error)
 	ReleaseRemoteInput(context.Context, *store.SourceDelegation, string, string) (bool, error)
 	BindRemote(RemoteDelegator)
 	RemoteChanged(context.Context, *store.SessionSubagent)

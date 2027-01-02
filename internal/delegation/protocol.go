@@ -128,6 +128,8 @@ type Part struct {
 	Size         int64
 }
 type Call struct {
+	Export    string
+	Received  []string
 	ID        string
 	Admission *Admission
 	Grant     *Grant
@@ -141,6 +143,9 @@ type State struct {
 	AbsentSkills, AbsentMCPServers                               []string
 }
 type Answer struct {
+	Part          *Part
+	path, body    string
+	Limit         int64
 	Prepared      *worktree.SubagentPreparation
 	State         *State
 	Changes       []State

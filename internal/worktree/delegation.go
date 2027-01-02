@@ -119,3 +119,39 @@ func delegationSetupAllowed(ctx context.Context, command string) bool {
 	opts, ok := ctx.Value(delegationSetupKey{}).(delegationSetup)
 	return !ok || opts.fullAccess || strings.TrimSpace(command) == ""
 }
+
+// ReadReturnedPack uses only the source's request to authorize paths. A changed input must match an exact name.
+func (s *Service) ReadReturnedPack(ctx context.Context, in io.Reader, root string, input, output *FilePack) error {
+	if err := AuthorizeReturnedPack(input, output); err != nil {
+		return err
+	}
+	names := make([]string, len(output.Files))
+	for i, file := range output.Files {
+		names[i] = file.Path
+	}
+	ignored, err := s.ignoredAt(ctx, root, input.Commit, names)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if !ignored[name] {
+			return fileDenied(name, packNotIgnored)
+		}
+	}
+	return ReadPack(ctx, in, output)
+}
+
+func AuthorizeReturnedPack(input, output *FilePack) error {
+	if output.Commit != input.Commit {
+		return ErrRefInvalid
+	}
+	output.Listed = input.ReturnFiles
+	output.returnedInputs = make(map[string]string, len(input.Files))
+	for _, entry := range input.Files {
+		output.returnedInputs[entry.Path] = entry.Digest
+	}
+	if _, err := PackSize(output); err != nil {
+		return err
+	}
+	return nil
+}

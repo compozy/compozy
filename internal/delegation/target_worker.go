@@ -19,7 +19,11 @@ type Child struct {
 	Source, ComputerName, SessionID, MessageID, WorkspaceID, ProfileID, WorktreeID string
 	Admission                                                                      *Admission
 }
-type Result struct{ Status, Text, Error, WaitingFor string }
+type Result struct {
+	Status, Text, Error, WaitingFor string
+	Output                          *output
+	Truncated                       bool
+}
 type Children interface {
 	Create(context.Context, *Child) error
 	Prompt(context.Context, *Child) error
@@ -309,6 +313,12 @@ func (t *Target) observe(ctx context.Context, e *entry) error {
 func (t *Target) freeze(ctx context.Context, e *entry, result Result) error {
 	if e.row.ResultJson != "" {
 		return nil
+	}
+	if e.progress.Child && e.progress.Path != "" && t.Trees != nil {
+		result.Output = t.capture(ctx, e)
+	}
+	if len(result.Text) > maxFacts/8 {
+		result.Text, result.Truncated = session.LimitSubagentResult(result.Text, maxFacts/8)
 	}
 	raw, err := encode(&result)
 	if err != nil {

@@ -49,8 +49,13 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 		Home:        d.homePaths.HomeDir,
 		BundleLimit: move.MaxBundleBytes,
 		Now:         d.now,
-		Client:      &delegation.Client{Links: links, Host: host, Timeout: move.PhaseTimeout},
-		Reach:       delegationReach(handlers.WorkspaceAccess),
+		Client: &delegation.Client{
+			BundleLimit: move.MaxBundleBytes,
+			Links:       links,
+			Host:        host,
+			Timeout:     move.PhaseTimeout,
+		},
+		Reach: delegationReach(handlers.WorkspaceAccess),
 	}
 	roster.BindRemote(source)
 	if err := source.Recover(ctx, state.logger); err != nil {

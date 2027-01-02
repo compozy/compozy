@@ -42,6 +42,7 @@ type CollectInput struct {
 }
 
 type FilePack struct {
+	returnedInputs map[string]string
 	Commit         string       `json:"commit"`
 	Requested      bool         `json:"requested,omitempty"`
 	Path           string       `json:"path"`
@@ -357,6 +358,9 @@ func (s *Service) PackFiles(ctx context.Context, in PackInput) (FilePack, error)
 }
 
 func (p *FilePack) includes(name string) bool {
+	if _, ok := p.returnedInputs[name]; ok {
+		return true
+	}
 	for _, listed := range p.Listed {
 		if strings.HasPrefix(strings.ToLower(name)+"/", strings.ToLower(listed)+"/") {
 			return true
@@ -423,6 +427,8 @@ func (s *Service) CollectFiles(ctx context.Context, in CollectInput) (FilePack, 
 	if err := sel.save(ctx, &pack, unchanged); err != nil {
 		return FilePack{}, sel.skipped, err
 	}
+	pack.Listed = in.Input.ReturnFiles
+	pack.returnedInputs = unchanged
 	return pack, sel.skipped, nil
 }
 

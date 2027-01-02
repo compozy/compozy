@@ -560,3 +560,47 @@ func TestTargetRetention(t *testing.T) {
 		t.Fatalf("lost cleanup owner: %v", err)
 	}
 }
+
+func TestTargetReturn(t *testing.T) {
+	t.Parallel()
+	target, caller, call := testTarget(t)
+	e := preparedEntry(t, target, caller, call)
+	ctx := t.Context()
+	if err := target.freeze(ctx, e, Result{Text: "answer", Status: store.SubagentStatusCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	call.Export = factsPart
+	first, err := target.Handle(ctx, caller, exportOp, call, nil)
+	if err != nil || first.Part == nil || first.Part.Digest != digest([]byte(first.body)) {
+		t.Fatalf("facts: %+v %v", first, err)
+	}
+	dir := filepath.Join(target.directory(e), outputDir)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{bundlePart, filesPart} {
+		if err := os.WriteFile(filepath.Join(dir, part), []byte("snapshot"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call.Received = []string{factsPart, bundlePart}
+	for range 2 {
+		if _, err := target.Handle(ctx, caller, closeOp, call, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, bundlePart)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("received bundle: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filesPart)); err != nil {
+		t.Fatal(err)
+	}
+	again, err := target.Handle(ctx, caller, exportOp, call, nil)
+	if err != nil || again.body != first.body {
+		t.Fatalf("changed facts: %v", err)
+	}
+	caller.ComputerID = "unrelated"
+	if _, err := target.Handle(ctx, caller, exportOp, call, nil); !errors.Is(err, store.ErrDelegationNotFound) {
+		t.Fatalf("other owner: %v", err)
+	}
+}
