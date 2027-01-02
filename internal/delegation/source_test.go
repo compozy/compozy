@@ -161,6 +161,7 @@ func TestSourceDispatch(t *testing.T) {
 	})
 	t.Run("Should preserve remote failure details at each step", sourceFailureDetails)
 	t.Run("Should retry a named transfer when the directory is unavailable", retryNamedTransfer)
+	t.Run("Should keep a lost connection offline after an earlier part arrives", lostTransferConnection)
 	t.Run("Should keep provider text separate from a remote failure", sourceFailureReceipt)
 	t.Run("Should retry locally with reduced access when reach changes before start (UT-050)", retryReach)
 	t.Run("Should fail a named choice or invalid parent without another choice (UT-022)", rejectInvalidAuthority)
@@ -1452,6 +1453,52 @@ func retryNamedTransfer(t *testing.T) {
 	var f RemoteFacts
 	if err != nil || r.Status != store.SubagentStatusRunning || decode(r.RemoteJSON, &f) != nil || f.Failure != nil {
 		t.Fatal(r, err)
+	}
+}
+
+func lostTransferConnection(t *testing.T) {
+	t.Parallel()
+	s, db, _ := retrySource(t, Named, "target")
+	lost := errPeerUnavailable
+	s.Client = sendFunc(func(_ context.Context, _, op string, c *Call, _ string) (Answer, error) {
+		switch {
+		case op == prepare:
+			return Answer{Prepared: &worktree.SubagentPreparation{}}, nil
+		case op == payload && c.Part.Kind == filesPart:
+			return Answer{}, lost
+		case op == cancelOp:
+			return Answer{State: &State{ID: c.ID, Phase: closed}}, nil
+		default:
+			return Answer{State: &State{ID: c.ID}}, nil
+		}
+	})
+	ctx := t.Context()
+	if err := s.Dispatch(ctx, "sub"); !errors.Is(err, computers.ErrRequestFailed) {
+		t.Fatal(err)
+	}
+	row, err := db.SourceDelegation(ctx, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := loadSend(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The bundle arrives before the connection ends.
+	e.transfer.Bundle.SHA256 = "bundle"
+	next := e.row
+	if err := s.save(ctx, e, &next, nil); err != nil {
+		t.Fatal(err)
+	}
+	lost = computers.ErrOffline
+	if err := s.Dispatch(ctx, "sub"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := db.GetSubagentByID(ctx, "sub")
+	var f RemoteFacts
+	if err != nil || r.Status != store.SubagentStatusFailed || decode(r.RemoteJSON, &f) != nil ||
+		f.Failure == nil || f.Failure.Code != transferFailed || f.Connection != offline {
+		t.Fatalf("lost transfer: %+v %+v %v", r, f, err)
 	}
 }
 

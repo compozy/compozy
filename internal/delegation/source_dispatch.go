@@ -185,6 +185,9 @@ func (s *Source) transferAndCommit(ctx context.Context, e *sendEntry) error {
 		if r, ok := errors.AsType[*Refusal](err); ok {
 			e.contact = timestamp(s.Now())
 			reason = failure{code: r.Code, name: r.Name}
+		} else {
+			// An earlier part does not prove that the computer is still connected.
+			e.contact = ""
 		}
 		if large, ok := errors.AsType[*worktree.ErrCodeTooLarge](err); ok {
 			reason = failure{code: tooLarge, large: large}
