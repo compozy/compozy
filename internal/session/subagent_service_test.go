@@ -2205,6 +2205,10 @@ func (h *profileMoveHarness) createRemoteSubagentRoot(t *testing.T) (string, sto
 			Kind:          store.LineageKindSpawn,
 			SpawnRole:     store.SubagentSpawnRole,
 			SpawnDepth:    1,
+			// A grant never limits the folders of its child, so the worktree is the only boundary.
+			PermissionPolicy: store.FreezePermissionPolicy(store.SessionPermissionPolicy{
+				WorkspacePathsMode: store.PermissionInherit,
+			}),
 		},
 	})
 	if err != nil {
