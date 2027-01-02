@@ -32,7 +32,15 @@ Com uma instância ativa, o modelo em segundo plano pode sugerir pares de notas 
 Ele envia somente IDs. O daemon verifica os fatos antes de juntar as notas.
 Defina `agents.always_on.memory_tidy` como `false` para desativar essa comparação.
 
-Consulte as últimas 200 alterações. Substitua `chg_55` pelo ID da alteração que quer desfazer.
+No aplicativo web, abra **Memória** e veja **Mudanças**. Cada mudança mostra o autor, o horário e somente as linhas alteradas.
+
+1. Selecione **Desfazer** na mudança. As notas posteriores ficam como estão.
+2. Se uma mudança não tiver **Desfazer**, leia o motivo abaixo dela.
+3. Para voltar a um arquivo completo, use **Versões anteriores**. Isso também remove as notas que vieram depois.
+
+Uma nota unida mostra quantas fontes tem, por exemplo **2 fontes**. Abra a lista para chegar a cada mensagem original.
+
+No terminal, consulte as últimas 200 alterações. Substitua `chg_55` pelo ID da alteração que quer desfazer.
 
 ```bash
 compozy agent memory changes assistant --workspace site

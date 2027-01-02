@@ -468,17 +468,6 @@ export {
   type ToolCallRowView,
 } from "./lib/agent-check-in-tool-calls";
 export {
-  SNOOZE_LATER_TODAY_CUTOFF_HOUR,
-  SNOOZE_MAX_DAYS,
-  buildProposalSnoozePresets,
-  formatSnoozedUntilLabel,
-  isLaterTodayAvailable,
-  maxSnoozeUntil,
-  validateCustomSnoozeUntil,
-  type ProposalSnoozePreset,
-  type ProposalSnoozePresetId,
-} from "./lib/proposal-snooze";
-export {
   markAgentInstanceSeen,
   runAgentInstanceCheck,
   unarchiveAgentInstance,

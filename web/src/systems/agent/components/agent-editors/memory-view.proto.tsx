@@ -13,6 +13,9 @@ export const meta = definePrototype({
     { id: "archive", label: "Archived notes" },
     { id: "empty-archive", label: "Empty archive" },
     { id: "index", label: "Search index unavailable" },
+    { id: "no-changes", label: "No recorded changes" },
+    { id: "changes-loading", label: "Changes loading" },
+    { id: "changes-failed", label: "Changes failed to load" },
   ],
 });
 

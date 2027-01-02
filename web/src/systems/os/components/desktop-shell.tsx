@@ -465,34 +465,7 @@ function DesktopShellScopedBody({
       <FocusedWindowScope>
         <DesktopWorktreeDialogs model={model} worktreeDialogs={worktreeDialogs} />
       </FocusedWindowScope>
-      <DesktopAgentCreateHost
-        instanceCapacity={model.agentCreate.instanceCapacity}
-        draft={model.agentCreate.draft}
-        duplicateSourceName={model.agentCreate.duplicateSourceName}
-        entrySeed={model.agentCreate.entrySeed}
-        hasActiveWorkspace={model.agentCreate.hasActiveWorkspace}
-        isSubmitting={model.agentCreate.isSubmitting}
-        looksInUse={model.agentCreate.looksInUse}
-        modelCatalogError={model.agentCreate.modelCatalogError}
-        modelCatalogLoading={model.agentCreate.modelCatalogLoading}
-        modelCatalogRefreshing={model.agentCreate.modelCatalogRefreshing}
-        onDraftChange={model.agentCreate.onDraftChange}
-        onOpenChange={model.agentCreate.onOpenChange}
-        onOpenCreatedAgent={model.agentCreate.onOpenCreatedAgent}
-        onOpenProviderSettings={model.agentCreate.onOpenProviderSettings}
-        onRefreshCatalog={model.agentCreate.onRefreshCatalog}
-        onSubmit={model.agentCreate.onSubmit}
-        open={model.agentCreate.open}
-        providerOptions={model.agentCreate.providerOptions}
-        providersError={model.agentCreate.providersError}
-        providersLoading={model.agentCreate.providersLoading}
-        runtimeModels={model.agentCreate.runtimeModels}
-        startFailure={model.agentCreate.startFailure}
-        submitError={model.agentCreate.submitError}
-        takenNames={model.agentCreate.takenNames}
-        workspaceName={model.agentCreate.workspaceName}
-        workspaces={model.agentCreate.workspaces}
-      />
+      <DesktopAgentCreateHost {...model.agentCreate} />
       {/* Shell-level profile dialogs let command-palette flows work with Settings closed. */}
       <ProfileLifecycleHost {...profileLifecycleActions} />
     </div>
