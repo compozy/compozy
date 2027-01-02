@@ -10,6 +10,69 @@ import (
 	"strings"
 )
 
+// ClearSessionConversationParams carries the path, query, and header parameters.
+type ClearSessionConversationParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ClearSessionConversation Clear conversation history and restart the session context
+func (c *Client) ClearSessionConversation(ctx context.Context, params ClearSessionConversationParams) (*SessionResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clear"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ClearSessionInputsParams carries the path, query, and header parameters.
+type ClearSessionInputsParams struct {
+	WorkspaceID       string  `url:"workspace_id"`
+	SessionID         string  `url:"session_id"`
+	ExpectedQueuedIds *string `url:"expected_queued_ids"`
+	Profile           *string `url:"profile"`
+}
+
+// ClearSessionInputs Clear queued input with attributed per-entry traces
+func (c *Client) ClearSessionInputs(ctx context.Context, params ClearSessionInputsParams) (*SessionInputClearResponse, error) {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.ExpectedQueuedIds != nil {
+		query.Set("expected_queued_ids", *params.ExpectedQueuedIds)
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out SessionInputClearResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ClearSessionParentParams carries the path, query, and header parameters.
+type ClearSessionParentParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
 // ClearSessionParent Make an adopted child session top-level, or take over a stopped spawned worker
 func (c *Client) ClearSessionParent(ctx context.Context, params ClearSessionParentParams) (*SessionResponse, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/parent"
@@ -173,15 +236,18 @@ func (c *Client) CompleteOnboarding(ctx context.Context) (*OnboardingStatusRespo
 
 // CompletePeerAgentInstanceMoveParams carries the path, query, and header parameters.
 type CompletePeerAgentInstanceMoveParams struct {
-	ID string `url:"id"`
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
 }
 
 // CompletePeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
 func (c *Client) CompletePeerAgentInstanceMove(ctx context.Context, params CompletePeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
 	path := "/api/agent-instance-moves/peer/{id}/complete"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
 	var out AgentInstanceMoveReply
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -381,61 +447,4 @@ func (c *Client) CreateAutomationJob(ctx context.Context, params CreateAutomatio
 		return nil, err
 	}
 	return &out, nil
-}
-
-// CreateAutomationTriggerParams carries the path, query, and header parameters.
-type CreateAutomationTriggerParams struct {
-	Profile *string `url:"profile"`
-}
-
-// CreateAutomationTrigger Create an automation trigger
-func (c *Client) CreateAutomationTrigger(ctx context.Context, params CreateAutomationTriggerParams, body CreateTriggerRequest) (*TriggerResponse, error) {
-	path := "/api/automation/triggers"
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out TriggerResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateCredentialChallenge Start device registration
-func (c *Client) CreateCredentialChallenge(ctx context.Context, body CredentialChallengeRequest) (*CredentialChallengeResponse, error) {
-	path := "/api/credentials/approvers/challenges"
-	var out CredentialChallengeResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateCredentialRequestParams carries the path, query, and header parameters.
-type CreateCredentialRequestParams struct {
-	WorkspaceID string `url:"workspace_id"`
-	ID          string `url:"id"`
-}
-
-// CreateCredentialRequest Request access for a session
-func (c *Client) CreateCredentialRequest(ctx context.Context, params CreateCredentialRequestParams, body CreateCredentialRequest) (*CreateCredentialResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{id}/credential-requests"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	var out CreateCredentialResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// CreateFilePreviewParams carries the path, query, and header parameters.
-type CreateFilePreviewParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
 }

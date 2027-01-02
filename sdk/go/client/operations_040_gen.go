@@ -398,15 +398,18 @@ func (c *Client) PauseScheduler(ctx context.Context, body SchedulerPauseRequest)
 
 // PayloadPeerAgentInstanceMoveParams carries the path, query, and header parameters.
 type PayloadPeerAgentInstanceMoveParams struct {
-	ID string `url:"id"`
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
 }
 
 // PayloadPeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
-func (c *Client) PayloadPeerAgentInstanceMove(ctx context.Context, params PayloadPeerAgentInstanceMoveParams, body binaryResponse) (*AgentInstanceMoveReply, error) {
+func (c *Client) PayloadPeerAgentInstanceMove(ctx context.Context, params PayloadPeerAgentInstanceMoveParams, body []uint8) (*AgentInstanceMoveReply, error) {
 	path := "/api/agent-instance-moves/peer/{id}/payload"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
 	var out AgentInstanceMoveReply
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "application/octet-stream", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "application/octet-stream", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

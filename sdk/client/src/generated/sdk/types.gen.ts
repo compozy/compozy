@@ -20786,6 +20786,12 @@ export type AbortPeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -20857,6 +20863,12 @@ export type ActivatePeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -20928,6 +20940,12 @@ export type AdmitPeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -20999,6 +21017,12 @@ export type CompletePeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -21070,6 +21094,12 @@ export type DecidePeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -21141,6 +21171,12 @@ export type InspectPeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -21212,6 +21248,12 @@ export type PayloadPeerAgentInstanceMoveData = {
    * Binary agent data for the signed preparation
    */
   body: Blob | File;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID
@@ -21283,6 +21325,12 @@ export type PreparePeerAgentInstanceMoveData = {
    * JSON request body
    */
   body: AgentInstanceMoveMessage;
+  headers: {
+    /**
+     * Agent move protocol version
+     */
+    "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+  };
   path: {
     /**
      * Agent move ID

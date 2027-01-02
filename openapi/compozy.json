@@ -73939,6 +73939,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -74085,6 +74097,18 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
               "type": "string"
             }
           }
@@ -74235,6 +74259,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -74381,6 +74417,18 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
               "type": "string"
             }
           }
@@ -74531,6 +74579,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -74677,6 +74737,18 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
               "type": "string"
             }
           }
@@ -74827,6 +74899,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -74974,6 +75058,18 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Agent move protocol version",
+            "in": "header",
+            "name": "X-Compozy-Agent-Move-Protocol",
+            "required": true,
+            "schema": {
+              "enum": [
+                "agent_instance_move/1"
+              ],
               "type": "string"
             }
           }

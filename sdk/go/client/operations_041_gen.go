@@ -188,15 +188,18 @@ func (c *Client) PreflightComputerMove(ctx context.Context, body StartComputerMo
 
 // PreparePeerAgentInstanceMoveParams carries the path, query, and header parameters.
 type PreparePeerAgentInstanceMoveParams struct {
-	ID string `url:"id"`
+	ID                        string `url:"id"`
+	XCompozyAgentMoveProtocol string `url:"X-Compozy-Agent-Move-Protocol"`
 }
 
 // PreparePeerAgentInstanceMove Exchange agent move data between linked computers Experimental: pin the exact SDK version.
 func (c *Client) PreparePeerAgentInstanceMove(ctx context.Context, params PreparePeerAgentInstanceMoveParams, body AgentInstanceMoveMessage) (*AgentInstanceMoveReply, error) {
 	path := "/api/agent-instance-moves/peer/{id}/prepare"
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
+	headers := http.Header{}
+	headers.Set("X-Compozy-Agent-Move-Protocol", params.XCompozyAgentMoveProtocol)
 	var out AgentInstanceMoveReply
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
+	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

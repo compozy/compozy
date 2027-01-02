@@ -10,6 +10,34 @@ import (
 	"strings"
 )
 
+// BrowserCatalogStream Stream browser catalog changes
+func (c *Client) BrowserCatalogStream(ctx context.Context, params BrowserCatalogStreamParams) (*Stream[BrowserCatalogPayload], error) {
+	path := "/api/browsers/catalog-stream"
+	query := url.Values{}
+	if params.WorkspaceID != nil {
+		query.Set("workspace_id", *params.WorkspaceID)
+	}
+	if params.AllWorkspaces != nil {
+		query.Set("all_workspaces", strconv.FormatBool(*params.AllWorkspaces))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[BrowserCatalogPayload](ctx, c, "GET", path, nil, nil, "browserCatalogStream")
+}
+
+// BrowserCloseParams carries the path, query, and header parameters.
+type BrowserCloseParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Life        *int    `url:"life"`
+	WindowClose *bool   `url:"window_close"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserClose Browser close
 func (c *Client) BrowserClose(ctx context.Context, params BrowserCloseParams) (*CloseResult, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}"
@@ -371,68 +399,5 @@ type BrowserJournalExportParams struct {
 	Cursor      *string `url:"cursor"`
 	Limit       *int    `url:"limit"`
 	Format      string  `url:"format"`
-	Profile     *string `url:"profile"`
-}
-
-// BrowserJournalExport Browser journal export
-func (c *Client) BrowserJournalExport(ctx context.Context, params BrowserJournalExportParams) (*[]byte, error) {
-	path := "/api/workspaces/{workspace_id}/browser-journal/export"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	query := url.Values{}
-	if params.Kind != nil {
-		query.Set("kind", *params.Kind)
-	}
-	if params.TabID != nil {
-		query.Set("tab_id", *params.TabID)
-	}
-	if params.SessionID != nil {
-		query.Set("session_id", *params.SessionID)
-	}
-	if params.Q != nil {
-		query.Set("q", *params.Q)
-	}
-	if params.Since != nil {
-		query.Set("since", *params.Since)
-	}
-	if params.Until != nil {
-		query.Set("until", *params.Until)
-	}
-	if params.ActorKind != nil {
-		query.Set("actor_kind", *params.ActorKind)
-	}
-	if params.Outcome != nil {
-		query.Set("outcome", *params.Outcome)
-	}
-	if params.Cursor != nil {
-		query.Set("cursor", *params.Cursor)
-	}
-	if params.Limit != nil {
-		query.Set("limit", strconv.Itoa(*params.Limit))
-	}
-	query.Set("format", params.Format)
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out []byte
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "application/zip"); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// BrowserJournalFacetsParams carries the path, query, and header parameters.
-type BrowserJournalFacetsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Kind        *string `url:"kind"`
-	TabID       *string `url:"tab_id"`
-	SessionID   *string `url:"session_id"`
-	Q           *string `url:"q"`
-	Since       *string `url:"since"`
-	Until       *string `url:"until"`
-	ActorKind   *string `url:"actor_kind"`
-	Outcome     *string `url:"outcome"`
 	Profile     *string `url:"profile"`
 }

@@ -34461,7 +34461,10 @@ export interface operations {
   abortPeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -34579,7 +34582,10 @@ export interface operations {
   activatePeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -34697,7 +34703,10 @@ export interface operations {
   admitPeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -34815,7 +34824,10 @@ export interface operations {
   completePeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -34933,7 +34945,10 @@ export interface operations {
   decidePeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -35051,7 +35066,10 @@ export interface operations {
   inspectPeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -35169,7 +35187,10 @@ export interface operations {
   payloadPeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
@@ -35287,7 +35308,10 @@ export interface operations {
   preparePeerAgentInstanceMove: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description Agent move protocol version */
+        "X-Compozy-Agent-Move-Protocol": "agent_instance_move/1";
+      };
       path: {
         /** @description Agent move ID */
         id: string;
