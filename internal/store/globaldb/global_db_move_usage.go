@@ -55,6 +55,9 @@ func applyMoveUsage(ctx context.Context, q *sqlcgen.Queries, profile, id string,
 	if err != nil {
 		return err
 	}
+	if u.Daily.Validate() != nil || u.Monthly.Validate() != nil {
+		return errDailyBudgetTotalsInvalid
+	}
 	daily, err := localDailyUsage(ctx, q, profile, id, u.Day)
 	if err != nil {
 		return err
@@ -77,31 +80,17 @@ func applyMoveUsage(ctx context.Context, q *sqlcgen.Queries, profile, id string,
 		if old.Generation >= generation {
 			continue
 		}
-		// The source total already includes all earlier trips. Subtract only this computer's receipts.
+		previous, err := decodeDailyUsage(old.TotalTokens, old.UsdTotal, old.HasUnpricedUsage, 0)
+		if err != nil {
+			return err
+		}
+		// A restored source can predate this computer's receipts and its last import.
 		row := sqlcgen.SaveCarriedUsageParams{
-			InstanceID:  id,
-			Period:      p.period,
-			PeriodKey:   p.key,
-			Generation:  generation,
-			TotalTokens: p.total.Tokens - p.local.Tokens,
+			InstanceID: id, Period: p.period, PeriodKey: p.key, Generation: generation,
+			TotalTokens: max(p.total.Tokens-p.local.Tokens, previous.Tokens, 0),
+			UsdTotal:    moveCarriedUSD(p.total.USD, p.local.USD, previous.USD),
 		}
-		if err := p.total.Validate(); err != nil || row.TotalTokens < 0 {
-			return errDailyBudgetTotalsInvalid
-		}
-		if p.total.USD != nil || p.local.USD != nil {
-			n := new(big.Rat)
-			if p.total.USD != nil {
-				n.Set(p.total.USD)
-			}
-			if p.local.USD != nil {
-				n.Sub(n, p.local.USD)
-			}
-			if n.Sign() < 0 {
-				return errDailyBudgetTotalsInvalid
-			}
-			row.UsdTotal = sql.NullString{String: n.RatString(), Valid: true}
-		}
-		if p.total.HasUnpricedUsage {
+		if p.total.HasUnpricedUsage || previous.HasUnpricedUsage {
 			row.HasUnpricedUsage = 1
 		}
 		if err := q.SaveCarriedUsage(ctx, row); err != nil {
@@ -109,4 +98,24 @@ func applyMoveUsage(ctx context.Context, q *sqlcgen.Queries, profile, id string,
 		}
 	}
 	return nil
+}
+
+func moveCarriedUSD(source, local, previous *big.Rat) sql.NullString {
+	if source == nil && local == nil && previous == nil {
+		return sql.NullString{}
+	}
+	carried := new(big.Rat)
+	if source != nil {
+		carried.Set(source)
+	}
+	if local != nil {
+		carried.Sub(carried, local)
+	}
+	if carried.Sign() < 0 {
+		carried.SetInt64(0)
+	}
+	if previous != nil && carried.Cmp(previous) < 0 {
+		carried.Set(previous)
+	}
+	return sql.NullString{String: carried.RatString(), Valid: true}
 }
