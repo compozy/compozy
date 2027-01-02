@@ -67,6 +67,47 @@ func (p *movePair) assertOwner(t *testing.T, want *moveHost) {
 // IT-017. Recovery must decide from the durable Cloud record, even if neither peer received the last reply.
 func TestMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse an older Cloud before the source freezes", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		p.oldCloud = true
+		_, err := p.source.Start(t.Context(), moveInput())
+		p.source.workers.Wait()
+		if Code(err) != Unsupported || p.source.row != nil || p.target.row != nil {
+			t.Fatal("the move started without Cloud support", err)
+		}
+		p.assertOwner(t, p.source)
+	})
+	t.Run("Should undo the freeze if Cloud loses the move routes before preparation", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		j := p.stopAt(t, Export)
+		p.oldCloud = true
+		if err := p.source.drive(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+		if p.source.row.Phase != Failed || p.source.row.Code != Unsupported || p.target.row != nil {
+			t.Fatal("the source sent a preparation after the downgrade")
+		}
+		p.assertOwner(t, p.source)
+	})
+	t.Run("Should wait for Cloud to return after a downgrade with a prepared target", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		j := p.stopAt(t, Reserve)
+		p.oldCloud = true
+		if err := p.source.drive(t.Context(), j); Code(err) != Unsupported {
+			t.Fatal(err)
+		}
+		p.source.recoverAtBoot(t)
+		p.assertOwner(t, nil)
+		p.oldCloud = false
+		p.source.recoverAtBoot(t)
+		if p.decision.State != remoteproto.AgentMoveReleased || p.target.mode != "" {
+			t.Fatal("the source did not cancel the preparation after recovery")
+		}
+		p.assertOwner(t, p.source)
+	})
 	for _, phase := range []string{Freeze, Export, Prepare, Reserve, Confirm, Archive, Activate, Complete, Completed} {
 		t.Run("Should recover both computers at "+phase, func(t *testing.T) {
 			t.Parallel()
@@ -159,6 +200,80 @@ func TestMoveRecovery(t *testing.T) {
 
 func TestMoveCancellation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should fence a lost import receipt even when the abort cannot reach the target", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		p.losePreparation = true
+		j, err := p.source.Start(t.Context(), moveInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.source.workers.Wait()
+		if p.target.row.Phase != Prepared || !p.source.row.CleanupPending ||
+			p.decision.State != remoteproto.AgentMoveReleased || p.source.row.Phase != Failed {
+			t.Fatal("the source resumed without a durable release for the unreachable import")
+		}
+		p.assertOwner(t, p.source)
+		p.source.linked = false
+		p.target.offline = false
+		p.restore = remoteproto.AgentMoveDecision{Generation: 2, OwnerGeneration: 2, State: remoteproto.AgentMoveActive}
+		if _, err := p.target.Restore(t.Context(), j.MoveID); Code(err) != Lost {
+			t.Fatal("the canceled preparation allowed a restore", err)
+		}
+		p.target.recoverAtBoot(t)
+		if p.target.mode != "" || p.target.row.Phase != Superseded {
+			t.Fatal("the target kept a released import")
+		}
+		p.source.linked = true
+		p.source.recoverAtBoot(t)
+		if p.source.row.CleanupPending {
+			t.Fatal("the source still waits for an abort after the target removed its import")
+		}
+		p.assertOwner(t, p.source)
+	})
+	t.Run("Should stop the source if restore wins after a lost import receipt", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		p.losePreparation = true
+		p.releaseErr = refuse(Unavailable)
+		j, err := p.source.Start(t.Context(), moveInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.source.workers.Wait()
+		p.assertOwner(t, nil)
+		p.source.linked = false
+		p.target.offline = false
+		p.restore = remoteproto.AgentMoveDecision{Generation: 2, OwnerGeneration: 2, State: remoteproto.AgentMoveActive}
+		if _, err := p.target.Restore(t.Context(), j.MoveID); err != nil {
+			t.Fatal(err)
+		}
+		p.source.recoverAtBoot(t)
+		if p.source.row.Phase != Superseded || p.source.mode != "archived" {
+			t.Fatal("the original source ignored the restore")
+		}
+		p.assertOwner(t, p.target)
+	})
+	t.Run("Should cancel when the target leaves before the first reservation", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		j := p.stopAt(t, Reserve)
+		p.target.linked, p.target.offline = false, true
+		if err := p.source.drive(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+		if p.source.row.Phase != Failed || p.source.row.Code != Unavailable ||
+			p.decision.State != remoteproto.AgentMoveReleased {
+			t.Fatal("removing the target prevented cancellation")
+		}
+		p.source.recoverAtBoot(t)
+		p.assertOwner(t, p.source)
+		p.target.offline = false
+		p.target.recoverAtBoot(t)
+		if p.target.mode != "" {
+			t.Fatal("the removed target kept its import")
+		}
+	})
 	for _, phase := range []string{Freeze, Export, Prepare, Reserve, Confirm} {
 		t.Run("Should cancel before the decision at "+phase, func(t *testing.T) {
 			t.Parallel()
@@ -182,6 +297,9 @@ func TestMoveCancellation(t *testing.T) {
 			t.Parallel()
 			p := newMovePair(t)
 			p.source.failAt = phase
+			if phase == Reserve {
+				p.releaseErr = refuse(Unavailable)
+			}
 			if _, err := p.source.Start(t.Context(), moveInput()); err != nil {
 				t.Fatal(err)
 			}
@@ -194,6 +312,7 @@ func TestMoveCancellation(t *testing.T) {
 				t.Fatal("a failed reservation did not release both computers")
 			}
 			p.source.failAt = ""
+			p.releaseErr = nil
 			p.source.recoverAtBoot(t)
 			if phase == Archive || phase == Complete {
 				p.assertOwner(t, p.target)
@@ -330,6 +449,52 @@ func TestMoveRestoration(t *testing.T) {
 
 func TestMoveInterruptedLocalCommit(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retry until the target installs the agent after the Cloud claim", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		j := p.stopAt(t, Activate)
+		p.target.failInstall = true
+		if err := p.source.drive(t.Context(), j); err != nil {
+			t.Fatal(err)
+		}
+		if p.decision.State != remoteproto.AgentMoveActive || p.target.mode != "arriving" ||
+			p.target.row.Phase != Activate {
+			t.Fatal("the installation did not fail after the Cloud claim")
+		}
+		p.assertOwner(t, nil)
+		if p.source.mode != "archived" || !p.source.row.CanRetry() || p.source.stops != 0 {
+			t.Fatal("the source reported completion before the local activation")
+		}
+		p.target.offline = true
+		p.source.recoverAtBoot(t)
+		if !p.source.row.CanRetry() || p.source.stops != 0 {
+			t.Fatal("the Cloud claim replaced the offline target's receipt")
+		}
+		p.target.offline, p.target.failInstall = false, false
+		retry, err := p.source.Start(t.Context(), moveInput())
+		if err != nil || retry.MoveID != j.MoveID {
+			t.Fatal("the source did not retry delivery", err)
+		}
+		p.source.workers.Wait()
+		p.assertOwner(t, p.target)
+		if p.source.row.Phase != Completed || p.source.row.CanRetry() || p.source.stops != 1 ||
+			p.target.row.Phase != Completed || p.target.checks != 1 {
+			t.Fatal("the target receipt did not complete the move exactly once")
+		}
+	})
+	t.Run("Should stop retrying an offline destination when a newer owner takes over", func(t *testing.T) {
+		t.Parallel()
+		p := newMovePair(t)
+		p.stopAt(t, Activate)
+		p.target.offline = true
+		p.decision.OwnerGeneration++
+		p.source.recoverAtBoot(t)
+		if p.source.row.Phase != Superseded || p.source.row.CanRetry() || p.source.stops != 1 ||
+			p.source.row.Generation != p.decision.OwnerGeneration {
+			t.Fatal("the source reported delivery to a superseded destination")
+		}
+		p.assertOwner(t, nil)
+	})
 	t.Run("Should retry a failed archive before a scheduled turn even when Cloud goes offline", func(t *testing.T) {
 		t.Parallel()
 		p := newMovePair(t)

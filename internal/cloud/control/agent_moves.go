@@ -117,10 +117,10 @@ func (c *agentMoveChange) apply(ctx context.Context, s *Service, action string) 
 	if err != nil {
 		return remoteproto.AgentMoveDecision{}, err
 	}
-	switch action {
-	case remoteproto.AgentMoveReserve:
-		move, err = c.reserve(ctx, s)
-	case remoteproto.AgentMoveRestore:
+	switch {
+	case action == remoteproto.AgentMoveReserve || action == remoteproto.AgentMoveRelease && move.MoveID == "":
+		move, err = c.allocate(ctx, s, action)
+	case action == remoteproto.AgentMoveRestore:
 		move, err = c.restore(ctx)
 	default:
 		if move.MoveID == "" {
@@ -134,7 +134,7 @@ func (c *agentMoveChange) apply(ctx context.Context, s *Service, action string) 
 	return move.Decision(c.owner.Generation), nil
 }
 
-func (c *agentMoveChange) reserve(ctx context.Context, s *Service) (store.AgentMove, error) {
+func (c *agentMoveChange) allocate(ctx context.Context, s *Service, action string) (store.AgentMove, error) {
 	target := c.input.TargetComputerID
 	if target == "" || target == c.caller.ID || c.input.OwnerGeneration < 1 {
 		return store.AgentMove{}, ErrInvalidInput
@@ -157,6 +157,10 @@ func (c *agentMoveChange) reserve(ctx context.Context, s *Service) (store.AgentM
 	if c.owner.State == remoteproto.AgentMoveConfirmed {
 		return store.AgentMove{}, errMoveInProgress
 	}
+	if action == remoteproto.AgentMoveRelease {
+		// Fence a signed preparation even if the target left before reservation.
+		return c.insert(ctx, remoteproto.AgentMoveReleased)
+	}
 	if _, err := ownedComputer(ctx, c.q, c.input.AccountID, target); err != nil {
 		return store.AgentMove{}, err
 	}
@@ -167,9 +171,14 @@ func (c *agentMoveChange) reserve(ctx context.Context, s *Service) (store.AgentM
 	if plan.Derive(subs, s.config.MonthlyPrice, s.config.AnnualPrice, s.config.Now()) != plan.Pro {
 		return store.AgentMove{}, errPlanRequired
 	}
+	return c.insert(ctx, remoteproto.AgentMoveReserved)
+}
+
+func (c *agentMoveChange) insert(ctx context.Context, state string) (store.AgentMove, error) {
 	return c.q.CreateAgentMove(ctx, c.input.AgentMoveRef, store.AgentMove{
-		Generation: c.latest.Generation + 1, MoveID: c.input.MoveID, Source: c.caller.ID, Target: target,
-		State: remoteproto.AgentMoveReserved,
+		Generation: c.latest.Generation + 1, MoveID: c.input.MoveID,
+		Source: c.caller.ID, Target: c.input.TargetComputerID,
+		State: state,
 	})
 }
 

@@ -93,6 +93,15 @@ func (h *agentMoveLab) unlink(t *testing.T, computer hostedComputer) {
 	}
 }
 
+func (h *agentMoveLab) relinkSource(t *testing.T) error {
+	t.Helper()
+	// Model a relink under the same account lock as an ordinary computer link.
+	_, err := h.f.conn.Exec(t.Context(), `WITH locked AS (SELECT id FROM accounts WHERE id=$1 FOR UPDATE)
+            UPDATE computers SET unlinked_at=NULL FROM locked WHERE computers.id=$2 AND account_id=locked.id`,
+		h.owner.account, string(h.a.id))
+	return err
+}
+
 func (h *agentMoveLab) restore(t *testing.T, computer hostedComputer, input remoteproto.AgentMoveRequest, want int64) {
 	t.Helper()
 	for range 2 {
@@ -125,7 +134,7 @@ func TestAgentMoveOwnership(t *testing.T) {
 		proof := moveProof(t, h.a, m, 2, remoteproto.AgentMoveConfirm)
 		_, err := h.client.ConfirmAgentMove(ctx, h.b.id, h.b.key, m.AgentMoveRef, proof)
 		expectHostedRefusal(t, err, http.StatusUnauthorized, "unauthorized")
-		_, err = h.client.ReleaseAgentMove(ctx, h.c.id, h.c.key, m.AgentMoveRef)
+		_, err = h.client.ReleaseAgentMove(ctx, h.c.id, h.c.key, m)
 		expectHostedRefusal(t, err, http.StatusUnauthorized, "unauthorized")
 		_, err = h.client.ConfirmAgentMove(ctx, h.a.id, h.a.key, m.AgentMoveRef, proof+"x")
 		expectHostedRefusal(t, err, http.StatusUnauthorized, "computer_proof_invalid")
@@ -144,7 +153,7 @@ func TestAgentMoveOwnership(t *testing.T) {
 		h.confirm(t, h.a, m, 2)
 		_, err = h.client.ActivateAgentMove(ctx, h.c.id, h.c.key, m.AgentMoveRef)
 		expectHostedRefusal(t, err, http.StatusUnauthorized, "unauthorized")
-		_, err = h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m.AgentMoveRef)
+		_, err = h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m)
 		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
 		h.unlink(t, h.a)
 		for range 2 {
@@ -182,7 +191,8 @@ func TestAgentMoveOwnership(t *testing.T) {
 		ca := h.request("ca", 3, h.a)
 		h.reserve(t, h.c, ca, 4)
 		for range 2 {
-			got, err := h.client.ReleaseAgentMove(ctx, h.c.id, h.c.key, ca.AgentMoveRef)
+			refOnly := remoteproto.AgentMoveRequest{AgentMoveRef: ca.AgentMoveRef}
+			got, err := h.client.ReleaseAgentMove(ctx, h.c.id, h.c.key, refOnly)
 			if err != nil || got.State != remoteproto.AgentMoveReleased || got.OwnerGeneration != 3 {
 				t.Fatalf("release = %+v, %v", got, err)
 			}
@@ -248,7 +258,7 @@ func TestAgentMoveRaces(t *testing.T) {
 		group.Go(
 			func() { _, failures[0] = h.client.ConfirmAgentMove(ctx, source.id, source.key, m.AgentMoveRef, proof) },
 		)
-		group.Go(func() { _, failures[1] = h.client.ReleaseAgentMove(ctx, source.id, source.key, m.AgentMoveRef) })
+		group.Go(func() { _, failures[1] = h.client.ReleaseAgentMove(ctx, source.id, source.key, m) })
 		group.Wait()
 		if failures[0] == nil {
 			expectHostedRefusal(t, failures[1], http.StatusConflict, remoteproto.AgentMoveSuperseded)
@@ -273,10 +283,7 @@ func TestAgentMoveRaces(t *testing.T) {
 		var group sync.WaitGroup
 		var restored, confirmed error
 		group.Go(func() { _, restored = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, m) })
-		// Model a relink under the same account lock as an ordinary computer link.
-		_, err := h.f.conn.Exec(ctx, `WITH locked AS (SELECT id FROM accounts WHERE id=$1 FOR UPDATE)
-            UPDATE computers SET unlinked_at=NULL FROM locked WHERE computers.id=$2 AND account_id=locked.id`,
-			h.owner.account, string(h.a.id))
+		err := h.relinkSource(t)
 		if err == nil {
 			_, confirmed = h.client.ConfirmAgentMove(ctx, h.a.id, h.a.key, m.AgentMoveRef, proof)
 		}
@@ -298,10 +305,82 @@ func TestAgentMoveRaces(t *testing.T) {
 			h.read(t, m.AgentMoveRef, remoteproto.AgentMoveConfirmed, 2)
 		}
 	})
+	t.Run("Should serialize a release before reservation with a restore on the target", func(t *testing.T) {
+		t.Parallel()
+		h := newAgentMoveLab(t)
+		ctx := t.Context()
+		m := h.request("prepare", 1, h.b)
+		prepared := m
+		prepared.SourceComputerID = h.a.id
+		prepared.Proof = moveProof(t, h.a, m, 2, remoteproto.AgentMovePrepare)
+		h.unlink(t, h.a)
+		var group sync.WaitGroup
+		var restored, released error
+		group.Go(func() { _, restored = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, prepared) })
+		err := h.relinkSource(t)
+		if err == nil {
+			_, released = h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m)
+		}
+		group.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if restored == nil {
+			expectHostedRefusal(t, released, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+			h.read(t, m.AgentMoveRef, remoteproto.AgentMoveActive, 2)
+			return
+		}
+		if released != nil {
+			t.Fatalf("both decisions failed: %v, %v", restored, released)
+		}
+		code := cloudclient.FailureCode(restored)
+		if code != remoteproto.AgentMoveInProgress && code != remoteproto.AgentMoveSuperseded {
+			t.Fatal(restored)
+		}
+		h.read(t, m.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+	})
 }
 
 func TestAgentMoveRecovery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject a late reserve and restore after release before reservation", func(t *testing.T) {
+		t.Parallel()
+		h := newAgentMoveLab(t)
+		ctx := t.Context()
+		m := h.request("prepare", 1, h.b)
+		for range 2 {
+			got, err := h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m)
+			if err != nil || got.State != remoteproto.AgentMoveReleased || got.Generation != 2 ||
+				got.OwnerGeneration != 1 {
+				t.Fatalf("release = %+v, %v", got, err)
+			}
+		}
+		_, err := h.client.ReserveAgentMove(ctx, h.a.id, h.a.key, m)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		other := h.request("other", 1, h.b)
+		_, err = h.client.ReleaseAgentMove(ctx, h.c.id, h.c.key, other)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		m.SourceComputerID = h.a.id
+		m.Proof = moveProof(t, h.a, m, 2, remoteproto.AgentMovePrepare)
+		h.unlink(t, h.a)
+		_, err = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, m)
+		expectHostedRefusal(t, err, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+		h.read(t, m.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+	})
+	t.Run("Should release an unlinked target without a reservation", func(t *testing.T) {
+		t.Parallel()
+		h := newAgentMoveLab(t)
+		ctx := t.Context()
+		m := h.request("removed", 1, h.b)
+		h.unlink(t, h.b)
+		_, err := h.client.ReserveAgentMove(ctx, h.a.id, h.a.key, m)
+		expectHostedRefusal(t, err, http.StatusForbidden, "computer_not_owned")
+		if _, err := h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m); err != nil {
+			t.Fatal(err)
+		}
+		h.read(t, m.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
+		h.reserve(t, h.a, h.request("ac", 1, h.c), 3)
+	})
 	t.Run("Should release a lost source reservation and restore its target on the first move", func(t *testing.T) {
 		t.Parallel()
 		h := newAgentMoveLab(t)
@@ -351,7 +430,7 @@ func TestAgentMoveRecovery(t *testing.T) {
 			if canceled {
 				other := h.request("other", 1, h.c)
 				h.reserve(t, h.a, other, 2)
-				if _, err := h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, other.AgentMoveRef); err != nil {
+				if _, err := h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, other); err != nil {
 					t.Fatal(err)
 				}
 				want++
