@@ -158,7 +158,7 @@ func nativeAgentInstanceViewFixtures(t *testing.T) []nativeResultViewFixture {
 				ToolID: id,
 				Name:   "optional fields absent",
 				Result: func(view toolspkg.ResultView) (toolspkg.ToolResult, error) {
-					return views.result(view, contract.AgentInstancePayload{ID: "inst-new"})
+					return views.result(view, &contract.AgentInstancePayload{ID: "inst-new"})
 				},
 				MustKeep: []string{"instance.id", "instance.created", "instance.sources"},
 			},
