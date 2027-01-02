@@ -2,18 +2,17 @@ import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
 import { Button } from "@compozy/ui";
 import { ArrowDown, ArrowRightLeft, ArrowUp, Plus, Trash2 } from "@compozy/ui/icons";
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 
-import { useLocalRowKeys } from "@/hooks/use-local-row-keys";
 import {
   HOME_RUN_SUBTITLE_CLASS,
   HOME_RUN_TITLE_CLASS,
 } from "@/systems/dashboard/components/home-zone-shape";
 import { RuntimeSelector } from "@/systems/runtime";
 
+import { useAgentReserveRows } from "../../hooks/use-agent-reserve-rows";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
 import { reserveRouteFromChoice, reserveRouteValue } from "../../lib/agent-reserve-models";
-import type { AgentSettingsFallbackRoute } from "../../lib/agent-settings-draft";
 
 /** The models that answer, in order, when the agent's model reaches its limit. */
 export function AgentSetupReserveModels({
@@ -27,46 +26,13 @@ export function AgentSetupReserveModels({
 }) {
   const locale = useLocale();
   const labelId = useId();
-  const addRef = useRef<HTMLButtonElement>(null);
-  const listRef = useRef<HTMLOListElement>(null);
-  // A new row has no model yet, and the daemon refuses a route without one, so it stays here.
-  const [adding, setAdding] = useState(false);
-  const { routes, fixedByConfig, onChange } = model.reserve;
-  const rows: (AgentSettingsFallbackRoute | undefined)[] = adding ? [...routes, undefined] : routes;
-  const rowKeys = useLocalRowKeys(rows, "reserve");
+  const { routes, fixedByConfig } = model.reserve;
+  const { rows, keys, adding, addRef, listRef, save, add, move, remove } = useAgentReserveRows(
+    model.reserve
+  );
   const locked = readOnly || fixedByConfig;
   const unavailable =
     model.isPending || model.providersLoading || model.providerOptions.length === 0;
-
-  const save = (index: number, route: AgentSettingsFallbackRoute) => {
-    onChange([...routes.slice(0, index), route, ...routes.slice(index + 1)]);
-    if (index === routes.length) setAdding(false);
-  };
-  const add = () => {
-    rowKeys.append();
-    setAdding(true);
-  };
-  const move = (index: number, step: -1 | 1) => {
-    const target = index + step;
-    const moved = routes[index];
-    const other = routes[target];
-    if (!moved || !other) return;
-    const next = [...routes];
-    next[index] = other;
-    next[target] = moved;
-    onChange(next);
-    // The rows keep their place and exchange their models, so the focus follows the moved model.
-    listRef.current
-      ?.querySelector<HTMLButtonElement>(`[data-reserve-move="${target}:${step}"]`)
-      ?.focus();
-  };
-  const remove = (index: number) => {
-    rowKeys.remove(index);
-    if (index === routes.length) setAdding(false);
-    else onChange(routes.filter((_route, position) => position !== index));
-    // The pressed button leaves with its row.
-    addRef.current?.focus();
-  };
 
   return (
     <div className="px-4 py-3" data-testid="agent-setup-reserve">
@@ -98,7 +64,7 @@ export function AgentSetupReserveModels({
               const value = reserveRouteValue(route);
               const speed = route?.speed ?? "normal";
               return (
-                <li className="flex min-w-0 items-center gap-2" key={rowKeys.keys[index]}>
+                <li className="flex min-w-0 items-center gap-2" key={keys[index]}>
                   <span className="sr-only" id={nameId}>
                     {m.agent_reserve_model_position({ position }, { locale })}
                   </span>
