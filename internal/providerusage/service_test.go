@@ -70,6 +70,43 @@ func writeFixture(w http.ResponseWriter, t *testing.T, body string) {
 }
 
 func TestUsageService(t *testing.T) {
+	t.Run("Should leave a cached Antigravity account unverified after a CLI login change", func(t *testing.T) {
+		t.Parallel()
+		target := agyTestTarget(true)
+		clock := fixtureClock(t)
+		expiry := clock.Now().Add(time.Hour)
+		const first = "previous@example.test"
+		keychain := &fakeClaudeKeychain{data: agyKeychainItem(t, first, expiry)}
+		server := fixtureServer(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1internal:retrieveUserQuotaSummary" {
+				writeCollectorResponse(t, w, agyQuotaFixture)
+				return
+			}
+			writeCollectorResponse(t, w, `{}`)
+		})
+		catalog := &TargetCatalog{}
+		catalog.Replace(target.ProfileID, []Target{target})
+		collector := agyTestCollector(t, server.URL, keychain, keychainPlatform)
+		service := NewService(Options{Resolver: catalog, Clock: clock, Collectors: Registry{agyProviderID: collector}})
+		t.Cleanup(func() { requireNoError(t, service.Shutdown(context.Background())) })
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		env, err := service.Refresh(
+			ctx,
+			RefreshRequest{ProfileID: target.ProfileID, Wait: time.Second, Intent: IntentExplicit},
+		)
+		requireNoError(t, err)
+		requireEqual(t, StatusOK, env.Targets[0].Status)
+		keychain.data = agyKeychainItem(t, "next@example.test", expiry)
+		calls := keychain.calls.Load()
+		for range 2 {
+			read, err := service.Envelope(ctx, target.ProfileID)
+			requireNoError(t, err)
+			requireEqual(t, first, read.Targets[0].Account.Label)
+			requireEqual(t, false, read.Targets[0].AccountVerified)
+		}
+		requireEqual(t, calls, keychain.calls.Load())
+	})
 	t.Run("Should publish OpenCode usage after the local account fence", func(t *testing.T) {
 		t.Parallel()
 		target := openCodeTestTarget(t, true)
@@ -104,6 +141,19 @@ func TestUsageService(t *testing.T) {
 		requireEqual(t, target.ProviderID, row.ProviderID)
 		requireEqual(t, "Test workspace", row.Account.Label)
 		requireEqual(t, 3, len(row.Windows))
+		requireEqual(t, false, row.AccountVerified)
+		verified := service.fenceRead(ctx, target.ProfileID)
+		clock.Advance(time.Minute)
+		_, err = service.Refresh(ctx, RefreshRequest{ProfileID: target.ProfileID, Wait: time.Second})
+		requireNoError(t, err)
+		service.mu.Lock()
+		replaced := service.envelopeLocked(target.ProfileID, verified)
+		service.mu.Unlock()
+		requireEqual(t, StatusOK, replaced.Targets[0].Status)
+		requireEqual(t, false, replaced.Targets[0].AccountVerified)
+		current, err := service.Envelope(ctx, target.ProfileID)
+		requireNoError(t, err)
+		requireEqual(t, true, current.Targets[0].AccountVerified)
 	})
 	for _, tc := range []struct {
 		name, statement string
@@ -148,6 +198,9 @@ func TestUsageService(t *testing.T) {
 			requireEqual(t, 1, len(before.Targets))
 			requireEqual(t, StatusOK, before.Targets[0].Status)
 			requireEqual(t, 3, len(before.Targets[0].Windows))
+			checked, err := service.Envelope(ctx, target.ProfileID)
+			requireNoError(t, err)
+			requireEqual(t, true, checked.Targets[0].AccountVerified)
 
 			_, err = writer.ExecContext(ctx, tc.statement)
 			requireNoError(t, err)
@@ -155,6 +208,7 @@ func TestUsageService(t *testing.T) {
 			requireNoError(t, err)
 			requireEqual(t, 1, len(after.Targets))
 			row := after.Targets[0]
+			requireEqual(t, false, row.AccountVerified)
 			requireEqual(t, 0, len(row.Windows))
 			requireEqual(t, (*Account)(nil), row.Account)
 			requireEqual(t, (*time.Time)(nil), row.MeasuredAt)
