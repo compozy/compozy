@@ -7,7 +7,7 @@
     "native_placement_move_clone_failed": "{computer} não conseguiu clonar {project}: {message}",
     "native_placement_disabled": "O balanceamento de carga está desativado. Ative em Configurações → Computadores ou defina computers.load_balancing.",
     "native_placement_local_available": "Este computador tem espaço ({occupied} de {limit} agents).",
-    "native_placement_preferred_computer": "{computer} tem preferência.",
+    "native_placement_preferred_computer": "{computer} tem preferência maior.",
     "native_placement_local_full": "Este computador atingiu o limite automático ({occupied} de {limit} agents).",
     "native_placement_local_pressure": "A carga de CPU deste computador está alta.",
     "native_placement_local_memory": "Este computador tem pouca memória livre.",

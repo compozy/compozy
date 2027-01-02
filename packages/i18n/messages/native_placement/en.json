@@ -7,7 +7,7 @@
     "native_placement_move_clone_failed": "{computer} could not clone {project}: {message}",
     "native_placement_disabled": "Load balancing is off. Turn it on in Settings → Computers or set computers.load_balancing.",
     "native_placement_local_available": "This computer has room ({occupied} of {limit} agents).",
-    "native_placement_preferred_computer": "{computer} is set to Prefer.",
+    "native_placement_preferred_computer": "{computer} has a higher preference.",
     "native_placement_local_full": "This computer is at its automatic limit ({occupied} of {limit} agents).",
     "native_placement_local_pressure": "This computer has high CPU load.",
     "native_placement_local_memory": "This computer is low on memory.",
