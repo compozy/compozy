@@ -130,7 +130,7 @@ func (p *Peer) Dispatch(
 		)
 	}
 	if !grant.Local && grant.AccountID != local.AccountID {
-		return nil, refusal("move_scope_missing", "The controller belongs to another account.")
+		return nil, refusal(moveScopeMissingCode, "The controller belongs to another account.")
 	}
 	switch operation {
 	case peerInspect, peerAdmit, peerReconfirm, peerDismiss, peerExport, peerProgress, peerDecide, peerComplete:

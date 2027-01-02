@@ -434,6 +434,15 @@ func RequireRemoteTerminalWorkspace(id ToolID, raw json.RawMessage) error {
 	return nil
 }
 
+func (t *dispatchTarget) observeResult(result *ToolResult, computer string, err error) {
+	if t.legacyAuto && err == nil {
+		warnLegacyAuto(result, computer)
+	}
+	if t.audit != nil {
+		t.audit.semanticError = bytes.Equal(result.Metadata["is_error"], []byte("true"))
+	}
+}
+
 // Remove this compatibility warning and the name lookup for auto in v0.10.0.
 func warnLegacyAuto(result *ToolResult, id string) {
 	warning := fmt.Sprintf("auto names a computer here. Use its ID %s. From v0.10.0, auto selects a computer.", id)

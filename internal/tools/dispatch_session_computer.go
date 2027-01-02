@@ -101,3 +101,22 @@ func checkSessionComputerHook(before, after CallRequest) error {
 	}
 	return nil
 }
+
+func (r *RuntimeRegistry) sessionCreateContext(
+	ctx context.Context,
+	scope Scope,
+	target *dispatchTarget,
+	id ToolID,
+	approved *approvedDispatch,
+) context.Context {
+	if id != ToolIDSessionCreate || scope.RemoteCaller != nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionComputerKey{}, &sessionComputerDispatch{
+		approved:   approved,
+		forwarder:  r.computerForwarder,
+		named:      target.computer,
+		descriptor: target.descriptor,
+		scope:      scope,
+	})
+}

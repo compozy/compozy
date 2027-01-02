@@ -992,7 +992,7 @@ func TestAddComputerProject(t *testing.T) {
 			var logs strings.Builder
 			c.logger = slog.New(slog.NewTextHandler(&logs, nil))
 			target := computers.View{
-				Computer: store.Computer{ID: "cmp_B", AccountID: identity.AccountID, Name: "Target", Weight: 25},
+				ID: "cmp_B", AccountID: identity.AccountID, Name: "Target", Weight: 25,
 			}
 			bridge.dispatch = func(id remoteproto.ComputerID, req *http.Request) (any, int) {
 				if req.URL.Path == "/api/status/identity" {

@@ -315,7 +315,7 @@ func (c *Coordinator) checkComputer(
 	}
 	for _, scope := range scopes {
 		if !slices.Contains(view.Scopes, scope) {
-			failure := refusal("move_scope_missing", "Link the computer again with full access.")
+			failure := refusal(moveScopeMissingCode, "Link the computer again with full access.")
 			failure.Computer, failure.Scope = computer.ComputerID, string(scope)
 			return nil, failure
 		}

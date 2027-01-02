@@ -152,8 +152,8 @@ func (h *BaseHandlers) createPlacedRemoteSession(
 				hostNotPermitted,
 				hostSkillMissing,
 				hostMCPMissing,
-				"on_battery",
-				"low_disk",
+				hostOnBattery,
+				hostLowDisk,
 				hostCPUBusy,
 				hostMemoryBusy:
 				return placementAttempt{refusal: computers.CandidateState(failure.Code)}
@@ -180,7 +180,7 @@ func unconfirmedSession(c *gin.Context, name, key string) placementAttempt {
 		http.StatusServiceUnavailable,
 		contract.ErrorPayload{
 			Code:  "session_create_unconfirmed",
-			Error: uilocale.FromRequest(c.Request).Format(message, map[string]string{"computer": name}),
+			Error: uilocale.FromRequest(c.Request).Format(message, map[string]string{placementComputerParam: name}),
 		},
 	)
 	return placementAttempt{outcome: placementUnconfirmed}

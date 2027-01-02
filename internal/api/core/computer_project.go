@@ -88,7 +88,7 @@ func (h *BaseHandlers) readProjectCapacity(
 	for _, item := range answer.Missing {
 		switch item.State {
 		case hostAgentMissing, hostProviderMissing, hostModelMissing:
-			missing = append(missing, contract.ComputerProjectMissing{State: item.State, Name: item.Name})
+			missing = append(missing, contract.ComputerProjectMissing(item))
 		}
 	}
 	result.Missing = &missing
@@ -100,7 +100,8 @@ func respondProjectError(c *gin.Context, err error, computer, project string) {
 	switch failure.Code {
 	case "project_no_origin", "computer_not_ready", "remote_scope_denied", "move_clone_failed":
 		failure.Message = uilocale.FromRequest(c.Request).Format("native_placement_"+failure.Code, map[string]string{
-			"computer": computer, "project": project, "scope": failure.Scope, "message": failure.Message,
+			placementComputerParam: computer, placementProjectParam: project,
+			"scope": failure.Scope, placementMessageParam: failure.Message,
 		})
 	}
 	c.AbortWithStatusJSON(FailureStatus(c, failure.Status, err), contract.ErrorPayload{

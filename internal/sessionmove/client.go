@@ -124,7 +124,7 @@ func (c client) request(
 	}
 	normalizePeerRefusal(failure)
 	if failure.Code == "remote_scope_denied" {
-		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]
+		failure.Code, failure.Computer, failure.Scope = moveScopeMissingCode, computer, reply.Details["scope"]
 	}
 	if failure.Code == "" {
 		failure.Code, failure.Message = moveTargetUnavailableCode, "The computer returned an unexpected response."

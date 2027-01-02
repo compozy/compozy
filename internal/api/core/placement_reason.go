@@ -68,9 +68,9 @@ func placementMessage(locale uilocale.Locale, p store.ComputerPlacement) string 
 	return locale.Format(
 		"native_placement_"+key,
 		map[string]string{
-			"occupied": locale.Number(int64(p.Occupied)),
-			"limit":    locale.Number(int64(p.Limit)),
-			"computer": p.Computer,
+			"occupied":             locale.Number(int64(p.Occupied)),
+			"limit":                locale.Number(int64(p.Limit)),
+			placementComputerParam: p.Computer,
 		},
 	)
 }

@@ -18,6 +18,7 @@ const (
 	localComputer              = "local"
 	moveTargetUnavailableCode  = "move_target_unavailable"
 	moveRefused                = "refused"
+	moveScopeMissingCode       = "move_scope_missing"
 	moveNotFoundCode           = "move_not_found"
 	movePrepareInterruptedCode = "move_prepare_interrupted"
 	decisionCommit             = "commit"
@@ -48,7 +49,7 @@ func errorStatus(code string) int {
 		return http.StatusBadRequest
 	case "move_requires_pro":
 		return http.StatusPaymentRequired
-	case "move_scope_missing", "move_operator_only":
+	case moveScopeMissingCode, "move_operator_only":
 		return http.StatusForbidden
 	case moveNotFoundCode, "computer_not_found", "move_request_not_found":
 		return http.StatusNotFound

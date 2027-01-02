@@ -119,8 +119,8 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 						hostNotPermitted,
 						hostSkillMissing,
 						hostMCPMissing,
-						"on_battery",
-						"low_disk",
+						hostOnBattery,
+						hostLowDisk,
 						hostCPUBusy,
 						hostMemoryBusy:
 						return placementAttempt{refusal: computers.CandidateState(e.Code)}
@@ -132,7 +132,7 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 				return placementAttempt{}
 			}
 			message := uilocale.English.Format("native_placement_unconfirmed_without_key",
-				map[string]string{"computer": d.Chosen.Name})
+				map[string]string{placementComputerParam: d.Chosen.Name})
 			uncertain := nativePlacementError(
 				"session_create_unconfirmed",
 				message,

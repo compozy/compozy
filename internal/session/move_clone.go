@@ -152,7 +152,7 @@ func (s *MoveService) resumeProjectClone(ctx context.Context, key string) (MoveT
 	if err != nil || !found {
 		return MoveTarget{}, err
 	}
-	if row.State == "complete" {
+	if row.State == projectCloneComplete {
 		project, err := s.publishProjectClone(ctx, row)
 		if !errors.Is(err, errCloneProof) {
 			return project, err

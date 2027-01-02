@@ -118,9 +118,9 @@ func addHostMissing(out *contract.HostCapacityResponse, state, name string) {
 func hostResourceState(r *contract.HostResourcesResponse) string {
 	switch {
 	case r.OnBattery != nil && *r.OnBattery:
-		return "on_battery"
+		return hostOnBattery
 	case r.DiskAvailable != nil && *r.DiskAvailable < 10_000_000_000:
-		return "low_disk"
+		return hostLowDisk
 	case r.CPUUtil != nil && *r.CPUUtil >= 0.95:
 		return "cpu_busy"
 	case r.MemAvailable != nil && r.MemTotal != nil && *r.MemTotal > 0 && *r.MemAvailable <= *r.MemTotal/20:

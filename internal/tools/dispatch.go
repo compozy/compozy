@@ -351,15 +351,7 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 		target.descriptor.ExecutionMetadata().ComputerMode != ComputerModeSource {
 		return r.invokeComputerCall(ctx, scope, target, patchedReq, started)
 	}
-	if patchedReq.ToolID == ToolIDSessionCreate && scope.RemoteCaller == nil {
-		handlerCtx = context.WithValue(handlerCtx, sessionComputerKey{}, &sessionComputerDispatch{
-			approved:   approved,
-			forwarder:  r.computerForwarder,
-			named:      target.computer,
-			descriptor: target.descriptor,
-			scope:      scope,
-		})
-	}
+	handlerCtx = r.sessionCreateContext(handlerCtx, scope, target, patchedReq.ToolID, approved)
 	handlerReq := patchedReq
 	handlerReq.operation = nil
 	patchedReq.View, handlerReq.Input = resolveResultView(target.descriptor, patchedReq.Input)
@@ -371,13 +363,8 @@ func (r *RuntimeRegistry) invokeDispatchTarget(
 	}
 	// Admission snapshots must not escape into handlers that mutate and then read again.
 	providerResult, err := target.handle.Call(handlerCtx, handlerReq)
-	if target.legacyAuto && err == nil {
-		warnLegacyAuto(&providerResult, patchedReq.ForwardComputer)
-	}
+	target.observeResult(&providerResult, patchedReq.ForwardComputer, err)
 	patchedReq.operation.observeBackend(providerResult, err)
-	if target.audit != nil {
-		target.audit.semanticError = bytes.Equal(providerResult.Metadata["is_error"], []byte("true"))
-	}
 	if contextError := contextErr(ctx, target.descriptor.ID); contextError != nil && !patchedReq.operation.hasAnswer() {
 		err = contextError
 	}

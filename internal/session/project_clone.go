@@ -19,6 +19,8 @@ const (
 	cloneStagePrefix = ".compozy-clone-"
 	cloneMarker      = "compozy-clone-id"
 	cloneMovePrefix  = ".compozy-move-"
+
+	projectCloneComplete = "complete"
 )
 
 var errCloneProof = errors.New("the project folder does not match the clone record")
@@ -67,7 +69,7 @@ func (s *MoveService) stageProjectClone(ctx context.Context, key, origin string)
 		return row, err
 	}
 	row.FinalPath = filepath.Join(rootPath, filepath.Base(path))
-	row.State = "complete"
+	row.State = projectCloneComplete
 	return row, s.journal.CompleteProjectClone(ctx, row)
 }
 
@@ -154,7 +156,7 @@ func removeCloneStage(row store.ProjectClone) error {
 	}
 	defer stage.Close()
 	// A complete checkout must have left the staging directory before cleanup.
-	if row.State == "complete" {
+	if row.State == projectCloneComplete {
 		names, err := stage.ReadDir()
 		if err != nil {
 			return err

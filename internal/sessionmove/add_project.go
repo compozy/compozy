@@ -80,7 +80,7 @@ func (c *Coordinator) sendProject(
 func projectFailure(err error) error {
 	failure := Failure(err)
 	switch failure.Code {
-	case "move_scope_missing":
+	case moveScopeMissingCode:
 		failure.Status = http.StatusForbidden
 		failure.Code = "remote_scope_denied"
 	case "move_target_runs_no_agents":

@@ -30,7 +30,7 @@ func (g *SessionRepo) GetRemoteReplyWatchByRequest(
 	if err != nil {
 		return store.ReplyWatch{}, err
 	}
-	return replyWatchFromSQL(row)
+	return replyWatchFromSQL(&row)
 }
 
 // DeliverRemoteReplyWatch commits the next revision and the watch transition together.
@@ -58,7 +58,7 @@ func (g *SessionRepo) DeliverRemoteReplyWatch(
 		if err != nil {
 			return err
 		}
-		w, err := replyWatchFromSQL(row)
+		w, err := replyWatchFromSQL(&row)
 		if err != nil {
 			return err
 		}
