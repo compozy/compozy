@@ -3853,7 +3853,14 @@ func (h *heartbeatSourceRuntime) assertPickAdmission(t *testing.T, pick *agentin
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := a.Repo.ApproveAuthority(ctx, h.instance.ProfileID, h.dir, digest, "cli", h.now()); err != nil {
+				if err := a.Repo.ApproveAuthority(
+					ctx,
+					h.instance.ProfileID,
+					h.dir,
+					digest,
+					"cli",
+					h.now(),
+				); err != nil {
 					t.Fatal(err)
 				}
 			}
