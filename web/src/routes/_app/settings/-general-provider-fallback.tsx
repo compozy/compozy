@@ -37,7 +37,7 @@ export function ProviderFallbackRows({
 }) {
   const locale = useLocale();
   const { provider_fallback_on_limit: enabled, provider_fallback_min_wait: minWait } = draft;
-  if (enabled == null || minWait === undefined) return null;
+  if (enabled == null || minWait == null) return null;
   const change = (next: Partial<GeneralConfig>) =>
     setDraft(current => ({ ...(current ?? draft), ...next }));
   return (
