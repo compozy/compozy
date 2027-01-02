@@ -15,7 +15,9 @@
   Timers retain deadlines. Pull request monitors read the forge before timeout. A refusal to resume the owner leaves an `interrupted` result.
 - **Terminal contract.** Existing HTTP and UDS reads and catalog streams expose runs and ended records with `include_run=true`.
   An ended record has `state: exited` and `ended`. **Run again** keeps the ID and increments `run`. Each run reserves separate output offsets.
-  Reads default to the current run. A numbered read can return the previous output. Writes, signals, closes, waits and monitors default to run 1.
+  Reads default to the current run. If a start fails before process creation, an unnumbered read returns the last saved output and its run number.
+  A read for that failed attempt returns no text. A process that starts without a subsequent save leaves no earlier output after shutdown.
+  Writes, signals, closes, waits and monitors default to run 1.
   A stale action returns `terminal_run_changed`. A stream or monitor stays with its run. Closing an ended terminal deletes its record.
   A clean shutdown can save 64 KiB of redacted output. Pruning keeps up to 200 ended records per workspace for seven days.
   Detected secrets prevent replay. Marked commands reject inline secrets and stdin credentials. Credential references resolve again at launch.

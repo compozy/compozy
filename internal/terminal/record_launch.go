@@ -348,6 +348,7 @@ func (r *Record) nextRun(info *Info, previous *Record) error {
 		}
 		info.Run = previous.Run + 1
 		r.SeqBase = previous.SeqLimit
+		r.OutputRun = previous.OutputRun
 	}
 	return nil
 }

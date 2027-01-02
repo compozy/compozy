@@ -131,24 +131,27 @@ export function terminalRetainedOutputQuery(
   });
 }
 
-/** The output that the daemon saved for one ended run. It never changes. */
+/** A failed start can leave the saved output several runs behind the ended row. */
 export function terminalSavedOutputQuery(
   scope: TerminalProfileQueryScope,
   terminalId: string,
-  run: number
+  run: number,
+  source: "ended" | "previous"
 ) {
   const keys = terminalKeys.forComputer(scope.computerId);
   return queryOptions({
-    queryKey: keys.read(scope.key, terminalId, "saved", run),
+    queryKey: keys.read(scope.key, terminalId, source, run),
     queryFn: ({ signal }) =>
       readTerminal(
         scope.key.workspaceId,
         terminalId,
-        { view: "tail", maxBytes: 1 << 20, run },
+        { view: "tail", maxBytes: 1 << 20, ...(source === "previous" ? { run } : {}) },
         scope.params,
         signal,
         scope.computerId
       ),
+    // A concurrent Run again can make an unnumbered read return live output.
+    select: result => (result.ended && (result.run ?? 1) <= run ? result : undefined),
     retry: false,
     staleTime: Infinity,
   });

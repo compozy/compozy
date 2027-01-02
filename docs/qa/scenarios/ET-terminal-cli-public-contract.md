@@ -150,3 +150,15 @@ Use an older daemon with the current CLI. Check that one exec request starts one
 8. Make the watcher exit before readiness. Verify the 5-second and 30-second delays, then `attempt_limit`.
 9. Fix the watcher. Run `compozy terminal run-again <id>` with the watcher ID.
    Confirm that the attempt counter resets and the terminal retains its ID.
+
+## Saved output after failed starts
+
+1. Start a restartable watcher that prints a unique line. Set a readiness pattern that never matches.
+2. During a planned lab restart, rename the executable before the daemon starts. Keep the project directory.
+3. After three failures, check run 4, `attempt_limit`, `ended.output: saved` and **Run again**.
+4. Check the original line in the ended window. Read the tail without `run` through HTTP and UDS with `include_run=true`.
+5. Expect the original line and run 1. Request run 1 explicitly and compare the results.
+6. Request runs 2, 3 and 4. Expect empty text and the requested number. Expect 404 for run 5.
+7. Restore the executable. Repeat with a new watcher. After the first failure, restore the executable before the next attempt.
+8. Send SIGKILL to the disposable lab daemon while run 3 waits for readiness. Disable automatic starts before boot.
+9. Start the lab daemon. Expect `not_saved`, no earlier text and 404 for run 1.

@@ -44,7 +44,10 @@ func (s *session) Screen(ctx context.Context, options ReadOptions) (*ReadResult,
 		return nil, err
 	}
 	if options.Run != 0 && options.Run != s.info.Run {
-		return s.manager.savedScreen(ctx, s.Info(), options)
+		if s.record == nil {
+			return nil, recordMissing()
+		}
+		return s.manager.savedScreen(ctx, s.record.RunRef, s.record.OutputRun, options)
 	}
 	view := strings.TrimSpace(options.View)
 	if view == "" {

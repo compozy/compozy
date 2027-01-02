@@ -7793,6 +7793,44 @@ func TestInspectionExecutable(t *testing.T) {
 
 func TestTerminalRestartRecords(t *testing.T) {
 	t.Parallel()
+	t.Run("Should read only the saved run after three starts without a process", func(t *testing.T) {
+		t.Parallel()
+		row := Record{
+			RunRef: RunRef{ID: "term-012345abcdef", WorkspaceID: "workspace-a", ProfileID: "profile-a", Run: 5},
+			State:  EndedState, EndReason: DidNotStart, OutputRun: 2, OutputState: "saved", OutputClipped: true,
+		}
+		db := &relaunchTestStore{
+			row:  row,
+			tail: OutputTail{Bytes: []byte("last"), Seq: SequenceBlock + 4, Clipped: true},
+		}
+		m, _, _ := newTestManager(t, DefaultSettings(), WithRecordStore(db))
+		h, err := m.Handle(t.Context(), row.WorkspaceID, row.ProfileID, row.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := h.Info()
+		if info.Run != 5 || info.Ended == nil || info.Ended.Output != "saved" || !info.Ended.Clipped {
+			t.Fatalf("record = %+v, ended = %+v", info, info.Ended)
+		}
+		for _, run := range []int{0, 2} {
+			got, err := h.Screen(t.Context(), ReadOptions{Run: run})
+			if err != nil || got.Run != 2 || got.Content != "last" || got.Seq != db.tail.Seq ||
+				!got.Truncated || !got.Ended || !got.Untrusted {
+				t.Fatalf("read %d = %+v, %v", run, got, err)
+			}
+		}
+		for _, run := range []int{3, 4, 5} {
+			got, err := h.Screen(t.Context(), ReadOptions{Run: run})
+			if err != nil || got.Run != run || got.Content != "" || got.Seq != 0 || got.Truncated || !got.Ended {
+				t.Fatalf("failed run %d = %+v, %v", run, got, err)
+			}
+		}
+		for _, run := range []int{1, 6} {
+			if _, err := h.Screen(t.Context(), ReadOptions{Run: run}); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("unknown run %d = %v", run, err)
+			}
+		}
+	})
 	t.Run("Should refuse unsafe restart requests before approval or storage [UT-060, UT-067]", func(t *testing.T) {
 		t.Parallel()
 		const secret = "private-terminal-pattern-fixture"
@@ -8011,7 +8049,16 @@ func (s *sequenceStore) AdvanceTerminalRun(_ context.Context, _ RunRef, from, to
 
 type relaunchTestStore struct {
 	RecordStore
-	row Record
+	row  Record
+	tail OutputTail
+}
+
+func (db *relaunchTestStore) ReadTerminalOutput(_ context.Context, ref RunRef) (OutputTail, error) {
+	if ref.ID != db.row.ID || ref.WorkspaceID != db.row.WorkspaceID ||
+		ref.ProfileID != db.row.ProfileID || ref.Run != db.row.OutputRun {
+		return OutputTail{}, ErrNotFound
+	}
+	return db.tail, nil
 }
 
 func (*relaunchTestStore) LoadProcessObservations(context.Context) ([]sessionprocess.Observation, error) {

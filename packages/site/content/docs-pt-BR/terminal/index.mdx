@@ -148,7 +148,11 @@ Quando um comando marcado não volta, a janela dele mostra o motivo:
 - `compozy terminal run-again <terminal-id>` executa o comando de novo. Antes, confira o que o comando alterou.
 - `compozy terminal kill <terminal-id>` apaga o registro e a saída de um terminal encerrado.
 
-Cada nova execução mantém o ID do terminal e incrementa `run`. Clientes HTTP e UDS solicitam esse número com `include_run=true` em listas, leituras e streams do catálogo, e enviam o `run` atual em cada ação. Uma ação sem `run` seleciona a execução 1. Uma ação para uma execução antiga retorna `terminal_run_changed`. Leia o terminal de novo antes de repetir a ação. Uma leitura sem `run` seleciona a execução atual. Para ler a saída salva, envie o número da execução anterior.
+Cada nova execução mantém o ID do terminal e incrementa `run`. Clientes HTTP e UDS solicitam esse número com `include_run=true` em listas, leituras e streams do catálogo, e enviam o `run` atual em cada ação. Uma ação sem `run` seleciona a execução 1. Uma ação para uma execução antiga retorna `terminal_run_changed`. Leia o terminal de novo antes de repetir a ação.
+
+Por padrão, a leitura seleciona a execução atual. Se uma tentativa falhar antes de criar o processo, o terminal mantém a última saída salva.
+Omita `run` para obter essa saída e o número da execução que a produziu. Uma leitura com o número da tentativa que falhou retorna texto vazio.
+Enquanto o novo processo estiver ativo, use o número da execução anterior para ler a saída salva.
 
 ## Reiniciar um servidor automaticamente
 

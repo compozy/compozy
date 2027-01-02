@@ -65,10 +65,10 @@ func (q *Queries) DeleteTerminalRecord(ctx context.Context, arg DeleteTerminalRe
 
 const endTerminalRuns = `-- name: EndTerminalRuns :many
 UPDATE terminal_records SET state = 'ended', end_reason = ?1, ended_at = ?2,
-    output_state = CASE WHEN relaunch = 'starting' THEN output_state ELSE 'not_saved' END,
-    output_run = CASE WHEN relaunch = 'starting' THEN output_run ELSE run END,
-    output_tail = CASE WHEN relaunch = 'starting' THEN output_tail ELSE NULL END,
-    output_clipped = CASE WHEN relaunch = 'starting' THEN output_clipped ELSE 0 END,
+    output_state = CASE WHEN state = 'launching' AND run > 1 THEN output_state ELSE 'not_saved' END,
+    output_run = CASE WHEN state = 'launching' AND run > 1 THEN output_run ELSE run END,
+    output_tail = CASE WHEN state = 'launching' AND run > 1 THEN output_tail ELSE NULL END,
+    output_clipped = CASE WHEN state = 'launching' AND run > 1 THEN output_clipped ELSE 0 END,
     relaunch_attempts = CASE WHEN relaunch = 'starting' THEN relaunch_attempts ELSE 0 END,
     relaunch_first_at = CASE WHEN relaunch = 'starting' THEN relaunch_first_at ELSE '' END,
     lost_at = CASE WHEN relaunch = 'starting' THEN lost_at WHEN restartable THEN ?2 ELSE '' END,
@@ -126,6 +126,7 @@ UPDATE terminal_records SET state = 'ended', end_reason = 'did_not_start', ended
     relaunch_reason = CASE WHEN relaunch = 'starting' AND relaunch_attempts >= 3 THEN 'attempt_limit' ELSE '' END,
     output_run = CASE WHEN state = 'live' THEN run ELSE output_run END,
     output_state = CASE WHEN state = 'live' THEN 'not_saved' ELSE output_state END,
+    output_clipped = CASE WHEN state = 'live' THEN 0 ELSE output_clipped END,
     output_tail = CASE WHEN state = 'live' THEN NULL ELSE output_tail END
 WHERE terminal_id = ?2 AND run = ?3 AND state IN ('launching','live')
 `
