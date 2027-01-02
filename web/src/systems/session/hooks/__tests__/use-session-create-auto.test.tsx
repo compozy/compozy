@@ -9,6 +9,7 @@
 // Boundary IN: SessionCreateDialogHost, useSessionCreateDialogViewModel, useComputerPlacement.
 // Boundary OUT: Backend placement scoring and daemon session creation (Go UT-100..UT-104, IT-090..IT-091).
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -349,18 +350,44 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
   });
 
-  // US-024: a computer without the project gets it from here, and the preview reads again.
-  it.each([
-    ["offers Add project", ["sessions:operate", "settings:write", "files:write"], "acme/api", true],
-    ["hides Add project without permission", ["sessions:operate"], "acme/api", false],
-    [
-      "hides Add project without an origin",
-      ["sessions:operate", "settings:write", "files:write"],
-      undefined,
-      false,
+  const STUDIO_PROJECT = {
+    computer_id: "cmp_studio",
+    name: "studio",
+    workspace_id: "ws_studio_api",
+    path: "/Users/dev/Code/api",
+    created: true,
+    preference: 100,
+    missing: [],
+  };
+  const STUDIO_SELECTED = {
+    computer_id: "cmp_studio",
+    name: "studio",
+    workspace_id: "ws_studio_api",
+    reason: "local_execution_disabled",
+    message: "Running agents on this computer is off.",
+    candidates: [
+      {
+        computer_id: "cmp_studio",
+        name: "studio",
+        preference: 100,
+        agents: { occupied: 0, limit: 6 },
+        state: "selected",
+      },
     ],
-  ])("%s on a candidate without the project", async (_case, scopes, repositoryKey, offered) => {
-    const user = userEvent.setup();
+  };
+
+  /** Opens New session on Auto while the only other computer does not have the project. */
+  async function openAutoWithoutProject({
+    user,
+    scopes = ["sessions:operate", "settings:write", "files:write"],
+    repositoryKey,
+    locale = "en",
+  }: {
+    user: ReturnType<typeof userEvent.setup>;
+    scopes?: string[];
+    repositoryKey?: string;
+    locale?: "en" | "pt-BR";
+  }) {
     vi.mocked(workspaceApi.fetchWorkspaces).mockResolvedValue([
       { ...WORKSPACE_API, repository_key: repositoryKey },
     ]);
@@ -384,35 +411,45 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
           { local: "local_execution_disabled", cmp_studio: "project_not_found" }
         )
       );
-    const addSpy = vi
-      .spyOn(computerProjectsApi, "addComputerProject")
-      .mockRejectedValueOnce(new Error("studio could not clone api: Permission denied."))
-      .mockResolvedValue({
-        computer_id: "cmp_studio",
-        name: "studio",
-        workspace_id: "ws_studio_api",
-        path: "/Users/dev/Code/api",
-        created: true,
-        preference: 100,
-        missing: [],
-      });
-
     const store = createSessionCreateStore();
     store.trigger.dialogOpened({ agentName: "general", workspaceId: WORKSPACE_API.id });
     render(
-      <SessionCreateDialogHost
-        activeWorkspace={WORKSPACE_API}
-        agents={[GENERAL_AGENT]}
-        dataScope={{ kind: "project", workspaceId: WORKSPACE_API.id }}
-        projectWorkspaceId={WORKSPACE_API.id}
-        store={store}
-      />,
+      <LocaleProvider locale={locale}>
+        <SessionCreateDialogHost
+          activeWorkspace={WORKSPACE_API}
+          agents={[GENERAL_AGENT]}
+          dataScope={{ kind: "project", workspaceId: WORKSPACE_API.id }}
+          projectWorkspaceId={WORKSPACE_API.id}
+          store={store}
+        />
+      </LocaleProvider>,
       {
         wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
       }
     );
     await user.click(await screen.findByTestId("session-create-run-on"));
     await user.click(screen.getByTestId("session-create-run-on-item-auto"));
+    return previewSpy;
+  }
+
+  // US-024: a computer without the project gets it from here, and the preview reads again.
+  it.each([
+    ["offers Add project", ["sessions:operate", "settings:write", "files:write"], "acme/api", true],
+    ["hides Add project without permission", ["sessions:operate"], "acme/api", false],
+    [
+      "hides Add project without an origin",
+      ["sessions:operate", "settings:write", "files:write"],
+      undefined,
+      false,
+    ],
+  ])("%s on a candidate without the project", async (_case, scopes, repositoryKey, offered) => {
+    const user = userEvent.setup();
+    const addSpy = vi
+      .spyOn(computerProjectsApi, "addComputerProject")
+      .mockRejectedValueOnce(new Error("studio could not clone api: Permission denied."))
+      .mockResolvedValue(STUDIO_PROJECT);
+
+    const previewSpy = await openAutoWithoutProject({ user, scopes, repositoryKey });
 
     const row = await screen.findByTestId("auto-candidate-cmp_studio");
     expect(row).toHaveTextContent("Project not found");
@@ -427,22 +464,7 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
       "studio could not clone api: Permission denied."
     );
 
-    previewSpy.mockResolvedValue({
-      computer_id: "cmp_studio",
-      name: "studio",
-      workspace_id: "ws_studio_api",
-      reason: "local_execution_disabled",
-      message: "Running agents on this computer is off.",
-      candidates: [
-        {
-          computer_id: "cmp_studio",
-          name: "studio",
-          preference: 100,
-          agents: { occupied: 0, limit: 6 },
-          state: "selected",
-        },
-      ],
-    });
+    previewSpy.mockResolvedValue(STUDIO_SELECTED);
     await user.click(within(row).getByRole("button", { name: /^Try again/ }));
     await waitFor(() =>
       expect(screen.getByTestId("auto-candidate-cmp_studio")).toHaveTextContent(
@@ -452,4 +474,53 @@ describe("SessionCreateDialog Auto placement & local execution off (US-014, US-0
     expect(addSpy).toHaveBeenLastCalledWith("cmp_studio", WORKSPACE_API.id);
     expect(screen.getByTestId("session-create-submit")).toBeEnabled();
   });
+
+  // The clone worked and the daemon could not read what is missing: the new preview has the project.
+  it.each([
+    {
+      locale: "en" as const,
+      message: "The project exists. Try again to see what is missing.",
+      add: /^Add project/,
+      retry: /^Try again/,
+      selected: ["Chosen", "0 of 6 agents"],
+    },
+    {
+      locale: "pt-BR" as const,
+      message: "O projeto já existe. Tente novamente para ver o que falta.",
+      add: /^Adicionar projeto/,
+      retry: /^Tentar de novo/,
+      selected: ["Selecionado", "Agentes: 0 de 6"],
+    },
+  ])(
+    "keeps the failed Add project on a candidate that now has the project ($locale)",
+    async ({ locale, message, add, retry, selected }) => {
+      const user = userEvent.setup();
+      const previewSpy = await openAutoWithoutProject({
+        user,
+        repositoryKey: "acme/api",
+        locale,
+      });
+      const addSpy = vi
+        .spyOn(computerProjectsApi, "addComputerProject")
+        .mockImplementationOnce(async () => {
+          previewSpy.mockResolvedValue(STUDIO_SELECTED);
+          throw new computersApi.ComputersApiError(message, 502, "computer_request_failed");
+        })
+        .mockResolvedValue({ ...STUDIO_PROJECT, created: false });
+      const row = () => screen.getByTestId("auto-candidate-cmp_studio");
+
+      await screen.findByTestId("auto-candidate-cmp_studio");
+      await user.click(await within(row()).findByRole("button", { name: add }));
+      await waitFor(() => expect(within(row()).getByRole("alert")).toHaveTextContent(message));
+      for (const text of selected) expect(row()).toHaveTextContent(text);
+
+      await user.click(within(row()).getByRole("button", { name: retry }));
+      await waitFor(() => {
+        expect(addSpy).toHaveBeenCalledTimes(2);
+        for (const text of selected) expect(row()).toHaveTextContent(text);
+        expect(within(row()).queryByRole("alert")).not.toBeInTheDocument();
+        expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
+      });
+    }
+  );
 });

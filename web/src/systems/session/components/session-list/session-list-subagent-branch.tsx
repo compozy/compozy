@@ -8,8 +8,8 @@ import { Button, TreeBranchNode } from "@compozy/ui";
 
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { useSessionSubagentBranch } from "../../hooks/use-session-subagent-branch";
+import { useSubagentBranchRows } from "../../hooks/use-subagent-branch-rows";
 import { useSubagentBranchVerbs } from "../../hooks/use-subagent-branch-verbs";
-import { useSubagentTarget } from "../../hooks/use-subagent-target";
 import { canOpenSubagent, subagentSessionRowKey } from "../../lib/subagent-navigation";
 import { SUBAGENT_BRANCH_PAGE_SIZE } from "../../lib/subagent-query-options";
 import type { SessionListTarget } from "../../types";
@@ -17,6 +17,19 @@ import type { SubagentView } from "../subagents/types";
 import { SessionListBranchMore } from "./session-list-branch-more";
 import { SessionSubagentRowsSkeleton } from "./session-list-skeleton";
 import { SessionListSubagentRow } from "./session-list-subagent-row";
+
+/** Says why an open branch has no rows: each subagent is in the section of its computer. */
+function SubagentsShownElsewhere({ count }: { count: number }) {
+  const locale = useLocale();
+  if (count === 0) return null;
+  return (
+    <TreeBranchNode className="px-2 py-1.5 text-transcript-caption text-subtle">
+      {count === 1
+        ? m.session_sidebar_subagent_shown_under_its_computer({}, { locale })
+        : m.session_sidebar_subagents_shown_under_their_computer({}, { locale })}
+    </TreeBranchNode>
+  );
+}
 
 export interface SessionListSubagentBranchProps {
   workspaceId: string;
@@ -62,7 +75,6 @@ export function SessionListSubagentBranch({
   const locale = useLocale();
 
   const drawer = use(SubagentDrawerContext);
-  const targetOf = useSubagentTarget(normalizeComputerId(computerId));
   const remote = isRemoteComputerId(computerId);
   const { computers } = useComputers({ enabled: remote, passive: true });
   const computer = computers.find(row => row.id === computerId);
@@ -77,13 +89,12 @@ export function SessionListSubagentBranch({
     canOperate,
     parentArchived
   );
-  // A subagent the thread shows as a session row (a match, the one on screen) is not listed twice.
-  const rows = shownRowKeys?.size
-    ? branch.rows.filter(subagent => {
-        const rowKey = subagentSessionRowKey(subagent, targetOf(subagent, workspaceId), computerId);
-        return rowKey === null || !shownRowKeys.has(rowKey);
-      })
-    : branch.rows;
+  const { rows, shownElsewhere, targetOf } = useSubagentBranchRows({
+    subagents: branch.rows,
+    workspaceId,
+    computerId,
+    shownRowKeys,
+  });
   // The branch's rows carry this parent's scope; the actions owner lives above
   // the threads, so a confirmation outlives this branch. Selection reaches only the rows the
   // branch shows; the complete roster still reconciles every row it holds.
@@ -149,6 +160,7 @@ export function SessionListSubagentBranch({
           />
         ))
       )}
+      <SubagentsShownElsewhere count={shownElsewhere} />
       {branch.failed ? (
         <TreeBranchNode className="flex items-center gap-2 px-2 py-1.5">
           <span className="text-transcript-caption text-subtle">

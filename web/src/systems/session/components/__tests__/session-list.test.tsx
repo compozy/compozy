@@ -23,6 +23,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { createDeferred } from "@/test/event-recorder";
 import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
@@ -104,7 +105,9 @@ import { subagentViewFromPayload } from "../../lib/subagent-payload";
 import { SessionListChildBranch } from "../session-list/session-list-child-branch";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { SessionListShownRowsProvider } from "../session-list/session-list-shown-rows-provider";
 import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
+import { SessionListThreadList } from "../session-list/session-list-thread-list";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import {
   sessionListHeaderCount,
@@ -2016,6 +2019,133 @@ describe("SessionList subagents", () => {
       "Subagent of another session"
     );
   });
+
+  // Invariant: a session has one place in the list. The section of its own computer wins over the
+  // branch of its parent, and the branch lists it again when that row is not on screen.
+  const remoteChild = (index: number) =>
+    row(`child-${index}`, {
+      name: `Subagent ${index}`,
+      computerId: "cmp_devbox",
+      lineage: { ...lineage(`child-${index}`, "subagent"), parent_session_id: undefined },
+      started_by: {
+        kind: "computer",
+        computer_id: "cmp_laptop",
+        computer_name: "laptop",
+        session_id: "parent",
+        title: "Ship the release",
+      },
+    });
+  const remoteSubagent = (index: number) => ({
+    ...wireSubagent(index, "running"),
+    child_session_id: "",
+    computer: {
+      id: "cmp_devbox",
+      name: "devbox",
+      session_id: `child-${index}`,
+      workspace_id: "ws_devbox",
+      connection: "connected",
+      start: "confirmed",
+    },
+  });
+  const serveSubagents = (subagents: unknown[], ready?: Promise<void>) =>
+    vi.mocked(globalThis.fetch).mockImplementation(async input => {
+      const { pathname } = new URL((input as Request).url);
+      if (!pathname.endsWith("/sessions/parent/subagents")) {
+        return new Response("not found", { status: 404 });
+      }
+      await ready;
+      return Response.json({ subagents });
+    });
+  /** The parent in the section of this computer, and its subagents in the section of theirs. */
+  const renderSections = (parent: SessionPayload, children: SessionPayload[]) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+    seedRuntimeCatalog(client);
+    seedRuntimeCatalog(client, "cmp_devbox");
+    const openParent = new Set([parent.id]);
+    const sessionActions = sessionLifecycleActionsFixture();
+    const section = (rows: SessionPayload[]) => (
+      <SessionListThreadList
+        threads={buildSessionListThreads(rows, "")}
+        collapsedThreads={openParent}
+        subagentThreads={openParent}
+        onThreadBranchChange={vi.fn()}
+        onSelectSession={vi.fn()}
+        sessionActions={sessionActions}
+        testIdPrefix="session-sidebar"
+        emptyMessage={null}
+      />
+    );
+    const tree = (remote: SessionPayload[]) => (
+      <QueryClientProvider client={client}>
+        <AgentIdentityProvider>
+          <SessionListShownRowsProvider>
+            <SessionListSubagentActionsHost>
+              {section([parent])}
+              {section(remote)}
+            </SessionListSubagentActionsHost>
+          </SessionListShownRowsProvider>
+        </AgentIdentityProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(children));
+    return { showRemote: (remote: SessionPayload[]) => rerender(tree(remote)) };
+  };
+
+  it("Should list a subagent of another computer once while its own row is on screen", async () => {
+    const parent = row("parent", summary(1, 2));
+    const child = remoteChild(1);
+    serveSubagents([remoteSubagent(1), wireSubagent(2, "running")]);
+    const { showRemote } = renderSections(parent, [child]);
+
+    const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+    expect(await within(branch).findByText("Subagent 2")).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+    expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument();
+    expect(within(branch).queryByText(/^Shown under/)).not.toBeInTheDocument();
+
+    showRemote([]);
+    expect(screen.queryByTestId("session-sidebar-session-child-1")).not.toBeInTheDocument();
+    expect(await within(branch).findByText("Subagent 1")).toBeInTheDocument();
+
+    showRemote([child]);
+    await waitFor(() => expect(within(branch).queryByText("Subagent 1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("session-sidebar-session-child-1")).toBeVisible();
+  });
+
+  it.each([
+    ["en", 1, "Shown under its computer."],
+    ["en", 2, "Shown under their computer."],
+    ["pt-BR", 1, "Exibido no computador dele."],
+    ["pt-BR", 2, "Exibidos no computador de cada um."],
+  ] as const)(
+    "Should say where the subagents are when the open branch has no rows (%s, %i)",
+    async (locale, total, text) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const parent = row("parent", summary(total, total));
+        const indexes = Array.from({ length: total }, (_, offset) => offset + 1);
+        const ready = createDeferred<void>();
+        serveSubagents(indexes.map(remoteSubagent), ready.promise);
+        const { showRemote } = renderSections(parent, indexes.map(remoteChild));
+
+        const branch = await screen.findByTestId("session-sidebar-subagents-parent");
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+        ready.resolve();
+        expect(await within(branch).findByText(text)).toBeVisible();
+        expect(branch.querySelector('[data-slot="session-subagent-row"]')).toBeNull();
+
+        showRemote([]);
+        await waitFor(() =>
+          expect(branch.querySelectorAll('[data-slot="session-subagent-row"]')).toHaveLength(total)
+        );
+        expect(within(branch).queryByText(text)).not.toBeInTheDocument();
+      } finally {
+        act(() => setLocalePreference(previous));
+      }
+    }
+  );
 
   it("reads no subagent cache for a folded branch across list re-renders", () => {
     const parent = row("parent", summary(1, 2));
