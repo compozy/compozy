@@ -997,9 +997,6 @@ describe("Isolated subagent worktree facts (UT-070, UT-071, UT-072)", () => {
   });
 });
 
-// Invariant: the delete confirmation names the subagent and the permanent loss (its child
-// session transcript/history), blocks every dismissal while the request runs, and keeps the
-// failure on screen so the operator can read why the row stayed. Owning layer: this dialog.
 const studio: SubagentComputerView = {
   id: "cmp_studio",
   name: "studio",
@@ -1236,6 +1233,9 @@ describe("Subagent detail on another computer (UT-028, UT-041)", () => {
   });
 });
 
+// Invariant: the delete confirmation names the subagent and the permanent loss (its child
+// session transcript/history), blocks every dismissal while the request runs, and keeps the
+// failure on screen so the operator can read why the row stayed. Owning layer: this dialog.
 describe("SubagentDeleteDialog", () => {
   it("Should name the subagent and what permanent removal takes", () => {
     render(
