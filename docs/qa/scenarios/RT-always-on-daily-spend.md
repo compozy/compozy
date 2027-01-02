@@ -149,3 +149,5 @@ CLI, native-tool and visual checks before updating the scenario verdict.
 3. Verify that no new member turn starts. Check the panel and `team.reason` for the daily pause.
 4. Request another member. Verify `instance_budget_exhausted` and no new session or worktree.
 5. Resume the eligible agent. Verify each held wake starts at most once. Check that profile B remains independent.
+
+In the companion panel, confirm **Team** with the count and the limit, the pause reason at step 3, and **Open team**.

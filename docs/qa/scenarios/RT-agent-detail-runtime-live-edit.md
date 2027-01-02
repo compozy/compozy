@@ -44,3 +44,9 @@ files; a browser deletion re-walk remains pending in the enclosing integration Q
 QA impact 2026-11-17 (#1794, daemon CPU hot paths):
 Daemon policy reads may retain an authored agent snapshot for at most one second. Explicit mutation invalidation remains immediate and `skills.poll_interval` retains its configured cadence. The targeted walk confirms an independent agent detail read after a hosted `deny_tools` withdrawal; it does not cover the runtime-selector browser flow.
 See [targeted runtime evidence](../reports/2026-11-17-daemon-cpu-hot-paths.md).
+
+QA impact 2027-01-01 (always-on parity, reserve models): **Setup** has a **Reserve models** list under **Model**. Add, reorder
+and remove a route. After each change, compare `AGENT.md` and `GET /api/agents/{name}`: each other field and each route
+`command` and `session_env` must stay. Change the model and the list within one second and confirm both values. Edit the file
+outside the app during a save and confirm the conflict text with server truth. An extension agent and a list from
+`config.toml` must show the routes and the reason without controls. Status remains untested for this walk.

@@ -71,3 +71,15 @@ a rate limit after acceptance writes no fallback event; the session stays availa
 (the scenario's "retry" predates the handoff offer). 7. Stop + prompt reloads the same ACP session on seat two (no new fallback event);
 after `agent update --clear-fallback-chain --command <primary>` stop + prompt restarts on the primary with a `session_recovered`
 marker carrying `fallback_reason: accepted_route_missing` and a `session.fallback.route_missing` log.
+
+## Temporary model in the app (UT-042, pending)
+
+1. Open a session during the temporary change. Confirm one line in the conversation and a label with the reserve model and the return time.
+2. Repeat without a reset time. Confirm that the line and the label give no time.
+3. Send a message. Confirm that the model request of the person does not change and the episode continues.
+4. Select **Go back now**. Confirm that `runtime.selected` is the original model and `limit_fallback` is absent.
+5. Repeat with **Stay on this model**. Confirm the reserve model. Reach its limit and confirm that the session waits.
+6. Put all routes at their limit. Confirm the time of `next_selection_at` in the notice.
+7. Clear the list. Confirm **Add a reserve model** in the wait notice. Confirm that it opens the agent page.
+8. Repeat with an agent of an extension. Confirm a link to the docs instead.
+9. Repeat at 390 px in Brazilian Portuguese with the keyboard only.

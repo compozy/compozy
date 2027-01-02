@@ -25,6 +25,10 @@ compozy session goal status ses_main -o json
 compozy agent instance goals assistant --workspace my-project --limit 10 -o json
 ```
 
+In the app, a strip above the main chat shows the state of the Goal and where it runs.
+Use **Open conversation** to read the work. Pause, resume or stop the Goal from the strip while the main chat answers you.
+A second `/goal` asks whether to replace the open Goal. When the Goal ends, its report arrives in the main chat.
+
 Use the current main session ID for `status`, `pause`, `resume`, `stop`, `clear` or `replace`, even after rotation.
 The snapshot identifies the conversation with `goal_session_id`, the agent with `instance_id` and the link with `link_state`.
 In a Git project, the snapshot includes `worktree_id` and `branch`. The daemon retains the worktree and leaves the branch unmerged.

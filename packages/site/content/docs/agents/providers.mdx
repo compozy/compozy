@@ -628,6 +628,17 @@ Without a reset time, it returns after the original pool opens. The transcript r
 A personal model selection ends the temporary change. Rotation and new Swarm members use the original model.
 Loops, Goals, Act runs, internal roles and subagent wakes keep their own retry rules.
 
+In the app, one line in the conversation marks each change and each return. While a reserve model answers, the message box shows its
+name and, when known, the time of the return. Open that label for two choices:
+
+- **Go back now** selects the original model. It can still be at its limit.
+- **Stay on this model** keeps the reserve model.
+
+Each choice is a personal model selection. This conversation then waits at the next limit and does not change its model.
+
+If the agent has no reserve model, the wait notice offers **Add a reserve model**. This opens the
+[list in the agent page](/docs/agents/definitions#fallback-chain). The list applies to the next limit, not to the present wait.
+
 When a provider refuses a turn for a usage limit or a rate limit, it often gives the time at which it
 accepts requests again. The error in the session shows that time.
 

@@ -376,6 +376,11 @@ report the chain new sessions use in `effective_runtime.fallback_chain`, with
 Only one chain owns a launch. Sessions that a background role launches with this agent (an inherited
 `auto_title`, for example) always run the role's own `fallback_chain` from `config.toml`, never this one.
 
+In the app, open the agent and find **Reserve models** in **Setup**. Add, remove or reorder the models there.
+Each change saves at once. An empty list keeps the present wait for the limited model.
+The app shows the list without controls in two cases: an extension supplies the agent, or `config.toml` sets the list.
+For those agents, change `[[agents.overrides.<name>.fallback_chain]]` in `config.toml`.
+
 Edit the chain from the CLI with the repeatable, ordered `--fallback-route` flag. Keys are `provider`,
 `model`, `reasoning_effort`, `speed`, and `command`; `command` must be the last key and takes the rest
 of the value verbatim, commas and quotes included:
