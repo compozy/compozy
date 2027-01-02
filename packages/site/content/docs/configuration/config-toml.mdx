@@ -908,6 +908,7 @@ agent_name = "general"
 [computers]
 local_run_agents = true
 load_balancing = false
+distribute_subagents = false
 local_load_balancing_weight = 50
 automatic_limit = 0
 ```
@@ -3404,6 +3405,7 @@ These keys apply live from the installation's global `config.toml`.
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `local_run_agents`            | `true`  | Set to `false` after adding a remote computer to turn off new local sessions, Loop runs, and automation runs. Existing records remain readable. |
 | `load_balancing`              | `false` | Enable Auto placement for new sessions in a project that has a Git origin.                                                                      |
+| `distribute_subagents`        | `false` | With `load_balancing` on, distribute subagents that have their own worktree. Changes apply to the next delegation without a restart.            |
 | `local_load_balancing_weight` | `50`    | Use `100` for Prefer, `50` for Normal, `25` for Less often, or `0` for Manual only.                                                             |
 | `automatic_limit`             | `0`     | Set the automatic limit for this computer from `1` to `100`. Use `0` for the calculated limit.                                                  |
 

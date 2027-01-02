@@ -2115,6 +2115,7 @@ func TestReloadChangedPaths(t *testing.T) {
 			change: func(_, desired *compozyconfig.Config) {
 				desired.Browser.StreamMaxFPS++
 				desired.Computers.LoadBalancing = !desired.Computers.LoadBalancing
+				desired.Computers.DistributeSubagents = !desired.Computers.DistributeSubagents
 				desired.Loops.Breaker.Threshold++
 				desired.Shell.Sessions.Sort = "attention"
 				desired.Worktrees.SetupTimeout++
@@ -2125,6 +2126,7 @@ func TestReloadChangedPaths(t *testing.T) {
 			},
 			wantApplied: []string{
 				"browser.stream_max_fps",
+				"computers.distribute_subagents",
 				"computers.load_balancing",
 				"loops.breaker.threshold",
 				"shell.sessions.sort",

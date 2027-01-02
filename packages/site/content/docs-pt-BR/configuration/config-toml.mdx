@@ -870,6 +870,7 @@ agent_name = "general"
 [computers]
 local_run_agents = true
 load_balancing = false
+distribute_subagents = false
 local_load_balancing_weight = 50
 automatic_limit = 0
 ```
@@ -2646,6 +2647,7 @@ Estas chaves entram em vigor imediatamente a partir do arquivo global `config.to
 | ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `local_run_agents`            | `true`  | Após adicionar um computador remoto, defina `false` para impedir novas sessões locais e novas execuções locais de Loops e automações. Registros existentes continuam disponíveis para leitura. |
 | `load_balancing`              | `false` | Ativa a alocação automática de novas sessões em um projeto com origem Git.                                                                                                                     |
+| `distribute_subagents`        | `false` | Com `load_balancing` ativo, distribui subagentes que têm uma worktree própria. A alteração vale para a próxima delegação, sem reiniciar o daemon.                                              |
 | `local_load_balancing_weight` | `50`    | Use `100` para Preferencial, `50` para Normal, `25` para Com menos frequência ou `0` para Apenas manual.                                                                                       |
 | `automatic_limit`             | `0`     | Use de `1` a `100` para definir o limite automático deste computador. Use `0` para calcular o limite.                                                                                          |
 

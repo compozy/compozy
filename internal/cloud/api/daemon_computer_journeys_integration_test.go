@@ -142,7 +142,21 @@ func TestDaemonComputerJourneys(t *testing.T) {
 		local := contract.ComputersPath + "/local"
 		controller.uds(t, http.MethodPatch, local, patch).expect(t, http.StatusBadRequest, "config_invalid")
 		addAccountComputer(t, controller, id)
+		controller.request(t, http.MethodGet, contract.ComputersPath, nil).
+			expect(t, http.StatusOK, `"distribute_subagents":false`)
 		controller.uds(t, http.MethodPatch, local, patch).expect(t, http.StatusOK, `"run_agents":false`)
+		controller.request(t, http.MethodPatch, local, contract.PatchLocalComputerRequest{
+			DistributeSubagents: new(true),
+		}).expect(t, http.StatusOK, `"run_agents":false`)
+		controller.uds(t, http.MethodPatch, local, map[string]any{"distribute_subagents": "false"}).
+			expect(t, http.StatusBadRequest, "invalid_computer_request")
+		controller.request(t, http.MethodPatch, local, map[string]any{"distribute_subagents": false, "unknown": true}).
+			expect(t, http.StatusBadRequest, "invalid_computer_request")
+		controller.uds(t, http.MethodGet, contract.ComputersPath, nil).
+			expect(t, http.StatusOK, `"distribute_subagents":true`)
+		controller.uds(t, http.MethodPatch, local, contract.PatchLocalComputerRequest{
+			DistributeSubagents: new(false),
+		}).expect(t, http.StatusOK, `"distribute_subagents":false`)
 		controller.uds(t, http.MethodPost, controllerSessions, contract.CreateSessionRequest{
 			Scope: "user", AgentName: config.DefaultAgentName, Name: "Rejected controller session",
 		}).expect(t, http.StatusConflict, "local_execution_disabled")

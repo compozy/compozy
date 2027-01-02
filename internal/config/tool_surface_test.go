@@ -108,6 +108,11 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			kind: ConfigValueInt,
 		},
 		{
+			name: "Should allow subagent distribution changes",
+			path: "computers.distribute_subagents",
+			kind: ConfigValueBool,
+		},
+		{
 			name: "Should allow concurrent agent limit mutation",
 			path: "limits.max_concurrent_agents",
 			kind: ConfigValueInt,

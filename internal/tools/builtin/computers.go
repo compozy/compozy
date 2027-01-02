@@ -131,8 +131,9 @@ const computerIdentityProperties = `"id":{"type":"string"},"name":{"type":"strin
 
 const computerListOutput = `{"type":"object","required":["computers","local"],"properties":{
 	"computers":{"type":"array","items":` + computerStatusOutput + `},
-	"local":{"type":"object","required":["run_agents","load_balancing","load_balancing_weight"],
+	"local":{"type":"object","required":["run_agents","distribute_subagents","load_balancing","load_balancing_weight"],
 	"properties":{` + computerIdentityProperties + `,"run_agents":{"type":"boolean"},
+	"distribute_subagents":{"type":"boolean"},
 	"load_balancing":{"type":"boolean"},"load_balancing_weight":{"type":"integer"}}}}}`
 
 const computerStatusOutput = `{"type":"object",

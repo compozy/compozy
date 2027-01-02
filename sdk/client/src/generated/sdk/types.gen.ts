@@ -6627,6 +6627,7 @@ export type KindDescriptor = {
 
 export type LocalComputer = {
   device_kind?: string;
+  distribute_subagents: boolean;
   id?: string;
   load_balancing: boolean;
   load_balancing_weight: number;
@@ -9641,6 +9642,7 @@ export type PatchHostLimitsRequest = {
 };
 
 export type PatchLocalComputerRequest = {
+  distribute_subagents?: boolean | null;
   load_balancing?: boolean | null;
   load_balancing_weight?: number | null;
   run_agents?: boolean | null;

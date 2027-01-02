@@ -156,7 +156,7 @@
     "List computers added to this controller": "Listar computadores adicionados a este controlador",
     "Add a linked account computer or start SSH setup": "Adicionar um computador vinculado à conta ou iniciar a configuração SSH",
     "List linked computers available to add": "Listar computadores vinculados disponíveis para adição",
-    "Update local execution and load balancing": "Atualizar a execução local e o balanceamento de carga",
+    "Update local execution, load balancing, and subagent distribution": "Atualizar a execução local, o balanceamento de carga e a distribuição de subagentes",
     "Resolve Auto placement for a project": "Resolver a alocação automática de um projeto",
     "Cancel an unlinked SSH setup": "Cancelar uma configuração SSH sem vínculo",
     "Read or wait for SSH setup progress": "Consultar ou aguardar o progresso da configuração SSH",

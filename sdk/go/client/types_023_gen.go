@@ -162,6 +162,7 @@ type PatchHostLimitsRequest struct {
 type PatchLocalComputerRequest struct {
 	RunAgents           *bool `json:"run_agents,omitempty"`
 	LoadBalancing       *bool `json:"load_balancing,omitempty"`
+	DistributeSubagents *bool `json:"distribute_subagents,omitempty"`
 	LoadBalancingWeight *int  `json:"load_balancing_weight,omitempty"`
 }
 
