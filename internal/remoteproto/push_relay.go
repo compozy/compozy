@@ -111,10 +111,12 @@ type PushDeviceOutcome struct {
 
 // PushPayload is the plaintext sealed in each JWE.
 type PushPayload struct {
-	V     int    `json:"v"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	TS    int64  `json:"ts"`
+	NoticeID string `json:"notice_id,omitempty"`
+	Count    int    `json:"count,omitempty"`
+	V        int    `json:"v"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	TS       int64  `json:"ts"`
 }
 
 // PushPrefs are applied by the cloud at relay time. They never change the security epoch.

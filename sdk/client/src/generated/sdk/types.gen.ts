@@ -13288,6 +13288,10 @@ export type SessionMonitorsResponse = {
 
 export type SessionMove = unknown;
 
+export type SessionNoticeSeenRequest = {
+  notice_id: string;
+};
+
 export type SessionOwner = {
   session_id: string;
   workspace_id: string;
@@ -14172,6 +14176,7 @@ export type SettingsAlwaysOnConfigPayload = {
   memory_tidy: boolean;
   monthly_token_limit: number;
   monthly_usd_limit: number;
+  notices: boolean;
   notices_per_day: number;
   push_enabled: boolean;
   quiet_hours: string;
@@ -14200,6 +14205,7 @@ export type SettingsAlwaysOnPatch = {
   memory_tidy?: boolean | null;
   monthly_token_limit?: number | null;
   monthly_usd_limit?: number | null;
+  notices?: boolean | null;
   notices_per_day?: number | null;
   quiet_hours?: string | null;
   reminder_delays?: Array<string> | null;
@@ -62451,6 +62457,66 @@ export type MoveSessionToProfileResponses = {
 
 export type MoveSessionToProfileResponse2 =
   MoveSessionToProfileResponses[keyof MoveSessionToProfileResponses];
+
+export type MarkSessionNoticeSeenData = {
+  /**
+   * JSON request body
+   */
+  body: SessionNoticeSeenRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen";
+};
+
+export type MarkSessionNoticeSeenErrors = {
+  /**
+   * Invalid notice receipt
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Session attention is unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type MarkSessionNoticeSeenError =
+  MarkSessionNoticeSeenErrors[keyof MarkSessionNoticeSeenErrors];
+
+export type MarkSessionNoticeSeenResponses = {
+  /**
+   * Notice receipt recorded
+   */
+  204: void;
+};
+
+export type MarkSessionNoticeSeenResponse =
+  MarkSessionNoticeSeenResponses[keyof MarkSessionNoticeSeenResponses];
 
 export type ListSessionPanelsData = {
   body?: never;
