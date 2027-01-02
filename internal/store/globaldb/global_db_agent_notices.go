@@ -42,13 +42,22 @@ func (g *SessionRepo) noticeLocation(ctx context.Context, id string) (*time.Loca
 	return time.Local, nil
 }
 
-func (r *InstanceRepo) NoticeUsage(ctx context.Context, id string) (int, int, error) {
+// CurrentDay uses the same agent preferences as the scheduled check and notice limit.
+func (r *InstanceRepo) CurrentDay(ctx context.Context, id string) (string, error) {
 	zone, err := r.sessions.noticeLocation(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return r.now().In(zone).Format(time.DateOnly), nil
+}
+
+func (r *InstanceRepo) NoticeUsage(ctx context.Context, id string) (int, int, error) {
+	day, err := r.CurrentDay(ctx, id)
 	if err != nil {
 		return 0, 0, err
 	}
 	n, err := r.readQueries.CountAgentNotices(ctx, sqlcgen.CountAgentNoticesParams{
-		InstanceID: id, Day: r.now().In(zone).Format(time.DateOnly),
+		InstanceID: id, Day: day,
 	})
 	return int(n), r.sessions.noticeLimit(), err
 }
@@ -83,6 +92,16 @@ type noticeRequest struct {
 
 // ReserveNotice runs inside the producer's immediate transaction. The same writer owns the daily count and insert.
 func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (string, error) {
+	prior, err := q.GetNoticeReservation(ctx, n.id)
+	if err == nil {
+		if prior.InstanceID != n.instance || prior.Producer != n.producer {
+			return "", agentinstance.ErrScopeMismatch
+		}
+		return prior.Decision, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	if n.day == "" {
 		n.day, n.zone = n.at.In(time.Local).Format(time.DateOnly), time.Local.String()
 	}
@@ -109,7 +128,7 @@ func ReserveNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) (s
 			decision, counted = agentinstance.NoticeSent, true
 		}
 	}
-	err := q.InsertAgentNotice(ctx, sqlcgen.InsertAgentNoticeParams{
+	err = q.InsertAgentNotice(ctx, sqlcgen.InsertAgentNoticeParams{
 		NoticeID: n.id, InstanceID: n.instance, Producer: n.producer, Day: n.day,
 		Decision: decision, Counted: int64(boolToInt(counted)), At: n.at.UnixMicro(),
 	})
@@ -289,9 +308,6 @@ func addQuietNotice(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest) e
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
-	}
-	if card.AnchorReportID == "" && n.producer == noticeProducerReport {
-		card.AnchorReportID = strings.TrimPrefix(n.id, "report:")
 	}
 	section := agentinstance.DayCardSection{JobID: "_notices"}
 	for _, s := range card.Sections {

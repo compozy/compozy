@@ -23,8 +23,13 @@ func (m AgentMoveCloud) ReadAgentMove(
 	ref remoteproto.AgentMoveRef,
 ) (remoteproto.AgentMoveDecision, error) {
 	d, err := m.Client.ReadAgentMove(ctx, ref)
-	if f, ok := errors.AsType[*cloudclient.Failure](err); ok && f.Status == http.StatusUnauthorized {
-		return d, instancemove.ErrMissing
+	if f, ok := errors.AsType[*cloudclient.Failure](err); ok {
+		switch f.Status {
+		case http.StatusUnauthorized:
+			return d, instancemove.ErrMissing
+		case http.StatusNotFound:
+			return d, &instancemove.Refusal{Code: instancemove.Unsupported}
+		}
 	}
 	return d, err
 }
@@ -70,7 +75,7 @@ func (m AgentMoveCloud) Change(
 	case remoteproto.AgentMoveConfirm:
 		d, err = m.Client.ConfirmAgentMove(ctx, id, key, r.AgentMoveRef, r.Proof)
 	case remoteproto.AgentMoveRelease:
-		d, err = m.Client.ReleaseAgentMove(ctx, id, key, r.AgentMoveRef)
+		d, err = m.Client.ReleaseAgentMove(ctx, id, key, r)
 	case remoteproto.AgentMoveActivate:
 		d, err = m.Client.ActivateAgentMove(ctx, id, key, r.AgentMoveRef)
 	case remoteproto.AgentMoveRestore:
@@ -84,9 +89,13 @@ func (m AgentMoveCloud) Change(
 	}
 	if f, ok := errors.AsType[*cloudclient.Failure](err); ok && !f.Temporary() {
 		code := f.Code
-		switch code {
-		case instancemove.Lost, instancemove.InProgress:
-		case "plan_required":
+		switch {
+		case f.Status == http.StatusNotFound:
+			code = instancemove.Unsupported
+		case op == remoteproto.AgentMoveReserve && code == "computer_not_owned":
+			code = instancemove.Unavailable
+		case code == instancemove.Lost, code == instancemove.InProgress:
+		case code == "plan_required":
 			code = "move_requires_pro"
 		default:
 			code = instancemove.Invalid

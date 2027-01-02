@@ -20,6 +20,9 @@ const (
 
 // SessionInputQuotaWait stores durable provider-quota wait state on a session_input_queue row.
 type SessionInputQuotaWait struct {
+	// Only an operator can replace this continuation after a write with no durable result.
+	UnconfirmedWrite bool `json:"unconfirmed_write,omitzero"`
+
 	LimitFallback *SessionLimitFallback `json:"limit_fallback,omitempty"`
 	ModelOverride bool                  `json:"model_override,omitempty"`
 	Mode          string                `json:"mode"`
@@ -75,6 +78,8 @@ func (w *SessionInputQuotaWait) Normalize() *SessionInputQuotaWait {
 		return nil
 	}
 	normalized := &SessionInputQuotaWait{
+		UnconfirmedWrite: w.UnconfirmedWrite,
+
 		LimitFallback: w.LimitFallback.Clone(),
 		ModelOverride: w.ModelOverride,
 		Mode:          strings.TrimSpace(w.Mode),

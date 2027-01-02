@@ -16,6 +16,7 @@ import {
 import { Ellipsis, Plus } from "@compozy/ui/icons";
 import { useState } from "react";
 import type { CompanionFollowUps } from "../../../lib/companion-follow-ups";
+import { followUpSaveText } from "../../../lib/follow-up-save";
 import { CompanionFollowUpDialog } from "./companion-follow-up-dialog";
 import { FollowUpRow } from "./follow-up-row";
 
@@ -91,9 +92,9 @@ export function CompanionFollowUpsSection({
           {m.session_background_follow_off({}, { locale })}
         </p>
       )}
-      {model.saveFailed && (
+      {model.saveFailure && (
         <p role="alert" className="text-small-body text-destructive">
-          {m.session_background_follow_save_error({}, { locale })}
+          {followUpSaveText(model.saveFailure, false, locale)}
         </p>
       )}
       {loadError && (

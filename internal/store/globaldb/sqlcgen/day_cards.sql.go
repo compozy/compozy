@@ -83,6 +83,35 @@ func (q *Queries) GetDayCard(ctx context.Context, arg GetDayCardParams) (AgentIn
 	return i, err
 }
 
+const getDayCardForReceipt = `-- name: GetDayCardForReceipt :one
+SELECT instance_id, day, time_zone, anchor_report_id, revision, sections_json, checked_at, updated_at FROM agent_instance_day_cards
+WHERE anchor_report_id = ?1 AND instance_id IN (
+    SELECT i.id FROM agent_instances i JOIN sessions s ON i.main_session_id = s.id
+    WHERE s.id = ?2
+)
+`
+
+type GetDayCardForReceiptParams struct {
+	AnchorReportID string `json:"anchor_report_id"`
+	SessionID      string `json:"session_id"`
+}
+
+func (q *Queries) GetDayCardForReceipt(ctx context.Context, arg GetDayCardForReceiptParams) (AgentInstanceDayCard, error) {
+	row := q.db.QueryRowContext(ctx, getDayCardForReceipt, arg.AnchorReportID, arg.SessionID)
+	var i AgentInstanceDayCard
+	err := row.Scan(
+		&i.InstanceID,
+		&i.Day,
+		&i.TimeZone,
+		&i.AnchorReportID,
+		&i.Revision,
+		&i.SectionsJson,
+		&i.CheckedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listDayCards = `-- name: ListDayCards :many
 SELECT instance_id, day, time_zone, anchor_report_id, revision, sections_json, checked_at, updated_at FROM agent_instance_day_cards WHERE instance_id = ? ORDER BY day DESC LIMIT ?2
 `

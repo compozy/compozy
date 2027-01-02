@@ -40,3 +40,11 @@ Walk this scenario after integrating the host, controller, and hosted browser UI
 4. Reconnect B. Check that its earlier generation cannot activate.
 5. Repeat with A offline before confirmation. Remove A. Restore the prepared copy on B.
 6. Interrupt Cloud access on B. Check that the agent continues without a lease.
+
+## Cancellation before the first reservation
+
+1. Move a new agent from A to B. Disconnect B after the import, before A receives the receipt.
+2. Keep B offline so that the abort fails. Check that A resumes only after Cloud records `released`.
+3. Remove A from the account. Reconnect B. Check that B discards the import and cannot restore the agent.
+4. Repeat with another agent. Remove B after A receives the receipt but before Cloud reserves the generation.
+5. Check that A resumes with its original schedules. Restart A. Check that A does not repeat the reservation.

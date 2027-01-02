@@ -46,6 +46,8 @@ Compare the end of the goal controls with the step count. Check that expanded an
 4. Send a second `/goal`. Compare **Replace** and **Keep the open Goal**. Confirm that the first keeps the old conversation.
 5. Finish a Goal. Confirm one report card with its result, last verdict, open issues and branch.
 6. Repeat outside Git. Confirm the shared folder text. Repeat with a paused agent and with an exhausted daily limit.
-7. Repeat at 390 px in Brazilian Portuguese with the keyboard only. Confirm that no text or control is cut.
+7. Select **Stop goal** and leave the question open. Replace the Goal from another window. Expect the question to close and the new Goal to continue.
+   Repeat, but disconnect the event stream first and confirm the question. Expect the reason, the new Goal on the strip, and no stop.
+8. Repeat at 390 px in Brazilian Portuguese with the keyboard only. Confirm that no text or control is cut.
 
 E2E-004 in `web/e2e/__tests__/agents.spec.ts` covers steps 1 to 3 with the ACP test provider.

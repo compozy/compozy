@@ -6256,6 +6256,13 @@ func assertInstanceMainGoalTransports(
 		got.Snapshot.RunID != replacement.Snapshot.RunID {
 		t.Fatalf("stale replacement = %+v", got)
 	}
+	for _, op := range []string{"stop", "pause", "resume"} {
+		got := post(map[string]string{"operation": op, "expected_run_id": original.RunID}, http.StatusConflict)
+		if got.ReasonCode == nil || *got.ReasonCode != compozycontract.GoalReasonControlStale ||
+			got.Snapshot == nil || got.Snapshot.RunID != replacement.Snapshot.RunID || !got.Snapshot.Live {
+			t.Fatalf("stale %s = %+v", op, got)
+		}
+	}
 	if err := db.Instances().FinishGoal(ctx, link, globaldb.GoalResult{Status: "done"}); err != nil {
 		t.Fatal(err)
 	}

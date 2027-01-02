@@ -131,6 +131,9 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 	}
 	j := &Journal{Transfer: *t, Plan: plan, AccountID: local.AccountID, Phase: preflightPhase, Role: Source,
 		Attempt: 1, Timeout: cfg.PhaseTimeout, Token: rand.Text()}
+	if err := c.probeCloud(ctx, j); err != nil {
+		return nil, err
+	}
 	reply, err := c.send(ctx, j, opAdmit, nil)
 	// Only admission needs the requested names. Persist the missing names from the reply.
 	j.Definition.VaultNames, j.Definition.MCPLogins = nil, nil
@@ -148,6 +151,18 @@ func (c *Coordinator) Preflight(ctx context.Context, t *Transfer) (*Journal, err
 		j.Code = Blocked
 	}
 	return j, nil
+}
+
+// A new move has no decision. Only a Cloud with the read route can report it missing.
+func (c *Coordinator) probeCloud(ctx context.Context, j *Journal) error {
+	_, err := c.Cloud.ReadAgentMove(ctx, j.ref())
+	if errors.Is(err, ErrMissing) {
+		return nil
+	}
+	if err == nil {
+		return refuse(Invalid)
+	}
+	return err
 }
 
 func (c *Coordinator) Start(ctx context.Context, t *Transfer) (*Journal, error) {
@@ -351,6 +366,9 @@ func (c *Coordinator) prepare(ctx context.Context, j *Journal) error {
 	if !validPayload(payload, j.MaxPayloadBytes) {
 		return refuse(Blocked)
 	}
+	if err := c.probeCloud(ctx, j); err != nil {
+		return err
+	}
 	j.Digest = payload.Digest
 	j.Preparation, err = c.sign(ctx, j, Prepare, j.Generation+1)
 	if err != nil {
@@ -413,11 +431,11 @@ func decided(d remoteproto.AgentMoveDecision) bool {
 
 func (c *Coordinator) deliver(ctx context.Context, j *Journal) error {
 	if _, err := c.send(ctx, j, opDecide, nil); err != nil {
-		// The target can claim directly from Cloud while the source is offline.
+		// The Cloud claim precedes local installation. Only a newer owner ends this delivery without a receipt.
 		d, readErr := c.Cloud.ReadAgentMove(ctx, j.ref())
-		if readErr == nil && (d.OwnerGeneration > j.Generation ||
-			d.State == remoteproto.AgentMoveActive && d.ConfirmationDigest == remoteproto.AgentMoveDigest(j.Confirmation)) {
-			return c.save(ctx, j, Complete)
+		if readErr == nil && d.OwnerGeneration > j.Generation {
+			j.Generation = d.OwnerGeneration
+			return c.supersede(ctx, j)
 		}
 		return err
 	}

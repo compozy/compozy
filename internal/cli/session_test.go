@@ -182,6 +182,26 @@ func TestSessionPromptPreservesProfileScope(t *testing.T) {
 func TestSessionGoalCommandForwardsTypedMutation(t *testing.T) {
 	t.Parallel()
 
+	for _, op := range []string{"stop", "pause", "resume"} {
+		t.Run("Should bind "+op+" to the selected Goal run", func(t *testing.T) {
+			t.Parallel()
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				mutateSessionGoalFn: func(_ context.Context, id string,
+					request contract.SessionGoalCommandRequest) (contract.GoalCommandResult, error) {
+					if id != "main" || string(request.Operation) != op || request.ExpectedRunID != "run-1" {
+						t.Fatalf("control = %s %#v", id, request)
+					}
+					return contract.GoalCommandResult{Outcome: contract.GoalOutcomeStatus}, nil
+				},
+			})
+			_, _, err := executeRootCommand(t, deps, "session", "goal", op, "main",
+				"--expected-run-id", "run-1", "-o", "json")
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
 	t.Run("Should stop the Goal through its typed mutation", func(t *testing.T) {
 		t.Parallel()
 		deps := newWorkspaceTestDeps(t, &stubClient{
@@ -8606,6 +8626,18 @@ func TestSessionPullRequestErrorLanguage(t *testing.T) {
 }
 
 func TestSessionGoalErrorLanguage(t *testing.T) {
+	t.Run("Should identify the current run after a refused control", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		err := &goalCommandAPIError{result: contract.GoalCommandResult{
+			Outcome: contract.GoalOutcomeError, ReasonCode: new(contract.GoalReasonControlStale),
+			Snapshot: &contract.GoalSnapshot{RunID: "run-new"},
+		}}
+		got, ok := renderHumanExecutionError(err)
+		if !ok || !strings.Contains(got, "run_id=run-new") || !strings.Contains(err.Error(), "run_id=run-new") {
+			t.Fatalf("human Goal conflict = %q, %v", got, err)
+		}
+	})
+
 	t.Run("Should keep the operation and field names in Goal validation", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		request := contract.SessionGoalCommandRequest{

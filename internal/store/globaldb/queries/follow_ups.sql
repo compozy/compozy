@@ -7,6 +7,10 @@ ORDER BY due_at IS NULL, due_at, id;
 -- name: GetFollowUp :one
 SELECT * FROM agent_follow_ups WHERE id=?;
 
+-- name: GetManualFollowUpByRequest :one
+SELECT * FROM agent_follow_ups WHERE instance_id = sqlc.arg(instance_id) AND origin = 'manual'
+AND id >= sqlc.arg(first_id) AND id < sqlc.arg(end_id);
+
 -- name: GetFollowUpByQuote :one
 SELECT * FROM agent_follow_ups WHERE instance_id=? AND source_session_id=? AND source_turn_id=? AND quote_digest=? AND origin='conversation';
 

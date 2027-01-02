@@ -111,12 +111,26 @@ func newSessionGoalSimpleCommand(
 	short string,
 	operation contract.SessionGoalOperation,
 ) *cobra.Command {
-	return &cobra.Command{
+	var expected string
+	cmd := &cobra.Command{
 		Use: name + " <id>", Args: exactOneNonBlankArg(), Short: short,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runSessionGoalMutation(cmd, deps, args[0], contract.SessionGoalCommandRequest{Operation: operation})
+			request := contract.SessionGoalCommandRequest{Operation: operation}
+			if cmd.Flags().Changed("expected-run-id") {
+				id, err := changedNonEmptyStringFlag(cmd, "expected-run-id", expected)
+				if err != nil {
+					return err
+				}
+				request.ExpectedRunID = id
+			}
+			return runSessionGoalMutation(cmd, deps, args[0], request)
 		},
 	}
+	switch operation {
+	case contract.SessionGoalOperationPause, contract.SessionGoalOperationResume, contract.SessionGoalOperationStop:
+		cmd.Flags().StringVar(&expected, "expected-run-id", "", "Run id currently owned by the Goal")
+	}
+	return cmd
 }
 
 func runSessionGoalMutation(
@@ -159,6 +173,8 @@ func sessionGoalValidationError(operation contract.SessionGoalOperation, cause e
 				"goal objective is required for %q",
 				"objective and expected_run_id are required for %q",
 				"operation %q does not accept objective, expected_run_id, or runtime",
+				"operation %q does not accept expected_run_id",
+				"operation %q does not accept objective or runtime",
 				"unsupported Goal operation %q",
 			} {
 				if detail == fmt.Sprintf(pattern, op) {
@@ -185,7 +201,7 @@ func renderSessionGoalExecutionError(err error) (string, bool) {
 		*goal.result.ReasonCode != contract.GoalReasonInstanceBudgetExhausted) {
 		return "", false
 	}
-	return humanLabel(humanErrorPrefix) + code + ": " + label, true
+	return humanLabel(humanErrorPrefix) + code + ": " + label + goal.currentRunDetail(), true
 }
 
 func sessionGoalBundle(result contract.GoalCommandResult) outputBundle {
