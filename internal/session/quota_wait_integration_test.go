@@ -4775,8 +4775,16 @@ func TestSilentTemporaryModelIntegration(t *testing.T) {
 			testReserveReplayAfterRestart(t, tc.completed, tc.unconfirmed)
 		})
 	}
-	for _, refusal := range []bool{false, true} {
-		t.Run(fmt.Sprintf("Should send one silent continuation with refusal=%t (IT-016)", refusal), func(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		refusal, afterGrant bool
+	}{
+		{name: "Should send one silent continuation with refusal=false (IT-016)"},
+		{name: "Should send one silent continuation with refusal=true (IT-016)", refusal: true},
+		{name: "Should send one continuation when the refusal follows the reserve permit (IT-016)",
+			refusal: true, afterGrant: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
 			stall := startSilentQuotaStall(t, &failingQuotaWaitInputStore{})
@@ -4792,22 +4800,40 @@ func TestSilentTemporaryModelIntegration(t *testing.T) {
 			reset := stall.clock.Now().Add(time.Hour)
 			stall.pools.Set("claude", "", ProviderPoolState{Status: ProviderPoolWaiting, RouteID: "r1",
 				ResumeSessions: true, ReopensAt: &reset})
-			if refusal {
+			registered := make(chan struct{})
+			if tc.refusal {
 				h.driver.cancelHook = func(*fakeProcess) error {
+					if tc.afterGrant {
+						<-registered
+					}
 					stall.finishFirst(quotaTestRefusal())
 					return nil
 				}
 			}
 			h.manager.checkSilentQuotaTurn(ctx, stall.sess, nil, stall.clock.Now())
+			if tc.afterGrant {
+				wait, found, err := h.manager.QuotaWaitForSession(ctx, stall.sess.ID)
+				close(registered)
+				if err != nil || !found || wait.Provider != "codex" || wait.State != QuotaWaitStateContinuing {
+					t.Fatalf("reserve before refusal = (%+v, %t, %v)", wait, found, err)
+				}
+			}
 			<-stall.streamDone
 			waitForCondition(t, "one reserve prompt", func() bool {
 				return stall.promptCount.Load() == 2 && !stall.sess.IsPrompting()
 			})
+			events := readStoredEvents(t, stall.sess)
+			if tc.refusal {
+				failures := quotaWaitErrorEvents(events)
+				if len(failures) != 1 || failures[0].ProviderError == nil || !failures[0].ProviderError.QuotaWait {
+					t.Fatalf("expected one refusal in quota wait, got %+v", failures)
+				}
+			}
 			row, found, err := h.manager.inputQueue.QuotaWaitForSourceTurn(ctx, stall.sess.ID, stall.turnID)
 			if err != nil || !found || row.Status != store.SessionInputQueueStatusSent ||
-				row.QuotaWait.Provider != "codex" ||
+				row.QuotaWait == nil || row.QuotaWait.Attempt != 1 || row.QuotaWait.Provider != "codex" ||
 				stall.sess.Info().EffectiveRuntime().Provider != "codex" ||
-				countUserMessageEvents(readStoredEvents(t, stall.sess)) != 1 {
+				countUserMessageEvents(events) != 1 {
 				t.Fatalf("silent continuation = (%+v, %t, %v)", row, found, err)
 			}
 		})
