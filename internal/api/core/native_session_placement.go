@@ -95,7 +95,9 @@ func (h *BaseHandlers) PlaceNativeSession(ctx context.Context, scope toolspkg.Sc
 		key,
 		autoSessionRequest{request: request, reach: reach},
 		profile,
-		func(ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+		func(
+			ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool,
+		) placementAttempt {
 			result, failure = send(ctx, d.Chosen.ComputerID, placed)
 			if failure == nil {
 				result.ComputerID = d.Chosen.ComputerID

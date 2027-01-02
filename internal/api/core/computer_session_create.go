@@ -62,7 +62,9 @@ func (h *BaseHandlers) createAutoSession(c *gin.Context, req contract.CreateSess
 	}
 	ctx := c.Request.Context()
 	key := sessionCreateKey{profileID: profile.Scope.ProfileID, id: strings.TrimSpace(req.IdempotencyKey)}
-	send := func(ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool) placementAttempt {
+	send := func(
+		ctx context.Context, d computers.PlacementDecision, placed *contract.CreateSessionRequest, replay bool,
+	) placementAttempt {
 		if d.Chosen.ComputerID == computers.LocalID {
 			return h.createLocalSession(c, *placed, computers.LocalID, replay)
 		}

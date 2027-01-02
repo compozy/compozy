@@ -146,7 +146,9 @@ type autoSessionRequest struct {
 }
 
 // The sender writes the final answer on its own transport. A refusal or stale grant leaves it unwritten.
-type placementSender func(context.Context, computers.PlacementDecision, *contract.CreateSessionRequest, bool) placementAttempt
+type placementSender func(
+	context.Context, computers.PlacementDecision, *contract.CreateSessionRequest, bool,
+) placementAttempt
 
 // placeAutoSession owns the key and grants. It returns failures that precede a final send.
 func (h *BaseHandlers) placeAutoSession(
