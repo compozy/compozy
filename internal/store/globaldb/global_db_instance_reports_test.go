@@ -3260,6 +3260,18 @@ func testBriefingDay(t *testing.T) {
 	if first.Sections[0].Items[0].NewAt.IsZero() {
 		t.Fatal("missing new item")
 	}
+	// A report toast refers to the revision in that report, even after the day card changes.
+	receipt := func(reportID string, wantPending int) {
+		t.Helper()
+		if err := db.MarkNoticeSeen(ctx, "event-delivery-main", "report:"+reportID); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.NoticeCandidates(ctx)
+		if err != nil || len(rows) != wantPending {
+			t.Fatalf("report %s: pending %+v, want %d: %v", reportID, rows, wantPending, err)
+		}
+	}
+	receipt(first.AnchorReportID, 0)
 	if _, err := db.Instances().MarkSeen(ctx, id, agentinstance.LocalOperator, first.CheckedAt); err != nil {
 		t.Fatal(err)
 	}
@@ -3270,7 +3282,16 @@ func testBriefingDay(t *testing.T) {
 	if first.Revision != 1 || equal.Revision != 1 || equal.AnchorReportID != first.AnchorReportID {
 		t.Fatal(equal)
 	}
-	for i := 1; i < 11; i++ {
+	read(0, 20, 20, day, zone)
+	receipt(first.AnchorReportID, 1)
+	var revisionReport string
+	if err := db.DB().QueryRowContext(ctx,
+		"SELECT id FROM agent_instance_reports WHERE instance_id=? AND source_key=?", id, "occ:brief-003",
+	).Scan(&revisionReport); err != nil {
+		t.Fatal(err)
+	}
+	receipt(revisionReport, 0)
+	for i := 2; i < 11; i++ {
 		read(0, i*20, 20, day, zone)
 	}
 	second := read(1, 0, 1, day, zone)

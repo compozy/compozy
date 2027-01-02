@@ -374,6 +374,10 @@ export const handlers: HttpHandler[] = [
     }
   ),
   compozyApiMock.post(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen",
+    () => new HttpResponse(null, { status: 204 })
+  ),
+  compozyApiMock.post(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/mark-seen",
     ({ params }) => {
       const id = String(params.session_id);

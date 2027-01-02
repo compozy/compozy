@@ -71,6 +71,18 @@ func readDailyBudgetUsage(
 	q *sqlcgen.Queries,
 	profileID, instanceID, day string,
 ) (agentinstance.DailyBudgetUsage, error) {
+	usage, err := localDailyUsage(ctx, q, profileID, instanceID, day)
+	if err != nil {
+		return usage, err
+	}
+	return withCarriedUsage(ctx, q, instanceID, "day", day, usage)
+}
+
+func localDailyUsage(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profileID, instanceID, day string,
+) (agentinstance.DailyBudgetUsage, error) {
 	usage, found, err := loadDailyBudgetTotal(ctx, q, profileID, instanceID, day)
 	if found || err != nil {
 		return usage, err

@@ -212,6 +212,9 @@ func (s *Service) registerRecovering(items []*entry) map[*entry]context.Context 
 		return ctxs
 	}
 	for _, item := range items {
+		if s.sessions[item.state.SessionID][item.state.ID] != nil {
+			continue
+		}
 		retryCtx, cancel := context.WithCancel(s.ctx)
 		item.cancel, item.recovering = cancel, true
 		ctxs[item] = retryCtx

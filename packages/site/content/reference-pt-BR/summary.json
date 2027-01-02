@@ -5,6 +5,7 @@
     "Cancel an agent move before confirmation": "Cancelar a transferência de um agente antes da confirmação",
     "Restore the local copy of an agent": "Restaurar a cópia local de um agente",
     "Exchange agent move data between linked computers": "Trocar dados de transferência do agente entre computadores vinculados",
+    "Mark one session notice as seen": "Marcar um aviso da sessão como lido",
     "List daily briefings for an agent instance": "Listar resumos diários de uma instância de agente",
     "List local agents available for import": "Listar agentes locais disponíveis para importação",
     "Preview an agent import": "Ver a prévia da importação de um agente",

@@ -75,7 +75,8 @@ func (g *SessionRepo) NoticeCandidates(ctx context.Context) ([]store.NoticePush,
 		return nil, err
 	}
 	result := make([]store.NoticePush, 0, len(rows))
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		sessionID := cmp.Or(r.SessionID, r.CurrentSession)
 		row := store.NoticePush{
 			ID:          r.NoticeID,
@@ -88,6 +89,7 @@ func (g *SessionRepo) NoticeCandidates(ctx context.Context) ([]store.NoticePush,
 			Title:       r.Title,
 			Body:        r.Body,
 			Urgent:      r.Urgent != 0,
+			Muted:       r.Muted != 0,
 			EventID:     r.EventID,
 			CreatedAt:   time.UnixMicro(r.CreatedAt),
 		}

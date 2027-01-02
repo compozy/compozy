@@ -1095,6 +1095,7 @@ type nativeSessionCommandManager struct {
 }
 
 type nativeNotificationSessionManager struct {
+	publish func(context.Context, session.NotifyRequest) (session.NotifyResult, error)
 	apitest.StubSessionManager
 	requests []session.NotifyRequest
 	result   session.NotifyResult
@@ -1572,6 +1573,9 @@ func (m *nativeNotificationSessionManager) PublishOperatorNotification(
 		return session.NotifyResult{}, err
 	}
 	m.requests = append(m.requests, req)
+	if m.publish != nil {
+		return m.publish(ctx, req)
+	}
 	return m.result, m.err
 }
 
@@ -3347,6 +3351,163 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 		requireNativeToolUnavailableReason(t, clarifyOnlyViews, toolspkg.ToolIDSessionClarifyAnswer)
 	})
+
+	t.Run(
+		"Should commit a phone notice once with a connected desktop and survive restart [IT-031]",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+			open := func() *globaldb.GlobalDB {
+				db, err := openDaemonTestGlobalDBAtPath(ctx, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := db.Close(testutil.Context(t)); err != nil {
+						t.Error(err)
+					}
+				})
+				return db
+			}
+			db := open()
+			ws := workspacepkg.Workspace{ID: "ws-native", Name: "Notices", RootDir: t.TempDir()}
+			if err := db.InsertWorkspace(ctx, ws); err != nil {
+				t.Fatal(err)
+			}
+			const sid = "sess-native"
+			if err := db.RegisterSession(
+				ctx,
+				&store.SessionInfo{
+					ID:            sid,
+					ProfileID:     store.DefaultProfileID,
+					WorkspaceID:   ws.ID,
+					AgentName:     "coder",
+					State:         "active",
+					RuntimeStatus: store.SessionRuntimeUnbound,
+					SessionType:   "user",
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{ProfileID: store.DefaultProfileID,
+				WorkspaceID: ws.ID, AgentName: "coder", CreatedByKind: "human", PermissionCeiling: "{}"}, sid, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db.SetNoticePolicy(
+				func() int { return 1 },
+				func(context.Context, string) (*time.Location, error) { return time.UTC, nil },
+			)
+			now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+			var elapsed atomic.Int64
+			manager, err := session.NewManager(
+				session.WithHomePaths(apitest.NewTestHomePaths(t)),
+				session.WithSessionPromptAdmissionStore(db),
+				session.WithAttentionWorkspaceMuteReader(db),
+				session.WithSessionCatalog(db),
+				session.WithNow(func() time.Time { return now.Add(time.Duration(elapsed.Load())) }),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shutdown := sync.OnceValue(func() error { return manager.Shutdown(testutil.Context(t)) })
+			defer func() {
+				if err := shutdown(); err != nil {
+					t.Error(err)
+				}
+			}()
+			_, cancel, err := manager.SubscribeSessionCatalogEvents(ctx, session.CatalogScope{
+				ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			sender := &nativeNotificationSessionManager{StubSessionManager: *nativeTestSessionManager(ws.ID),
+				publish: manager.PublishOperatorNotification}
+			registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+				Sessions: sender, Workspaces: nativeTestWorkspaceService(t),
+			}, nativeApproveAllPolicyInputs())
+			for _, want := range []session.NotifyOutcome{session.NotifyOutcomeDelivered, session.NotifyOutcomeHeldDaily} {
+				result, err := registry.Call(ctx, toolspkg.Scope{
+					WorkspaceID: ws.ID, SessionID: sid, ProfileID: store.DefaultProfileID, AgentName: "coder",
+				}, toolspkg.CallRequest{ToolID: toolspkg.ToolIDNotify, Input: json.RawMessage(`{"title":"Review"}`)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Outcome session.NotifyOutcome `json:"outcome"`
+				}
+				if err := json.Unmarshal(result.Structured, &got); err != nil || got.Outcome != want {
+					t.Fatal(got, err)
+				}
+				elapsed.Add(int64(session.NotificationRateWindow))
+			}
+			rows, err := db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || rows[0].Title != "Review" || rows[0].SessionID != sid {
+				t.Fatal(rows, err)
+			}
+			if err := manager.MarkNoticeSeen(ctx, "other", rows[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := shutdown(); err != nil {
+				t.Fatal(err)
+			}
+			input := agentinstance.ReportInput{Kind: "failure", SourceKey: "occ:notice",
+				Payload: []byte(`{"reason":"access_denied","detail":"Review access."}`)}
+			if _, err := db.DB().ExecContext(ctx, `CREATE TRIGGER fail_notice BEFORE INSERT ON notice_pushes
+ BEGIN SELECT RAISE(ABORT, 'interrupt notice'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.InstanceReports().AppendReport(ctx, instance.ID, input); err == nil {
+				t.Fatal("The report survived an interrupted write.")
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			if _, err := db.DB().ExecContext(ctx, "DROP TRIGGER fail_notice"); err != nil {
+				t.Fatal(err)
+			}
+			report, err := db.InstanceReports().AppendReport(ctx, instance.ID, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			db = open()
+			if _, err := db.InstanceReports().AppendReport(ctx, instance.ID, input); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 2 {
+				t.Fatal(rows, err)
+			}
+			id := "report:" + report.ID
+			if !slices.ContainsFunc(rows, func(row store.NoticePush) bool { return row.ID == id && row.Urgent }) {
+				t.Fatal(rows)
+			}
+			if err := db.MarkNoticeSeen(ctx, sid, id); err != nil {
+				t.Fatal(err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || rows[0].Kind != "direct" {
+				t.Fatal(rows, err)
+			}
+			if err := db.ReplaceAttentionWorkspaceMutes(ctx, store.DefaultProfileID, []string{ws.ID}); err != nil {
+				t.Fatal(err)
+			}
+			if claimed, err := db.ClaimNotices(ctx, rows, "after-mute", now); err != nil || claimed {
+				t.Fatal(claimed, err)
+			}
+			rows, err = db.NoticeCandidates(ctx)
+			if err != nil || len(rows) != 1 || !rows[0].Muted {
+				t.Fatal(rows, err)
+			}
+		},
+	)
 
 	t.Run("Should notify from the bound session without crossing workspaces", func(t *testing.T) {
 		t.Parallel()

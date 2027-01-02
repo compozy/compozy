@@ -11,7 +11,10 @@ import (
 )
 
 const listSessionMonitors = `-- name: ListSessionMonitors :many
-SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min, computer_id FROM session_monitors ORDER BY created_at, id
+SELECT id, session_id, workspace_id, profile_id, kind, description, terminal_id, until, pattern, timeout_ms, status, created_at, deadline_at, fired_at, reason, exit_code, owner_binding, owner_check_failed_at, version, branch, repo_key, pr_cursor, fire_count, last_fired_at, target_session_ids, states, targets, target_scopes, browser_tab_id, status_min, computer_id FROM session_monitors WHERE NOT EXISTS (
+ SELECT 1 FROM agent_instances i WHERE i.main_session_id=session_monitors.session_id
+ AND i.pause_reason IN ('moving','arriving')
+) ORDER BY created_at, id
 `
 
 func (q *Queries) ListSessionMonitors(ctx context.Context) ([]SessionMonitor, error) {

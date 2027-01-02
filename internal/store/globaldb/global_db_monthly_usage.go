@@ -143,6 +143,19 @@ func readMonthlyUsage(
 	profile, scope string,
 	at time.Time,
 ) (agentinstance.DailyBudgetUsage, error) {
+	used, err := localMonthlyUsage(ctx, q, profile, scope, at)
+	if err != nil || scope == agentinstance.GlobalBudgetScope {
+		return used, err
+	}
+	return withCarriedUsage(ctx, q, scope, "month", agentinstance.BudgetMonth(at), used)
+}
+
+func localMonthlyUsage(
+	ctx context.Context,
+	q *sqlcgen.Queries,
+	profile, scope string,
+	at time.Time,
+) (agentinstance.DailyBudgetUsage, error) {
 	var used agentinstance.DailyBudgetUsage
 	target := scope
 	if scope == agentinstance.GlobalBudgetScope {

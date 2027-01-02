@@ -6009,10 +6009,11 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 		{"Should expose inspection commands", http.MethodGet, "", "", 200, `"git branch --list"`},
 		{"Should reject changes to inspection builtins", http.MethodPatch, "", `{"config":{"inspection_builtins":[]}}`, 400, "inspection_builtins"},
 		{"Should read the user configuration", http.MethodGet, "", "", 200, `"inspection":[]`},
+		{"Should return the phone notice switch", http.MethodGet, "", "", 200, `"notices":false`},
 		{
 			"Should pass move limits, explicit zero and an empty list", http.MethodPatch, "",
 			`{"expected_revision":"v1","config":{"move_max_payload_bytes":33554432,"move_phase_timeout":"3m",
- "auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":""}}`, 200, `"revision":"v2"`,
+ "auto_accept_per_day":0,"inspection":[],"reminder_delays":[],"quiet_hours":"","notices":false}}`, 200, `"revision":"v2"`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -6036,6 +6037,7 @@ func TestAlwaysOnSettingsAuthority(t *testing.T) {
 						*req.AlwaysOn.Config.Move.MaxPayloadBytes != 32<<20 ||
 						req.AlwaysOn.Config.Move.PhaseTimeout == nil ||
 						*req.AlwaysOn.Config.Move.PhaseTimeout != 3*time.Minute ||
+						req.AlwaysOn.Notices == nil || *req.AlwaysOn.Notices ||
 						req.AlwaysOn.ReminderDelays == nil || len(*req.AlwaysOn.ReminderDelays) != 0 ||
 						req.AlwaysOn.QuietHours == nil || *req.AlwaysOn.QuietHours != "" ||
 						req.AlwaysOn.Config.AutoAcceptPerDay == nil ||

@@ -373,6 +373,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 	if err := req.Validate("dispatch"); err != nil {
 		return nil, err
 	}
+	if err := d.checkInstanceMove(ctx, &req); err != nil {
+		return nil, err
+	}
 	ctx, span := startRunSpan(ctx, req)
 	defer func() { endRunSpan(span, err) }()
 	if req.Kind != DispatchKindManual {

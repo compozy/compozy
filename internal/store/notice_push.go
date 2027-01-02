@@ -6,7 +6,7 @@ import "time"
 type NoticePush struct {
 	ID, CollapseID, InstanceID, ProfileID, WorkspaceID, SessionID string
 	Kind, Title, Body, EventID                                    string
-	Urgent                                                        bool
+	Urgent, Muted                                                 bool
 	Recipients                                                    map[string]int
 	CreatedAt, ClaimedAt                                          time.Time
 }

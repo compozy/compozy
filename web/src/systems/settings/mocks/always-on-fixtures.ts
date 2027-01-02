@@ -11,6 +11,7 @@ export const alwaysOnFixture: SettingsAlwaysOnSection = {
     reminder_delays: ["15m", "4h"],
     quiet_hours: "22:00-08:00",
     push_enabled: true,
+    notices: true,
     monthly_token_limit: 250000,
     monthly_usd_limit: 20,
     hold_timeout: "72h0m0s",

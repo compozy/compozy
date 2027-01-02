@@ -52,14 +52,7 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 		hooks:      state.notifier,
 		workspaces: workspaces,
 	}
-	provider.SetNoticePolicy(func() int { return state.currentConfig().Agents.AlwaysOn.NoticesPerDay },
-		func(ctx context.Context, id string) (*time.Location, error) {
-			target, err := environment.ResolveCheck(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			return target.Policy.Preferences.DayLocation()
-		})
+	bindNoticePolicy(state, environment, provider)
 	if poller, ok := state.extensions.(source.ExtensionPoller); ok {
 		environment.sourceExtensions = poller
 		state.agentInstances.SourceExtensions = poller
@@ -101,6 +94,18 @@ func (d *Daemon) bootProactiveChecks(ctx context.Context, state *bootState, clea
 	cleanup.add(service.Shutdown)
 	startMemoryUpkeep(ctx, state, cleanup, environment, records)
 	return d.startRoutineSuggestions(ctx, state, cleanup, manager, provider)
+}
+
+// bindNoticePolicy reads the live daily limit and the local day of each agent.
+func bindNoticePolicy(state *bootState, environment *instanceCheckEnvironment, provider instanceRepositoryProvider) {
+	provider.SetNoticePolicy(func() int { return state.currentConfig().Agents.AlwaysOn.NoticesPerDay },
+		func(ctx context.Context, id string) (*time.Location, error) {
+			target, err := environment.ResolveCheck(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return target.Policy.Preferences.DayLocation()
+		})
 }
 
 func bindProactiveChecks(ctx context.Context, state *bootState, service *heartbeat.CheckService) error {

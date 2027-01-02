@@ -95,6 +95,15 @@ func (e *Emitter) send(
 }
 
 func (e *Emitter) recipients(ctx context.Context, event Event) ([]Recipient, error) {
+	if event.noticeRecipients != nil {
+		phones, err := e.eligibility.Recipients(ctx, e.now())
+		if err != nil {
+			return nil, err
+		}
+		return slices.DeleteFunc(slices.Clone(phones), func(phone Recipient) bool {
+			return event.noticeRecipients[string(phone.DeviceID)] <= 0
+		}), nil
+	}
 	if !event.credential {
 		return e.eligibility.Recipients(ctx, e.now())
 	}
@@ -200,6 +209,10 @@ func envelopes(
 		case recipient.PushKey == nil:
 			envelope.Fallback = remoteproto.PushFallbackNamed
 		default:
+			if event.noticeRecipients != nil {
+				payload.Count = event.noticeRecipients[string(recipient.DeviceID)]
+				payload.Title = computer + " (" + strconv.Itoa(payload.Count) + ")"
+			}
 			jwe, err := sealWithin(*recipient.PushKey, payload, remoteproto.PushMaxJWEBytes)
 			if err != nil {
 				return nil, err
@@ -216,7 +229,7 @@ func envelopes(
 func plaintext(event Event, computer, preview string) remoteproto.PushPayload {
 	payload := remoteproto.PushPayload{
 		V: remoteproto.PushPayloadVersion, Title: computer + " · " + event.Title, Body: event.Body,
-		TS: event.Seq / 1000,
+		TS: event.Seq / 1000, NoticeID: event.NoticeID, Count: event.NoticeCount,
 	}
 	if preview == config.PushPreviewTitle {
 		payload.Body = ""

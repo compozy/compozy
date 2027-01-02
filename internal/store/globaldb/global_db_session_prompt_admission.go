@@ -227,6 +227,9 @@ func claimSessionPromptAdmission(
 	if !errors.Is(err, sql.ErrNoRows) {
 		return store.SessionPromptAdmission{}, false, err
 	}
+	if err := checkMoveInput(ctx, exec, req.SessionID); err != nil {
+		return store.SessionPromptAdmission{}, false, err
+	}
 	if err := insertPromptAdmissionClaim(ctx, queries, &req); err != nil {
 		return store.SessionPromptAdmission{}, false, err
 	}

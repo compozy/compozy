@@ -4,7 +4,6 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -361,6 +360,28 @@ func (c *Client) MarkAgentInstanceSeen(ctx context.Context, params MarkAgentInst
 	return &out, nil
 }
 
+// MarkSessionNoticeSeenParams carries the path, query, and header parameters.
+type MarkSessionNoticeSeenParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	Profile     *string `url:"profile"`
+}
+
+// MarkSessionNoticeSeen Mark one session notice as seen
+func (c *Client) MarkSessionNoticeSeen(ctx context.Context, params MarkSessionNoticeSeenParams, body SessionNoticeSeenRequest) error {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // MarkSessionSeenParams carries the path, query, and header parameters.
 type MarkSessionSeenParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -417,25 +438,4 @@ func (c *Client) MarkSessionsSeen(ctx context.Context, params MarkSessionsSeenPa
 // MintBrowserStreamTicketParams carries the path, query, and header parameters.
 type MintBrowserStreamTicketParams struct {
 	DPoP string `url:"DPoP"`
-}
-
-// MintBrowserStreamTicket Mint a single-use ticket for one stream path
-func (c *Client) MintBrowserStreamTicket(ctx context.Context, params MintBrowserStreamTicketParams, body BrowserStreamTicketRequest) (*BrowserStreamTicketResponse, error) {
-	path := "/remote/v1/stream-tickets"
-	headers := http.Header{}
-	headers.Set("DPoP", params.DPoP)
-	var out BrowserStreamTicketResponse
-	if err := c.doContent(ctx, "POST", path, headers, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// MintTerminalAttachTicketParams carries the path, query, and header parameters.
-type MintTerminalAttachTicketParams struct {
-	WorkspaceID             string  `url:"workspace_id"`
-	ID                      string  `url:"id"`
-	XCompozyClientToken     *string `url:"X-Compozy-Client-Token"`
-	XCompozyClientWorkspace *string `url:"X-Compozy-Client-Workspace"`
-	Profile                 *string `url:"profile"`
 }

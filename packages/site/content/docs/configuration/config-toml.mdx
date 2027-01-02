@@ -3479,6 +3479,7 @@ generic text and routing data, but not the encrypted text. See
 ```toml
 [remote.push]
 enabled = true      # false: the computer sends no notification to any phone
+notices = true      # false: the computer sends no agent notices
 reminder_delays = ["15m", "4h"]
 quiet_hours = "22:00-08:00"
 preview = "full"    # "full": session title and request; "title": session title only; "none": no text
@@ -3488,6 +3489,7 @@ preview = "full"    # "full": session title and request; "title": session title 
 | ----------------- | -------- | --------------- | ------------------------------------------------------------------- | --------- |
 | `enabled`         | bool     | `true`          | —                                                                   | Live      |
 | `preview`         | string   | `"full"`        | `full`, `title`, or `none`                                          | Live      |
+| `notices`         | bool     | `true`          | Send agent notices to phones that permit them.                      | Live      |
 | `reminder_delays` | string[] | `["15m", "4h"]` | Up to two increasing positive durations. Use `[]` for no reminders. | Live      |
 | `quiet_hours`     | string   | `"22:00-08:00"` | Different local times in `HH:MM-HH:MM` format. Use `""` to disable. | Live      |
 
@@ -3497,14 +3499,19 @@ preview = "full"    # "full": session title and request; "title": session title 
   `title` sends the session title only. `none` sends no encrypted text. The phone then shows
   "CompozyOS: a session needs you", without the computer name.
 
-Each delay starts when the request opens. Quiet hours defer reminders and allow the first alert.
+- `notices` sends the messages that your agents write to phones with **Agent notices** on. Only the
+  default profile sends them. With `false`, questions and approvals still reach the phone. See
+  [Agent notices](/docs/computers/remote-host#agent-notices).
+
+Each delay starts when the request opens. Quiet hours defer reminders and allow the first alert of a request.
+Routine agent notices also wait until quiet hours end. Deadlines and access failures do not wait.
 The interval can cross midnight.
 
 For 1Password alerts and reminders, `full` and `title` include only the computer name and session title.
 The phone supplies the notification text in the app language. The request ID never appears in the preview.
 The phone uses the request ID in the routing data to open the card in all three modes.
 
-All four keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
+All five keys are global-only, like the other `remote.*` keys. Set them in the global `config.toml`. A
 change applies without a daemon restart.
 
 ```sh

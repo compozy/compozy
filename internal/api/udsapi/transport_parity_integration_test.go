@@ -3036,7 +3036,7 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			assertSettingsReadParityEventually(t, ctx, runtimeHarness, tc.path, tc.decode)
 		})
 	}
-	t.Run("Should preserve inspection changes across HTTP and UDS", func(t *testing.T) {
+	t.Run("Should preserve inspection and phone notice changes across HTTP and UDS", func(t *testing.T) {
 		const path = "/api/settings/always-on"
 		var initial compozycontract.SettingsAlwaysOnResponse
 		if err := runtimeHarness.HTTPJSON(
@@ -3051,7 +3051,8 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 		}
 		patterns := []compozycontract.SettingsInspectionPattern{{Argv: []string{"fixture-read", "status"}}}
 		patch := compozycontract.UpdateSettingsAlwaysOnRequest{
-			ExpectedRevision: initial.Revision, Config: compozycontract.SettingsAlwaysOnPatch{Inspection: &patterns},
+			ExpectedRevision: initial.Revision,
+			Config:           compozycontract.SettingsAlwaysOnPatch{Inspection: &patterns, Notices: new(false)},
 		}
 		var applied compozycontract.SettingsApplyResponse
 		if err := runtimeHarness.UDSJSON(
@@ -3072,11 +3073,12 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			nil,
 			&current,
 		); err != nil || current.Revision != applied.Revision ||
-			!reflect.DeepEqual(current.Config.Inspection, patterns) {
+			current.Config.Notices || !reflect.DeepEqual(current.Config.Inspection, patterns) {
 			t.Fatalf("HTTP inspection read %+v: %v", current, err)
 		}
 		patch.ExpectedRevision = current.Revision
 		patch.Config.Inspection = &initial.Config.Inspection
+		patch.Config.Notices = &initial.Config.Notices
 		if err := runtimeHarness.HTTPJSON(
 			ctx,
 			http.MethodPatch,
@@ -3094,7 +3096,7 @@ func TestUDSTransportSettingsReadParityMatchesHTTP(t *testing.T) {
 			nil,
 			&current,
 		); err != nil || current.Revision != applied.Revision ||
-			!reflect.DeepEqual(current.Config.Inspection, initial.Config.Inspection) {
+			!current.Config.Notices || !reflect.DeepEqual(current.Config.Inspection, initial.Config.Inspection) {
 			t.Fatalf("UDS inspection read %+v: %v", current, err)
 		}
 	})

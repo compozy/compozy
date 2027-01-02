@@ -10653,6 +10653,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/notices/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark one session notice as seen */
+    post: operations["markSessionNoticeSeen"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/panels": {
     parameters: {
       query?: never;
@@ -13154,6 +13171,7 @@ export interface components {
       move_id: string;
       operation: string;
       preparation?: string;
+      repository_key?: string;
       signature?: string;
       source: components["schemas"]["AgentInstanceMoveEndpoint"];
       target: components["schemas"]["AgentInstanceMoveEndpoint"];
@@ -25838,6 +25856,9 @@ export interface components {
       monitors: components["schemas"]["SessionMonitorPayload"][];
     };
     SessionMove: unknown;
+    SessionNoticeSeenRequest: {
+      notice_id: string;
+    };
     SessionOwner: {
       session_id: string;
       workspace_id: string;
@@ -26768,6 +26789,7 @@ export interface components {
       /** Format: int64 */
       move_max_payload_bytes: number;
       move_phase_timeout: string;
+      notices: boolean;
       notices_per_day: number;
       push_enabled: boolean;
       quiet_hours: string;
@@ -26802,6 +26824,7 @@ export interface components {
       /** Format: int64 */
       move_max_payload_bytes?: number | null;
       move_phase_timeout?: string | null;
+      notices?: boolean | null;
       notices_per_day?: number | null;
       quiet_hours?: string | null;
       reminder_delays?: string[] | null;
@@ -92965,6 +92988,82 @@ export interface operations {
         };
       };
       /** @description Session profile move unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  markSessionNoticeSeen: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionNoticeSeenRequest"];
+      };
+    };
+    responses: {
+      /** @description Notice receipt recorded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid notice receipt */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Agent identity is denied */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session attention is unavailable */
       503: {
         headers: {
           [name: string]: unknown;

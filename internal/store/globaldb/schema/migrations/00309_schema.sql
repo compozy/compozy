@@ -1,0 +1,3 @@
+-- +goose Up
+-- create "agent_instance_carried_usage" table
+CREATE TABLE `agent_instance_carried_usage` (`instance_id` text NOT NULL, `period` text NOT NULL, `period_key` text NOT NULL, `generation` integer NOT NULL, `total_tokens` integer NOT NULL, `usd_total` text NULL, `has_unpriced_usage` integer NOT NULL, PRIMARY KEY (`instance_id`, `period`, `period_key`), CONSTRAINT `0` FOREIGN KEY (`instance_id`) REFERENCES `agent_instances` (`id`) ON UPDATE NO ACTION ON DELETE CASCADE, CHECK (period IN ('day', 'month')), CHECK (generation > 0), CHECK (total_tokens >= 0), CHECK (has_unpriced_usage IN (0, 1)));

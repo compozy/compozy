@@ -58,6 +58,7 @@ type Observer func(ctx context.Context, observation Observation)
 type Options struct {
 	Source      Source
 	Reminders   ReminderStore
+	Notices     NoticeStore
 	Timezone    func() string
 	Credentials *CredentialSource
 	Eligibility Eligibility
