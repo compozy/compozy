@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -443,6 +444,63 @@ Read the summary.`)
 			t.Fatal(err)
 		}
 	})
+	for _, scenario := range []string{"no edit", "edit", "rollback failure"} {
+		t.Run("Should preserve local work during a second publication with "+scenario, func(t *testing.T) {
+			t.Parallel()
+			root := tempHome(t)
+			fixture(t, root, agentsFile, "Review changes.")
+			s, first := previewSource(t, hermes{override: root})
+			if _, _, err := s.Apply(t.Context(), "profile", first.ID, selection(&first), nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			fixture(t, root, soulFile, "List the results.")
+			next, err := s.Preview(t.Context(), "profile", PlanRequest{SourceID: first.Source.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := filepath.Join(s.agents, first.Agent)
+			const edited = "Local edit."
+			var displaced string
+			s.exchange = func(stage, destination string) error {
+				if displaced == "" {
+					displaced = stage
+					if scenario != "no edit" {
+						fixture(t, destination, config.AgentDefinitionFileName, edited)
+					}
+				} else if scenario == "rollback failure" {
+					return os.ErrPermission
+				}
+				return exchange(stage, destination)
+			}
+			_, _, err = s.Apply(t.Context(), "profile", next.ID, selection(&next), nil, nil)
+			atomic := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+			if displaced == "" {
+				t.Fatal("the second import did not reach publication")
+			}
+			if scenario == "no edit" && atomic {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if !errors.Is(err, ErrConflict) {
+				t.Fatalf("expected a conflict, got %v", err)
+			}
+			if scenario == "rollback failure" && atomic {
+				live = displaced
+			} else if _, err := os.Stat(displaced); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected staging directory: %v", err)
+			}
+			data, err := os.ReadFile(filepath.Join(live, config.AgentDefinitionFileName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario != "no edit" && string(data) != edited {
+				t.Fatal("publication lost the local edit")
+			}
+			if scenario == "no edit" && strings.Contains(string(data), "List the results.") != atomic {
+				t.Fatal("unexpected change to the live definition")
+			}
+		})
+	}
 	t.Run("Should keep the complete agent after a job fails and preserve local edits on repeat", func(t *testing.T) {
 		t.Parallel()
 		dir := tempHome(t)

@@ -229,6 +229,7 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 7. Apply selected items. Confirm the note has no rule authority, Heartbeat is off and no instance exists.
 8. Restart the daemon. Verify that all imported routines remain paused and have no runs.
 9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
+   Add a source skill. Save a local edit during publication. Expect a conflict and the original edit.
 10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
 11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
 

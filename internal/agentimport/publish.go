@@ -35,7 +35,12 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 	if err != nil {
 		return ErrUnavailable
 	}
+	var copied string
 	defer func() {
+		if errors.Is(err, errDisplacedTree) {
+			slog.Error("The agent import could not restore the original directory.", "recovery_directory", temp)
+			return
+		}
 		if err := home.RemoveAll(temp); err != nil {
 			slog.Warn("Could not remove an agent import staging directory.")
 		}
@@ -52,7 +57,11 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 			return ErrConflict
 		}
 		if changesFiles(items) {
-			if err := stage.CopyContentsFrom(old, receipt); err != nil {
+			if err := stage.CopyContentsFrom(old, ""); err != nil {
+				return ErrConflict
+			}
+			copied, err = treeDigest(stage)
+			if err != nil || !matchesReceipt(stage, target.generation) {
 				return ErrConflict
 			}
 		}
@@ -64,7 +73,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 	if err != nil {
 		return err
 	}
-	if err := writeReceipt(stage, &meta, false); err != nil {
+	if err := writeReceipt(stage, &meta, copied != ""); err != nil {
 		return ErrUnavailable
 	}
 	if err := stage.Sync(); err != nil {
@@ -74,7 +83,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 		if ctx.Err() != nil {
 			return ErrInvalid
 		}
-		return s.commitStage(home, agents, temp, t, target, &meta, changesFiles(items))
+		return s.commitStage(home, agents, temp, t, target, &meta, copied)
 	})
 	if errors.Is(err, agentmemory.ErrConflict) || errors.Is(err, ErrConflict) {
 		return ErrConflict
@@ -86,7 +95,7 @@ func (s *Service) publish(ctx context.Context, t *ticket, target *Target, items 
 }
 
 func (s *Service) commitStage(
-	home, agents *fileutil.Directory, temp string, t *ticket, target *Target, meta *origin, replaceFiles bool,
+	home, agents *fileutil.Directory, temp string, t *ticket, target *Target, meta *origin, copied string,
 ) error {
 	if target.Imported != nil {
 		current, err := agents.OpenDirectoryForMutation(t.name)
@@ -97,10 +106,10 @@ func (s *Service) commitStage(
 		if !matchesReceipt(current, target.generation) {
 			return ErrConflict
 		}
-		if !replaceFiles {
+		if copied == "" {
 			return writeReceipt(current, meta, true)
 		}
-		return exchange(filepath.Join(filepath.Dir(s.agents), temp), filepath.Join(s.agents, t.name))
+		return s.replaceAgent(home, temp, t.name, copied)
 	}
 	bound, err := home.OpenDirectoryForMove(temp)
 	if err != nil {
