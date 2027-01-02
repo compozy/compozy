@@ -30,15 +30,16 @@ type ticket struct {
 }
 
 type Service struct {
-	mu      sync.Mutex
-	sources []Source
-	plans   map[string]ticket
-	agents  string
-	memory  *agentmemory.Store
+	mu       sync.Mutex
+	exchange func(stage, destination string) error
+	sources  []Source
+	plans    map[string]ticket
+	agents   string
+	memory   *agentmemory.Store
 }
 
 func New(agents string, memory *agentmemory.Store) *Service {
-	s := &Service{agents: agents, memory: memory, plans: make(map[string]ticket)}
+	s := &Service{agents: agents, memory: memory, plans: make(map[string]ticket), exchange: exchange}
 	if home, err := os.UserHomeDir(); err == nil {
 		s.sources = defaults(home)
 	}

@@ -10,7 +10,7 @@ const DAYS_KEPT = 90;
 
 /**
  * One shared read for the panel and the conversation. `agent_instance.updated` marks it stale, also
- * when only the text of a card changed. To leave the conversation clears the "New" marks.
+ * when only the text of a card changed. A "New" mark stays until the receipt of its card.
  */
 export function agentDayCardsOptions(
   ref: AgentInstanceRef,

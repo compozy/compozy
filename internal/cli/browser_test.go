@@ -15,6 +15,56 @@ import (
 	"github.com/compozy/compozy/internal/browser/driver/headless"
 )
 
+// Native apps and browser commands share the desktop transport and caller credentials.
+func TestNativeAppCommandText(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve an explicit empty text flag and omit a missing flag", func(t *testing.T) {
+		t.Parallel()
+		var requests []map[string]any
+		client := &daemonClient{
+			target: LocalClientTarget("/tmp/compozy.sock"),
+			httpClient: &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/profiles":
+					return newHTTPResponse(http.StatusOK, `[{"name":"default","state":"active"}]`), nil
+				case "/api/profiles/selection":
+					return newHTTPResponse(http.StatusOK, `[]`), nil
+				case "/api/sessions/sess-user":
+					return newHTTPResponse(http.StatusOK, `{"session":{
+						"id":"sess-user","profile_id":"default","workspace_id":"","state":"active","agent_name":"coder"
+					}}`), nil
+				case "/api/native-apps/act":
+					var body map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					requests = append(requests, body)
+					return newHTTPResponse(http.StatusOK, `{"effect":"confirmed"}`), nil
+				default:
+					t.Fatalf("unexpected request: %s", r.URL)
+					return nil, nil
+				}
+			})},
+		}
+		for _, extra := range [][]string{{"--text="}, nil} {
+			deps := newTestDeps(t, client)
+			deps.getenv = testAgentIdentityEnv("sess-user", "coder")
+			args := []string{"native-apps", "act", "com.apple.TextEdit", "w", "s", "set_value",
+				"--element-id", "body", "--workspace", "@user", "-o", "json"}
+			out, _, err := executeRootCommand(t, deps, append(args, extra...)...)
+			if err != nil || !strings.Contains(out, "confirmed") {
+				t.Fatalf("act = %q, %v", out, err)
+			}
+		}
+		if len(requests) != 2 || requests[0]["text"] != "" {
+			t.Fatalf("requests = %v", requests)
+		}
+		if _, present := requests[1]["text"]; present {
+			t.Fatal("a missing flag supplied text")
+		}
+	})
+}
+
 func TestBrowserCommands(t *testing.T) {
 	t.Run("Should show the local server wait in each language and preserve the JSON response", func(t *testing.T) {
 		since := time.Date(2026, time.December, 23, 14, 2, 11, 0, time.Local)

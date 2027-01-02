@@ -17,6 +17,15 @@ const nativeAppToolPrefix = "compozy__native_app_"
 
 const nativeAppActivityLabel = "desktop app activity"
 
+func (s *bootState) operatorMessage(ctx context.Context, id string) {
+	s.actions.observer.clear(ctx, id)
+	if s.nativeApps != nil {
+		if err := s.nativeApps.OperatorMessage(ctx, id); err != nil && s.logger != nil {
+			s.logger.WarnContext(ctx, "Cannot resume desktop input.", "session_id", id, "error", err)
+		}
+	}
+}
+
 func attachNativeAppActivity(ctx context.Context, state *bootState, cleanup *bootCleanup) {
 	apps := state.nativeApps
 	manager, ok := state.sessions.(interface {

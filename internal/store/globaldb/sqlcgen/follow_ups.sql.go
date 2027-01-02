@@ -295,6 +295,59 @@ func (q *Queries) GetFollowUpByQuote(ctx context.Context, arg GetFollowUpByQuote
 	return i, err
 }
 
+const getManualFollowUpByRequest = `-- name: GetManualFollowUpByRequest :one
+SELECT id, instance_id, origin, kind, owner, title, quote, quote_digest, due_at, due_date_only, timezone, person, subject, source_tool, source_account, source_ref, source_session_id, source_turn_id, evidence_after, source_anchor, state, snoozed_until, deadline_generation, nudged_generation, last_check_at, last_check_error, closed_reason, closed_at, expects, answer_message_id, answer_text, answer_at, answer_verdict, name_required_until FROM agent_follow_ups WHERE instance_id = ?1 AND origin = 'manual'
+AND id >= ?2 AND id < ?3
+`
+
+type GetManualFollowUpByRequestParams struct {
+	InstanceID string `json:"instance_id"`
+	FirstID    string `json:"first_id"`
+	EndID      string `json:"end_id"`
+}
+
+func (q *Queries) GetManualFollowUpByRequest(ctx context.Context, arg GetManualFollowUpByRequestParams) (AgentFollowUp, error) {
+	row := q.db.QueryRowContext(ctx, getManualFollowUpByRequest, arg.InstanceID, arg.FirstID, arg.EndID)
+	var i AgentFollowUp
+	err := row.Scan(
+		&i.ID,
+		&i.InstanceID,
+		&i.Origin,
+		&i.Kind,
+		&i.Owner,
+		&i.Title,
+		&i.Quote,
+		&i.QuoteDigest,
+		&i.DueAt,
+		&i.DueDateOnly,
+		&i.Timezone,
+		&i.Person,
+		&i.Subject,
+		&i.SourceTool,
+		&i.SourceAccount,
+		&i.SourceRef,
+		&i.SourceSessionID,
+		&i.SourceTurnID,
+		&i.EvidenceAfter,
+		&i.SourceAnchor,
+		&i.State,
+		&i.SnoozedUntil,
+		&i.DeadlineGeneration,
+		&i.NudgedGeneration,
+		&i.LastCheckAt,
+		&i.LastCheckError,
+		&i.ClosedReason,
+		&i.ClosedAt,
+		&i.Expects,
+		&i.AnswerMessageID,
+		&i.AnswerText,
+		&i.AnswerAt,
+		&i.AnswerVerdict,
+		&i.NameRequiredUntil,
+	)
+	return i, err
+}
+
 const insertFollowUp = `-- name: InsertFollowUp :execrows
 INSERT INTO agent_follow_ups (
  id,instance_id,origin,kind,owner,title,quote,quote_digest,due_at,due_date_only,timezone,person,subject,

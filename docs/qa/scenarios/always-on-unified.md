@@ -47,6 +47,11 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Link a second approved action without `auto_accept` to a Check schedule as the operator. Verify read-only triage.
    - Submit two proposals for that action. Verify one queued pick after restart. Inspect `metadata.action_state` on the completed run.
    - Revoke approval before the next queued turn. Verify cancellation, a report, and `action_reason: unapproved`.
+   - Run `compozy automation jobs history "$JOB"` in English and Portuguese.
+     Verify the action ID, queued or refused state, refusal reason, run status and precheck result.
+     Verify that `-o json` keeps the same metadata in both languages.
+   - Upgrade with a queued automatic pick. Expect execution only if current approval covers the exact stored prompt.
+   - Approve different instructions before the upgrade. Expect cancellation and one failure report.
    - Remove the link with `--action ""`. Verify approved writes and ordinary automatic picks again.
    - Run the `check` job. Verify one approved write, one denied unlisted write, and one automatic pick.
    - Inspect the tool audit and the evidence for each required read.
@@ -70,6 +75,8 @@ overlaps: MS-web-stays-on-placement, ET-web-session-list-pinned, MS-web-stays-on
    - Verify that a new proposal remains visible with `incomplete_read` and settles its event once.
      Its card must say that there can be more.
    - Verify that a possible write stops retries. A different job must show its own failure.
+   - Repeat with a trigger and a failed read. Interrupt the check during the write and restart the daemon.
+     Expect one write attempt, a failed check and no pending trigger. Verify that the source positions and digest stay unchanged.
    - Verify a `report_always` job delivers an informational `scheduled_briefing` card in chat with evidence disclosure and no action-proposal buttons.
 
 5. **Proposal Triage (`Pick`, `Snooze`, `Dismiss`, `Unsnooze`) & Retention (`US-003`, `US-005`, `US-011`, `US-012`):**
@@ -147,6 +154,9 @@ its name saves.
    Open **Show evidence**. Each step shows its tool and its result. **Open the checked reply** goes to the checked turn.
    Open the same delivery in the Activity panel. Expect the gap and the next step. Repeat in Portuguese.
 3. Restart with the correction in the queue. Restart again after delivery. Verify one correction in the transcript.
+   Repeat with an automatic pick. Revoke approval before the correction starts.
+   Expect one refusal report, a canceled correction and no second turn.
+   Repeat with a restart after revocation. Verify the same result and one original pick.
 4. Repeat the message ID in another main session. Verify that each session has its own delivery result.
 5. Send a new operator message during the background check. Verify that the late result adds no correction.
 6. Disconnect the background model. Verify that the original reply remains visible and the Activity panel says “Delivery not checked.”
@@ -220,6 +230,8 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 1. In an isolated home, prepare synthetic Hermes, OpenClaw and OpenBot agents with notes, instructions and routines.
    Make one database unreadable. Check that `unreadable` identifies only that app and the CLI lists agents from other apps. Restore the fixture.
 2. Include a fake secret, a linked file, a scripted routine, a critical skill and an ordinary note with `[rule]`.
+   Test hard links and symbolic links separately. Expect the preview to omit linked text files.
+   Replace the database or its WAL with a hard link. Expect the app in `unreadable`. Restore the files.
 3. Compare `compozy agent import --from hermes --dry-run -o json` with the HTTP and UDS previews. Repeat for both other apps.
 4. Check the exclusion reasons, selection, omitted line count and redacted text in English and Brazilian Portuguese.
 5. Discard the plan. Verify that no agent, note, instance or routine appeared.
@@ -227,6 +239,7 @@ Use fixture usage records and the lab clock. Keep daily usage below its limit un
 7. Apply selected items. Confirm the note has no rule authority, Heartbeat is off and no instance exists.
 8. Restart the daemon. Verify that all imported routines remain paused and have no runs.
 9. Edit the local definition. Add a source note and repeat. Confirm only the new note enters.
+   Add a source skill. Save a local edit during publication. Expect a conflict and the original edit.
 10. Try an unrelated agent name collision and a failed routine. Verify the existing definition and the failure list.
 11. Try all three routes as an agent. Expect `403 person_only`. Check that logs omit note text and home paths.
 
@@ -258,6 +271,8 @@ QA impact 2027-01-01 (always-on parity S28). Not walked.
 6. Switch projects and profiles. Expect no row of the earlier scope, also while the new list loads.
 7. Stop the daemon and select **Show more**. Expect the loaded rows, the error and a retry in that group only.
 8. At 390px in Brazilian Portuguese, expect a readable agent name on the agent home and on this page.
+9. Delete a file after its checkpoint confirms creation but before the first scan. Expect **Confirmed** and **File missing**.
+10. Repeat without a checkpoint. Expect no item for the missing file, even if the agent claimed creation.
 
 ## Replay a week of daily briefings (SC-003)
 
@@ -302,8 +317,28 @@ The weekly limit is one false new item per agent. Do not average across agents.
 5. Select **Return to normal pace**. Repeat with a pick. Each action ends both waits.
 6. In Always-on settings, set the daily notice limit to 1. Check both languages and save without a restart.
 7. Send a report and a direct notice concurrently. Expect one alert and one quiet item in the day card.
+   Repeat a direct reservation with the same ID. Expect the same decision, count, card and push queue.
+   Hold a proposal before the first briefing. Verify that the briefing contains the first snapshot.
 8. Compare the counts for two agents. Confirm that a new local day starts a separate count.
+   Repeat in another profile. Expect the local count and no phone alert.
 9. Set the limit to 0. Confirm that both notices arrive. Restore the previous setting.
+
+## Retry a manual follow-up after a lost response
+
+1. Create an approval with `follow-ups add` and a unique `--request-id`. Discard the response.
+2. Restart the daemon. Repeat the request with the same ID through UDS. Verify one row and one ID.
+3. Edit the deadline. Repeat the original request through `compozy__follow_up_add`. Expect the same ID and the edited deadline.
+4. Change the subject and repeat the POST with the same ID. Expect HTTP 409 and no second approval.
+
+## Change a follow-up while another window changes it
+
+Not walked.
+
+1. Open **Change** on a wait for an approval in two windows. In the first window, save **File**. In the second, change only the deadline and save. Expect the new deadline, and **File** as the answer.
+2. Repeat, but select **Reply** in the second window before the first one saves. Expect the second window to show **File**, a text about the change, and **Save** disabled until you choose again.
+3. Add an item in the panel and drop the response. Expect the dialog to stay open and to say that the result is not known. Select **Add** again without changes. Expect one item in the list.
+   Repeat, but change the title before the second **Add**. Expect a new item with the new title.
+4. Open the panel of an agent on a computer with a version from before the answer types. Expect no **Approval** or **File**, and a text that asks for the update. Change a deadline there. Expect it to save.
 
 ## Read the day in the companion panel (always-on-parity S26)
 
@@ -323,6 +358,11 @@ Spec: `.compozy/tasks/always-on-parity/` (US-014, UT-031).
 12. Set the limit to 0. Expect the count only, without a limit.
 13. Do not answer two proposals of one kind. Expect the kind in **Needs you** and in the check-in editor, with the reason and the end time. Select **Return to normal pace**. Expect the kind to leave the list. Dismiss proposals of another kind, and expect the other reason.
 14. Repeat steps 2, 4, 10 and 13 at 390 px in Portuguese with the keyboard only.
+15. Open a remote agent just after midnight on its host. Keep the browser one day behind.
+16. Verify that **Today** matches `today` from the host, even with `time_zone` set to `Local`.
+17. Close the panel. Leave the chat with the card outside the viewport. Reload and verify **New**.
+18. Send the previous card revision receipt. Verify **New** on the latest addition and the pending phone alert.
+19. View the current revision. Reload and verify that **New** and the alert have cleared.
 
 Focused automation: `always-on-companion-panel.test.tsx` (UT-031) and `use-session-catalog-streams.test.tsx`. Not walked.
 
@@ -352,6 +392,17 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 10. Move again to the third computer. Attempt restoration on the first computer. Expect `move_superseded` and the current owner's name.
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
+
+Check the move when Cloud or the destination cannot complete a step.
+
+1. Use a Cloud version without the move routes. Expect `move_unsupported_version` before the agent pauses.
+2. Repeat with a supported version. Disable the routes after the freeze and before preparation. Expect the original state.
+3. Disable the routes after the import in a separate move. Restart the source. Check that the agent stays paused.
+4. Enable the routes again. Check that Cloud records `released` before the source resumes.
+5. Start another move. Prevent the destination from installing the agent files after the Cloud claim.
+6. Check that the source stays archived. Expect **Try again** and the CLI retry command with phase `activate`.
+7. Disconnect the destination. Restart the source. Check that the same retry remains available.
+8. Restore write access. Reconnect the destination. Select **Try again**. Expect `completed` only after local activation.
 
 Check a move that remains open after the phase deadline.
 

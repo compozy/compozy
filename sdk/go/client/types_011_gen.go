@@ -149,6 +149,7 @@ type DayCardItem struct {
 	Title       string    `json:"title"`
 	State       string    `json:"state"`
 	ResourceRef string    `json:"resource_ref,omitempty"`
+	NewRevision int64     `json:"new_revision,omitzero"`
 	NewAt       time.Time `json:"new_at,omitzero"`
 }
 

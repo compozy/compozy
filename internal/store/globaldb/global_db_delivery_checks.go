@@ -181,20 +181,7 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 				return err
 			}
 		}
-		if err := q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
-			Gap:             next.Gap,
-			NextAction:      next.NextAction,
-			EvidenceJson:    cmp.Or(next.EvidenceJSON, "[]"),
-			OriginSessionID: next.OriginSessionID,
-			RequestID:       next.RequestID,
-			State:           next.State,
-			CheckedTurnID:   next.CheckedTurnID,
-			CorrectionSessionID: nullableSessionString(
-				next.CorrectionSessionID,
-			),
-			CorrectionMessageID: next.CorrectionMessageID,
-			UpdatedAt:           next.UpdatedAt,
-		}); err != nil {
+		if err := saveDeliveryCheck(ctx, q, next); err != nil {
 			return err
 		}
 		saved = next.State != globalDBStatusSuperseded
@@ -207,6 +194,23 @@ func (g *SessionRepo) TransitionDelivery(ctx context.Context, t store.DeliveryTr
 		g.observeHeldInstanceInput(ctx, &entry)
 	}
 	return saved && err == nil, err
+}
+
+func saveDeliveryCheck(ctx context.Context, q *sqlcgen.Queries, next store.DeliveryCheck) error {
+	return q.SaveDeliveryCheck(ctx, sqlcgen.SaveDeliveryCheckParams{
+		Gap:             next.Gap,
+		NextAction:      next.NextAction,
+		EvidenceJson:    cmp.Or(next.EvidenceJSON, "[]"),
+		OriginSessionID: next.OriginSessionID,
+		RequestID:       next.RequestID,
+		State:           next.State,
+		CheckedTurnID:   next.CheckedTurnID,
+		CorrectionSessionID: nullableSessionString(
+			next.CorrectionSessionID,
+		),
+		CorrectionMessageID: next.CorrectionMessageID,
+		UpdatedAt:           next.UpdatedAt,
+	})
 }
 
 func recordActDelivery(ctx context.Context, q *sqlcgen.Queries, next store.DeliveryCheck) error {

@@ -64,6 +64,9 @@ Confirm that the linked session receives a `goal-work` prompt at start, after re
 4. Restart the daemon. Retry the same objective with `request_id: "billing-1"`. Verify the same run and session IDs.
 5. Change only the objective. Expect `goal_request_conflict`. Change only the request ID instead. Expect `goal_replace_required` and the current snapshot.
 6. Replace the Goal with its expected run ID. Confirm that a late result from the first run produces no report.
+   - Send `pause`, `resume` and `stop` with the first `expected_run_id`.
+   - Expect HTTP 409, `goal_control_stale` and the replacement snapshot. Verify the replacement still runs.
+   - Use the current ID for the controls in step 7.
 7. Pause, resume and stop from the current main after rotation. Verify one result report and an unmerged branch.
 8. Clear the Goal. Read the history with `limit=1` and each returned `next_offset`. Compare `compozy__agent_instance_goals`, the CLI and both transports.
 9. Repeat the read from an unauthorized workspace. Verify that the response contains no Goal details.

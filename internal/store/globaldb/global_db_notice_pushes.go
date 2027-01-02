@@ -17,6 +17,9 @@ func enqueueNoticePush(ctx context.Context, q *sqlcgen.Queries, n *noticeRequest
 	if err != nil {
 		return err
 	}
+	if instance.ProfileID != store.DefaultProfileID {
+		return nil
+	}
 	sessionID := cmp.Or(n.session, instance.MainSessionID.String)
 	workspaceID := instance.WorkspaceID
 	if n.session != "" {
@@ -62,6 +65,9 @@ func insertNoticePush(ctx context.Context, q *sqlcgen.Queries, row *store.Notice
 
 func (g *SessionRepo) MarkNoticeSeen(ctx context.Context, sessionID, noticeID string) error {
 	return g.executeWriteQuery(ctx, "mark notice seen", func(ctx context.Context, q *sqlcgen.Queries) error {
+		if err := markDayCardSeen(ctx, q, sessionID, noticeID); err != nil {
+			return err
+		}
 		return q.MarkNoticeSeen(
 			ctx,
 			sqlcgen.MarkNoticeSeenParams{SessionID: sessionID, NoticeID: noticeID, UpdatedAt: g.now().UnixMicro()},

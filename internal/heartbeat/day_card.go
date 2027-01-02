@@ -123,7 +123,7 @@ func itemRank(item agentinstance.DayCardItem) int {
 }
 
 func markPending(next *agentinstance.DayCardSection, previous []agentinstance.DayCardItem,
-	announced map[string]bool, now time.Time) []string {
+	announced map[string]bool, now time.Time, revision int64) []string {
 	next.Items = slices.Clone(next.Items)
 	var keys []string
 	if !next.Incomplete {
@@ -134,11 +134,13 @@ func markPending(next *agentinstance.DayCardSection, previous []agentinstance.Da
 			if !announced[item.Key] {
 				keys = append(keys, item.Key)
 				next.Items[i].NewAt = now
+				next.Items[i].NewRevision = revision + 1
 				continue
 			}
 			for _, old := range previous {
 				if old.Key == item.Key {
 					next.Items[i].NewAt = old.NewAt
+					next.Items[i].NewRevision = old.NewRevision
 					break
 				}
 			}
@@ -163,7 +165,7 @@ func MergeDayCard(card agentinstance.DayCard, next agentinstance.DayCardSection,
 	if index >= 0 {
 		prior = card.Sections[index]
 	}
-	keys := markPending(&next, prior.Items, announced, now)
+	keys := markPending(&next, prior.Items, announced, now, card.Revision)
 	if index < 0 {
 		card.Sections = append(card.Sections, next)
 		index = len(card.Sections) - 1

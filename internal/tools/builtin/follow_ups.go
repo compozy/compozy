@@ -10,6 +10,7 @@ const followUpFields = `"expects":{"type":"string","enum":["reply","approval","i
 const followUpListSchema = `{"type":"object","properties":{` + followUpTarget + `,"state":{"type":"string","enum":["open","snoozed","done","dismissed"]}},"additionalProperties":false}`
 
 const followUpAddSchema = `{"type":"object","required":["title"],"properties":{` + followUpTarget + `,` + followUpFields + `,
+"request_id":{"type":"string","minLength":1,"description":"Reuse this ID to retry the same follow-up."},
 "title":{"type":"string"},"kind":{"type":"string","enum":["commitment","reply"]},` +
 	`"owner":{"type":"string","enum":["person","agent","third_party"]},
 "person":{"type":"string"},"subject":{"type":"string"},"source_tool":{"type":"string"},` +

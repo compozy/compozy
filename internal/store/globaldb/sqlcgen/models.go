@@ -999,6 +999,7 @@ type AutomationChangeEffect struct {
 	State        string `json:"state"`
 	ResultJson   string `json:"result_json"`
 	At           string `json:"at"`
+	Attempt      int64  `json:"attempt"`
 }
 
 type AutomationDiscardedEvent struct {
@@ -2832,6 +2833,10 @@ type NativeAppGrant struct {
 	DisplayName string `json:"display_name"`
 	Access      string `json:"access"`
 	CreatedAt   int64  `json:"created_at"`
+}
+
+type NativeAppStop struct {
+	SessionID string `json:"session_id"`
 }
 
 type NoticePush struct {

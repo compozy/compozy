@@ -42,6 +42,10 @@ Reuse the ID and objective to retry the same request after a restart.
 - After `instance_paused`, resume the agent. After `instance_budget_exhausted`, wait for the budget to reset.
 - Older daemons can return `goal_on_instance_main`. Update the daemon to use a linked Goal. Clients retain this code until v0.10.0.
 
+For `pause`, `resume` and `stop`, you can pass the displayed `run_id` as `--expected-run-id`.
+Use `expected_run_id` with HTTP, UDS and `compozy__goal_control`.
+If the run changed, the daemon preserves the current Goal and returns `goal_control_stale` (HTTP 409) with its snapshot.
+
 For history, use `GET /api/agent-instances/{id}/goals` over HTTP or UDS. The response contains `goals` and `next_offset`.
 The page size defaults to 50. Set `limit` from 1 to 100. Pass `next_offset` as `offset` or CLI `--offset` until it is null.
 Agents can use `compozy__agent_instance_goals`.

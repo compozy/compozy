@@ -1672,7 +1672,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 		{"follow-ups", []string{"follow-ups", "list", "triage", "--global"}, "ID\tDue\tType\tTitle\tState\nfup_1\t\treply\tContract\topen, last check failed: login\n"},
 		{"add approval", []string{"follow-ups", "add", "ainst-test", "--title", "Budget", "--expects", "approval",
 			"--kind", "reply", "--owner", "third_party", "--person", "Ana", "--subject", "Budget",
-			"--source-account", "work", "--source-tool", "read", "--source-ref", "t"},
+			"--source-account", "work", "--source-tool", "read", "--source-ref", "t", "--request-id", "retry-1"},
 			"ID\tDue\tType\tTitle\tState\nfup_3\t\tapproval\tBudget\topen, Ana wrote \"Recebi\" (unclear)\n"},
 		{"add follow-up", []string{"follow-ups", "add", "ainst-test", "--title", "Call the bank", "--due", "2027-01-05T10:00"}, "ID\tDue\tType\tTitle\tState\nfup_2\t\tcommitment\tCall the bank\topen\n"},
 		{"automatic memory", []string{"auto-memory", "off", "ainst-test"}, "Automatic memory is off for triage.\n"},
@@ -1808,7 +1808,7 @@ func TestAgentInstanceCommands(t *testing.T) {
 								input.Person != "Ana" || input.Subject != "Budget" || input.Kind != "reply" ||
 								input.Owner != "third_party" || input.SourceAccount != "work" ||
 								input.SourceTool != "read" ||
-								input.SourceRef != "t" {
+								input.SourceRef != "t" || input.RequestID != "retry-1" {
 								t.Errorf("approval: %+v %v", input, err)
 							}
 							body = `{"follow_up":{"id":"fup_3","kind":"reply","expects":"approval","person":"Ana",` +

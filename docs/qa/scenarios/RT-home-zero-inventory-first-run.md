@@ -44,6 +44,7 @@ by definition a first-run surface and New User is the persona that owns first-ru
 7. Repeat the request key. Expect the same run ID. A new key during execution must identify the active run.
 8. Select the home directory. Verify that only text tasks remain. Try 20,000 and 20,001 characters. Expect no file access.
 9. Try a provider without verified isolation. Expect `read_only_unsupported` and zero model calls. Select another configured provider.
+    Configure a wrapper with `@agentclientprotocol/claude-agent-acp` as an argument. Verify the same refusal and its absence from alternatives.
 10. Cancel one run. Restart the daemon during another run. Verify `canceled` and `interrupted` respectively. Neither run can resume automatically.
 11. Preview `project-open-notes` with no notes. Check that the task cannot start.
 12. Add a tracked note after byte 4,096 in a nested file. Confirm its line number in the result.

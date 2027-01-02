@@ -29,16 +29,17 @@ const (
 
 // Drop reasons. NotEligible comes from the computer; the others come from the cloud.
 const (
-	PushReasonNotEligible    = "not_eligible"
-	PushReasonDeviceRevoked  = "device_revoked"
-	PushReasonNotRegistered  = "not_registered"
-	PushReasonKindDisabled   = "kind_disabled"
-	PushReasonComputerMuted  = "computer_muted"
-	PushReasonNotSameAccount = "not_same_account"
-	PushReasonPlanRequired   = "plan_required"
-	PushReasonSuperseded     = "superseded"
-	PushReasonResolved       = "resolved"
-	PushReasonExpired        = "expired"
+	PushReasonNotEligible     = "not_eligible"
+	PushReasonDeviceRevoked   = "device_revoked"
+	PushReasonNotRegistered   = "not_registered"
+	PushReasonKindDisabled    = "kind_disabled"
+	PushReasonComputerMuted   = "computer_muted"
+	PushReasonNotSameAccount  = "not_same_account"
+	PushReasonPlanRequired    = "plan_required"
+	PushReasonSuperseded      = "superseded"
+	PushReasonResolved        = "resolved"
+	PushReasonExpired         = "expired"
+	PushReasonDeliveryUnknown = "delivery_unknown"
 )
 
 // Push registration platforms and environments.

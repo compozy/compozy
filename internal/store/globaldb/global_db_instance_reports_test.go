@@ -670,6 +670,8 @@ func TestInstanceSkillReviewLedger(t *testing.T) {
 }
 
 func TestInstanceReports(t *testing.T) {
+	t.Run("Should replay a direct notice only for its owner [IT-009]", testDirectNoticeReplay)
+	t.Run("Should keep local notices and remove ineligible pushes [IT-009]", testNoticePushProfiles)
 	t.Run("Should serialize the final notice across reports and direct notices [IT-009]", testNoticeRace)
 	t.Run("Should derive a wait from unanswered impressions and clear it after an action [IT-009]", testIgnoredWait)
 	t.Run("Should remember all daily keys across midnight, rotation and restart [IT-007]", testBriefingDay)
@@ -2785,8 +2787,8 @@ func TestAutonomyHistoryRetention(t *testing.T) {
 func TestObservedReadSettlement(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, interveningJob               string
-		scheduled, proposal, possibleWrite bool
+		name, interveningJob                          string
+		scheduled, proposal, possibleWrite, doneWrite bool
 	}{
 		{name: "keep an ambient event and its digest open"},
 		{name: "skip a successful job between equal heartbeat failures", interveningJob: "ok"},
@@ -2794,6 +2796,8 @@ func TestObservedReadSettlement(t *testing.T) {
 		{name: "settle a briefing on the third failure", scheduled: true},
 		{name: "keep a new proposal on an equal retry", scheduled: true, proposal: true},
 		{name: "stop after a possible write", scheduled: true, possibleWrite: true},
+		{name: "consume a trigger after a possible write", possibleWrite: true},
+		{name: "consume a trigger after a completed write", doneWrite: true},
 	} {
 		t.Run("Should "+tc.name+" [IT-002]", func(t *testing.T) {
 			t.Parallel()
@@ -2862,7 +2866,7 @@ func TestObservedReadSettlement(t *testing.T) {
 				); err != nil {
 					t.Fatal(err)
 				}
-				if tc.possibleWrite {
+				if tc.possibleWrite || tc.doneWrite {
 					write, err := repo.Begin(
 						ctx,
 						toolspkg.CheckInAttempt{ToolID: "mcp__fixture__write", Access: toolspkg.AccessWrite},
@@ -2870,6 +2874,11 @@ func TestObservedReadSettlement(t *testing.T) {
 					)
 					if err != nil || !write.Allowed {
 						t.Fatalf("write: %+v %v", write, err)
+					}
+					if tc.doneWrite {
+						if err := repo.FinishToolCall(ctx, occ, write.Seq, "ok", "", time.Second); err != nil {
+							t.Fatal(err)
+						}
 					}
 				}
 				missing := []automation.UnsatisfiedRead{
@@ -2987,7 +2996,7 @@ func TestObservedReadSettlement(t *testing.T) {
 					}
 				}
 			}
-			run("first", "a", 1, 1, false, tc.possibleWrite)
+			run("first", "a", 1, 1, false, tc.possibleWrite || tc.doneWrite)
 			if tc.interveningJob != "" {
 				createEvent("between", true)
 				want := 1
@@ -3021,7 +3030,15 @@ func TestObservedReadSettlement(t *testing.T) {
 				run("first", "a", 2, want, false, false)
 				return
 			}
-			if tc.possibleWrite {
+			if tc.possibleWrite || tc.doneWrite {
+				if err := db.Close(ctx); err != nil {
+					t.Fatal(err)
+				}
+				reopened := openGlobalDBForTest(t, db.Path())
+				_, facts, err := reopened.Instances().CollectorFacts(ctx, id, heartbeat.CollectorScope{})
+				if err != nil || len(facts.AutomationEvents) != 0 {
+					t.Fatalf("pending triggers after restart: %+v %v", facts.AutomationEvents, err)
+				}
 				return
 			}
 			if tc.proposal {
@@ -3276,8 +3293,8 @@ func testBriefingDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	equal := read(0, 0, 20, day, zone)
-	if !equal.Sections[0].Items[0].NewAt.IsZero() {
-		t.Fatal("seen item marked new")
+	if equal.Sections[0].Items[0].NewAt.IsZero() {
+		t.Fatal("a report receipt or chat visit cleared an unseen card")
 	}
 	if first.Revision != 1 || equal.Revision != 1 || equal.AnchorReportID != first.AnchorReportID {
 		t.Fatal(equal)
@@ -3294,10 +3311,37 @@ func testBriefingDay(t *testing.T) {
 	for i := 2; i < 11; i++ {
 		read(0, i*20, 20, day, zone)
 	}
+	// A card from an older daemon has timestamps but no per-item revisions.
+	if _, err := db.DB().ExecContext(ctx,
+		`UPDATE agent_instance_day_cards SET sections_json = json_remove(sections_json, '$[0].items[0].new_revision')
+		 WHERE instance_id = ? AND day = ?`, id, day); err != nil {
+		t.Fatal(err)
+	}
 	second := read(1, 0, 1, day, zone)
 	if second.Revision != 12 || len(second.Sections) != 2 || second.Sections[0].JobID != jobs[0] {
 		t.Fatal(second)
 	}
+	// The reports have the same timestamp. Only the revision separates the two sections.
+	checkReceipt := func(sessionID string, revision int64, firstNew, secondNew bool) {
+		t.Helper()
+		notice := fmt.Sprintf("card:%s:%d", first.AnchorReportID, revision)
+		if err := db.MarkNoticeSeen(ctx, sessionID, notice); err != nil {
+			t.Fatal(err)
+		}
+		cards, err := db.Instances().ListDayCards(ctx, id, 1)
+		if err != nil || len(cards) != 1 || len(cards[0].Sections) != 2 {
+			t.Fatal(cards, err)
+		}
+		for i, want := range []bool{firstNew, secondNew} {
+			if got := !cards[0].Sections[i].Items[0].NewAt.IsZero(); got != want {
+				t.Fatalf("receipt %s from %s: section %d new = %v, want %v", notice, sessionID, i, got, want)
+			}
+		}
+	}
+	checkReceipt("foreign", 12, true, true)
+	checkReceipt("event-delivery-main", 13, true, true)
+	checkReceipt("event-delivery-main", 11, false, true)
+	checkReceipt("event-delivery-main", 11, false, true)
 	items, err := db.Instances().DayCardItems(ctx, id, day, jobs[1])
 	if err != nil || len(items) != 1 || items[0].Key == first.Sections[0].Items[0].Key {
 		t.Fatal(items, err)
@@ -3348,13 +3392,52 @@ func testBriefingDay(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	checkReceipt("event-delivery-main", 12, false, true)
+	checkReceipt("new-main", 12, false, false)
 	for _, index := range []int{0, 219} {
 		returned := read(0, index, 1, day, zone)
 		if returned.Revision != 12 || returned.AnchorReportID != first.AnchorReportID {
 			t.Fatal(returned)
 		}
 	}
+	// IT-009. A held proposal precedes the first briefing of the next day.
+	db.SetNoticePolicy(func() int { return 1 }, func(context.Context, string) (*time.Location, error) {
+		return time.UTC, nil
+	})
+	reports := db.InstanceReports()
+	reports.now = func() time.Time { return started }
+	for _, key := range []string{"first", "held"} {
+		report, err := reports.AppendReport(ctx, id, agentinstance.ReportInput{
+			SourceKey: "occ:" + key, Kind: "proposal",
+			Payload: []byte(fmt.Sprintf(`{"proposals":[{"title":"%s","body":"Review","item_keys":["%s"]}]}`, key, key)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == "held" {
+			notice, err := db.Instances().Notice(ctx, id, "report:"+report.ID)
+			if err != nil || notice.Decision != agentinstance.NoticeHeldDaily {
+				t.Fatal(notice, err)
+			}
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(report.Payload, &fields); err != nil || fields["day_card"] != nil ||
+				fields["day_card_ref"] != nil {
+				t.Fatal(fields, err)
+			}
+		}
+	}
+	quiet, err := db.Instances().ListDayCards(ctx, id, 1)
+	if err != nil || len(quiet) != 1 || quiet[0].AnchorReportID != "" || quiet[0].Revision != 0 {
+		t.Fatal(quiet, err)
+	}
 	next := read(0, 0, 1, "2030-05-02", "UTC")
+	var anchor, snapshot string
+	err = db.DB().QueryRowContext(ctx, `SELECT id, json_extract(payload, '$.day_card.anchor_report_id')
+ FROM agent_instance_reports WHERE instance_id=? AND source_key=?`, id, fmt.Sprintf("occ:brief-%03d", occurrence)).
+		Scan(&anchor, &snapshot)
+	if err != nil || anchor != next.AnchorReportID || snapshot != anchor {
+		t.Fatal(anchor, snapshot, err)
+	}
 	if next.Revision != 1 || next.AnchorReportID == first.AnchorReportID {
 		t.Fatal(next)
 	}
@@ -3372,6 +3455,100 @@ func testBriefingDay(t *testing.T) {
 		keys != 1 {
 		t.Fatal(keys, err)
 	}
+}
+
+func testDirectNoticeReplay(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	owner := adoptCheckedInstance(t, db, "replay-owner")
+	other := adoptCheckedInstance(t, db, "replay-other")
+	at := time.Date(2030, 5, 2, 12, 0, 0, 0, time.UTC)
+	limit := 1
+	db.SetNoticePolicy(func() int { return limit }, nil)
+	reserve := func(id, want string) {
+		t.Helper()
+		notice := notifications.OperatorNotice{NotificationID: id, SessionID: owner.MainSessionID, At: at, Title: id}
+		instance, got, err := db.ReserveDirectNotice(ctx, notice)
+		if err != nil || instance != owner.ID || got != want {
+			t.Fatalf("notice %s: owner=%s decision=%s err=%v", id, instance, got, err)
+		}
+		notice.SessionID = other.MainSessionID
+		if _, _, err := db.ReserveDirectNotice(ctx, notice); !errors.Is(err, agentinstance.ErrScopeMismatch) {
+			t.Fatalf("another owner reserved %s: %v", id, err)
+		}
+	}
+	reserve("sent", agentinstance.NoticeSent)
+	reserve("sent", agentinstance.NoticeSent)
+	reserve("held", agentinstance.NoticeHeldDaily)
+	limit = 0
+	reserve("held", agentinstance.NoticeHeldDaily)
+	cards, err := db.Instances().ListDayCards(ctx, owner.ID, 1)
+	if err != nil || len(cards) != 1 || len(cards[0].Sections) != 1 || len(cards[0].Sections[0].Items) != 1 {
+		t.Fatal(cards, err)
+	}
+	pushes, err := db.NoticeCandidates(ctx)
+	if err != nil || len(pushes) != 1 || pushes[0].ID != "sent" {
+		t.Fatal(pushes, err)
+	}
+	var total, counted int
+	if err := db.DB().QueryRowContext(ctx, "SELECT count(*), sum(counted) FROM agent_notices").
+		Scan(&total, &counted); err != nil || total != 2 || counted != 1 {
+		t.Fatal(total, counted, err)
+	}
+}
+
+func testNoticePushProfiles(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := openTestGlobalDB(t)
+	const other = "00000000000000000000000001"
+	insertAttentionTestProfile(t, db, other, "second")
+	at := time.Date(2030, 5, 2, 12, 0, 0, 0, time.UTC)
+	reports := db.InstanceReports()
+	reports.now = func() time.Time { return at }
+	for _, profile := range []string{store.DefaultProfileID, other} {
+		id := "agent-" + profile
+		if _, err := db.DB().ExecContext(ctx, `INSERT INTO agent_instances
+ (id,profile_id,agent_name,workspace_id,state,created_by_kind,created_by_id,created_at,updated_at)
+ VALUES (?,?,'writer','','active','human','operator',?,?)`, id, profile,
+			store.FormatTimestamp(at), store.FormatTimestamp(at)); err != nil {
+			t.Fatal(err)
+		}
+		report, err := reports.AppendReport(ctx, id, agentinstance.ReportInput{
+			SourceKey: "occ:" + id, Kind: "proposal",
+			Payload: []byte(`{"proposals":[{"title":"Review","body":"Review A","item_keys":["one"]}]}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		notice, err := db.Instances().Notice(ctx, id, "report:"+report.ID)
+		if err != nil || !notice.Counted || notice.Decision != agentinstance.NoticeSent {
+			t.Fatal(notice, err)
+		}
+	}
+	assertPushes := func() {
+		t.Helper()
+		var total, eligible int
+		err := db.DB().QueryRowContext(ctx, "SELECT count(*), sum(profile_id=?) FROM notice_pushes",
+			store.DefaultProfileID).Scan(&total, &eligible)
+		if err != nil || total != 1 || eligible != 1 {
+			t.Fatal(total, eligible, err)
+		}
+	}
+	assertPushes()
+	for _, state := range []string{"waiting", "sending", "sent", "canceled"} {
+		_, err := db.DB().ExecContext(ctx, `INSERT INTO notice_pushes
+ (notice_id,collapse_id,instance_id,profile_id,workspace_id,session_id,kind,title,body,urgent,state,created_at,updated_at)
+ VALUES (?,'',?,?,'','','report','','',0,?,?,?)`, state, "agent-"+other, other, state, at.UnixMicro(), at.UnixMicro())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reports.SweepTerminalReports(ctx, at.Add(time.Hour), 48*time.Hour, 100); err != nil {
+		t.Fatal(err)
+	}
+	assertPushes()
 }
 
 func testNoticeRace(t *testing.T) {
@@ -3393,6 +3570,9 @@ func testNoticeRace(t *testing.T) {
 				func() int { return limit },
 				func(context.Context, string) (*time.Location, error) { return zone, nil },
 			)
+			if today, err := repo.CurrentDay(ctx, id); err != nil || today != day || today == at.Format(time.DateOnly) {
+				t.Fatalf("agent day = %q, want %q: %v", today, day, err)
+			}
 			sessionID := owner.MainSessionID
 			if producer == "child" {
 				sessionID = "child"

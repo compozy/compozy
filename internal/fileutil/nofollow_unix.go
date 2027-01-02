@@ -90,6 +90,42 @@ func openNoFollowAt(parent *os.File, name string, expectation entryExpectation, 
 	return newUnixFile(fd, name)
 }
 
+// OpenSingleLinkFile refuses aliases and verifies the identity on the open handle.
+func (d *Directory) OpenSingleLinkFile(name string) (*os.File, error) {
+	if d == nil || d.file == nil {
+		return nil, ErrInvalidPath
+	}
+	if err := ValidatePathComponent(name); err != nil {
+		return nil, err
+	}
+	parent, err := unixFileDescriptor(d.file)
+	if err != nil {
+		return nil, err
+	}
+	var before, after unix.Stat_t
+	if err := unix.Fstatat(parent, name, &before, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return nil, fmt.Errorf("fileutil: inspect directory entry: %w", err)
+	}
+	if before.Nlink != 1 || before.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, ErrNotRegular
+	}
+	file, err := d.OpenRegularFile(name)
+	if err != nil {
+		return nil, err
+	}
+	fd, err := unixFileDescriptor(file)
+	if err != nil {
+		return nil, closeFileWithError(file, err)
+	}
+	if err := unix.Fstat(fd, &after); err != nil {
+		return nil, closeFileWithError(file, fmt.Errorf("fileutil: inspect file handle: %w", err))
+	}
+	if after.Nlink != 1 || before.Dev != after.Dev || before.Ino != after.Ino {
+		return nil, closeFileWithError(file, ErrNotRegular)
+	}
+	return file, nil
+}
+
 func unixFileDescriptor(file *os.File) (int, error) {
 	fd := file.Fd()
 	if fd > ^uintptr(0)>>1 {

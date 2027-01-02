@@ -389,6 +389,45 @@ func TestExpectedAnswer(t *testing.T) {
 			t.Fatal(got)
 		}
 	})
+	t.Run("Should honor withdrawals outside quotations after approval [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct{ approval, reply string }{
+			{"Approved.", "I withdraw my approval. Can we discuss this?"},
+			{"Aprovado.", "Retiro minha aprovação. Podemos conversar?"},
+			{"Approved.", "I said “approved”. I withdraw my approval."},
+			{"Aprovado.", "Retiro minha aprovação.\n> Aprovado"},
+			{"Approved.", "Wait…stop?"},
+			{"Approved.", "I withdraw my approval. See \"the note"},
+		} {
+			yes, no := proof(t, "first", tc.approval), proof(t, "last", tc.reply)
+			no.Timestamp = at.Add(time.Minute)
+			got, _ := (Check{Item: item, Messages: []Proof{no, yes}}).Settle(no.Timestamp, nil)
+			if got.State != stateOpen || got.AnswerVerdict != refused || got.AnswerMessageID != no.ID {
+				t.Fatalf("%q: %+v", tc.reply, got)
+			}
+		}
+	})
+	t.Run("Should ignore quoted withdrawals and stop on incomplete withdrawals [UT-001]", func(t *testing.T) {
+		t.Parallel()
+		yes := proof(t, "a", "Approved.")
+		for _, text := range []string{
+			`They wrote "I withdraw my approval."`, "‘Not approved’", "'I withdraw my approval'",
+			"Recebi «Retiro minha aprovação»", "Thanks\n> I withdraw my approval", "On Monday Ana wrote:\nStop",
+		} {
+			got, _ := (Check{Item: item, Messages: []Proof{yes, proof(t, "b", text)}}).Settle(at, nil)
+			if got.State != stateDone || got.AnswerMessageID != yes.ID {
+				t.Fatalf("%q: %+v", text, got)
+			}
+		}
+		partial := proof(t, "b", "I withdraw my approval")
+		partial.Truncated = []byte("true")
+		for _, no := range []Proof{partial, proof(t, "b", strings.Repeat(" ", 8192)+"Stop")} {
+			got, _ := (Check{Item: item, Messages: []Proof{yes, no}}).Settle(at, nil)
+			if got.State != stateOpen || got.AnswerVerdict != unclear || got.AnswerMessageID != no.ID {
+				t.Fatal(got)
+			}
+		}
+	})
 	t.Run("Should require a unique name while approvals overlap [UT-001]", func(t *testing.T) {
 		t.Parallel()
 		other := item

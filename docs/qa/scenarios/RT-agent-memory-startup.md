@@ -131,6 +131,11 @@ Use separate copies of the lab for each interrupted operation. Keep the source f
 7. Enable model suggestions. Confirm that different dates, names and negations prevent a merge.
 8. Edit a joined note. Expect `memory_changed_again` for the earlier merge. Forget the edited note and check both sources.
 9. Repeat the list and undo operations over HTTP and UDS in a second project. Check isolation.
+10. Save a note, remove it and save the same line again. Add a different note.
+11. Check that the first addition has `can_undo: false`. Expect `memory_changed_again` on undo. Check that both notes remain.
+12. Undo the second addition and the removal. Undo the first addition. Check that the different note remains.
+13. Edit an archived duplicate and restore its text with another edit. Expect `memory_changed_again` for the original merge.
+14. Include `Keep ‘ID’` and `Keep ‘Id’` in ten notes. Expect both after maintenance with model suggestions disabled and enabled.
 
 ### Changes in the web app
 

@@ -100,11 +100,11 @@ func (s *daemonLoopAPIService) dispatchSessionGoalControl(
 	case session.GoalCommandVerbStatus:
 		return s.statusSessionGoal(ctx, workspaceID, sessionID)
 	case session.GoalCommandVerbPause:
-		return s.pauseSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.pauseSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbResume:
-		return s.resumeSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.resumeSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbStop:
-		return s.stopSessionGoal(ctx, workspaceID, sessionID, actor)
+		return s.stopSessionGoal(ctx, workspaceID, sessionID, command.ExpectedRunID, actor)
 	case session.GoalCommandVerbClear:
 		return s.clearSessionGoal(ctx, workspaceID, sessionID, actor)
 	default:

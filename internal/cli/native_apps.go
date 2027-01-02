@@ -20,8 +20,8 @@ type nativeAppCommand struct {
 }
 
 type nativeAppOptions struct {
-	workspace, agent, access string
-	input                    nativeapps.Input
+	workspace, agent, access, text string
+	input                          nativeapps.Input
 }
 
 func newNativeAppsCommand(deps commandDeps) *cobra.Command {
@@ -62,7 +62,7 @@ func (o *nativeAppOptions) bind(cmd *cobra.Command, spec nativeAppCommand) {
 	case nativeapps.OpSnapshot:
 		flags.BoolVar(&in.IncludeImage, "include-image", false, "Include a window image")
 	case nativeapps.OpAct:
-		flags.StringVar(&in.Text, "text", "", "Text to send")
+		flags.StringVar(&o.text, "text", "", "Text to send")
 		flags.StringVar(&in.ElementID, "element-id", "", "Element ID from the snapshot")
 		flags.StringVar(&in.Key, cliKeyKey, "", "Key to press")
 		flags.StringArrayVar(&in.Menu, "menu", nil, "Menu item in path order")
@@ -128,6 +128,9 @@ func (o *nativeAppOptions) run(cmd *cobra.Command, args []string, deps commandDe
 	}
 	if err := bindBrowserCaller(cmd, deps, client, ws); err != nil {
 		return err
+	}
+	if cmd.Flags().Changed("text") {
+		o.input.Text = &o.text
 	}
 	query, body := o.request(spec, ws, args)
 	var raw json.RawMessage

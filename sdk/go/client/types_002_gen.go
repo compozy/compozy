@@ -311,6 +311,7 @@ type AgentInstanceDailyBudgetUsage struct {
 
 // AgentInstanceDayCardsResponse is a daemon API value.
 type AgentInstanceDayCardsResponse struct {
+	Today    string    `json:"today,omitempty"`
 	DayCards []DayCard `json:"day_cards"`
 }
 

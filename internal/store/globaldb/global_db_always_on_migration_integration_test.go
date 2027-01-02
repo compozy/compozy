@@ -740,3 +740,51 @@ func TestAgentInstanceMoveMigration(t *testing.T) {
 		}
 	})
 }
+
+// IT-026. A hold belongs to the local session until the person sends a message or deletes it.
+func TestNativeAppStopMigration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the session and cascade its desktop hold on deletion", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00311_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp := store.FormatTimestamp(time.Now())
+		insertPrefixRow(t, db, "sessions", map[string]any{
+			"id": "local", "profile_id": store.DefaultProfileID, "scope": "global", "workspace_id": "",
+			"agent_name": "coder", "state": "stopped", "created_at": stamp, "updated_at": stamp,
+		})
+		if err := errors.Join(bindGlobalMigrationFixtureTelemetry(ctx, db, path), db.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx = globalMigrationTestContext(t)
+		assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
+		if err := upgraded.StopNativeApps(ctx, []string{"local"}); err != nil {
+			t.Fatal(err)
+		}
+		closeGlobalDBForTest(t, upgraded)
+		current, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeGlobalDBForTest(t, current)
+		ctx = globalMigrationTestContext(t)
+		stops, err := current.NativeAppStops(ctx, store.DefaultProfileID)
+		if err != nil || len(stops) != 1 || stops[0].SessionID != "local" || stops[0].AgentName != "coder" {
+			t.Fatalf("stops after reopen = %+v, %v", stops, err)
+		}
+		if err := current.DeleteSession(ctx, "local"); err != nil {
+			t.Fatal(err)
+		}
+		if held, err := current.NativeAppStopped(ctx, "local"); err != nil || held {
+			t.Fatalf("stop after deletion = %t, %v", held, err)
+		}
+	})
+}

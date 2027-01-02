@@ -164,7 +164,8 @@ A sessão principal recebe todos os relatórios.
 
 No app, **Hoje** no painel do agente mostra o cartão do dia atual.
 Os itens novos vêm primeiro, depois os pendentes. Os concluídos ficam recolhidos.
-A marca **Novo** permanece até você ver a conversa do agente.
+A marca **Novo** permanece até você ver o cartão. Abrir a conversa não remove a marca.
+Na resposta JSON, `today` indica a data atual no fuso horário do agente, mesmo quando `time_zone` contém `Local`.
 
 A conversa mostra um cartão por dia, sempre com os itens atuais.
 Cada verificação posterior é uma linha com **Ir para o cartão**. **Versões anteriores** abre as verificações do dia.

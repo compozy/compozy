@@ -13,6 +13,10 @@ type DeliveryCheck struct {
 
 func (c DeliveryCheck) CorrectionID() string { return "check:" + c.OriginSessionID + ":" + c.RequestID }
 
+func (c DeliveryCheck) ReportSourceKey() string {
+	return "turn:delivery:" + c.OriginSessionID + ":" + c.CheckedTurnID
+}
+
 type DeliveryMain struct {
 	InstanceID, SessionID, ProfileID, WorkspaceID string
 	Active                                        bool

@@ -103,6 +103,11 @@ compozy agent instance follow-ups add assistant --workspace site \
 compozy agent instance follow-ups list assistant --workspace site -o json
 ```
 
+Para repetir um pedido de criação, use `--request-id` desde a primeira tentativa.
+Em HTTP, UDS e `compozy__follow_up_add`, use `request_id`.
+Repita os dados originais com o mesmo ID para obter o acompanhamento atual, mesmo após uma reinicialização.
+Com dados diferentes, a mesma instância retorna um conflito (HTTP 409).
+
 Atribua o ID da lista à variável `FOLLOW_UP_ID`. Escolha o comando para a alteração desejada.
 Uma data sem horário usa `YYYY-MM-DD`. A CLI também aceita horário local ou data e hora no formato RFC 3339.
 

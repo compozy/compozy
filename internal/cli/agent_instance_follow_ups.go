@@ -41,6 +41,7 @@ func newInstanceAutomationCommand(deps commandDeps, name string) *cobra.Command 
 }
 
 type followUpOptions struct {
+	requestID string
 	agentInstanceOptions
 	title, due, until, evidence, kind, owner                       string
 	expects, person, subject, sourceTool, sourceAccount, sourceRef string
@@ -69,6 +70,7 @@ func newFollowUpAction(deps commandDeps, feature, action string) *cobra.Command 
 	}
 	switch action {
 	case cliAddVerb:
+		flags.StringVar(&opts.requestID, "request-id", "", "Reuse this ID to retry the same follow-up")
 		flags.StringVar(&opts.expects, "expects", "reply", "Expected answer (reply, approval or item)")
 		flags.StringVar(&opts.person, "person", "", "Person who sends or receives the message")
 		flags.StringVar(&opts.subject, "subject", "", "Message subject or expected file name")
@@ -161,6 +163,13 @@ func (o followUpOptions) run(cmd *cobra.Command, client followUpClient, feature,
 		input := contract.AddFollowUpRequest{Title: o.title, Kind: o.kind, Owner: o.owner,
 			Expects: o.expects, Person: o.person, Subject: o.subject, SourceTool: o.sourceTool,
 			SourceAccount: o.sourceAccount, SourceRef: o.sourceRef}
+		if cmd.Flags().Changed("request-id") {
+			requestID, err := changedNonEmptyStringFlag(cmd, "request-id", o.requestID)
+			if err != nil {
+				return err
+			}
+			input.RequestID = requestID
+		}
 		if o.due != "" {
 			due, dateOnly, zone, err := followUpTime(o.due)
 			if err != nil {
