@@ -62,6 +62,17 @@ func (d *Daemon) bootDelegations(ctx context.Context, state *bootState, cleanup 
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	worker := newOwnedWorkerGroup(cancel)
+	target.RunSpawnHook = func(run func(context.Context)) bool {
+		finish, ok := worker.Begin()
+		if !ok {
+			return false
+		}
+		go func() {
+			defer finish()
+			run(workerCtx)
+		}()
+		return true
+	}
 	state.runtimeWorkers.delegations = worker
 	cleanup.add(func(ctx context.Context) error { return stopOwnedWorker(ctx, "delegations", worker) })
 	finish, ok := worker.Begin()

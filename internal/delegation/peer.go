@@ -258,6 +258,10 @@ func peerFailure(ctx context.Context, w http.ResponseWriter, op, id string, err 
 	case missingRecord:
 		respond(w, http.StatusNotFound, &answer)
 	case "":
+		if errors.Is(err, errPeerUnavailable) {
+			respond(w, http.StatusServiceUnavailable, &answer)
+			return
+		}
 		slog.WarnContext(
 			ctx,
 			"Cannot process a delegation",
