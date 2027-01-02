@@ -47,6 +47,7 @@ const (
 	ActorOperator  = "operator"
 	ActorSession   = "session"
 	WakePrefix     = "credential:"
+	WakeNone       = "none"
 	WakeDue        = "due"
 	WakeSent       = "sent"
 	WakeDropped    = "dropped"

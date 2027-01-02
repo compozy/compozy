@@ -90,11 +90,11 @@ func (t *credentialTx) Repeat(id, digest string, agent bool) (credential.Request
 	}
 	if agent && r.Status == credential.RequestPending && r.WakeState == credential.WakeDropped {
 		if err := t.q.SetPendingCredentialWake(t.ctx, sqlcgen.SetPendingCredentialWakeParams{
-			RequestID: r.RequestID, WakeState: "none",
+			RequestID: r.RequestID, WakeState: credential.WakeNone,
 		}); err != nil {
 			return credential.Request{}, err
 		}
-		r.WakeState = "none"
+		r.WakeState = credential.WakeNone
 	}
 	return t.request(r)
 }
