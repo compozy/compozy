@@ -23,16 +23,10 @@ function refused(error: unknown): error is AgentInstanceApiError {
   );
 }
 
-/** `repeated`: an earlier Add with the same key had no known result. */
-export function followUpSaveFailure(
-  action: FollowUpAction,
-  error: unknown,
-  repeated: boolean
-): FollowUpSaveFailure {
+export function followUpSaveFailure(action: FollowUpAction, error: unknown): FollowUpSaveFailure {
   if (error instanceof FollowUpSaveError) return error.reason;
   if (action.type !== "add") return "failed";
-  if (!refused(error)) return "unknown";
-  return repeated && error.status === 409 ? "earlier_saved" : "failed";
+  return refused(error) ? "failed" : "unknown";
 }
 
 /** `repeatable`: a second Add cannot create a second item. */
@@ -46,8 +40,6 @@ export function followUpSaveText(
       return repeatable
         ? m.session_background_follow_unknown_repeat({}, { locale })
         : m.session_background_follow_unknown_check({}, { locale });
-    case "earlier_saved":
-      return m.session_background_follow_earlier_saved({}, { locale });
     case "rule_ignored":
       return m.session_background_follow_rule_ignored({}, { locale });
     default:

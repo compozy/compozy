@@ -23,13 +23,23 @@ interface FollowUpSave {
   action: FollowUpAction;
   /** The item that was on the screen. */
   seen?: FollowUpItem;
-  /** An Add before this one had no known result, so this one uses its key. */
-  repeated: boolean;
+  /** Only an Add has a key. */
   requestId?: string;
 }
 
-/** The key of each Add without a known result. It outlives the panel, which can close before. */
-const openAdds = new Map<string, string>();
+/**
+ * The key of each content without a known result, for each list. An equal Add repeats its key, and
+ * the computer answers with the same item. The keys outlive the panel, which can close before.
+ */
+const openAdds = new Map<string, Map<string, string>>();
+
+function addKey(scopeKey: string, content: string): string {
+  const keys = openAdds.get(scopeKey) ?? new Map<string, string>();
+  openAdds.set(scopeKey, keys);
+  const requestId = keys.get(content) ?? createClientId();
+  keys.set(content, requestId);
+  return requestId;
+}
 
 const NO_INSTANCE = { id: "", profile_name: "" };
 
@@ -95,7 +105,7 @@ export function useCompanionFollowUps(scope: CompanionScope): CompanionFollowUps
     loading: query.isLoading,
     loadFailed: query.isError,
     saveFailure: mutation.isError
-      ? followUpSaveFailure(mutation.variables.action, mutation.error, mutation.variables.repeated)
+      ? followUpSaveFailure(mutation.variables.action, mutation.error)
       : null,
     busy: mutation.isPending,
     onOpenMessage: (id, search) => void navigate({ to: "/session/$id", params: { id }, search }),
@@ -105,19 +115,17 @@ export function useCompanionFollowUps(scope: CompanionScope): CompanionFollowUps
     onAction: async action => {
       if (locked || mutation.isPending || client.isMutating({ mutationKey: options.queryKey }))
         return false;
-      const adds = action.type === "add";
-      const repeated = adds && openAdds.has(scopeKey);
-      if (adds && !repeated) openAdds.set(scopeKey, createClientId());
-      const requestId = adds ? openAdds.get(scopeKey) : undefined;
+      const content = action.type === "add" ? JSON.stringify(action.body) : undefined;
+      const requestId = content === undefined ? undefined : addKey(scopeKey, content);
       const seen =
         action.type === "update" ? query.data?.find(row => row.id === action.id) : undefined;
       try {
-        await mutation.mutateAsync({ owner: target, action, seen, repeated, requestId });
-        if (adds) openAdds.delete(scopeKey);
+        await mutation.mutateAsync({ owner: target, action, seen, requestId });
+        if (content !== undefined) openAdds.delete(scopeKey);
         return true;
       } catch (error) {
-        if (adds && followUpSaveFailure(action, error, repeated) !== "unknown") {
-          openAdds.delete(scopeKey);
+        if (content !== undefined && followUpSaveFailure(action, error) !== "unknown") {
+          openAdds.get(scopeKey)?.delete(content);
         }
         return false;
       }

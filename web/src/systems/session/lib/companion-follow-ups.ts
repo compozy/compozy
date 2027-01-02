@@ -11,15 +11,10 @@ export type FollowUpAction =
 
 /**
  * Why the last save did not give what the person asked for. `unknown`: no answer came, so the item
- * can exist. `earlier_saved`: the Add before this one worked. `rule_ignored`: an older computer saved
- * the rest. `changed`: another window changed the same field first.
+ * can exist. `rule_ignored`: an older computer saved the rest. `changed`: another window changed the
+ * same field first.
  */
-export type FollowUpSaveFailure =
-  | "failed"
-  | "unknown"
-  | "earlier_saved"
-  | "rule_ignored"
-  | "changed";
+export type FollowUpSaveFailure = "failed" | "unknown" | "rule_ignored" | "changed";
 
 export interface CompanionFollowUps {
   scopeKey: string;

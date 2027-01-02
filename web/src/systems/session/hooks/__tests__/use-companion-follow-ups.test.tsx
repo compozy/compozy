@@ -211,7 +211,7 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     expect(writes.map(write => write.body)).toEqual([{ expects: "reply" }]);
   });
 
-  it("Should keep one request key until the result of an Add is known", async () => {
+  it("Should keep one request key for each content until an Add succeeds", async () => {
     const view = await open("Add");
     const { dialog, user } = view;
     await fillApproval(view);
@@ -221,8 +221,14 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     };
     await user.click(dialog.getByRole("button", { name: "Add" }));
     expect(
-      await dialog.findByText(/Add it again\. I will not create a second one\.$/)
+      await dialog.findByText(/Add it again without changes\. I will not create a second one\.$/)
     ).toBeVisible();
+    const title = dialog.getByRole("textbox", { name: "Title" });
+    await user.type(title, "s");
+    await user.click(dialog.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Add" })).toBeEnabled());
+    await user.type(title, "{Backspace}");
     answer = async () => Response.json(saved, { status: 201 });
     await user.click(dialog.getByRole("button", { name: "Add" }));
     await closed();
@@ -234,9 +240,9 @@ describe("Companion follow-up dialog on a live list [UT-031]", () => {
     await closed();
     const keys = writes.map(write => write.body.request_id);
     expect(keys[0]).toEqual(expect.stringMatching(/./));
-    expect(keys[1]).toBe(keys[0]);
-    expect(keys[2]).toEqual(expect.stringMatching(/./));
-    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).toEqual(keys.map(() => expect.stringMatching(/./)));
   });
 
   it("Should ask for an update of an older computer and still save a deadline there", async () => {
