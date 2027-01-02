@@ -236,6 +236,32 @@ const sessions = [
     state: "stopped" as const,
   },
 ];
+/** A subagent whose parent runs on another computer: this computer holds no parent row for it. */
+function remoteRootSession(patch: Partial<SessionPayload> = {}): SessionPayload {
+  return {
+    ...sessions[1]!,
+    id: "far",
+    name: "Far work",
+    lineage: {
+      spawn_role: "subagent",
+      root_session_id: "far",
+      kind: "spawn",
+      spawn_depth: 1,
+      auto_stop_on_parent: false,
+      notify_creator: false,
+      spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+      permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+    },
+    started_by: {
+      kind: "computer",
+      computer_id: "cmp_laptop",
+      computer_name: "laptop",
+      session_id: "lead",
+      title: "Ship the release",
+    },
+    ...patch,
+  };
+}
 type MenuUser = ReturnType<typeof userEvent.setup>;
 
 /**
@@ -4030,6 +4056,35 @@ describe("SessionList Pinned", () => {
     expect(await screen.findByRole("menu")).toBeInTheDocument();
     expect(screen.queryByTestId("session-row-pin-sub")).not.toBeInTheDocument();
   });
+
+  // Invariant (computer-distribution D7): the computer of a remote subagent holds it as a root, so
+  // it pins, unpins and takes a place among the pins as each other root does.
+  it("Should pin, reorder and unpin a subagent whose parent runs on another computer", async () => {
+    const user = userEvent.setup();
+    const far = remoteRootSession();
+    const pinnedFar = { ...far, pinned_at: "2026-11-18T10:00:00Z" };
+    const pinPath = `/api/workspaces/${far.workspace_id}/sessions/far/pin?profile=${far.profile_name}`;
+    mockJsonResponse({ session: pinnedFar });
+    const { update } = renderList({
+      sessions: [far],
+      view: { ...view, pinned: pinnedRead([pinned]) },
+    });
+    await user.click(screen.getByTestId("session-row-pin-far"));
+    await expectFetchRequest({ method: "POST", path: pinPath });
+
+    const reorder = vi.fn();
+    update([], { ...view, pinned: { ...pinnedRead([pinned, pinnedFar]), reorder } });
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-far"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-far"));
+    expect(reorder).toHaveBeenCalledExactlyOnceWith(["far", "pinned"]);
+
+    vi.mocked(globalThis.fetch).mockClear();
+    mockJsonResponse({ session: far });
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await user.click(await screen.findByTestId("session-row-unpin-far"));
+    await expectFetchRequest({ method: "DELETE", path: pinPath });
+  });
 });
 
 // Invariant (#2136): a row in Pinned (the section and the Pinned shelf) carries a location line,
@@ -5582,6 +5637,41 @@ describe("SessionList folders and manual order", () => {
     fireEvent.drop(rowContainer("r2"));
     expect(layout.reorderSessions).toHaveBeenCalledWith(null, ["r2", "r1"]);
     expect(screen.queryByTestId("session-sidebar-drop-after-r2")).not.toBeInTheDocument();
+  });
+
+  // Invariant (computer-distribution D7): a remote subagent is a root of this computer, so Manual
+  // sort orders it by menu and by drag. A subagent with a parent here has no position of its own.
+  it("Should order a subagent whose parent runs on another computer in Manual sort", async () => {
+    const user = userEvent.setup();
+    const reorderSessions = vi.fn();
+    const layout = fakeLayout({ reorderSessions });
+    const far = remoteRootSession();
+    const near = remoteRootSession({
+      id: "near",
+      name: "Near work",
+      lineage: { ...far.lineage!, parent_session_id: "gone", root_session_id: "gone" },
+      started_by: undefined,
+    });
+    renderList({
+      sessions: [layoutRows[0]!, far, near],
+      view: { ...view, sort: "manual", layout },
+    });
+
+    await user.click(screen.getByTestId("session-row-actions-far"));
+    await openSubmenu(user, await screen.findByTestId("session-row-move-far"));
+    await chooseItem(user, await screen.findByTestId("session-row-up-far"));
+    expect(reorderSessions).toHaveBeenCalledExactlyOnceWith(null, ["far", "r1"]);
+
+    reorderSessions.mockClear();
+    fireEvent.dragStart(rowContainer("r1"));
+    fireEvent.dragOver(rowContainer("far"));
+    fireEvent.drop(rowContainer("far"));
+    expect(reorderSessions).toHaveBeenCalledExactlyOnceWith(null, ["far", "r1"]);
+
+    fireEvent.contextMenu(screen.getByTestId("session-sidebar-session-near"));
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-up-near")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-menu-move-near")).not.toBeInTheDocument();
   });
 
   it("Should move by drag into a folder and back out under any sort, but not reorder", () => {
