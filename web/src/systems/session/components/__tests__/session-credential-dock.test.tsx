@@ -223,6 +223,8 @@ describe("SessionCredentialDock", () => {
       await screen.findByTestId(`session-credential-line-${other.request_id}`)
     ).toHaveTextContent(line);
 
+    // The device key starts the press guard again when it arrives.
+    await approveButton(aws);
     passGuard();
     await user.click(screen.getByRole("button", { name: "Review Prod DB" }));
 
