@@ -93,6 +93,15 @@ func (h *agentMoveLab) unlink(t *testing.T, computer hostedComputer) {
 	}
 }
 
+func (h *agentMoveLab) relinkSource(t *testing.T) error {
+	t.Helper()
+	// Model a relink under the same account lock as an ordinary computer link.
+	_, err := h.f.conn.Exec(t.Context(), `WITH locked AS (SELECT id FROM accounts WHERE id=$1 FOR UPDATE)
+            UPDATE computers SET unlinked_at=NULL FROM locked WHERE computers.id=$2 AND account_id=locked.id`,
+		h.owner.account, string(h.a.id))
+	return err
+}
+
 func (h *agentMoveLab) restore(t *testing.T, computer hostedComputer, input remoteproto.AgentMoveRequest, want int64) {
 	t.Helper()
 	for range 2 {
@@ -274,10 +283,7 @@ func TestAgentMoveRaces(t *testing.T) {
 		var group sync.WaitGroup
 		var restored, confirmed error
 		group.Go(func() { _, restored = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, m) })
-		// Model a relink under the same account lock as an ordinary computer link.
-		_, err := h.f.conn.Exec(ctx, `WITH locked AS (SELECT id FROM accounts WHERE id=$1 FOR UPDATE)
-            UPDATE computers SET unlinked_at=NULL FROM locked WHERE computers.id=$2 AND account_id=locked.id`,
-			h.owner.account, string(h.a.id))
+		err := h.relinkSource(t)
 		if err == nil {
 			_, confirmed = h.client.ConfirmAgentMove(ctx, h.a.id, h.a.key, m.AgentMoveRef, proof)
 		}
@@ -298,6 +304,40 @@ func TestAgentMoveRaces(t *testing.T) {
 			}
 			h.read(t, m.AgentMoveRef, remoteproto.AgentMoveConfirmed, 2)
 		}
+	})
+	t.Run("Should serialize a release before reservation with a restore on the target", func(t *testing.T) {
+		t.Parallel()
+		h := newAgentMoveLab(t)
+		ctx := t.Context()
+		m := h.request("prepare", 1, h.b)
+		prepared := m
+		prepared.SourceComputerID = h.a.id
+		prepared.Proof = moveProof(t, h.a, m, 2, remoteproto.AgentMovePrepare)
+		h.unlink(t, h.a)
+		var group sync.WaitGroup
+		var restored, released error
+		group.Go(func() { _, restored = h.client.RestoreAgentMove(ctx, h.b.id, h.b.key, h.device, prepared) })
+		err := h.relinkSource(t)
+		if err == nil {
+			_, released = h.client.ReleaseAgentMove(ctx, h.a.id, h.a.key, m)
+		}
+		group.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if restored == nil {
+			expectHostedRefusal(t, released, http.StatusConflict, remoteproto.AgentMoveSuperseded)
+			h.read(t, m.AgentMoveRef, remoteproto.AgentMoveActive, 2)
+			return
+		}
+		if released != nil {
+			t.Fatalf("both decisions failed: %v, %v", restored, released)
+		}
+		code := cloudclient.FailureCode(restored)
+		if code != remoteproto.AgentMoveInProgress && code != remoteproto.AgentMoveSuperseded {
+			t.Fatal(restored)
+		}
+		h.read(t, m.AgentMoveRef, remoteproto.AgentMoveReleased, 1)
 	})
 }
 

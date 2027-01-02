@@ -351,6 +351,17 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
 
+Check the move when Cloud or the destination cannot complete a step.
+
+1. Use a Cloud version without the move routes. Expect `move_unsupported_version` before the agent pauses.
+2. Repeat with a supported version. Disable the routes after the freeze and before preparation. Expect the original state.
+3. Disable the routes after the import in a separate move. Restart the source. Check that the agent stays paused.
+4. Enable the routes again. Check that Cloud records `released` before the source resumes.
+5. Start another move. Prevent the destination from installing the agent files after the Cloud claim.
+6. Check that the source stays archived. Expect **Try again** and the CLI retry command with phase `activate`.
+7. Disconnect the destination. Restart the source. Check that the same retry remains available.
+8. Restore write access. Reconnect the destination. Select **Try again**. Expect `completed` only after local activation.
+
 Check a move that remains open after the phase deadline.
 
 1. Run `compozy doctor --only runtime.agent_moves` as the operator. Compare the phase with the status command in the warning.
