@@ -121,8 +121,8 @@ function ReportOfDay({
       </SeenNotice>
     );
   }
-  if (loading) return <Skeleton className="h-28 w-full rounded-lg" />;
-  if (!card) return children;
+  // The card that the report kept stays on screen until the present one takes its place.
+  if (!card) return loading ? <Skeleton className="h-28 w-full rounded-lg" /> : children;
   return (
     <>
       <SeenNotice notice={dayCardNotice(instance, computerId, card)}>
