@@ -23,7 +23,7 @@ CREATE TABLE agent_instances (
     follow_ups_enabled INTEGER NOT NULL DEFAULT 1 CHECK (follow_ups_enabled IN (0, 1)),
     auto_memory_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_memory_enabled IN (0, 1)),
     ignore_after INTEGER NOT NULL DEFAULT 0,
-    owner_generation INTEGER NOT NULL DEFAULT 1 CHECK (owner_generation > 0),
+    owner_generation INTEGER NOT NULL DEFAULT 1,
     moved_to_computer_id TEXT NOT NULL DEFAULT '',
     moved_to_computer_name TEXT NOT NULL DEFAULT ''
 );
