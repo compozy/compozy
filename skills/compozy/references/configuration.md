@@ -416,7 +416,7 @@ Use `compozy computer placement --workspace <name|id>` to see the occupied slots
 The automatic limit changes the choice for new sessions. A named computer uses normal admission.
 
 `computers.automatic_limit` sets the automatic limit for this computer. Set 1 to 100 or use 0 for the calculated limit.
-The daemon uses the lower of half the logical CPUs and half the memory in GiB after it subtracts 4 GiB.
+The daemon reserves 4 GiB of memory. It then uses the lower of two values: half the logical CPUs, or half the remaining GiB.
 It rounds down and limits the result to 1 through 12. If memory is unknown, only CPUs apply.
 A positive `limits.max_concurrent_agents` caps the automatic limit. Read both limits with `GET /api/host/limits`.
 Use `PATCH /api/host/limits` with `automatic_limit` to apply a change immediately. Remote changes require `settings:write`.
