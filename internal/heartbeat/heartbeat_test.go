@@ -3095,3 +3095,99 @@ func TestTriageProposalEvidence(t *testing.T) {
 		}
 	})
 }
+
+// UT-009
+func TestDayCard(t *testing.T) {
+	t.Parallel()
+	t.Run("Should resolve confirmed resources before known keys and normalized titles", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+		card := agentinstance.DayCard{InstanceID: "one", Day: "2027-01-01"}
+		seen := map[string]bool{}
+		read := func(job string, item BriefingItem, incomplete bool, revision int64) agentinstance.DayCardSection {
+			t.Helper()
+			b := Briefing{Summary: &agentinstance.CheckSummary{Title: "Inbox", Body: "Today"}, Items: []BriefingItem{}}
+			if item.Title != "" {
+				b.Items = append(b.Items, item)
+			}
+			section := b.Section(&card, job, map[string]bool{"one": true, "two": true}, incomplete)
+			merged, keys, err := MergeDayCard(card, section, seen, now)
+			if err != nil || merged.Revision != revision {
+				t.Fatalf("merge = %+v, %v, want revision %d", merged, err, revision)
+			}
+			for _, key := range keys {
+				seen[key] = true
+			}
+			card = merged
+			for _, s := range card.Sections {
+				if s.JobID == job {
+					return s
+				}
+			}
+			t.Fatal("missing section")
+			return agentinstance.DayCardSection{}
+		}
+		read("a", BriefingItem{}, false, 0)
+		item := BriefingItem{Key: "unknown", Title: "Review   PR", State: "pending", ResourceRef: "unverified"}
+		first := read("a", item, false, 1).Items[0]
+		if first.Key == item.Key || first.ResourceRef != "" || first.NewAt.IsZero() {
+			t.Fatal(first)
+		}
+		item.Title = "review pr"
+		read("a", item, false, 1)
+		item.Key, item.Title = first.Key, "Reworded"
+		if got := read("a", item, false, 1).Items[0]; got.Key != first.Key || got.Title != item.Title {
+			t.Fatal(got)
+		}
+		if got := read("b", item, false, 2); got.Items[0].Key == first.Key {
+			t.Fatal(got)
+		}
+		item.ResourceRef = "one"
+		item.Key = read("a", item, false, 3).Items[0].Key
+		item.ResourceRef = "two"
+		second := read("a", item, false, 4).Items[0]
+		if second.Key == item.Key || second.ResourceRef != "two" {
+			t.Fatal(second)
+		}
+		item.State = "done"
+		if s := read("a", item, true, 4); !s.Incomplete || s.Items[0].State != "pending" {
+			t.Fatal(s)
+		}
+		read("a", BriefingItem{}, false, 4)
+		item.State = "pending"
+		if got := read("a", item, false, 4).Items[0]; !got.NewAt.IsZero() {
+			t.Fatal(got)
+		}
+	})
+	t.Run("Should compare legacy text and bound structured items", func(t *testing.T) {
+		t.Parallel()
+		digest := CheckDigest{DeliveryMode: CheckModeReportAlways}
+		var card agentinstance.DayCard
+		for i, body := range []string{"first", "first", "changed"} {
+			out := TriageReplyOutcome(`{"summary":{"title":"News","body":"`+body+`"}}`, digest, 1)
+			var b Briefing
+			if out.Report == nil || json.Unmarshal(out.Report.Payload, &b) != nil || b.Summary == nil {
+				t.Fatal(out)
+			}
+			now := time.Unix(int64(i+1), 0)
+			next, _, err := MergeDayCard(card, b.Section(&card, "a", nil, false), nil, now)
+			if err != nil || next.Revision != 1 || !next.CheckedAt.Equal(now) || next.UpdatedAt.Equal(now) != (i != 1) {
+				t.Fatalf("legacy merge = %+v, %v", next, err)
+			}
+			card = next
+		}
+		for _, tc := range []struct {
+			count, size int
+			valid       bool
+		}{{20, 200, true}, {21, 200, false}, {1, 201, false}} {
+			item := `{"title":"` + strings.Repeat("á", tc.size) + `","state":"pending"}`
+			reply := `{"summary":{"title":"News","body":"Today"},"items":[` + strings.Repeat(
+				item+",",
+				tc.count-1,
+			) + item + "]}"
+			if got := TriageReplyOutcome(reply, digest, 1); (got.Reason == "scheduled_briefing") != tc.valid {
+				t.Fatal(tc, got)
+			}
+		}
+	})
+}
