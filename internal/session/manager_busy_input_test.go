@@ -4816,6 +4816,7 @@ type queueTransientFailureStore struct {
 	peekFailures    atomic.Int32
 	claimFailures   atomic.Int32
 	releaseFailures atomic.Int32
+	blockCancel     atomic.Bool
 }
 
 func takeQueueFailure(remaining *atomic.Int32) error {
@@ -4825,22 +4826,31 @@ func takeQueueFailure(remaining *atomic.Int32) error {
 	return nil
 }
 
+func (s *queueTransientFailureStore) CancelSessionInput(
+	ctx context.Context, sessionID, entryID string, now time.Time,
+) (store.SessionInputQueueEntry, error) {
+	if s.blockCancel.Load() {
+		return store.SessionInputQueueEntry{}, errors.New("queue cancellation unavailable")
+	}
+	return s.GlobalDB.CancelSessionInput(ctx, sessionID, entryID, now)
+}
+
 func (s *queueTransientFailureStore) PeekNextSessionInput(
-	ctx context.Context, sessionID string, deferredWakeIDs ...string,
+	ctx context.Context, sessionID string, deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	if err := takeQueueFailure(&s.peekFailures); err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
-	return s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
+	return s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredInputIDs...)
 }
 
 func (s *queueTransientFailureStore) ClaimSelectedSessionInput(
-	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	if err := takeQueueFailure(&s.claimFailures); err != nil {
 		return store.SessionInputQueueEntry{}, false, err
 	}
-	return s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
+	return s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredInputIDs...)
 }
 
 func (s *queueTransientFailureStore) ReleaseSessionInput(
@@ -4860,9 +4870,9 @@ type drainQueueClaimStore struct {
 }
 
 func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
-	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
+	entry, claimed, err := s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredInputIDs...)
 	if err == nil && claimed {
 		s.claimed <- struct{}{}
 		select {
@@ -4884,9 +4894,9 @@ type queuePeekDisagreementStore struct {
 func (s *queuePeekDisagreementStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
-	deferredWakeIDs ...string,
+	deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredInputIDs...)
 	if err != nil || !found {
 		return entry, found, err
 	}
@@ -4952,9 +4962,9 @@ func (s *queuePersistenceRaceStore) EnqueueAdmittedSessionInput(
 func (s *queuePersistenceRaceStore) PeekNextSessionInput(
 	ctx context.Context,
 	sessionID string,
-	deferredWakeIDs ...string,
+	deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
+	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredInputIDs...)
 	select {
 	case <-s.enqueueEntered:
 		if err == nil && !found {

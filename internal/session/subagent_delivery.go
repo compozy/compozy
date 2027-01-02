@@ -66,7 +66,16 @@ func (s *subagentService) planDelivery(ctx context.Context, row *store.SessionSu
 	}); parkErr != nil {
 		return errors.Join(err, parkErr)
 	}
+	// SetPending only changes unclaimed rows. The pending retry cannot see a
+	// committed claim if both the wake read and its release failed.
+	current, readErr := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if current.Delivery == store.SubagentDeliveryClaimed {
+		return err
+	}
 	s.deferWakeRetry(ctx, row.ParentSessionID, slog.String("subagent_id", row.ID), err)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
 	return nil
 }
 

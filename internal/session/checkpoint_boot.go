@@ -18,6 +18,7 @@ type CheckpointResumeFilter struct {
 	moved       map[string]bool // Sealed copies. They continue on another computer, never here.
 	lookup      func(context.Context, string) (string, error)
 	settled     func(string) bool // Nil examines every session for an interruption.
+	delegated   *restartJobs      // Collected before the resume pool starts.
 	unrecovered *sync.Map         // Session IDs shared by the resume workers and the boot owner.
 }
 
@@ -194,6 +195,7 @@ func (m *Manager) RecoverCheckpointRewinds(
 ) (*CheckpointResumeFilter, error) {
 	blocked := NewCheckpointResumeFilter()
 	blocked.lookup = m.sessionCheckoutRoot
+	blocked.delegated = new(restartJobs)
 	if m.checkpoints == nil {
 		return blocked, nil
 	}

@@ -16,6 +16,23 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-subagent-delegate; RT-session-spawn-wake
 ---
 
+## Retry a delegated child
+
+Interrupt the parent and its child. Make the first parent restart attempt fail. Confirm that the child waits.
+Send a manual prompt to the child during the parent retry. Verify that the interrupted turn runs first.
+Restore the parent and make the child provider fail once. Check that the delegation stays open without a result.
+Confirm one result after recovery. Repeat until the attempt limit. Expect one interruption and one parent wake.
+Repeat with an unreadable child snapshot at boot. Restore access and verify that the parent still resumes first.
+Start worktree delivery before the last child retry. Verify that the child resumes after delivery ends.
+Interrupt the first admission read after delivery. Restore access. Verify that the child receives its task once.
+Make the workspace unavailable when the child result is ready. Restore access and verify one completed result.
+After a failed admission commits, interrupt child stop and the wake policy update. Restore access.
+Verify one parent wake. Repeat with a result already returned to the waiting caller. Expect no wake.
+After the result commits, block both parent delivery and the pending write. Restore access.
+Repeat after the wake claim commits. Block the wake read and claim release, with and without a failed pending write.
+Restore access. Verify one parent wake with the original ID, one result and no additional child start.
+Repeat with a completed child whose first snapshot fails. Verify the same result and wake after admission recovery.
+
 ## Recover the exact parent turn
 
 After admitting a subagent wake, let a different parent turn finish before restart. Recovery

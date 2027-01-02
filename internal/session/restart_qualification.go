@@ -4,14 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	worktreepkg "github.com/compozy/compozy/internal/worktree"
 )
 
 const (
+	restartUserStopReason         = "daemon_stopped_by_user"
+	restartResumeFailedReason     = "resume_failed"
+	restartArchivedReason         = "archived"
 	restartBindingUnknownReason   = "binding_unknown"
 	restartDisabledReason         = "disabled"
 	restartInstanceInactiveReason = "instance_inactive"
@@ -20,8 +26,12 @@ const (
 	restartAttemptLimitReason     = "restart_limit"
 )
 
-// QualifyRestartContinuation shares restart safety checks with Loop recovery, whose durable node transition owns retry.
+// QualifyRestartContinuation lets Loop recovery pause an ineligible action before lease recovery.
 func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bool, error) {
+	return m.qualifyRestartContinuation(ctx, id, true)
+}
+
+func (m *Manager) qualifyRestartContinuation(ctx context.Context, id string, loopAction bool) (bool, error) {
 	meta, err := m.readMetaWithContext(ctx, id)
 	if err != nil {
 		return false, err
@@ -32,6 +42,10 @@ func (m *Manager) QualifyRestartContinuation(ctx context.Context, id string) (bo
 	}
 	reason, err := m.restartSkipReason(ctx, &meta, checkpoint)
 	if err != nil {
+		// A Loop owns its execution lease. Its node must pause instead of entering the session retry pool.
+		if fault, ok := errors.AsType[*restartFault](err); loopAction && ok && ctx.Err() == nil {
+			return false, m.skipRestartContinuation(ctx, &meta, checkpoint, fault.reason)
+		}
 		return false, err
 	}
 	if reason != "" {
@@ -57,14 +71,20 @@ func (m *Manager) restartSkipReason(
 	}
 	workspace, err := m.resolveResumeWorkspace(ctx, meta)
 	if err != nil {
-		return "workspace_unavailable", nil
+		if reason := restartWorkspaceRefusal(err); reason != "" {
+			return reason, nil
+		}
+		return "", &restartFault{reason: "workspace_unavailable", cause: err}
 	}
 	cfg := workspace.Config.Session.Restart
 	if !cfg.AutoContinue {
 		return restartDisabledReason, nil
 	}
 	if err := m.requireSessionUnarchived(ctx, meta.WorkspaceID, meta.ID); err != nil {
-		return "archived", nil
+		if errors.Is(err, ErrSessionArchived) {
+			return restartArchivedReason, nil
+		}
+		return "", &restartFault{reason: "archive_unavailable", cause: err}
 	}
 	if reason, err := m.restartRuntimeSkipReason(ctx, meta, checkpoint, &workspace); err != nil || reason != "" {
 		return reason, err
@@ -73,6 +93,17 @@ func (m *Manager) restartSkipReason(
 		return reason, err
 	}
 	return m.restartSpawnSkipReason(ctx, meta)
+}
+
+func restartWorkspaceRefusal(err error) string {
+	switch {
+	case errors.Is(err, store.ErrWorkspaceArchived):
+		return restartArchivedReason
+	case errors.Is(err, workspacepkg.ErrWorkspaceRootMissing):
+		return "directory_missing"
+	default:
+		return ""
+	}
 }
 
 func (m *Manager) restartWorkerExpired(lineage *store.SessionLineage) bool {
@@ -159,25 +190,54 @@ func (m *Manager) restartRuntimeSkipReason(
 	workspace *workspacepkg.ResolvedWorkspace,
 ) (string, error) {
 	worktree, root, err := m.resolveSessionWorktree(ctx, workspace.ID, meta.WorktreeIDValue())
-	if err != nil || worktree != checkpoint.WorktreeID {
+	if err != nil {
+		if errors.Is(err, worktreepkg.ErrMissing) || errors.Is(err, worktreepkg.ErrNotFound) ||
+			errors.Is(err, os.ErrNotExist) {
+			return "worktree_missing", nil
+		}
+		return "", &restartFault{reason: "worktree_unavailable", cause: err}
+	}
+	if worktree != checkpoint.WorktreeID {
 		return "worktree_changed", nil
 	}
 	if root == "" {
 		root = workspace.RootDir
 	}
 	cwd, err := resumeSessionCWD(meta, root)
-	if err != nil || cwd != checkpoint.CWD {
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "directory_missing", nil
+		}
+		return "", &restartFault{reason: "directory_unavailable", cause: err}
+	}
+	if cwd != checkpoint.CWD {
 		return "worktree_changed", nil
 	}
+	return m.restartRouteSkipReason(ctx, meta, checkpoint, workspace, cwd)
+}
+
+func (m *Manager) restartRouteSkipReason(
+	ctx context.Context, meta *store.SessionMeta, checkpoint store.SessionRestartCheckpoint,
+	workspace *workspacepkg.ResolvedWorkspace, cwd string,
+) (string, error) {
 	spec, err := sessionStartSpecFromMeta(meta, workspace, cwd)
 	if err != nil {
-		return "runtime_unavailable", nil
+		return "", &restartFault{reason: "runtime_unavailable", cause: err}
 	}
 	spec.startAction, spec.acpSessionID = sessionStartActionResume, derefString(meta.ACPSessionID)
 	spec.acceptedRoute = store.CloneSessionAcceptedRoute(meta.AcceptedRoute)
+	if err := m.pinRestartRuntime(ctx, &spec, &checkpoint); err != nil {
+		if refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err); ok {
+			return refusal.Reason, nil
+		}
+		return "", &restartFault{reason: "runtime_unavailable", cause: err}
+	}
 	runtime, err := m.resolveSessionStartRuntime(ctx, &spec, true)
 	if err != nil {
-		return "route_changed", nil
+		if errors.Is(err, compozyconfig.ErrProviderDisabled) {
+			return restartDisabledReason, nil
+		}
+		return "", &restartFault{reason: "route_unavailable", cause: err}
 	}
 	if spec.acceptedRoute == nil || spec.resumeReplayReason == acceptedRouteMissingReason {
 		return "route_changed", nil
@@ -210,9 +270,7 @@ func (m *Manager) restartLimitReason(
 }
 
 func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.SessionMeta) bool {
-	_, revision := store.SessionRuntimeSelectionStateValues(meta.RuntimeSelectionValue())
-	if checkpoint.RuntimeRevision != revision ||
-		checkpoint.WorktreeID != meta.WorktreeIDValue() || checkpoint.CWD != meta.CWDValue() ||
+	if checkpoint.WorktreeID != meta.WorktreeIDValue() || checkpoint.CWD != meta.CWDValue() ||
 		checkpoint.Permissions != meta.EffectivePermissionsValue() {
 		return false
 	}
@@ -223,4 +281,53 @@ func sameRestartBinding(checkpoint store.SessionRestartCheckpoint, meta *store.S
 	return strings.TrimSpace(left.Provider) == strings.TrimSpace(right.Provider) &&
 		left.CommandFingerprint == right.CommandFingerprint && left.AuthMode == right.AuthMode &&
 		left.HomePolicy == right.HomePolicy
+}
+
+// A live selection can replace the effective model while the running turn still uses its original settings.
+func (m *Manager) pinRestartRuntime(
+	ctx context.Context, spec *sessionStartSpec, checkpoint *store.SessionRestartCheckpoint,
+) error {
+	if checkpoint == nil || checkpoint.Route == nil || checkpoint.TurnID == "" {
+		return nil
+	}
+	spec.restartRuntimePinned = true
+	runtime := runtimeSelectionFromSessionStore(checkpoint.Runtime)
+	if runtime == nil {
+		if checkpoint.RuntimeRevision == spec.runtimeSelectionRevision {
+			return nil
+		}
+		var err error
+		runtime, err = m.legacyRestartRuntime(ctx, spec.sessionID, checkpoint)
+		if err != nil {
+			return err
+		}
+	}
+	if runtime == nil || runtime.Provider != checkpoint.Route.Provider {
+		return &MonitorOwnerIneligibleError{Reason: restartBindingUnknownReason}
+	}
+	spec.model, spec.reasoningEffort = runtime.Model, runtime.ReasoningEffort
+	spec.speed, spec.acpOptions = runtime.Speed, runtime.ACPOptions
+	return nil
+}
+
+// Older checkpoints omit the effective runtime. A request cannot prove which fallback settings were accepted.
+func (m *Manager) legacyRestartRuntime(
+	ctx context.Context, id string, checkpoint *store.SessionRestartCheckpoint,
+) (*RuntimeSelection, error) {
+	if checkpoint.Route.Attempt > 0 {
+		return nil, nil
+	}
+	// A steer can share the turn ID. The first input owns the runtime, including
+	// when a quota replay carries an input recorded under the refused turn.
+	inputs, err := m.TurnEvents(ctx, id, store.EventQuery{
+		TurnID: checkpoint.TurnID, Forward: true, TopLevelOnly: true, Limit: 1,
+		Types: []string{acp.EventTypeUserMessage, acp.EventTypeSyntheticReentry},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	return recordedPromptRuntime(inputs[0])
 }

@@ -28,6 +28,8 @@ type memorySubagents struct {
 	rewrites             map[string]string
 	orphans              []string
 	committedAdmission   bool
+	pendingErr           error
+	settleWakeErr        error
 	finalizeFailures     int
 	markFailures         int
 	readWakeErrs         []error
@@ -385,6 +387,9 @@ func (d *memorySubagents) MarkWakeDispatched(_ context.Context, id string) error
 func (d *memorySubagents) SettleWake(_ context.Context, id string, canceled bool) ([]store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.settleWakeErr != nil {
+		return nil, d.settleWakeErr
+	}
 	wake := d.wakes[id]
 	wake.State = store.SubagentWakeStateSettled
 	if canceled {
@@ -411,6 +416,9 @@ func (d *memorySubagents) SettleWake(_ context.Context, id string, canceled bool
 func (d *memorySubagents) SetPending(_ context.Context, ids []string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.pendingErr != nil {
+		return d.pendingErr
+	}
 	for _, id := range ids {
 		row := d.rows[id]
 		if row.Delivery != store.SubagentDeliveryClaimed && !store.IsSubagentDeliveryFinal(row.Delivery) {
@@ -538,6 +546,7 @@ type subagentTestRuntime struct {
 	afterSnapshot                   func(subagentSnapshot) error
 	wakeTurnErr                     error
 	errorResume                     error
+	resumeAttempts                  []int
 	mu                              sync.Mutex
 	snapshots                       map[string]subagentSnapshot
 	spawned                         []SpawnOpts
@@ -545,6 +554,7 @@ type subagentTestRuntime struct {
 	stopped                         []string
 	deleted                         []string
 	results                         map[string]string
+	completedTurns                  map[string]bool
 	turnErrors                      map[string]string
 	quotaStopped                    map[string]bool
 	attemptLimits                   map[string]bool
@@ -684,7 +694,10 @@ func (r *subagentTestRuntime) Result(_ context.Context, id string) (subagentTurn
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return subagentTurnResult{
-		Text: r.results[id], Error: r.turnErrors[id], AttemptLimit: r.attemptLimits[id],
+		Text:         r.results[id],
+		Error:        r.turnErrors[id],
+		AttemptLimit: r.attemptLimits[id],
+		Completed:    r.completedTurns[id],
 	}, nil
 }
 
@@ -1156,9 +1169,15 @@ func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn strin
 	defer r.mu.Unlock()
 	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
-func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent) error {
+
+func (r *subagentTestRuntime) ResumeChild(
+	_ context.Context,
+	row *store.SessionSubagent,
+	attempt *restartAttempt,
+) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.resumeAttempts = append(r.resumeAttempts, attempt.number)
 	if r.errorResume != nil {
 		return r.errorResume
 	}

@@ -141,7 +141,7 @@ func (m *Manager) resumeMonitorOwnerBinding(
 	}
 	active, err := m.resume(ctx, id, resumeWithoutDispatch)
 	if err != nil {
-		return err
+		return m.recordRestartStartFailure(ctx, &meta, checkpoint, err)
 	}
 	if err := monitorOwnerBindingMatches(active, checkpoint); err != nil {
 		return errors.Join(err, m.StopWithCause(ctx, id, CauseShutdown, "Monitor owner needs review."))

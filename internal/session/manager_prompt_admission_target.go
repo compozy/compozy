@@ -129,7 +129,11 @@ func (m *Manager) readLegacyPromptReplayRuntime(
 	if len(events) == 0 {
 		return nil, nil
 	}
-	event, err := transcript.UnmarshalAgentEvent(events[0].Content)
+	return recordedPromptRuntime(events[0])
+}
+
+func recordedPromptRuntime(input store.SessionEvent) (*RuntimeSelection, error) {
+	event, err := transcript.UnmarshalAgentEvent(input.Content)
 	if err != nil {
 		return nil, fmt.Errorf("session: decode recorded input for prompt replay: %w", err)
 	}

@@ -2323,6 +2323,441 @@ func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.Sessi
 // Invariant: boot repairs every interrupted boundary from durable inputs; owner: service recovery (IT-031).
 func TestSubagentRecovery(t *testing.T) {
 	t.Parallel()
+	// synctest.Wait observes the previous retry. The next retry can still access both fakes.
+	assertRecovery := func(t *testing.T, db *memorySubagents, r *subagentTestRuntime, child string,
+		wantStatus string, wantState State, wantWakes int,
+	) {
+		t.Helper()
+		row, err := db.GetSubagentByChild(t.Context(), child)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.mu.Lock()
+		state, wakes := r.snapshots[child].Info.State, len(r.queues)
+		r.mu.Unlock()
+		if row.Status != wantStatus || state != wantState || wakes != wantWakes {
+			t.Fatalf("delegation = %s, child = %v, wakes = %d, want %s, %v, %d",
+				row.Status, state, wakes, wantStatus, wantState, wantWakes)
+		}
+	}
+	// A temporary restart fault keeps the delegation open until recovery or the attempt limit.
+	for _, tc := range []struct {
+		name    string
+		recover bool
+	}{
+		{"Should resume a delegated child after a transient start error", true},
+		{"Should settle a delegated child only after the last failed attempt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, db, r := newSubagentTestService(t)
+				row := requireSubagent(t, s, subagentTestRequest())
+				child := *row.ChildSessionID
+				r.snapshots[child] = subagentSnapshot{
+					Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+				}
+				r.errorResume = errors.New("provider temporarily unavailable")
+				if err := s.Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				synctest.Wait()
+				assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
+				if tc.recover {
+					r.mu.Lock()
+					r.errorResume = nil
+					r.mu.Unlock()
+				}
+				time.Sleep(s.recoveryRetryDelay)
+				synctest.Wait()
+				if tc.recover {
+					assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateActive, 0)
+					return
+				}
+				assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
+				time.Sleep(2 * s.recoveryRetryDelay)
+				synctest.Wait()
+				assertRecovery(t, db, r, child, store.SubagentStatusInterrupted, StateStopped, 1)
+			})
+		})
+	}
+	t.Run("Should resume a child after an unreadable snapshot on the last attempt", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			r.snapshots[child] = subagentSnapshot{
+				Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+			}
+			r.errorResume = errors.New("temporary provider error")
+			if err := s.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			time.Sleep(s.recoveryRetryDelay)
+			synctest.Wait()
+			r.mu.Lock()
+			r.afterSnapshot = func(snap subagentSnapshot) error {
+				if snap.Info.ID == child {
+					return errors.New("temporary snapshot error")
+				}
+				return nil
+			}
+			r.mu.Unlock()
+			time.Sleep(2 * s.recoveryRetryDelay)
+			synctest.Wait()
+			assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateStopped, 0)
+			r.mu.Lock()
+			r.errorResume, r.afterSnapshot = nil, nil
+			r.mu.Unlock()
+			time.Sleep(4 * s.recoveryRetryDelay)
+			synctest.Wait()
+			assertRecovery(t, db, r, child, store.SubagentStatusRunning, StateActive, 0)
+		})
+	})
+	for _, tc := range []struct {
+		name       string
+		unreadable bool
+	}{
+		{"Should defer a delegated child while the parent retries without blocking another session", false},
+		{"Should keep a child with an unreadable initial snapshot behind its parent", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			r.snapshots[child] = subagentSnapshot{Info: &Info{
+				ID:         child,
+				State:      StateStopped,
+				StopReason: store.StopShutdown,
+				Lineage: &store.SessionLineage{
+					ParentSessionID: row.ParentSessionID,
+					SpawnRole:       store.SubagentSpawnRole,
+				},
+			}}
+			if tc.unreadable {
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == child {
+						return errors.New("temporary snapshot error")
+					}
+					return nil
+				}
+			}
+			var jobs restartJobs
+			filter := CheckpointResumeFilter{delegated: &jobs}
+			if err := s.Recover(filter.WithContext(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			r.afterSnapshot = nil
+			if len(jobs) != 1 || jobs[0].info.ID != child {
+				t.Fatal("child was not enrolled in the shared restart pool")
+			}
+			other := false
+			jobs = append(
+				jobs,
+				&restartJob{
+					info: &Info{ID: row.ParentSessionID},
+					run: func(_ context.Context, attempt *restartAttempt) error {
+						if attempt.number == 1 {
+							return errors.New("parent unavailable")
+						}
+						if r.snapshots[child].Info.State != StateStopped {
+							t.Error("child started before parent")
+						}
+						return nil
+					},
+				},
+				&restartJob{
+					info: &Info{ID: "other"},
+					run:  func(context.Context, *restartAttempt) error { other = true; return nil },
+				},
+			)
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !other || r.snapshots[child].Info.State != StateStopped {
+				t.Fatal("unexpected first recovery order")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive {
+				t.Fatal("child did not follow parent")
+			}
+		})
+	}
+
+	for _, duringRetry := range []bool{false, true} {
+		name := "Should defer a child behind a worktree delivery fence at boot"
+		if duringRetry {
+			name = "Should retain a child's last restart attempt during worktree delivery"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			snap := subagentSnapshot{
+				Info:       &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+				Delivering: !duringRetry,
+			}
+			r.snapshots[child] = snap
+			var jobs restartJobs
+			ctx := CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())
+			if err := s.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if duringRetry {
+				r.errorResume = errors.New("provider temporarily unavailable")
+				for range 2 {
+					if err := jobs.run(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				r.errorResume = nil
+				snap.Delivering = true
+				r.snapshots[child] = snap
+			}
+			for range 3 {
+				if err := jobs.run(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if len(jobs) != 1 || db.rows[row.ID].Status != store.SubagentStatusRunning ||
+					r.snapshots[child].Info.State != StateStopped || len(r.queues) != 0 {
+					t.Fatal("worktree delivery dropped or settled the pending child")
+				}
+			}
+			snap.Delivering = false
+			r.snapshots[child] = snap
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if len(jobs) != 0 || r.snapshots[child].Info.State != StateActive || len(r.queues) != 0 {
+				t.Fatal("child did not resume after worktree delivery")
+			}
+			want := []int{1}
+			if duringRetry {
+				want = []int{1, 2, 3}
+			}
+			if !slices.Equal(r.resumeAttempts, want) {
+				t.Fatalf("provider attempts = %v, want %v", r.resumeAttempts, want)
+			}
+		})
+	}
+
+	t.Run("Should retry an admission read after worktree delivery without repeating the prompt", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		child := *row.ChildSessionID
+		stored := db.rows[row.ID]
+		stored.PendingTask = new("original task")
+		db.rows[row.ID] = stored
+		snap := r.snapshots[child]
+		snap.Delivering = true
+		r.snapshots[child] = snap
+		var jobs restartJobs
+		if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		snap.Delivering = false
+		r.snapshots[child] = snap
+		r.afterAdmit = func() { t.Error("repeated an admitted child prompt") }
+		s.runtime = faultySubagentAdmission{subagentTestRuntime: r, bad: row.ID}
+		if err := jobs.run(t.Context()); err != nil || len(jobs) != 1 || db.rows[row.ID].PendingTask == nil {
+			t.Fatalf("pending admission after read failure = %+v, %v", db.rows[row.ID], err)
+		}
+		s.runtime = r
+		if err := jobs.run(t.Context()); err != nil || len(jobs) != 0 || db.rows[row.ID].PendingTask != nil ||
+			db.rows[row.ID].Status != store.SubagentStatusRunning || len(r.queues) != 0 {
+			t.Fatalf("recovered admission = %+v, %v", db.rows[row.ID], err)
+		}
+	})
+	// Only a failed admission committed by this job needs an unconditional wake.
+	for _, tc := range []struct {
+		name                        string
+		failStop, completedByCaller bool
+	}{
+		{"Should retry the wake policy after a failed admission commits", false, false},
+		{"Should retain the parent wake across child stop and policy failures", true, false},
+		{"Should leave an already returned wait result alone", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			stored := db.rows[row.ID]
+			stored.WakePolicy = store.SubagentWakePolicySettledOnly
+			db.rows[row.ID] = stored
+			delete(r.admitted, row.ID)
+			snap := r.snapshots[child]
+			snap.Active, snap.Delivering = false, true
+			r.snapshots[child] = snap
+			var jobs restartJobs
+			recoveryCtx := CheckpointResumeFilter{delegated: &jobs}.WithContext(ctx)
+			if err := s.Recover(recoveryCtx); err != nil || len(jobs) != 1 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+			}
+			snap.Delivering = false
+			r.snapshots[child] = snap
+			if tc.completedByCaller {
+				_, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+					ID: row.ID, Status: store.SubagentStatusCompleted, Result: new("returned to caller"),
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := jobs.run(ctx); err != nil || len(jobs) != 0 || len(db.wakes) != 0 ||
+					db.rows[row.ID].WakePolicy != store.SubagentWakePolicySettledOnly {
+					t.Fatalf("wait result = %+v, wakes = %+v, error = %v", db.rows[row.ID], db.wakes, err)
+				}
+				return
+			}
+			s.store = &failWakePolicyOnce{SubagentStore: db}
+			if tc.failStop {
+				r.errorStop = errors.New("child stop unavailable")
+				if err := jobs.run(ctx); err != nil || len(jobs) != 1 || len(db.wakes) != 0 {
+					t.Fatalf("after failed stop, jobs = %d, wakes = %+v, error = %v", len(jobs), db.wakes, err)
+				}
+				r.errorStop = nil
+			}
+			err := jobs.run(ctx)
+			got := db.rows[row.ID]
+			if err != nil || len(jobs) != 1 || got.Status != store.SubagentStatusFailed ||
+				got.Delivery != store.SubagentDeliveryNone || len(db.wakes) != 0 {
+				t.Fatalf("failed policy upgrade = %+v, jobs = %d, error = %v", got, len(jobs), err)
+			}
+			err = jobs.run(ctx)
+			got = db.rows[row.ID]
+			if err != nil || len(jobs) != 0 || db.finalizeCalls != 1 || len(r.resumeAttempts) != 0 ||
+				got.WakePolicy != store.SubagentWakePolicyAlways || got.Delivery != store.SubagentDeliveryClaimed ||
+				len(db.wakes) != 1 || len(r.queues) != 1 {
+				t.Fatalf("recovered failure = %+v, wakes = %v, error = %v", got, r.queues, err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name                             string
+		claimed, failPending, unreadable bool
+	}{
+		{"Should deliver a committed child result after routing and parking both fail", false, true, false},
+		{"Should recover a committed wake when release and parking fail", true, true, false},
+		{"Should recover a committed wake when parking leaves the claim unchanged", true, false, false},
+		{"Should repair a claimed wake after an unreadable completed child snapshot", true, true, true},
+		{"Should retry routing after reconciling an already admitted child", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			child := *row.ChildSessionID
+			reason := store.StopShutdown
+			if tc.unreadable {
+				reason = store.StopCompleted
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == child {
+						return errors.New("child snapshot unavailable")
+					}
+					return nil
+				}
+			}
+			r.snapshots[child] = subagentSnapshot{
+				Info: &Info{ID: child, State: StateStopped, StopReason: reason},
+			}
+			r.completedTurns = map[string]bool{child: true}
+			r.results[child] = "completed work"
+			var jobs restartJobs
+			if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
+				t.Fatal(err)
+			}
+			r.afterSnapshot = nil
+			parent := r.snapshots["parent"]
+			parent.Active = false
+			r.snapshots["parent"] = parent
+			if tc.claimed {
+				db.readWakeErrs = []error{errors.New("cannot read committed wake")}
+				db.settleWakeErr = errors.New("cannot release claim")
+			} else {
+				r.afterSnapshot = func(snap subagentSnapshot) error {
+					if snap.Info.ID == "parent" {
+						return errors.New("parent unavailable")
+					}
+					return nil
+				}
+			}
+			if tc.failPending {
+				db.pendingErr = errors.New("cannot park result")
+			}
+			err := jobs.run(t.Context())
+			got := db.rows[row.ID]
+			if err != nil || len(jobs) != 1 || got.Status != store.SubagentStatusCompleted ||
+				len(r.queues) != 0 {
+				t.Fatalf("committed result = %+v, pending jobs = %d, error = %v", got, len(jobs), err)
+			}
+			var wakeID string
+			if tc.claimed {
+				if got.Delivery != store.SubagentDeliveryClaimed || got.WakeMessageID == nil {
+					t.Fatalf("missing committed claim = %+v", got)
+				}
+				wakeID = *got.WakeMessageID
+				db.readWakeErrs = []error{errors.New("wake still unavailable")}
+				if err := jobs.run(t.Context()); err != nil || len(jobs) != 1 || len(r.queues) != 0 {
+					t.Fatalf("unreadable wake = %v, pending jobs = %d, queues = %v", err, len(jobs), r.queues)
+				}
+			} else if got.Delivery != store.SubagentDeliveryNone {
+				t.Fatalf("unexpected delivery = %q", got.Delivery)
+			}
+			db.pendingErr, db.settleWakeErr, r.afterSnapshot = nil, nil, nil
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			got = db.rows[row.ID]
+			if len(jobs) != 0 || db.finalizeCalls != 1 || len(r.resumeAttempts) != 0 ||
+				len(r.queues) != 1 || got.Delivery != store.SubagentDeliveryClaimed || got.Result == nil ||
+				*got.Result != "completed work" {
+				t.Fatalf("recovered result = %+v, wakes = %v, finalizations = %d", got, r.queues, db.finalizeCalls)
+			}
+			if tc.claimed && (got.WakeMessageID == nil || *got.WakeMessageID != wakeID ||
+				db.wakes[wakeID].InputEntryID != "input-"+wakeID || !strings.Contains(r.queues[wakeID], row.ID)) {
+				t.Fatalf("recovered wake = %+v, queues = %v", db.wakes[wakeID], r.queues)
+			}
+		})
+	}
+	t.Run("Should preserve a completed child across a failed settlement", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		child := *row.ChildSessionID
+		r.snapshots[child] = subagentSnapshot{
+			Info: &Info{ID: child, State: StateStopped, StopReason: store.StopShutdown},
+		}
+		r.completedTurns = map[string]bool{child: true}
+		r.results[child] = "completed work"
+		limit := s.resultLimit
+		s.resultLimit = func(context.Context, string) (int, error) { return 0, errors.New("workspace unavailable") }
+		var jobs restartJobs
+		if err := s.Recover(CheckpointResumeFilter{delegated: &jobs}.WithContext(t.Context())); err != nil {
+			t.Fatal(err)
+		}
+		err := jobs.run(t.Context())
+		if err != nil || len(jobs) != 1 || db.rows[row.ID].Status != store.SubagentStatusRunning {
+			t.Fatalf("pending settlement = %+v, %v", db.rows[row.ID], err)
+		}
+		s.resultLimit = limit
+		if err := jobs.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got := db.rows[row.ID]
+		if len(jobs) != 0 || r.snapshots[child].Active || got.Status != store.SubagentStatusCompleted ||
+			got.Result == nil || *got.Result != "completed work" {
+			t.Fatalf("recovered result = %+v, child = %+v", got, r.snapshots[child])
+		}
+	})
+
 	// Invariant: a lost row or failed fact write cannot block unrelated parent wakes or orphan cleanup.
 	for _, failure := range []string{"row removed", "fact write failed", "blocked parent"} {
 		t.Run("Should continue recovery when deleted child facts have "+failure, func(t *testing.T) {
@@ -6650,7 +7085,7 @@ func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
 			defer cancel()
 			r.publishParent = func(context.Context, string) { cancel() }
 
-			if err := s.failRecovered(ctx, &row, ""); err != nil {
+			if err := s.failRecovered(ctx, &row, "", nil); err != nil {
 				t.Fatalf("failRecovered() error = %v", err)
 			}
 			settled := db.rows[row.ID]
@@ -7349,7 +7784,7 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		r.snapshots[*row.ChildSessionID] = subagentSnapshot{
 			Info: &Info{ID: *row.ChildSessionID, State: StateStopped, StopReason: store.StopShutdown},
 		}
-		r.errorResume = errors.New("provider cannot resume")
+		r.errorResume = ErrRestartContinuationSkipped
 		if err := s.OnChildSettled(t.Context(), *row.ChildSessionID); err != nil {
 			t.Fatal(err)
 		}

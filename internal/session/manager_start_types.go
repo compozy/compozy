@@ -47,9 +47,10 @@ type sessionStartSpec struct {
 	// fallbackAttempt is the chain index this launch attempts (0 = primary route).
 	fallbackAttempt int
 	// acceptedRoute is the persisted accepted binding a resume must match (resume affinity).
-	acceptedRoute   *store.SessionAcceptedRoute
-	restartBoundary *store.SessionRestartCheckpoint
-	transcriptEpoch int64
+	acceptedRoute        *store.SessionAcceptedRoute
+	restartBoundary      *store.SessionRestartCheckpoint
+	restartRuntimePinned bool
+	transcriptEpoch      int64
 	// derivation, importedContext, and deriveReceipt are set only for continued or
 	// forked children; deriveReceipt selects RegisterDerivedSession at the commit.
 	sidePromotion            *store.SessionSidePromotion

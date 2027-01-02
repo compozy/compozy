@@ -312,19 +312,19 @@ func (s *Service) ClaimNext(
 
 // ClaimSelected preserves the eligibility of the row inspected by the dispatcher.
 func (s *Service) ClaimSelected(
-	ctx context.Context, sessionID, expectedID string, deferredWakeIDs ...string,
+	ctx context.Context, sessionID, expectedID string, deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
-	return s.store.ClaimSelectedSessionInput(ctx, sessionID, expectedID, s.now(), deferredWakeIDs...)
+	return s.store.ClaimSelectedSessionInput(ctx, sessionID, expectedID, s.now(), deferredInputIDs...)
 }
 
 // PeekNext returns the next eligible input without mutating its queue state.
 func (s *Service) PeekNext(
 	ctx context.Context,
 	sessionID string,
-	deferredWakeIDs ...string,
+	deferredInputIDs ...string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	target := strings.TrimSpace(sessionID)
-	entry, found, err := s.store.PeekNextSessionInput(ctx, target, deferredWakeIDs...)
+	entry, found, err := s.store.PeekNextSessionInput(ctx, target, deferredInputIDs...)
 	if err != nil {
 		return store.SessionInputQueueEntry{}, false, fmt.Errorf(
 			"inputqueue: peek next input for session %q: %w",

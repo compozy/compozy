@@ -16,9 +16,11 @@ type sessionStartLifecycle struct {
 
 // sessionResumeLifecycle owns coalesced stopped-session resume runs.
 type sessionResumeLifecycle struct {
-	mu      sync.Mutex
-	runs    map[string]*sessionResumeRun
-	closing bool
+	mu            sync.Mutex
+	runs          map[string]*sessionResumeRun
+	retryCtx      context.Context
+	cancelRetries context.CancelFunc
+	closing       bool
 }
 
 // sessionProcessWatchLifecycle owns the shared context and admitted process watchers.

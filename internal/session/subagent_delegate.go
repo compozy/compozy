@@ -194,7 +194,7 @@ func (s *subagentService) launchDelegation(
 	finishFlight func(),
 ) (Subagent, error) {
 	if err := s.prepareIsolationOpts(ctx, req, parent, row, opts); err != nil {
-		return s.failIsolatedDelegation(ctx, row, "", err)
+		return s.failDelegation(ctx, row, "", err)
 	}
 	result, err := s.startDelegation(ctx, req, row, opts, finishFlight)
 	result.Warnings = row.Warnings
@@ -313,7 +313,7 @@ func (s *subagentService) handleSubagentSpawnFailure(
 ) (Subagent, error) {
 	id := row.ID
 	if row.Isolation == SubagentIsolationWorktree {
-		return s.failIsolatedDelegation(ctx, row, child, err)
+		return s.failDelegation(ctx, row, child, err)
 	}
 	if errors.Is(err, ErrSubagentCapabilityDenied) && !queuedStart(ctx, row) {
 		if deleteErr := s.store.DeleteReserved(context.WithoutCancel(ctx), id); deleteErr != nil {
@@ -347,8 +347,17 @@ func (s *subagentService) failDelegation(
 	child string,
 	cause error,
 ) (Subagent, error) {
+	failed, _, err := s.settleDelegationFailure(ctx, row, child, cause)
+	return failed, err
+}
+
+// Report the winning write even if child cleanup fails after the commit.
+func (s *subagentService) settleDelegationFailure(
+	ctx context.Context, row *store.SessionSubagent, child string, cause error,
+) (Subagent, bool, error) {
 	if row.Isolation == SubagentIsolationWorktree {
-		return s.failIsolatedDelegation(ctx, row, child, cause)
+		changed, err := s.failIsolatedDelegation(ctx, row, child, cause)
+		return Subagent{}, changed, err
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
@@ -364,7 +373,8 @@ func (s *subagentService) failDelegation(
 			SettledAt: s.now().UTC(),
 		},
 	)
-	if err == nil && changed {
+	committed := err == nil && changed
+	if committed {
 		// The retries may have spent the whole cleanup budget; publishing on a
 		// dead context skips the parent catalog upsert.
 		publishCtx, publishCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
@@ -380,9 +390,9 @@ func (s *subagentService) failDelegation(
 		stopCancel()
 	}
 	if err != nil {
-		return Subagent{}, errors.Join(cause, err)
+		return Subagent{}, committed, errors.Join(cause, err)
 	}
-	return presentSubagent(&settled), nil
+	return presentSubagent(&settled), changed, nil
 }
 
 func (s *subagentService) wait(

@@ -170,6 +170,9 @@ func (m *Manager) promoteSteeringInput(
 	if err != nil {
 		return SendPromptResult{}, err
 	}
+	if _, refused := m.refusedRestartInputs.Load(source.ID); refused {
+		return SendPromptResult{}, fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotQueued, source.ID)
+	}
 	if dropped, _ := m.dropEndedQuotaReplay(ctx, session, &source); dropped {
 		return SendPromptResult{}, fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotQueued, source.ID)
 	}

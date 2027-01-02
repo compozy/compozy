@@ -1,17 +1,22 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 // Invariant: a failure retained on an interrupted session blocks restart continuation only when it
@@ -438,4 +443,887 @@ func TestCaptureRestartInterruptionsReportsEachFailure(t *testing.T) {
 			}
 		}
 	})
+}
+
+func interruptedRestartSession(t *testing.T, opts ...Option) (*harness, *Session) {
+	t.Helper()
+	return interruptedRestartWithBudget(t, compozyconfig.DefaultSessionRestartConfig(), nil, opts...)
+}
+
+func interruptedRestartWithBudget(
+	t *testing.T,
+	cfg compozyconfig.SessionRestartConfig,
+	queue *queueTransientFailureStore,
+	opts ...Option,
+) (*harness, *Session) {
+	t.Helper()
+	ctx := t.Context()
+	db := openManagerInputQueueStore(t)
+	var inputs store.SessionInputQueueStore = db
+	if queue != nil {
+		queue.GlobalDB = db
+		inputs = queue
+	}
+	h := newHarness(t, append(opts,
+		WithSessionStopConfig(compozyconfig.SessionStopConfig{CooperativeGrace: time.Millisecond}),
+		WithDaemonShutdownTurnGrace(daemonShutdownTurnTerminalGrace),
+		WithSessionPromptAdmissionStore(db), WithSessionInputQueueStore(inputs),
+	)...)
+	workspace := h.resolver.byRef[h.workspaceID]
+	workspace.Config.Session.Restart = cfg
+	h.resolver.upsert(&workspace)
+	registerManagerInputQueueWorkspace(t, db, h)
+	target := createSession(t, h)
+	registerManagerInputQueueSession(t, db, h, target)
+	t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+	h.driver.promptHook = restartPromptUntilProcessExit(t)
+	stream, err := h.manager.Prompt(ctx, target.ID, "finish the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.PrepareDaemonShutdown(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.manager.StopWithCause(ctx, target.ID, CauseShutdown, "daemon restart"); err != nil {
+		t.Fatal(err)
+	}
+	collectEvents(t, stream)
+	h.driver.mu.Lock()
+	h.driver.promptHook = nil
+	h.driver.mu.Unlock()
+	simulateDaemonRestart(h.manager)
+	return h, target
+}
+
+// The session manager binds recovery to the interrupted turn and preserves the next selection.
+func TestRestartContinuationRuntime(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		replay bool
+		retry  bool
+	}{
+		{name: "Should retry a failed fresh thread after the provider rejects native load", replay: true, retry: true},
+		{name: "Should ignore a later steer when restoring the interrupted runtime"},
+		{name: "Should keep the accepted model when native load requires replay", replay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h, target := interruptedRestartSession(t)
+			previous := target.Info()
+			next := RuntimeSelection{Provider: previous.Provider, Model: "claude-haiku-4-5"}
+			if previous.Model == next.Model {
+				t.Fatal("the test needs two distinct models")
+			}
+			if _, err := h.manager.SetRuntimeSelection(
+				ctx,
+				target.ID,
+				next,
+				previous.RuntimeSelectionRevision,
+			); err != nil {
+				t.Fatal(err)
+			}
+			meta := readMeta(t, target.MetaPath())
+			if tc.replay {
+				// A live change can update the effective model while the interrupted turn retains its own.
+				meta.Model = next.Model
+				if err := store.WriteSessionMeta(target.MetaPath(), &meta); err != nil {
+					t.Fatal(err)
+				}
+				h.driver.mu.Lock()
+				failReplay := tc.retry
+				h.driver.startHook = func(opts acp.StartOpts, _ int) (*fakeProcess, error) {
+					if opts.ResumeSessionID != "" {
+						return nil, acp.ErrAgentDoesNotSupportSession
+					}
+					if failReplay {
+						failReplay = false
+						return nil, errors.New("temporary replay failure")
+					}
+					return newFakeProcess(opts.AgentName, opts.Command, opts.Cwd, "acp-replay"), nil
+				}
+				h.driver.mu.Unlock()
+			} else {
+				steer := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: meta.RestartBoundary.TurnID,
+					Text: "steer", Timestamp: h.manager.now()}.WithPromptRuntime(promptRuntimeFromSelection(next))
+				if _, err := h.manager.recordInactivePromptInputEvent(
+					ctx,
+					target.ID,
+					steer,
+					steer.Text,
+					"",
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var resumed bool
+			var err error
+			if tc.retry {
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 1})
+				if resumed || !restartCanRetry(err, 1) {
+					t.Fatalf("failed replay = %t, %v", resumed, err)
+				}
+				stopped := readMeta(t, target.MetaPath())
+				if sessionMetaStopReason(&stopped) != store.StopShutdown || stopped.ACPSessionID != nil ||
+					stopped.RestartBoundary == nil || stopped.RestartBoundary.TurnID != meta.RestartBoundary.TurnID ||
+					!sameRestartBinding(*meta.RestartBoundary, &stopped) {
+					t.Fatal("failed replay lost the interruption or retained the rejected native ID")
+				}
+				resumed, err = h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 2})
+			} else {
+				resumed, err = h.manager.ResumeInterruptedSession(ctx, target.ID)
+			}
+			if err != nil || !resumed {
+				t.Fatalf("resume = %t, %v", resumed, err)
+			}
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			h.driver.mu.Lock()
+			h.driver.startHook = nil
+			h.driver.mu.Unlock()
+			start := lastStartCall(h)
+			got := envValue(start.Env, "COMPOZY_MODEL")
+			if got != previous.Model || (start.ResumeSessionID == "") != tc.replay {
+				t.Fatalf(
+					"recovery model = %q, native ID = %q, want %q, replay = %t",
+					got,
+					start.ResumeSessionID,
+					previous.Model,
+					tc.replay,
+				)
+			}
+			active, ok := h.manager.Get(target.ID)
+			if !ok || active.Info().Model != previous.Model || len(managerPromptCalls(h)) != 2 {
+				t.Fatalf("continuation did not use %q", previous.Model)
+			}
+			stream, err := h.manager.Prompt(ctx, target.ID, "next turn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			if got := lastStartCall(h).PreferredModel; got != next.Model {
+				t.Fatalf("next provider model = %q, want %q", got, next.Model)
+			}
+			if calls := managerPromptCalls(h); len(calls) != 3 || !strings.Contains(calls[2].Message, "next turn") {
+				t.Fatalf("unexpected prompts: %+v", calls)
+			}
+			if got := active.Info().Model; got != next.Model {
+				t.Fatalf("next model = %q, want %q", got, next.Model)
+			}
+		})
+	}
+	t.Run("Should restore the accepted fallback settings when the request used another model", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		target := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		requested := target.runtimeBindingSnapshot().selection
+		target.mu.Lock()
+		target.Model, target.ReasoningEffort, target.Speed = "accepted-fallback", "high", speedpkg.SpeedFast
+		target.ACPOptions = []acp.SessionConfigOptionSelection{{ID: "budget", ValueID: "expanded"}}
+		target.acceptedRoute = &store.SessionAcceptedRoute{Provider: target.Provider, Model: target.Model, Attempt: 1}
+		target.mu.Unlock()
+		req := promptRequest{turnID: "fallback", runtime: &requested}
+		if err := h.manager.recordRestartBoundary(target, req); err != nil {
+			t.Fatal(err)
+		}
+		meta := readMeta(t, target.MetaPath())
+		checkpoint := store.CloneSessionRestartCheckpoint(meta.RestartBoundary)
+		if checkpoint == nil || checkpoint.Runtime == nil || len(checkpoint.Runtime.ACPOptions) != 1 {
+			t.Fatalf("missing dispatch settings: %+v", checkpoint)
+		}
+		meta.RestartBoundary.Runtime.ACPOptions[0].ValueID = "changed"
+		spec := sessionStartSpec{sessionID: target.ID, runtimeSelectionRevision: checkpoint.RuntimeRevision + 1,
+			model: "next-model", reasoningEffort: "low"}
+		if err := h.manager.pinRestartRuntime(t.Context(), &spec, checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		if spec.model != "accepted-fallback" || spec.reasoningEffort != "high" || spec.speed != speedpkg.SpeedFast ||
+			len(spec.acpOptions) != 1 || spec.acpOptions[0].ValueID != "expanded" {
+			t.Fatalf(
+				"recovered settings = %q, %q, %q, %+v",
+				spec.model,
+				spec.reasoningEffort,
+				spec.speed,
+				spec.acpOptions,
+			)
+		}
+	})
+	t.Run("Should recover the recorded runtime of a refused input and reject a missing source", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		target := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, target)
+		t.Cleanup(func() { reportSessionStop(t, h, target.ID) })
+		current := target.runtimeBindingSnapshot().selection
+		current.ReasoningEffort = "high"
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "refused", Text: "finish work",
+			Timestamp: h.manager.now()}.WithPromptRuntime(promptRuntimeFromSelection(current))
+		if err := h.manager.recordEvent(ctx, target, input); err != nil {
+			t.Fatal(err)
+		}
+		seedQuotaReplay(t, db, target.ID, "refused", "replay", 1)
+		sendQuotaTestRow(t, db, target.ID, "wait-refused", "replay")
+		meta := target.Meta()
+		checkpoint := restartCheckpointFromMeta(&meta, "replay")
+		spec := sessionStartSpec{sessionID: target.ID, runtimeSelectionRevision: checkpoint.RuntimeRevision + 1,
+			model: "new-model", reasoningEffort: "low"}
+		if err := h.manager.pinRestartRuntime(ctx, &spec, &checkpoint); err != nil {
+			t.Fatal(err)
+		}
+		if spec.model != current.Model || spec.reasoningEffort != current.ReasoningEffort {
+			t.Fatalf("replay model and effort = %q, %q", spec.model, spec.reasoningEffort)
+		}
+		checkpoint.TurnID = "missing"
+		err := h.manager.pinRestartRuntime(ctx, &spec, &checkpoint)
+		refusal, ok := errors.AsType[*MonitorOwnerIneligibleError](err)
+		if !ok || refusal.Reason != restartBindingUnknownReason {
+			t.Fatalf("missing input refusal = %v", err)
+		}
+	})
+}
+
+// The session manager retries temporary failures after readiness. Only a final refusal needs attention.
+func TestRestartContinuationRetry(t *testing.T) {
+	t.Parallel()
+	restart := func(h *harness, target *Session) restartJobs {
+		return restartJobs{{info: target.Info(), run: func(ctx context.Context, attempt *restartAttempt) error {
+			_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, attempt)
+			return err
+		}}}
+	}
+	t.Run("Should preserve the first attempt across move journal read failures", func(t *testing.T) {
+		t.Parallel()
+		h, target := interruptedRestartSession(t)
+		jobs := restart(h, target)
+		m := h.manager
+		catalog := m.sessionCatalog
+		t.Cleanup(func() { m.sessionCatalog = catalog })
+		m.sessionCatalog = unavailableCheckpointGuard{SessionCatalog: catalog, err: errors.New("journal unavailable")}
+		for range 3 {
+			if err := jobs.run(t.Context()); err != nil || len(jobs) != 1 || jobs[0].attempt.number != 1 {
+				t.Fatalf("deferred jobs = %+v, error = %v", jobs, err)
+			}
+		}
+		m.sessionCatalog = catalog
+		if err := jobs.run(t.Context()); err != nil || len(jobs) != 0 {
+			t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+		}
+		if err := m.WaitForPromptDrains(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 2 || !strings.Contains(calls[1].Message, "The daemon restarted") {
+			t.Fatalf("provider calls = %+v", calls)
+		}
+	})
+	t.Run("Should persist a failed start before the next provider attempt", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, target := interruptedRestartSession(t)
+		jobs := restart(h, target)
+		m := h.manager
+		open := m.openStore
+		m.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+			recorder, err := open(ctx, owner, path)
+			if err != nil {
+				return nil, err
+			}
+			return &restartSkipFaultRecorder{EventRecorder: recorder, failType: restartAttemptFailedEvent}, nil
+		}
+		h.driver.mu.Lock()
+		h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+			return nil, errors.New("temporary start failure")
+		}
+		h.driver.mu.Unlock()
+		for range 2 {
+			if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+			}
+		}
+		m.openStore = open
+		h.driver.mu.Lock()
+		h.driver.startHook = nil
+		h.driver.mu.Unlock()
+		if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+			t.Fatalf("event reconciliation = %v, pending jobs = %d", err, len(jobs))
+		}
+		for _, kind := range []string{restartAttemptEvent, restartAttemptFailedEvent} {
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: kind, Limit: 3})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("%s count = %d, error = %v", kind, len(rows), err)
+			}
+		}
+		if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+			t.Fatalf("provider retry = %v, pending jobs = %d", err, len(jobs))
+		}
+		if err := m.WaitForPromptDrains(ctx); err != nil || len(managerPromptCalls(h)) != 2 {
+			t.Fatalf("prompt count = %d, error = %v", len(managerPromptCalls(h)), err)
+		}
+	})
+	for _, tc := range []struct {
+		name           string
+		limit, outages int
+		blockCancel    bool
+	}{
+		{"Should allow recovery after three workspace failures with a five attempt budget", 5, 3, false},
+		{"Should settle held manual input when two workspace failures exhaust the budget", 2, 2, false},
+		{"Should accept new work while cancellation of a refused prompt retries", 2, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			cfg := compozyconfig.SessionRestartConfig{
+				AutoContinue: true,
+				MaxAttempts:  tc.limit,
+				Window:       9 * time.Minute,
+			}
+			queue := &queueTransientFailureStore{}
+			h, target := interruptedRestartWithBudget(t, cfg, queue)
+			m := h.manager
+			jobs := restart(h, target)
+			m.reserveRestartInput(target.ID)
+			outage := func(err error) {
+				h.resolver.mu.Lock()
+				h.resolver.resolveErr = err
+				h.resolver.mu.Unlock()
+			}
+			var manual SendPromptResult
+			for i := range tc.outages {
+				outage(errors.New("workspace unavailable"))
+				err := jobs.run(ctx)
+				outage(nil)
+				if err != nil || (i+1 < tc.limit && len(jobs) != 1) {
+					t.Fatalf("attempt %d, pending jobs = %d, error = %v", i+1, len(jobs), err)
+				}
+				if i == 0 && tc.outages == tc.limit {
+					manual, err = m.SendPrompt(
+						ctx,
+						target.ID,
+						SendPromptOpts{Message: "manual work", Caller: PromptCaller{Kind: "human"}},
+					)
+					if err != nil || manual.Status != store.SessionPromptResultStatusQueued {
+						t.Fatalf("manual input = %+v, error = %v", manual, err)
+					}
+					queue.blockCancel.Store(tc.blockCancel)
+					t.Cleanup(func() { queue.blockCancel.Store(false) })
+				}
+			}
+			if tc.outages < tc.limit {
+				if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+					t.Fatalf("recovery = %v, pending jobs = %d", err, len(jobs))
+				}
+				if err := m.WaitForPromptDrains(ctx); err != nil || len(managerPromptCalls(h)) != 2 {
+					t.Fatalf("prompt count = %d, error = %v", len(managerPromptCalls(h)), err)
+				}
+				return
+			}
+			if _, err := m.Resume(ctx, target.ID); err != nil {
+				t.Fatal(err)
+			}
+			h.driver.mu.Lock()
+			release := holdMentionActiveTurn(t, h)
+			h.driver.mu.Unlock()
+			caller := PromptCaller{Kind: "human"}
+			result, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "active", Caller: caller})
+			if err != nil || result.Events == nil {
+				t.Fatalf("new prompt status = %q, error = %v", result.Status, err)
+			}
+			queued, err := m.SendPrompt(ctx, target.ID, SendPromptOpts{
+				Message: "new manual work", Mode: BusyInputModeQueue, Caller: caller,
+			})
+			if err != nil || queued.Status != store.SessionPromptResultStatusQueued {
+				t.Fatalf("queued prompt = %+v, error = %v", queued, err)
+			}
+			release()
+			collectEvents(t, result.Events)
+			waitForCondition(t, "queued prompt before cancellation retry", func() bool {
+				return len(managerPromptCalls(h)) >= 3
+			})
+			if tc.blockCancel {
+				entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
+				if err != nil || entry.Status != store.SessionInputQueueStatusQueued {
+					t.Fatalf("refused prompt before retry = %q, error = %v", entry.Status, err)
+				}
+			}
+			queue.blockCancel.Store(false)
+			if err := m.WaitForPromptDrains(ctx); err != nil || len(jobs) != 0 {
+				t.Fatalf("pending jobs = %d, error = %v", len(jobs), err)
+			}
+			rows, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("refusals = %d, error = %v", len(rows), err)
+			}
+			checkpoint, err := decodeRestartCheckpoint(rows[0])
+			if err != nil || checkpoint.Reason != "restart_limit_workspace_unavailable" ||
+				checkpoint.WindowNanos != cfg.Window.Nanoseconds() {
+				t.Fatalf("refusal = %+v, error = %v", checkpoint, err)
+			}
+			entry, err := m.inputQueue.Get(ctx, target.ID, manual.QueueEntryID)
+			if err != nil || entry.Status != store.SessionInputQueueStatusCanceled {
+				t.Fatalf("held prompt = %q, error = %v", entry.Status, err)
+			}
+			calls := managerPromptCalls(h)
+			if len(calls) != 3 || !promptRequestEndsWith(calls[1].Message, "active") ||
+				!promptRequestEndsWith(calls[2].Message, "new manual work") {
+				t.Fatalf("provider calls after refusal = %+v", calls)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		kind store.LineageKind
+		want int32
+	}{
+		{"Should hide a side descendant after a temporary parent read failure", store.LineageKindSide, 0},
+		{"Should warn for a public child after a temporary parent read failure", store.LineageKindRoot, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				m, _ := newNotifyTestManager()
+				m.promptDrains = make(map[chan struct{}]struct{})
+				m.resumeLifecycle.retryCtx = t.Context()
+				reads := 0
+				var notices atomic.Int32
+				m.readSessionMeta = func(string) (store.SessionMeta, error) {
+					reads++
+					if reads == 1 {
+						return store.SessionMeta{}, errors.New("parent unavailable")
+					}
+					return store.SessionMeta{ID: "parent", ProfileID: store.DefaultProfileID, WorkspaceID: "ws",
+						Lineage: &store.SessionLineage{Kind: tc.kind}}, nil
+				}
+				m.operatorNoticeOutbox = notifyWriteStub{enqueue: func(context.Context, OperatorNotification) error {
+					notices.Add(1)
+					return nil
+				}}
+				m.notifyRestartRefusal(t.Context(), &store.SessionMeta{
+					ID:          "child",
+					ProfileID:   store.DefaultProfileID,
+					WorkspaceID: "ws",
+					SessionType: string(SessionTypeSpawned),
+					Lineage:     &store.SessionLineage{Kind: store.LineageKindSpawn, ParentSessionID: "parent"},
+				}, store.SessionRestartCheckpoint{TurnID: "turn", Reason: restartDisabledReason})
+				synctest.Wait()
+				if notices.Load() != 0 {
+					t.Fatal("warning sent before ancestry was known")
+				}
+				time.Sleep(defaultSubagentRecoveryRetryDelay)
+				synctest.Wait()
+				if got := notices.Load(); reads != 2 || got != tc.want {
+					t.Fatalf("parent reads = %d, warnings = %d", reads, got)
+				}
+			})
+		})
+	}
+	t.Run("Should queue manual input while an interrupted delegated child waits for its parent", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, child := interruptedRestartSession(t)
+		s, db, _ := newSubagentTestService(t)
+		s.runtime = managerSubagentRuntime{m: h.manager}
+		row := store.SessionSubagent{
+			ID: "delegation", ParentSessionID: "parent", ChildSessionID: &child.ID,
+			WorkspaceID: h.workspaceID, Status: store.SubagentStatusRunning,
+		}
+		db.rows[row.ID] = row
+		var jobs restartJobs
+		filter := CheckpointResumeFilter{delegated: &jobs}
+		if err := s.recoverChild(filter.WithContext(ctx), &row); err != nil || len(jobs) != 1 {
+			t.Fatalf("child enrollment = %d, %v", len(jobs), err)
+		}
+		jobs = append(jobs, &restartJob{
+			info: &Info{ID: row.ParentSessionID},
+			run:  func(context.Context, *restartAttempt) error { return errors.New("parent unavailable") },
+		})
+		h.manager.retainRestartInputs(ctx, jobs)
+		if err := jobs.run(ctx); err != nil || len(jobs) != 2 {
+			t.Fatalf("pending jobs = %d, %v", len(jobs), err)
+		}
+		if h.manager.needsPromptAdmission(&promptRequest{target: row.ParentSessionID, turnID: "idle"}) {
+			t.Fatal("an idle parent received an input hold")
+		}
+		result, err := h.manager.SendPrompt(ctx, child.ID, SendPromptOpts{Message: "manual work", WhenBusyQueue: true})
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued || len(managerPromptCalls(h)) != 1 {
+			t.Fatalf("manual input while the parent retries = %+v, %v", result, err)
+		}
+		retryCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		jobs.retry(retryCtx, time.Second)
+		if h.manager.needsPromptAdmission(&promptRequest{target: child.ID, turnID: "after"}) {
+			t.Fatal("canceled child recovery retained its input hold")
+		}
+	})
+	t.Run("Should hold manual input past the capture timeout until the retry settles", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m := &Manager{restartInputTimeout: time.Second}
+			const id = "interrupted"
+			m.reserveRestartInput(id)
+			m.reserveRestartInput("unclaimed")
+			job := &restartJob{info: &Info{ID: id}, run: func(_ context.Context, attempt *restartAttempt) error {
+				if attempt.number == 1 {
+					claim := m.claimRestartInput(id)
+					if claim == nil {
+						t.Error("could not claim the captured turn")
+					}
+					m.holdRestartJob(id, claim, attempt)
+					return errors.New("temporary start failure")
+				}
+				return nil
+			}}
+			jobs := restartJobs{job}
+			m.retainRestartInputs(t.Context(), jobs)
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if !m.needsPromptAdmission(&promptRequest{target: id, turnID: "before"}) ||
+				m.needsPromptAdmission(&promptRequest{target: "unclaimed", turnID: "abandoned"}) {
+				t.Fatal("only an enrolled session must retain its input hold")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if !m.needsPromptAdmission(&promptRequest{target: id, turnID: "during"}) {
+				t.Fatal("the retry released input before settlement")
+			}
+			if err := jobs.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if m.needsPromptAdmission(&promptRequest{target: id, turnID: "after"}) {
+				t.Fatal("the settled job retained its input hold")
+			}
+		})
+	})
+	for _, tc := range []struct {
+		name        string
+		readFailure bool
+		attempts    int
+		reason      string
+	}{
+		{"Should retry a final metadata read without another provider attempt", true, 3, "restart_limit_recovery_failed"},
+		{"Should retry a failed refusal write without counting the last failure twice", false, 3, "restart_limit_workspace_unavailable"},
+		{"Should preserve an immediate refusal after a failed write", false, 0, restartArchivedReason},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var notices []OperatorNotification
+			h, target := interruptedRestartSession(
+				t,
+				WithAttentionWorkspaceMuteReader(notifyMuteReader{}),
+				WithOperatorNoticeOutbox(
+					notifyWriteStub{enqueue: func(_ context.Context, notice OperatorNotification) error {
+						notices = append(notices, notice)
+						return nil
+					}},
+				),
+			)
+			m := h.manager
+			h.resolver.mu.Lock()
+			h.resolver.resolveErr = errors.New("temporary workspace failure")
+			if tc.reason == restartArchivedReason {
+				h.resolver.resolveErr = store.ErrWorkspaceArchived
+			}
+			h.resolver.mu.Unlock()
+			jobs := restart(h, target)
+			for range tc.attempts - 1 {
+				if err := jobs.run(ctx); err != nil || len(jobs) != 1 {
+					t.Fatalf("temporary failure lost the pending job: %v", err)
+				}
+			}
+			open, read := m.openStore, m.readSessionMeta
+			if tc.readFailure {
+				m.readSessionMeta = func(string) (store.SessionMeta, error) {
+					return store.SessionMeta{}, errors.New("temporary metadata failure")
+				}
+			} else {
+				meta := readMeta(t, target.MetaPath())
+				skipID := restartEventID(meta.RestartBoundary.TurnID, restartSkippedEvent)
+				m.openStore = func(ctx context.Context, owner store.SessionDBOwner, path string) (EventRecorder, error) {
+					recorder, err := open(ctx, owner, path)
+					if err != nil {
+						return nil, err
+					}
+					return &restartSkipFaultRecorder{EventRecorder: recorder, skipID: skipID}, nil
+				}
+			}
+			err := jobs.run(ctx)
+			m.openStore, m.readSessionMeta = open, read
+			if err != nil || len(jobs) != 1 || len(notices) != 0 {
+				t.Fatalf("jobs after failed reconciliation = %d, notices = %d, %v", len(jobs), len(notices), err)
+			}
+			h.resolver.mu.Lock()
+			h.resolver.resolveErr = nil
+			h.resolver.mu.Unlock()
+			if err := jobs.run(ctx); err != nil || len(jobs) != 0 {
+				t.Fatalf("final reconciliation = %v, pending jobs = %d", err, len(jobs))
+			}
+			attempts, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartAttemptEvent, Limit: 5})
+			if err != nil || len(attempts) != tc.attempts || len(managerPromptCalls(h)) != 1 {
+				t.Fatalf("attempts = %d, prompts = %d, %v", len(attempts), len(managerPromptCalls(h)), err)
+			}
+			skips, err := m.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+			if err != nil || len(skips) != 1 || len(notices) != 1 || notices[0].Resource != tc.reason {
+				t.Fatalf("refusals = %d, notices = %+v, %v", len(skips), notices, err)
+			}
+			if _, held := m.restartInputsHeld.Load(target.ID); held {
+				t.Fatal("the recorded refusal did not release input")
+			}
+		})
+	}
+	t.Run("Should cancel deferred child retries before draining tasks at shutdown", func(t *testing.T) {
+		t.Parallel()
+		m, err := NewManager(WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs := restartJobs{{
+			info: &Info{ID: "child"},
+			run:  func(context.Context, *restartAttempt) error { return errRestartDeferred },
+		}}
+		err = m.ResumeInterruptedSessions(t.Context(), CheckpointResumeFilter{delegated: &jobs})
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := errors.Join(err, m.Shutdown(ctx)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should retain a pending warning after the retry delay reaches its limit", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			m, _ := newNotifyTestManager()
+			m.promptDrains = make(map[chan struct{}]struct{})
+			m.resumeLifecycle.retryCtx = t.Context()
+			restored := time.Now().Add(3 * time.Minute)
+			var delivered []OperatorNotification
+			m.operatorNoticeOutbox = notifyWriteStub{
+				enqueue: func(_ context.Context, notice OperatorNotification) error {
+					if time.Now().Before(restored) {
+						return errors.New("outbox unavailable")
+					}
+					delivered = append(delivered, notice)
+					return nil
+				},
+			}
+			m.notifyRestartRefusal(t.Context(), &store.SessionMeta{
+				ID:          "sess-retry",
+				ProfileID:   store.DefaultProfileID,
+				WorkspaceID: "ws-retry",
+				SessionType: string(SessionTypeUser),
+			}, store.SessionRestartCheckpoint{TurnID: "turn-retry", Reason: restartDisabledReason})
+			time.Sleep(4 * time.Minute)
+			synctest.Wait()
+			if len(delivered) != 1 || delivered[0].SessionID != "sess-retry" {
+				t.Fatalf("warnings after outbox recovery = %+v", delivered)
+			}
+		})
+	})
+	t.Run("Should retry the same warning without repeating the refusal", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		var ids []string
+		h, target := interruptedRestartSession(
+			t,
+			WithAttentionWorkspaceMuteReader(notifyMuteReader{}),
+			WithOperatorNoticeOutbox(
+				notifyWriteStub{enqueue: func(_ context.Context, notice OperatorNotification) error {
+					ids = append(ids, notice.NotificationID)
+					if len(ids) == 1 {
+						return errors.New("temporary outbox failure")
+					}
+					return nil
+				}},
+			),
+		)
+		h.resolver.mu.Lock()
+		h.resolver.resolveErr = store.ErrWorkspaceArchived
+		h.resolver.mu.Unlock()
+		if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: restartSkippedEvent, Limit: 2})
+		if err != nil || len(rows) != 1 || len(managerPromptCalls(h)) != 1 {
+			t.Fatalf("refusals = %d, prompts = %d, error = %v", len(rows), len(managerPromptCalls(h)), err)
+		}
+		if len(ids) != 2 || ids[0] == "" || ids[0] != ids[1] {
+			t.Fatalf("warning IDs = %v", ids)
+		}
+	})
+	t.Run("Should keep manual input queued through the retry decision", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, target := interruptedRestartSession(t)
+		h.manager.reserveRestartInput(target.ID)
+		reads := 0
+		h.resolver.mu.Lock()
+		h.resolver.resolveHook = func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+			reads++
+			if !h.manager.needsPromptAdmission(&promptRequest{target: target.ID, turnID: "manual"}) {
+				t.Error("manual input bypassed admission during the retry decision")
+			}
+			return workspacepkg.ResolvedWorkspace{}, errors.New("temporary resolution failure")
+		}
+		h.resolver.mu.Unlock()
+		_, err := h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 1})
+		h.resolver.mu.Lock()
+		h.resolver.resolveHook = nil
+		h.resolver.mu.Unlock()
+		if !restartCanRetry(err, 1) || reads < 2 {
+			t.Fatalf("workspace reads = %d, retry error = %v", reads, err)
+		}
+		result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "manual work"})
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued {
+			t.Fatalf("manual input = %+v, %v", result, err)
+		}
+		resumed, err := h.manager.bootResumeAttempt(ctx, target.ID, false, &restartAttempt{number: 2})
+		if err != nil || !resumed {
+			t.Fatalf("retry = %t, %v", resumed, err)
+		}
+		waitForCondition(t, "manual input after recovery", func() bool { return len(managerPromptCalls(h)) >= 3 })
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 3 || !strings.Contains(calls[1].Message, "The daemon restarted") ||
+			!strings.Contains(calls[2].Message, "manual work") {
+			t.Fatalf("provider order = %+v", calls)
+		}
+	})
+	for _, tc := range []struct {
+		name         string
+		workspaceErr error
+		final        string
+	}{
+		{name: "Should recover a temporary workspace failure", workspaceErr: errors.New("temporary workspace failure")},
+		{name: "Should stop when the workspace directory is absent", workspaceErr: workspacepkg.ErrWorkspaceRootMissing, final: "directory_missing"},
+		{name: "Should refuse an archived workspace immediately", workspaceErr: store.ErrWorkspaceArchived, final: "archived"},
+		{name: "Should retry a provider start after readiness"},
+		{name: "Should report the last cause at the configured limit", final: "restart_limit_resume_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			var notices []OperatorNotification
+			h, target := interruptedRestartSession(
+				t,
+				WithAttentionWorkspaceMuteReader(notifyMuteReader{}),
+				WithOperatorNoticeOutbox(
+					notifyWriteStub{enqueue: func(_ context.Context, notice OperatorNotification) error {
+						notices = append(notices, notice)
+						return nil
+					}},
+				),
+			)
+			h.resolver.mu.Lock()
+			for ref, workspace := range h.resolver.byRef {
+				workspace.Config.Session.Restart.MaxAttempts = 2
+				h.resolver.byRef[ref] = workspace
+			}
+			h.resolver.resolveErr = tc.workspaceErr
+			h.resolver.mu.Unlock()
+			const secret = "secret-provider-token"
+			if tc.workspaceErr == nil {
+				h.driver.mu.Lock()
+				h.driver.startHook = func(acp.StartOpts, int) (*fakeProcess, error) {
+					return nil, errors.New(secret)
+				}
+				h.driver.mu.Unlock()
+			}
+			events := func(kind string, want int) []store.SessionEvent {
+				t.Helper()
+				rows, err := h.manager.Events(ctx, target.ID, store.EventQuery{Type: kind, Limit: 4})
+				if err != nil || len(rows) != want {
+					t.Fatalf("%s events = %d, %v, want %d", kind, len(rows), err, want)
+				}
+				for _, row := range rows {
+					if strings.Contains(row.Content, secret) {
+						t.Fatal("restart event leaked the provider error")
+					}
+				}
+				return rows
+			}
+			afterReady, err := h.manager.ResumeInterruptedSessionsForBoot(ctx, CheckpointResumeFilter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.workspaceErr == nil {
+				events(restartAttemptFailedEvent, 1)
+			}
+			permanent := tc.workspaceErr != nil && tc.final != ""
+			if !permanent {
+				events(restartSkippedEvent, 0)
+				events(restartAttemptEvent, 1)
+				if len(notices) != 0 {
+					t.Fatal("temporary failure requested operator attention")
+				}
+			}
+			clearFault := func() {
+				h.resolver.mu.Lock()
+				h.resolver.resolveErr = nil
+				h.resolver.mu.Unlock()
+				h.driver.mu.Lock()
+				h.driver.startHook = nil
+				h.driver.mu.Unlock()
+			}
+			if tc.final == "" {
+				if _, held := h.manager.restartInputsHeld.Load(target.ID); !held {
+					t.Fatal("input was released before the retry")
+				}
+				clearFault()
+			}
+			afterReady(ctx)
+			if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if tc.final == "" {
+				events(restartAttemptEvent, 2)
+				events(restartResumedEvent, 1)
+				events(restartSkippedEvent, 0)
+				if len(managerPromptCalls(h)) != 2 || len(notices) != 0 {
+					t.Fatal("expected one continuation and no warning")
+				}
+				return
+			}
+			if permanent {
+				events(restartAttemptEvent, 0)
+			} else {
+				events(restartAttemptEvent, 2)
+				events(restartAttemptFailedEvent, 2)
+			}
+			checkpoint, err := decodeRestartCheckpoint(events(restartSkippedEvent, 1)[0])
+			if err != nil || checkpoint.Reason != tc.final {
+				t.Fatalf("reason = %q, %v", checkpoint.Reason, err)
+			}
+			clearFault()
+			if err := h.manager.ResumeInterruptedSessions(ctx, CheckpointResumeFilter{}); err != nil {
+				t.Fatal(err)
+			}
+			if len(notices) != 1 || notices[0].SessionID != target.ID || notices[0].Action != "review_restart" ||
+				notices[0].Resource != tc.final {
+				t.Fatalf("restart notices = %+v", notices)
+			}
+			result, err := h.manager.SendPrompt(ctx, target.ID, SendPromptOpts{Message: "continue manually"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, result.Events)
+			if calls := managerPromptCalls(
+				h,
+			); len(calls) != 2 ||
+				!strings.Contains(calls[1].Message, "continue manually") {
+				t.Fatalf("unexpected provider calls: %+v", calls)
+			}
+		})
+	}
 }

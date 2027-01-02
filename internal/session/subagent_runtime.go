@@ -479,14 +479,6 @@ func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, parent, t
 	return subagentTurnCompleted(events)
 }
 
-func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent) error {
-	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
-	if err == nil && !resumed {
-		return ErrRestartContinuationSkipped
-	}
-	return err
-}
-
 func (r managerSubagentRuntime) EffectiveMCPAuthority(
 	ctx context.Context,
 	id string,

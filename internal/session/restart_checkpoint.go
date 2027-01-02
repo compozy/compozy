@@ -17,13 +17,14 @@ import (
 )
 
 const (
-	daemonRestartedReason   = "daemon_restarted"
-	restartContinuationKind = "restart_continuation"
-	restartInterruptedEvent = events.SessionRestartInterrupted
-	restartAttemptEvent     = events.SessionRestartAttempt
-	restartResumedEvent     = events.SessionRestartResumed
-	restartSkippedEvent     = events.SessionRestartSkipped
-	restartContinueMessage  = "The daemon restarted while your previous turn was running. " +
+	daemonRestartedReason     = "daemon_restarted"
+	restartContinuationKind   = "restart_continuation"
+	restartInterruptedEvent   = events.SessionRestartInterrupted
+	restartAttemptEvent       = events.SessionRestartAttempt
+	restartAttemptFailedEvent = events.SessionRestartAttemptFailed
+	restartResumedEvent       = events.SessionRestartResumed
+	restartSkippedEvent       = events.SessionRestartSkipped
+	restartContinueMessage    = "The daemon restarted while your previous turn was running. " +
 		"Continue the interrupted work. " +
 		"Verify the current state before repeating actions: a tool call without a recorded result may already have " +
 		"completed. Do not assume that an interrupted action had no effect."
@@ -36,8 +37,11 @@ func (m *Manager) recordRestartBoundary(active *Session, req promptRequest) erro
 		return err
 	}
 	checkpoint := restartCheckpointFromMeta(&meta, req.turnID)
+	checkpoint.Runtime = storeSessionRuntimeSelection(effectiveRuntimeFromMeta(&meta))
 	checkpoint.Delivery, checkpoint.PolicyDigest = string(req.delivery), digest
 	active.mu.Lock()
+	checkpoint.MaxAttempts = active.restartConfig.MaxAttempts
+	checkpoint.WindowNanos = active.restartConfig.Window.Nanoseconds()
 	// Prompt setup can still fail. startPromptActivity retires the prior settlement.
 	if active.restartBoundary != nil {
 		checkpoint.NoticeDeliveredFor = active.restartBoundary.NoticeDeliveredFor
@@ -84,7 +88,7 @@ func (m *Manager) appendRestartEvent(
 	text string,
 ) error {
 	id := restartEventID(checkpoint.TurnID, eventType)
-	if eventType == restartAttemptEvent {
+	if eventType == restartAttemptEvent || eventType == restartAttemptFailedEvent {
 		var err error
 		id, err = m.newRepairEventID()
 		if err != nil {
@@ -110,8 +114,12 @@ func (m *Manager) appendRestartEvent(
 		ID: id, SessionID: meta.ID, TurnID: checkpoint.TurnID,
 		Type: eventType, AgentName: meta.AgentName, Content: content, Timestamp: event.Timestamp,
 	})
-	if err != nil {
+	if err != nil && !inserted {
 		return fmt.Errorf("session: persist restart checkpoint: %w", err)
+	}
+	if err != nil {
+		// The commit succeeded. Publish it once even if recorder cleanup failed.
+		m.logger.WarnContext(ctx, "session: close restart event recorder", "session_id", meta.ID, "error", err)
 	}
 	if inserted {
 		if eventType == restartSkippedEvent && checkpoint.Reason == restartSupersededReason {
@@ -120,6 +128,9 @@ func (m *Manager) appendRestartEvent(
 			}
 		}
 		m.publishSessionEventByID(ctx, meta.ID, persisted)
+		if eventType == restartSkippedEvent {
+			m.notifyRestartRefusal(ctx, meta, checkpoint)
+		}
 	}
 	return nil
 }
@@ -293,4 +304,64 @@ func (m *Manager) restartTurnCanceled(ctx context.Context, id, turnID string) (b
 		}
 		before = rows[0].Sequence
 	}
+}
+
+func (m *Manager) notifyRestartRefusal(
+	ctx context.Context,
+	meta *store.SessionMeta,
+	checkpoint store.SessionRestartCheckpoint,
+) {
+	switch checkpoint.Reason {
+	case "turn_canceled", restartTurnCompletedReason, restartUserStopReason, "stop_not_shutdown":
+		return
+	}
+	info := sessionInfoFromMeta(meta)
+	if !isPublicSessionCatalogInfo(info) || isInternalVerificationSession(info) {
+		return
+	}
+	bellOnly := isChildOrSubagentSession(info)
+	if m.attentionWorkspaceMutes == nil || (bellOnly && m.operatorNoticeOutbox == nil) {
+		return
+	}
+	digest := sha256.Sum256([]byte(info.ID + ":" + checkpoint.TurnID))
+	notice := OperatorNotification{
+		NotificationID: "ntf_" + hex.EncodeToString(digest[:16]), At: m.now().UTC(),
+		Kind: "warning", Action: "review_restart", Resource: notificationDetail(checkpoint.Reason),
+		SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID,
+		Title: "Interrupted by CompozyOS restart.", Body: "Automatic continuation paused. Review this session.",
+	}
+	deliver := func(ctx context.Context) error {
+		hidden, err := m.sideFamilyMembership(ctx, info.ID, info.WorkspaceID, info.ProfileID, info.Lineage)
+		if err != nil || hidden {
+			return err
+		}
+		return m.deliverRestartNotice(ctx, notice, bellOnly)
+	}
+	if err := deliver(ctx); err == nil {
+		return
+	}
+	// The refusal already settled the turn. Retry only its warning with the same identity.
+	m.startTrackedPromptTask(func() {
+		retryCtx := m.resumeLifecycle.retryCtx
+		delay := defaultSubagentRecoveryRetryDelay
+		for waitForQueuedInputRetry(retryCtx, delay) {
+			if err := deliver(retryCtx); err == nil {
+				return
+			}
+			delay = min(2*delay, subagentWakeMaxRetryDelay)
+		}
+	})
+}
+
+func (m *Manager) deliverRestartNotice(ctx context.Context, notice OperatorNotification, bellOnly bool) error {
+	if !bellOnly {
+		_, err := m.deliverOperatorNotification(ctx, notice, notice.SessionID, false)
+		return err
+	}
+	// A child appears in the bell without a desktop alert.
+	muted, err := m.attentionWorkspaceMuted(ctx, notice.ProfileID, notice.WorkspaceID)
+	if err != nil || muted {
+		return err
+	}
+	return m.operatorNoticeOutbox.EnqueueOperatorNotice(ctx, notice)
 }

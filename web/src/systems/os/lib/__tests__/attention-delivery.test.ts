@@ -24,6 +24,7 @@ import {
   type AttentionDeliveryEngine,
   type AttentionDeliveryTarget,
 } from "../attention-delivery";
+import { liveOperatorNoticeText, operatorNoticeText } from "../attention-notice-text";
 import { systemNotificationContent } from "../attention-notification-content";
 
 function target(overrides: Partial<AttentionDeliveryTarget> = {}): AttentionDeliveryTarget {
@@ -449,6 +450,29 @@ describe("agent notifications (UT-083)", () => {
     profile_id: "00000000000000000000000000",
     profile_name: "default",
   };
+
+  it.each([
+    [
+      "en",
+      "Interrupted by CompozyOS restart.",
+      "Automatic continuation paused. Review this session.",
+    ],
+    [
+      "pt-BR",
+      "Interrompido pela reinicialização do CompozyOS.",
+      "Continuação automática em pausa. Revise esta sessão.",
+    ],
+  ] as const)("Should translate live and saved restart warnings in %s", (locale, title, body) => {
+    const action = "review_restart";
+    const live = { ...notification, kind: "warning" as const, action };
+    expect(liveOperatorNoticeText(live, locale)).toEqual({ title, body });
+    expect(
+      operatorNoticeText({ detail_source: "warning", detail: live.body, action }, locale)
+    ).toEqual({
+      title,
+      reason: body,
+    });
+  });
 
   it("Should deliver an agent notification with its sending session resolved", () => {
     const world = harness();

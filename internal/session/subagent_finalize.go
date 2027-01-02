@@ -59,21 +59,22 @@ func (s *subagentService) requireStoppedChildResult(ctx context.Context, child s
 }
 
 func (s *subagentService) onChildSettled(ctx context.Context, child string) (bool, error) {
-	return s.settleChildAndParents(ctx, child, false)
+	return s.settleChildAndParents(ctx, child, false, nil)
 }
 
 // settleChildAndParents settles the delegate of child and then each parent above it. quotaCanceled reports that
 // a person ended the quota wait of child.
 func (s *subagentService) settleChildAndParents(
-	ctx context.Context, child string, quotaCanceled bool,
+	ctx context.Context, child string, quotaCanceled bool, recovery *childRestart,
 ) (bool, error) {
-	settled, parent, err := s.settleChild(ctx, child, quotaCanceled)
+	settled, parent, err := s.settleChild(ctx, child, quotaCanceled, recovery)
 	if err != nil {
 		return false, err
 	}
 	if parent == "" {
 		return settled, nil
 	}
+	// The restart job owns only this child, never an ancestor settled by the cascade.
 	parentSettled, err := s.onChildSettled(ctx, parent)
 	if err != nil {
 		return false, err
@@ -82,7 +83,7 @@ func (s *subagentService) settleChildAndParents(
 }
 
 func (s *subagentService) settleChild(
-	ctx context.Context, child string, quotaCanceled bool,
+	ctx context.Context, child string, quotaCanceled bool, recovery *childRestart,
 ) (bool, string, error) {
 	// Deleting a child session settles it through the manager. That delete owns the
 	// row's removal, so it must not finalize the row or dispatch its settled hook.
@@ -108,7 +109,7 @@ func (s *subagentService) settleChild(
 	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	settled, err := s.finalize(ctx, observed, quotaCanceled)
+	settled, err := s.finalize(ctx, observed, quotaCanceled, recovery)
 	return settled, observed.ParentSessionID, err
 }
 
@@ -130,7 +131,7 @@ func (s *subagentService) observeChildForSettlement(
 }
 
 func (s *subagentService) finalize(
-	ctx context.Context, row *store.SessionSubagent, quotaCanceled bool,
+	ctx context.Context, row *store.SessionSubagent, quotaCanceled bool, recovery *childRestart,
 ) (bool, error) {
 	current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
 	if err != nil {
@@ -177,7 +178,7 @@ func (s *subagentService) finalize(
 	if work != store.SubagentWorkStateResultAvailable && open {
 		return false, s.updateSubagentWorkState(ctx, row, status, work)
 	}
-	return true, s.finalizeAvailable(ctx, row, child, badge)
+	return true, s.finalizeAvailable(ctx, row, child, badge, recovery)
 }
 
 // inTransition reports a child whose next state decides the result of its delegate. A daemon stop is a
@@ -253,6 +254,7 @@ func (s *subagentService) finalizeAvailable(
 	row *store.SessionSubagent,
 	child subagentSnapshot,
 	badge Badge,
+	recovery *childRestart,
 ) error {
 	status, failure := childSettledStatus(child.Info, badge)
 	turn, err := s.runtime.Result(ctx, *row.ChildSessionID)
@@ -293,6 +295,9 @@ func (s *subagentService) finalizeAvailable(
 	)
 	if err != nil || !changed {
 		return err
+	}
+	if recovery != nil {
+		recovery.finalizedID = settled.ID
 	}
 	// The committed result still needs its route when the write outlived the caller.
 	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
