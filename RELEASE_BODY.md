@@ -1,76 +1,63 @@
-## 0.8.23 - 2026-12-31
+## 0.8.24 - 2027-01-02
 
 ### Bug Fixes
 
-- Prevent duplicate Codex starts in CompozyOS before the first prompt (#2680)
-- Prevent unsupported native Antigravity launches for CompozyOS background roles (#2681)
-- Deliver queued messages to CompozyOS always-on children after shutdown (#2682)
-- Stop delivery checks from reading as check-in changes (#2692)
-- Let CompozyOS check-in source scripts read agent instances again (#2689)
-- Keep checkpoint process scans independent of database writes (#2699)
-- Keep CompozyOS permission decisions when no turn is active (#2701)
-- Preserve token labels in MCP tool descriptions and saved catalogs (#2704)
-- Keep remote sessions open while a linked computer starts (#2703)
-- Block releases when production Cloud cannot accept phone notification expiry (#2702)
-- Keep confirmed session and list changes on screen in CompozyOS (#2690)
-- Bound case ledger writes for pull request updates and prevent writer starvation (#2696)
-- Send local prompts from CompozyOS sessions as the calling session
+- Publish CompozyOS packages after the Windows install check
+- Start Antigravity through the CompozyOS provider proxy and read its full quota (#2718)
+- Settle sessions interrupted before their agent process was recorded (#2711)
+- Keep raw ConPTY terminal input visible on Windows (#2719)
 
 ### Features
 
-- Optimize CompozyOS website SEO across technical, schema, AI search, and content surfaces (#2678)
-- Show one place for each team on the CompozyOS sessions map (#2691)
-- Show agent messages beside the conversation (#2679)
-- Let deb and pacman installs of the CompozyOS desktop update in place (#2687)
-- Distribute CompozyOS packages for Arch Linux (#2685)
-- Connect a provider proxy and show remaining quota in Usage (#2705)
+- Group the CompozyOS Pinned and Always-on shelves like Archived (#2713)
+- Bring the CompozyOS phone sessions in line with the desktop (#2722)
+- Share files between CompozyOS worktrees with copy-on-write checkouts (#2729)
 
 ### Testing
 
-- Use the production shutdown grace for queued child continuation (#2707)
+- Close the Sessions dialog before the always-on shelf test narrows scope (#2723)
 
 ### Release Notes
 
-#### Breaking Changes
-
-##### Local prompts from a managed session identify the session
-
-In a managed session, `compozy session prompt` now sends as that session. The receiver sees who wrote the message and can answer it.
-This is the change that v0.8.21 announced with a warning. The warning is gone.
-
-**Migration notes.** To send as the operator from an agent script, use `--from-session none`.
-Messages from a session follow the session rules: a session cannot send a message to itself, and the hop and rate limits apply.
-A person at a terminal still sends as the operator. `--steer` on the same computer still sends operator input.
-
 #### Features
 
-##### See each team in one place on the sessions map
+##### New worktrees share unchanged files with a checkout you already have
 
-The sessions map now gives each leader and its team one place. Numbers beside the leader count the team by state.
-A session that needs you stands beside its leader, so you can answer without a search. Up to three failed sessions can stand there too.
+Every new worktree can now share the disk blocks of unchanged files with an existing checkout of the same repository.
+Before, only Swarm members with their own working copy did this. Each other worktree added a full copy of the tracked files to the disk.
 
-Select a team to enter its room and see each child session with its activity. Press Esc to return to the map.
+- **Where it applies.** Worktrees from the CLI, the app, native tools, sessions, forks, runs, isolated subagents and moved sessions.
+  Existing and adopted worktrees do not change.
+- **Where it works.** macOS with APFS, and Linux with btrfs or XFS with reflink. Linux sharing was not measured. Other systems keep the plain
+  Git checkout.
+- **What you get.** The same paths, content and file modes as a plain Git checkout. Sharing never brings uncommitted changes,
+  untracked files or ignored files from the other checkout. `copy_list` can still copy ignored files from the workspace root.
+- **Builds.** All shared files get the start time of the new checkout, not the time of the other checkout.
+- **Disk use.** `du` and Finder count the full size of each worktree. Compare the free space of the volume instead.
+- **Off switch.** Run `compozy config set worktrees.clone_checkouts false --scope user`. The key applies live to later creations only.
 
-Finished and idle work keeps its place for 10 minutes. It then joins one finished group for each computer.
-Always-on agents at rest share another group. Offices, City and Islands all work this way.
+**Migration notes**
 
-##### Use several accounts for each provider and see what quota is left
+- **The config key has a new name.** `worktrees.clone_checkouts` replaces `worktrees.clone_child_checkouts` and controls every new worktree.
+  If you saved the older key as `false`, no new worktree shares files.
+  - A saved `config.toml` can keep the older key. No release removes it.
+  - `compozy config get`, `set` and `unset` and the native config tools accept the older name until v0.10.0. Change your scripts before that release.
+- **The log event has a new name.** `worktree checkout ready` replaces `worktree child checkout ready`. Each creation writes one event with the
+  `method` and, for plain Git, the `reason`.
+- **A Git `post-checkout` hook can receive `GIT_DIR`.** `git worktree add` does not set it. If your hook runs Git in another repository, unset
+  `GIT_DIR` first.
 
-**Usage has a new view for everyone.** It now shows how much quota is left, not how much you used. The menu bar item shows your lowest limit.
-Click it to see each account with its next reset. **Show reset windows** puts the accounts on a time line.
-Pin an account to keep it in the menu bar, or hide the account names before you share your screen.
+**Before a downgrade:** an older daemon rejects a config file that contains `worktrees.clone_checkouts`. Unset the key in each file that has it.
+If you need the value, write it down first. Run the workspace command in each workspace that has the key.
 
-These items moved:
+```bash
+compozy config unset worktrees.clone_checkouts --scope user
+compozy config unset worktrees.clone_checkouts --scope workspace
+# For each named profile that has the key:
+compozy --profile <name> config unset worktrees.clone_checkouts --scope profile
+```
 
-- The percentage in the app is now the remaining quota. `12%` means that 12% is left. The CLI, the API and the agent tools still report the used percentage.
-- **Refresh** and **Usage settings** are at the top of the panel. **Usage settings** is in **Usage options**.
-- **Allow** and **Try again** are now on the row itself. You do not need to open the row.
+No command writes the profile file inside a workspace. If you added the key there, remove it in an editor.
+After the downgrade, you can set `worktrees.clone_child_checkouts` in v0.8.15 or later. CompozyOS never adds either key by itself.
 
-**Connect a CLIProxyAPI server.** If you run one with several accounts, connect it in **Settings → Providers → Provider proxy** or with
-`compozy provider proxy connect`. Claude Code, Codex and Google Antigravity then use its accounts. Your sessions, agents and models stay the same.
-The agents do not receive the key of the server.
-
-**Sessions wait for quota.** When all the accounts of a provider in the proxy are at their limit, the session shows **Waiting for quota**.
-It continues by itself when an account returns, also after CompozyOS or the computer restarts.
-
-The provider proxy is experimental. See the [Provider proxy guide](https://compozy.com/docs/agents/provider-proxy).
+See [Share unchanged files between worktrees](https://compozy.com/docs/worktrees/configuration#share-unchanged-files-between-worktrees).
