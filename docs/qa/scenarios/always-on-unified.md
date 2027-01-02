@@ -351,6 +351,12 @@ Use a test project, a disposable vault entry and a paused schedule. Record the a
 11. In separate runs, remove the lost destination after confirmation or the lost source after preparation. Check the local copy date.
 12. Select **Restore here**. Reconnect the old computer. Verify that its older copy stops and that only one computer runs the agent.
 
+Check a move that remains open after the phase deadline.
+
+1. Run `compozy doctor --only runtime.agent_moves` as the operator. Compare the phase with the status command in the warning.
+2. Repeat with `-o json`. Expect `agent_move_unfinished`, the move ID and the phase. Verify that neither report contains the decision token.
+3. Reconnect both computers. After recovery and cleanup, repeat the command. Expect no warning for this move.
+
 In the web app, also check:
 
 1. Open the `…` menu of the main session. Expect **Move to another computer**. On a computer with an older release, expect no entry and no error.
