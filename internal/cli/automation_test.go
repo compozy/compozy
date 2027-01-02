@@ -2228,6 +2228,10 @@ func TestAutomationRunLanguage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			plain := automationRunListBundle(AutomationRunListRecord{Runs: []RunRecord{sampleAutomationRunRecord()}})
+			if history, err := plain.human(); err != nil || strings.Contains(history, humanLabel("Action")) {
+				t.Fatalf("unlinked history = %q, %v", history, err)
+			}
 			bundle := automationRunListBundle(page)
 			history, err := bundle.human()
 			if err != nil {

@@ -99,23 +99,24 @@ func automationRunAggregateTable(runs []RunRecord, labels map[string]string) fun
 
 func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 	items := page.Runs
+	headers := []string{
+		"ID", sessionProfileValue, automationTargetValue, automationStatusValue, automationAttemptValue,
+		automationSessionValue, "Scheduled", automationStartedValue, automationEndedValue, automationErrorValue,
+		"Delivery Error", cliReasonValue,
+	}
+	showAction := false
+	for i := range items {
+		if automationRunMetadataString(items[i].Metadata, "action_id") != "" {
+			showAction = true
+			headers = append(headers, "Action")
+			break
+		}
+	}
 	bundle := listBundle(
 		page,
 		items,
 		"Automation Runs",
-		[]string{
-			"ID",
-			sessionProfileValue,
-			automationTargetValue,
-			automationStatusValue,
-			automationAttemptValue,
-			automationSessionValue,
-			"Scheduled",
-			automationStartedValue,
-			automationEndedValue,
-			automationErrorValue,
-			"Delivery Error", cliReasonValue, "Action",
-		},
+		headers,
 		"automation_runs",
 		[]string{
 			"id",
@@ -131,7 +132,7 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 			"delivery_error",
 		},
 		func(item RunRecord) []string {
-			return []string{
+			row := []string{
 				stringOrDash(item.ID),
 				stringOrDash(item.ProfileName),
 				stringOrDash(OutputHuman.automationRunTarget(item)),
@@ -143,8 +144,11 @@ func automationRunListBundle(page AutomationRunListRecord) outputBundle {
 				stringOrDash(humanTimePtr(item.EndedAt)),
 				stringOrDash(item.Error),
 				stringOrDash(item.DeliveryError), stringOrDash(automationRunReason(item)),
-				stringOrDash(automationRunAction(item.Metadata)),
 			}
+			if showAction {
+				row = append(row, stringOrDash(automationRunAction(item.Metadata)))
+			}
+			return row
 		},
 		func(item RunRecord) []string {
 			return []string{
