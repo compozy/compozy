@@ -255,10 +255,13 @@ object with checkout identity and available Git/PR settlement facts:
 }
 ```
 
-The existing `spawn.pre_create` hook also runs before every delegation, with `spawn_role:
-"subagent"` and a `subagent` object holding the `title`, `role`, and `task_chars`. A hook can deny a
-delegation the same way it denies a spawn. For a subagent on another computer, the hooks of both
-computers run before the start, and each can deny it or narrow its permissions. See the [hook event catalog](/docs/hooks/event-catalog#subagent).
+The `spawn.pre_create` hook receives `spawn_role: "subagent"` and a `subagent` object with `title`, `role`, and `task_chars`.
+If the isolated subagent starts on this computer, the hook receives the local worktree ID.
+
+For a remote start, the source runs its hook after computer selection.
+The target runs its own hook before it creates the session. Each hook can deny the delegation or restrict permissions.
+If the task returns to this computer, the local hook runs again with the local worktree ID.
+See the [hook event catalog](/docs/hooks/event-catalog#spawn).
 
 ## For agents: the subagent tools
 
