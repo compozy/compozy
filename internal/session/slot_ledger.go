@@ -151,10 +151,10 @@ func (m *Manager) consumeSlotLocked(owner, id string, limit, hard int) (*agentSt
 	if !m.now().Before(grant.ExpiresAt) && m.automaticFullLocked(limit) {
 		return nil, ErrAutomaticLimit
 	}
-	if hard > 0 {
-		if working := m.countAgentsLocked("", false); working >= hard {
-			return nil, &AgentLimitError{Max: hard, Working: working}
-		}
+	// A normal start can take the last hard slot after reservation. No create has started,
+	// so the controller can release this grant and try the next computer.
+	if hard > 0 && m.countAgentsLocked("", false) >= hard {
+		return nil, ErrAutomaticLimit
 	}
 	delete(l.grants, id)
 	l.starting++
