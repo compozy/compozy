@@ -63,7 +63,7 @@ Ctrl+Alt+T on Linux and Windows. If your Linux desktop uses Ctrl+Alt+T, change t
 After a restart, the list keeps the terminals that ended in a separate section. They do not count as open.
 The menu of each row can run the command again, open its saved output, or remove it from the list.
 A row at the end of the conversation names the terminals of the session that ended. It stays until they run again
-or you close them. The agent learns about them with your next message.
+or you close them. The next turn tells the agent which terminals ended. A monitor can send a separate wake.
 
 To give a terminal to a session from the CLI, use `compozy terminal open --session <session-id>`.
 `compozy terminal list` shows the session and the program of each terminal.
@@ -132,7 +132,7 @@ It does not rerun the command.
 
 ## Continue after a restart
 
-A restart of CompozyOS ends each terminal process. The Terminal window stays and shows the saved output as text.
+After a restart, the Terminal window shows any saved output as text. Check for surviving processes before you repeat a command.
 The bar under it says what ended the terminal and when.
 
 - **Run again** starts the same command in the same folder and in the same window. The earlier output stays above
@@ -141,7 +141,7 @@ The bar under it says what ended the terminal and when.
 - **Close** deletes the record and its saved output.
 
 CompozyOS does not save the output after a crash, when the shutdown takes too long, or when you turn off saved output. The command and **Run again**
-stay available. A command that had a secret cannot run again, because CompozyOS does not keep the secret.
+stay available. If CompozyOS detects a secret in the arguments or environment, it omits **Run again**.
 If the permissions of the session changed, the bar asks for your approval. **Run again** gives it.
 At the terminal limit of the project, close one terminal and select **Run again**.
 
@@ -151,7 +151,7 @@ under `[terminal]`. Each project keeps up to 200 ended terminals for seven days.
 
 ### Let a server start again on its own
 
-An agent can mark a server or a watcher that is safe to repeat. CompozyOS starts a marked command again after an
+A local agent can mark a server or a watcher that is safe to repeat. CompozyOS starts a marked command again after an
 update, a crash or a reboot, in the same terminal and with the same ID. The head of the terminal shows
 **Starts again after a restart**.
 

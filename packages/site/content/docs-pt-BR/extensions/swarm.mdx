@@ -11,7 +11,7 @@ No macOS com APFS e no Linux com btrfs ou XFS com reflink, uma cópia de trabalh
 
 Passe `landing_worktree_id` a `ext__swarm__start` para integrar o trabalho fora do checkout do líder.
 Escolha um worktree gerenciado no estado `ready`, no mesmo workspace e perfil, que não pertença a uma extensão.
-O resultado e o status identificam esse worktree mesmo após um reinício. Se o início for interrompido, repita `start` na mesma sessão líder. O host verifica o worktree salvo outra vez.
+O resultado e o status identificam esse worktree mesmo após uma reinicialização. Se o início for interrompido, repita `start` na mesma sessão líder. O host verifica o worktree salvo outra vez.
 Se não puder recuperar esse worktree, chame `ext__swarm__finish` na sessão líder original com `outcome: "cancelled"` e um resumo. Isso cancela a reserva. Você pode iniciar outro Swarm.
 Os membros diretos usam o commit atual dele em `own` e o checkout dele em `shared`.
 Ao retirar um membro, o Swarm verifica o merge nesse worktree. Os auxiliares continuam a usar o checkout do membro que os criou.

@@ -14,7 +14,7 @@ Use este guia para consultar sessões armazenadas, arquivar diretórios de sess�
 ## Consulte o armazenamento com o daemon ativo
 
 Use `compozy daemon storage` para texto ou `compozy daemon storage -o json` para dados estruturados.
-O comando abre snapshots SQLite somente para leitura. Ele dispensa o reinício do daemon e o lock de escrita.
+O comando abre snapshots SQLite somente para leitura. Ele dispensa a reinicialização do daemon e o lock de escrita.
 O relatório separa bytes do banco e do WAL para os grupos core, telemetria, busca, sessão e workspace.
 
 Use `compozy daemon storage --full --kind core` para obter tamanhos exatos de tabelas e índices.

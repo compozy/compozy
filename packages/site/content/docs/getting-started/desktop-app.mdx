@@ -142,24 +142,23 @@ Select **Restart CompozyOS** to use the installed version. The tab reconnects wh
 
 ### Choose when CompozyOS restarts
 
-A restart or an update first opens a dialog. The dialog groups the work that runs now:
+A restart or a runtime update first opens a dialog. The dialog groups the work that runs now:
 
-| Group               | What happens                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| **Ends**            | The command stops. CompozyOS keeps its output, and you can run it again.           |
-| **Continues**       | The restart cuts the turn. The agent continues when CompozyOS is back.             |
-| **Comes back**      | CompozyOS starts the command again, because the agent marked it as safe to repeat. |
-| **Waits as before** | Questions stay open, and monitors keep watching.                                   |
+| Group               | What happens                                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Ends**            | CompozyOS saves the output when it can. You can run most commands again with one click. Open permission requests are canceled. |
+| **Continues**       | The restart cuts the turn. The agent picks it up again when CompozyOS is back.                                                 |
+| **Comes back**      | The agent marked this command as safe to start again, so CompozyOS starts it.                                                  |
+| **Waits as before** | Questions stay open for your answer, and monitors keep watching.                                                               |
 
 The list changes while the dialog is open. A new item has the **New** label.
 
 - **Restart now** or **Update now** starts at once.
-- **Restart when idle** or **Update when idle** waits for the agents that work now. You can keep
-  working.
+- **Restart when idle** or **Update when idle** waits for active work to finish. New turns and terminal input can extend the wait.
 
 During the wait, the menubar shows **Restarts when idle** or **Updates when idle**. Select it to see
 what CompozyOS waits for, to open a session, to start at once or to cancel.
-After each hour, a notice asks if you want to continue. Without an answer, CompozyOS keeps waiting. It
+By default, a notice asks each hour if you want to continue. Without an answer, CompozyOS keeps waiting. It
 never forces the restart. [Change the interval](/docs/configuration/config-toml) with
 `daemon.restart.ask_after`.
 

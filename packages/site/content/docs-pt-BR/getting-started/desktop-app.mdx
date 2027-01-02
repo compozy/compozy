@@ -96,22 +96,22 @@ Se o daemon ainda executar o binário anterior, o desktop mostrará **É necess�
 
 ### Escolha quando o CompozyOS reinicia
 
-Uma reinicialização ou uma atualização abre primeiro uma janela. A janela agrupa o trabalho em execução:
+Uma reinicialização ou uma atualização do runtime abre primeiro uma janela. A janela agrupa o trabalho em execução:
 
-| Grupo                 | O que acontece                                                                           |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| **Termina**           | O comando para. O CompozyOS mantém a saída, e você pode executar o comando de novo.      |
-| **Continua**          | A reinicialização corta o turno. O agente continua quando o CompozyOS volta.             |
-| **Volta**             | O CompozyOS inicia o comando de novo, porque o agente o marcou como seguro para repetir. |
-| **Espera como antes** | As perguntas continuam abertas, e os monitores continuam ativos.                         |
+| Grupo                 | O que acontece                                                                                                                                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Termina**           | O CompozyOS salva a saída quando possível. Você pode executar a maioria dos comandos de novo com um clique. Os pedidos de permissão abertos são cancelados. |
+| **Continua**          | A reinicialização corta o turno. O agente retoma o trabalho quando o CompozyOS volta.                                                                       |
+| **Volta**             | O agente marcou este comando como seguro para iniciar de novo. Por isso, o CompozyOS o inicia.                                                              |
+| **Espera como antes** | As perguntas continuam abertas para a sua resposta, e os monitores continuam ativos.                                                                        |
 
 A lista muda enquanto a janela está aberta. Um item novo recebe a marca **Novo**.
 
 - **Reiniciar agora** ou **Atualizar agora** começa imediatamente.
-- **Reiniciar quando ocioso** ou **Atualizar quando ocioso** espera os agentes que trabalham agora. Você pode continuar o trabalho.
+- **Reiniciar quando ocioso** ou **Atualizar quando ocioso** aguarda o fim do trabalho ativo. Novos turnos e a digitação no terminal podem prolongar a espera.
 
 Durante a espera, a barra de menus mostra **Reinicia quando ocioso** ou **Atualiza quando ocioso**. Selecione esse item para ver o que o CompozyOS espera, abrir uma sessão, começar imediatamente ou cancelar.
-Depois de cada hora, um aviso pergunta se você quer continuar. Sem resposta, o CompozyOS continua esperando. Ele nunca força a reinicialização. [Altere o intervalo](/docs/configuration/config-toml) com `daemon.restart.ask_after`.
+Por padrão, um aviso pergunta a cada hora se você quer continuar. Sem resposta, o CompozyOS continua esperando. Ele nunca força a reinicialização. [Altere o intervalo](/docs/configuration/config-toml) com `daemon.restart.ask_after`.
 
 Se nenhum agente ou comando estiver em execução, a janela mostra um só botão, **Reiniciar agora** ou **Atualizar agora**.
 Uma atualização apenas do app desktop não reinicia o daemon. Por isso, ela começa sem a janela.

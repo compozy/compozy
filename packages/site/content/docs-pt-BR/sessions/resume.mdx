@@ -19,9 +19,9 @@ O CompozyOS oferece três operações para retomar o trabalho e consultar o hist
 
 O CompozyOS retoma automaticamente as sessões elegíveis em andamento após uma atualização, uma reinicialização solicitada ou o encerramento inesperado do daemon. A sessão mantém o ID e a resposta parcial do assistente. Na inicialização, o daemon reconcilia as sessões salvas e encerra os processos remanescentes dos providers antes de aceitar trabalho novo. Ele recarrega a sessão nativa do provider com `session/load` do ACP ou com `session/resume` se essa for a única opção disponível. Se necessário, usa a reconstrução limitada do histórico.
 
-O turno interrompido recebe uma única instrução persistente de continuação. Ela pede ao agente que verifique o estado atual antes de repetir ações. Uma chamada de ferramenta sem resultado registrado é cancelada com resultado desconhecido. A ação pode já ter ocorrido. A recuperação não garante que os efeitos externos ocorram uma única vez. As entradas na fila mantêm a ordem após a continuação. Os avisos de reinicialização aparecem na linha do tempo da sessão e em `compozy session events`. Sessões interrompidas mantêm `stop_reason: "shutdown"` sem registrar uma falha indevida do provider. Falhas confirmadas do provider mantêm a classificação original.
+O turno interrompido recebe uma única instrução persistente de continuação. Ela pede ao agente que verifique o estado atual antes de repetir ações. Uma chamada de ferramenta sem resultado registrado é cancelada com resultado desconhecido. A ação pode já ter ocorrido. A recuperação não garante que os efeitos externos ocorram uma única vez. As entradas na fila mantêm a ordem após a continuação. Os avisos de reinicialização aparecem na linha do tempo da sessão e em `compozy session events`. Uma reinicialização planejada mantém `stop_reason: "shutdown"`. Falhas confirmadas do provider mantêm a classificação original.
 
-No app web e no celular, uma sessão interrompida mostra um destes estados:
+Após uma reinicialização, o app web e o celular podem mostrar estes estados da sessão:
 
 | Estado           | Significado                                                                     |
 | ---------------- | ------------------------------------------------------------------------------- |
@@ -48,7 +48,7 @@ A recuperação de workers só reabre uma sessão pai comum ociosa em três caso
 
 Durante a recuperação na inicialização, novos prompts recebem HTTP `503` com o código `daemon_starting` e `retryable: true`. Quando o daemon estiver disponível, repita a solicitação com a mesma identidade da mensagem. As operações de continuação e fork mantêm o código `new_work_admission_unavailable` com orientações para repetir a solicitação após a inicialização.
 
-`compozy daemon stop` e a interrupção explícita de sessões cancelam o trabalho sem agendar continuação automática. Use `compozy daemon restart` para indicar que deseja reiniciar. Uma sessão que [aguarda cota](/docs/agents/provider-proxy#waiting-for-quota) não tem trabalho em andamento, por isso a espera também sobrevive a `compozy daemon stop`. Para desativar a continuação automática, configure `config.toml` da seguinte forma.
+`compozy daemon stop` mantém o checkpoint para continuação manual. Parar uma sessão cancela o turno dela. Use `compozy daemon restart` para indicar que deseja reiniciar. Uma sessão que [aguarda cota](/docs/agents/provider-proxy#waiting-for-quota) não tem trabalho em andamento, por isso a espera também sobrevive a `compozy daemon stop`. Para desativar a continuação automática, configure `config.toml` da seguinte forma.
 
 ```toml
 [session.restart]

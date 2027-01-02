@@ -19,7 +19,7 @@
     "restart_agents_working_one": "{count} agente trabalha agora. A opção quando ocioso espera o agente terminar.",
     "restart_agents_working_other": "{count} agentes trabalham agora. A opção quando ocioso espera os agentes terminarem.",
     "restart_group_ends": "Termina",
-    "restart_group_ends_help": "O CompozyOS mantém a saída na tela. Você pode executar o comando de novo com um clique.",
+    "restart_group_ends_help": "O CompozyOS salva a saída quando possível. Você pode executar a maioria dos comandos de novo com um clique. Os pedidos de permissão abertos são cancelados.",
     "restart_group_continues": "Continua",
     "restart_group_continues_help": "A reinicialização corta o turno. O agente retoma o trabalho quando o CompozyOS volta.",
     "restart_group_comes_back": "Volta",

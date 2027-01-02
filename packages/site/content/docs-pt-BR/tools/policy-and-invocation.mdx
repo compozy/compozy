@@ -125,7 +125,7 @@ Quando uma sessão gerenciada responde a um pedido de aprovação de ferramenta 
 
 Operadores e agentes gerenciados também podem definir uma decisão explícita de maior alcance. Um agente gerenciado usa `compozy__tool_approvals_set`, que consulta o operador abaixo de `approve-all`. O escopo de agente vale para um agente e uma ferramenta, com qualquer entrada. O escopo de ferramenta vale para todos os agentes e entradas dessa ferramenta no workspace. Essa interface de gerenciamento não aceita um digest de entrada. Assim, ela não permite simular uma decisão exata tomada em resposta a um pedido.
 
-Primeiro, o CompozyOS verifica se a chamada inclui um token de aprovação de uso único. Sem esse token, consulta a decisão salva antes de pedir aprovação novamente. Uma permissão salva libera a chamada e uma recusa salva a bloqueia. As decisões persistem após o reinício do daemon e valem apenas no workspace de origem. Elas não ampliam as permissões do ACP nem a política do workspace.
+Primeiro, o CompozyOS verifica se a chamada inclui um token de aprovação de uso único. Sem esse token, consulta a decisão salva antes de pedir aprovação novamente. Uma permissão salva libera a chamada e uma recusa salva a bloqueia. As decisões persistem após a reinicialização do daemon e valem apenas no workspace de origem. Elas não ampliam as permissões do ACP nem a política do workspace.
 
 Use qualquer interface de gerenciamento para definir, listar ou revogar decisões salvas.
 

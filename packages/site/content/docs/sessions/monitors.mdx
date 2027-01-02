@@ -96,7 +96,7 @@ they are done. The wake lists each session and its state.
 - A stopped, failed, archived, or deleted session always counts, so it can't leave the agent waiting.
 - A session whose last turn ended with an error reads `failed`, although the session stays active.
 - A session waiting on its own background work, or with queued messages, doesn't count as idle yet.
-- A session that a daemon restart stopped and didn't resume reads `interrupted`. It ends an `all` wait, and
+- A session with no open work can return to idle after a restart. A turn that needs a decision reads `interrupted`. It ends an `all` wait, and
   it ends an `any` wait only if `stopped` is in `states`.
 - The monitor checks each session as it is now. A session that needed input and got an answer before
   the check doesn't count.
@@ -268,11 +268,12 @@ Another session can register a monitor after you confirm the last cancellation.
 Monitors are stored by the daemon and survive a restart. After the daemon comes back:
 
 - A timer keeps its deadline. If it fires more than one minute late, the wake includes the planned time and delay.
-- The daemon delivers a pending wake once. It cannot restore terminal output.
+- The daemon delivers a pending wake once. The wake omits terminal output.
 - A pull request monitor reads the forge once before it checks the deadline. A change takes priority over a timeout.
 - A local terminal or browser watch that ends during restart reports `daemon_restarted`.
   The restart ended the command. The wake has no exit code. It includes the command and working directory when available.
-  CompozyOS redacts secrets and never repeats the command. Start it again only if you can safely repeat it.
+  The monitor watches one run. Check the current run and any saved output before you repeat a command.
+  A marked command can start again automatically.
   A browser tab stays dormant until you reopen it.
 - CompozyOS checks the session settings from shutdown. You can change the model or permission mode before shutdown.
   Automatic continuation must remain active. Archive status, route, permissions and tool policy still control recovery.

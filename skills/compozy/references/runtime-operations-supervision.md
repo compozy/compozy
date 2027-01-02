@@ -19,7 +19,7 @@ Without an answer, the daemon waits for idle. An older daemon returns `when_idle
 
 ## Automatic continuation after daemon restart
 
-Use `compozy daemon restart` for a restart that should preserve running work. Only an explicit stop prevents automatic continuation.
+Use `compozy daemon restart` to let eligible turns continue automatically.
 Use `compozy daemon stop` or, for a service daemon, `compozy service stop`. Both retain the checkpoint.
 A session stop also cancels work. One exception: a session that waits for quota
 has no work in progress, and its wait survives `compozy daemon stop` ("Waiting For Quota" below). When the user
@@ -32,9 +32,9 @@ reconciliation fence; admission opens only when the composition root publishes r
 
 An external SIGTERM, logout, reboot or service restart preserves eligible work and monitors.
 At boot, check for `session.restart_skipped` with reason `interruption_expired` after 24 hours.
-After a crash, use the last recorded turn activity as the interruption time.
+After a crash, the daemon uses its last heartbeat. Without a heartbeat, it uses the last recorded turn activity.
 Three unclean boots in five minutes pause automatic continuation for that boot. Planned restarts and operator stops do not count.
-The operator receives one notice. Input stays open. A later healthy boot can resume pending work within 24 hours.
+The operator receives a notice if work needs attention. Input stays open. A later healthy boot can resume eligible work.
 
 Eligible ordinary sessions reload their accepted native provider session with `session/load`, or
 `session/resume` when only that capability is supported; the existing bounded transcript replay

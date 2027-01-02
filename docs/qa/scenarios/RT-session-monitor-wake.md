@@ -33,7 +33,7 @@ story: As an operator I ask an agent to run something slow and report back, and 
 12. **Durable monitors across a daemon restart (#1128).** In an isolated lab, register a 150 s timer and a terminal
     monitor (`sleep 3000`) from one session, and a timer from a second session that the operator then stops with
     `session stop`; request a daemon restart (`POST /api/settings/actions/restart`). Expect: the first session is
-    resumed, its terminal monitor fires `daemon_restarted` (the command is never rerun) and its timer fires on
+    resumed, its terminal monitor fires `daemon_restarted` (the unmarked command stays stopped) and its timer fires on
     its original deadline, one `monitor` wake each; the operator-stopped session's monitor is `canceled`
     (`session_stopped`), the session is not resumed and nothing wakes it. With `session.restart.auto_continue=false`
     the monitors of a restart-interrupted session read `interrupted` with reason `owner_disabled` in
@@ -42,7 +42,7 @@ story: As an operator I ask an agent to run something slow and report back, and 
 
     Change the model and permission mode before shutdown. Verify the owner still resumes.
     Check the wake for the redacted command and directory, no exit code and no terminal read instruction.
-    Keep the daemon offline for one minute past the timer deadline. Verify the wake shows the deadline and delay.
+    Keep the daemon offline for more than one minute past the timer deadline. Verify the wake shows the deadline and delay.
     With recovery disabled, check the refusal notice and the monitor result after one hour and before the next turn.
     Interrupt a pending delivery at shutdown. Verify one replay with the same message ID.
     Stop several commands that ignore HUP. Verify all groups exit within three seconds and the journal contains each command.

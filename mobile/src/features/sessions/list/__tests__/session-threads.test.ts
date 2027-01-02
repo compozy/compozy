@@ -1025,6 +1025,7 @@ describe("session row", () => {
       needsYou: true,
       detail: { text: "Interrupted · More than 24 hours ago" },
     });
+    expect(viewOf("closed", "pt-BR", old).detail.text).toBe("Interrompida · Há mais de 24 horas");
     const unknown = only(interrupted("reason_of_a_newer_computer"));
     expect(viewOf("closed", "pt-BR", unknown).detail.text).toBe(
       "Interrompida · O agente não conseguiu continuar"
