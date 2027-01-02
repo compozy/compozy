@@ -161,7 +161,7 @@ describe("the day cards of an always-on agent", () => {
       <DataSourceProvider value={source}>{children}</DataSourceProvider>
     );
     const open = () =>
-      renderHook(({ loaded }) => useDayCards(AGENT, loaded), {
+      renderHook(({ loaded }: { loaded: typeof entries }) => useDayCards(AGENT, loaded), {
         wrapper,
         initialProps: { loaded: entries },
       });
