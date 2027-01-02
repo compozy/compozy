@@ -52928,6 +52928,26 @@
           "max_concurrent_jobs": {
             "type": "integer"
           },
+          "prechecks_enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "prechecks_failure_threshold": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "prechecks_max_concurrent": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "prechecks_min_interval": {
+            "nullable": true,
+            "type": "string"
+          },
+          "prechecks_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
           "timezone": {
             "type": "string"
           },
@@ -53609,12 +53629,28 @@
           "limits": {
             "$ref": "#/components/schemas/SettingsLimitsPayload"
           },
+          "native_apps_action_timeout": {
+            "nullable": true,
+            "type": "string"
+          },
           "native_apps_enabled": {
             "nullable": true,
             "type": "boolean"
           },
+          "native_apps_operator_quiet": {
+            "nullable": true,
+            "type": "string"
+          },
           "permissions": {
             "$ref": "#/components/schemas/SettingsPermissionsPayload"
+          },
+          "provider_fallback_min_wait": {
+            "nullable": true,
+            "type": "string"
+          },
+          "provider_fallback_on_limit": {
+            "nullable": true,
+            "type": "boolean"
           },
           "redact": {
             "$ref": "#/components/schemas/SettingsRedactPayload"

@@ -4,6 +4,14 @@ package client
 
 import "time"
 
+// SettingsTerminalAppearancePayload is a daemon API value.
+type SettingsTerminalAppearancePayload struct {
+	CursorStyle          string  `json:"cursor_style"`
+	CursorBlink          bool    `json:"cursor_blink"`
+	ScrollbackLines      int     `json:"scrollback_lines"`
+	MinimumContrastRatio float64 `json:"minimum_contrast_ratio"`
+}
+
 // SettingsTerminalPayload is a daemon API value.
 type SettingsTerminalPayload struct {
 	Appearance             *SettingsTerminalAppearancePayload `json:"appearance,omitempty"`
@@ -433,11 +441,3 @@ type SkillsResponse struct {
 
 // SmallViewportPolicy is a daemon API value.
 type SmallViewportPolicy string
-
-// SnapConfig is a daemon API value.
-type SnapConfig struct {
-	EdgeBand     float64   `json:"edge_band"`
-	CornerReach  float64   `json:"corner_reach"`
-	ExitSlack    float64   `json:"exit_slack"`
-	RepeatRatios []float64 `json:"repeat_ratios"`
-}
