@@ -841,6 +841,7 @@
     "automation_open_marketplace": "Abrir o Marketplace",
     "automation_operator_contains": "contém",
     "automation_operator_equals": "é",
+    "automation_operator_exact": "é exatamente",
     "automation_operator_exists": "está presente",
     "automation_operator_gt": "é maior que",
     "automation_operator_in": "é um de",

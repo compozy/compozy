@@ -28,6 +28,11 @@ import {
   setAutomationFormCheckKind,
   setAutomationFormComputer,
 } from "../lib/automation-form-computer";
+import { automationFormRules } from "../lib/automation-form-conditions";
+import {
+  setAutomationConditionOperator,
+  setAutomationFormRules,
+} from "../lib/automation-form-filter";
 import type { AutomationCheckChoice } from "../lib/automation-precheck";
 import { editorEventIdFor, type EditorEventCardId } from "../lib/automation-form-events";
 import {
@@ -302,7 +307,7 @@ export function useAutomationForm({
     retry,
     optionsSummary: automationOptionsSummary(draft, locale),
     conditionProblems: incompleteConditionRows(draft.conditions),
-    ruleProblems: incompleteRuleRows(draft.rules ?? []),
+    ruleProblems: incompleteRuleRows(automationFormRules(draft)),
     savedCheck,
     /** The actions of the agent, or `null` when this schedule cannot run one. */
     thenRun,
@@ -347,7 +352,9 @@ export function useAutomationForm({
     onReadyTrigger: (id: ReadyTriggerId) => onChange(setAutomationFormTemplate(draft, id, locale)),
     onTemplateConfig: (config: Readonly<Record<string, unknown>>) =>
       onChange(patchAutomationFormTemplate(draft, config)),
-    onRulesChange: (rules: FilterRuleRow[]) => patch({ rules }),
+    onRulesChange: (rules: FilterRuleRow[]) => onChange(setAutomationFormRules(draft, rules)),
+    onConditionOperator: (id: string, op: string) =>
+      onChange(setAutomationConditionOperator(draft, id, op)),
     onCheckChange: (precheck: AutomationPrecheck) =>
       onChange(setAutomationFormCheck(draft, precheck)),
     onCheckKind: (kind: AutomationCheckChoice) => onChange(setAutomationFormCheckKind(draft, kind)),

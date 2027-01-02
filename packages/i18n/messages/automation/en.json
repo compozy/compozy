@@ -841,6 +841,7 @@
     "automation_open_marketplace": "Open the Marketplace",
     "automation_operator_contains": "contains",
     "automation_operator_equals": "is",
+    "automation_operator_exact": "is exactly",
     "automation_operator_exists": "is present",
     "automation_operator_gt": "is more than",
     "automation_operator_in": "is one of",
