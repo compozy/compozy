@@ -594,7 +594,7 @@ func testNativeAutoSession(t *testing.T) {
 		t.Fatalf("repeat returned %s with %+v", second.Session.ID, second.Session.Placement)
 	}
 	testutil.Eventually(t, "the new session starts on B", 8*time.Second, func() bool {
-		return reachStatus(t, b.host, child).LifecycleState == session.StateActive
+		return reachProjectStatus(t, b.host, target, child).LifecycleState == session.StateActive
 	})
 	input := reachMessage(child, "review")
 	input["message"] = "ask-before-edit"
@@ -621,7 +621,7 @@ func testNativeAutoSession(t *testing.T) {
 		},
 	} {
 		waitMoveFixtureTranscript(t, b.controller, workspaceaccess.UserSelector, b.source, step.marker)
-		status := reachStatus(t, b.host, child)
+		status := reachProjectStatus(t, b.host, target, child)
 		if !status.ActivePrompt || len(status.PendingInteractions) != 1 ||
 			status.PendingInteractions[0].Kind != step.kind {
 			t.Fatalf("expected one open %s on B: %+v", step.kind, status.PendingInteractions)

@@ -209,7 +209,22 @@ func TestDaemonComputerAgentLevels(t *testing.T) {
 
 func reachStatus(t *testing.T, d daemonAccountFixture, id string) contract.SessionStatusResponse {
 	t.Helper()
-	reply := d.uds(t, http.MethodGet, controllerSessions+"/"+id+"/status", nil)
+	return reachStatusAt(t, d, controllerSessions, id)
+}
+
+// The route for User sessions does not find a session of a project.
+func reachProjectStatus(
+	t *testing.T, d daemonAccountFixture, workspace, id string,
+) contract.SessionStatusResponse {
+	t.Helper()
+	return reachStatusAt(t, d, "/api/workspaces/"+workspace+"/sessions", id)
+}
+
+func reachStatusAt(
+	t *testing.T, d daemonAccountFixture, sessions, id string,
+) contract.SessionStatusResponse {
+	t.Helper()
+	reply := d.uds(t, http.MethodGet, sessions+"/"+id+"/status", nil)
 	reply.expect(t, http.StatusOK, id)
 	return authJSON[contract.SessionStatusResponse](t, reply)
 }
