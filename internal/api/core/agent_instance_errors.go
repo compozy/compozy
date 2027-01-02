@@ -63,7 +63,10 @@ func (h *BaseHandlers) instanceError(c *gin.Context, err error) {
 			}
 			c.JSON(
 				mapping.status,
-				contract.ErrorPayload{Error: agentinstance.ErrorMessage(err, limit), Code: mapping.domain.Error()},
+				contract.ErrorPayload{
+					Error: agentinstance.ErrorMessage(err, limit), Code: mapping.domain.Error(),
+					Retryable: errors.Is(err, agentinstance.ErrInstanceMoving),
+				},
 			)
 			return
 		}

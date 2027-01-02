@@ -70,6 +70,10 @@ type AgentInstancePayload struct {
 	WorkspaceID          string         `json:"workspace_id"`
 	State                string         `json:"state"`
 	PauseReason          string         `json:"pause_reason"`
+	OwnerGeneration      int64          `json:"owner_generation,omitempty"`
+	MovedToComputerID    string         `json:"moved_to_computer_id,omitempty"`
+	MovedToComputerName  string         `json:"moved_to_computer_name,omitempty"`
+	MoveID               string         `json:"move_id,omitempty"`
 	MainSessionID        string         `json:"main_session_id"`
 	CreatedAt            time.Time      `json:"created_at"`
 	UpdatedAt            time.Time      `json:"updated_at"`

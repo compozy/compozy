@@ -198,6 +198,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionStatusResponse", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"limit_fallback"}},
 	{"#/components/schemas/AgentInstancePayload", []string{"team"}},
+	{"#/components/schemas/AgentInstancePayload", []string{
+		"owner_generation", "moved_to_computer_id", "moved_to_computer_name", "move_id",
+	}},
 	{"#/components/schemas/AgentInstancePayload", []string{"monthly_budget", "global_monthly_budget"}},
 	{"#/components/schemas/AgentInstanceUpdateRequest", []string{"monthly_budget"}},
 	{"#/components/schemas/AgentInstanceProposalKindsResponse", []string{"notices_today", "notices_per_day"}},
