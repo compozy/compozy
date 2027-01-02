@@ -42,6 +42,7 @@ Walk, in an isolated home with two profiles:
 9. Open a restart in **Earlier restarts** with the keyboard. Expect only its own items. Expect the page
    to fill the window, without an empty strip below it.
 10. Select **Run again** on the build. Expect **Running**, then the command in its terminal.
+    Do the same for a command that ended in a terminal of User scope, without a project.
 11. Mark a server to start again after a restart. Put a different process on its port during the restart.
     Expect the server in the open list, with the port as the reason and **Run again**. **Continue all**
     does not count it. Without other open work, expect no notice. Stop the other process and select

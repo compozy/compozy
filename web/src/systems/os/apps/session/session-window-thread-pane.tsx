@@ -1,5 +1,5 @@
 import { SessionBrowserNeedsYouBanner } from "@/systems/session/components/session-browser-needs-you-banner";
-import { SessionEndedTerminals } from "@/systems/session/components/session-ended-terminals";
+import { SessionEndedTerminals } from "@/systems/session/session-notices";
 import { SessionTerminalInputDock } from "@/systems/session/components/session-terminal-input-dock";
 import type { RefObject } from "react";
 

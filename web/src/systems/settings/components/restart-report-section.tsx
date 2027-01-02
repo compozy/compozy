@@ -5,7 +5,7 @@ import { Fragment } from "react";
 import { Button, cn, Disclosure, SkeletonRegion, useRelativeTick } from "@compozy/ui";
 
 import { isSingular } from "@/lib/plural";
-import { useAttentionJump } from "@/systems/os/hooks/use-attention-jump";
+import { useAttentionJump } from "@/systems/os";
 
 import { useRestartReport } from "../hooks/use-restart-report";
 import { useRestartReportActions } from "../hooks/use-restart-report-actions";

@@ -31,11 +31,11 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser }));
 
 // Only the Loop request and terminal route builders; neither barrel's hook graph is exercised.
 vi.mock("@/systems/loops", async () => await import("@/systems/loops/lib/loop-request-location"));
-// Only the Settings deep-link builder; the barrel's hook graph is not exercised.
-vi.mock(
-  "@/systems/settings",
-  async () => await import("@/systems/settings/lib/mcp-sign-in-notice-target")
-);
+// Only the Settings deep-link builders; the barrel's hook graph is not exercised.
+vi.mock("@/systems/settings", async () => ({
+  ...(await import("@/systems/settings/lib/mcp-sign-in-notice-target")),
+  ...(await import("@/systems/settings/lib/restart-notice-target")),
+}));
 vi.mock("@/systems/terminal", () => ({
   terminalAttentionLocation: (terminalId: string) => ({
     pathname: `/terminal/${terminalId}`,

@@ -196,6 +196,8 @@ export {
   findShortcutConflicts,
 } from "./lib/window-manager-shortcut-overrides";
 
+export { useAttentionJump } from "./hooks/use-attention-jump";
+
 // Attention: the system notification channel's truthful platform state, read by
 // Settings so the switch can never claim to be armed when the platform refused.
 export {

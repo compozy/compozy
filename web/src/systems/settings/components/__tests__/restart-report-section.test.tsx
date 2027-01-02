@@ -270,6 +270,25 @@ describe("restart report", () => {
     });
   });
 
+  it("Should run a command of User scope again and show that it runs", async () => {
+    const user = userEvent.setup();
+    // The daemon omits the workspace of a User terminal.
+    const ofUser = restartReportOpenItemsFixture
+      .filter(({ id }) => id === "term_stripe")
+      .map(item => ({ ...item, workspace_id: undefined, workspace_name: undefined }));
+    keepRestarts(restartReportFixture(ofUser));
+    vi.mocked(runTerminalAgain).mockResolvedValue(DEV_SERVER_TERMINAL);
+    renderReport();
+
+    await user.click(await screen.findByRole("button", { name: "Run again: stripe listen" }));
+
+    const open = screen.getByRole("list", { name: "Needs you" });
+    expect(await within(open).findByText("Running")).toBeVisible();
+    expect(runTerminalAgain).toHaveBeenCalledExactlyOnceWith("@user", "term_stripe", 2, {
+      profile: defaultProfileFixture.name,
+    });
+  });
+
   it("Should keep a command that runs again in its place, and then settle it in the next report", async () => {
     const user = userEvent.setup();
     const blocked = restartReportOpenItemsFixture.filter(({ kind }) => kind === "terminal");

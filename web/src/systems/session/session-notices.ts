@@ -1,4 +1,8 @@
 // Notices of a session that stopped, waits for provider quota or needs recovery, with their actions.
+// They include the work and the terminals that a restart of CompozyOS interrupted.
+export { SessionEndedTerminals } from "./components/session-ended-terminals";
+export { continueInterruptedSession } from "./adapters/session-restart-api";
+export { restartReasonPhrase } from "./lib/session-restart";
 export {
   SessionRuntimeRecoveryNotice,
   type SessionRuntimeRecoveryNoticeProps,
